@@ -1,6 +1,10 @@
 ---
 paths:
-  - "programs/**"
+  - "frontend/**"
+  - "backends/**"
+  - "apps/**"
+  - "tools/**"
+  - "kernel/**"
   - "modules/**"
 ---
 

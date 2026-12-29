@@ -1,7 +1,7 @@
 name: pnpm hash
 
 # Dependabot changes pnpm-lock.yaml but not pnpmDeps.hash in
-# programs/playwright/default.nix, so its PRs would arrive red. This computes
+# apps/playwright/default.nix, so its PRs would arrive red. This computes
 # the new hash and commits it to the Dependabot branch.
 #
 # It handles PR content with a write token, so the two are split. `compute`
@@ -20,7 +20,7 @@ name: pnpm hash
 on:
   pull_request:
     paths:
-      - programs/playwright/pnpm-lock.yaml
+      - apps/playwright/pnpm-lock.yaml
 
 permissions: {}
 
@@ -60,7 +60,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           git fetch --depth=1 origin "$HEAD_SHA"
-          git checkout FETCH_HEAD -- programs/playwright/package.json programs/playwright/pnpm-lock.yaml
+          git checkout FETCH_HEAD -- apps/playwright/package.json apps/playwright/pnpm-lock.yaml
 
       # A wrong hash forces the fetch, and Nix then reports the right one.
       - name: Compute the hash
@@ -71,7 +71,7 @@ jobs:
             let
               flake = builtins.getFlake (toString ./.);
               pkgs = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
-              playwright = import ./programs/playwright { inherit pkgs; };
+              playwright = import ./apps/playwright { inherit pkgs; };
             in
             playwright.typescript.pnpmDeps.overrideAttrs { outputHash = pkgs.lib.fakeHash; }
           ' 2>&1) || true
@@ -100,7 +100,7 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: |
           [[ $HASH =~ ^sha256-[A-Za-z0-9+/]{43}=$ ]]
-          path=programs/playwright/default.nix
+          path=apps/playwright/default.nix
           file=$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=$HEAD_SHA")
           jq -r .content <<<"$file" | base64 -d >current.nix
           sed -E "s|^( *hash = \")sha256-[^\"]+(\";)$|\1$HASH\2|" current.nix >updated.nix

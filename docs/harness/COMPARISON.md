@@ -16,7 +16,7 @@ flowchart TD
 | **Bare Claude Code** | Claude Code as installed |
 
 When a rule moves from prose into a program: the vision's principle
-[Text first, code once understood](../../programs/agents/VISION.md#principles).
+[Text first, code once understood](../../frontend/VISION.md#principles).
 What that changes: [README](README.md#why-it-is-different). This page is the
 detail, row by row.
 
@@ -41,8 +41,8 @@ Every claude-kategory cell links the code or the test behind it.
 
 ## Planned, not built
 
-From the vision's [Direction](../../programs/agents/VISION.md#direction) and
-[Providers](../../programs/agents/VISION.md#providers). None of these hold
+From the vision's [Direction](../../frontend/VISION.md#direction) and
+[Providers](../../frontend/VISION.md#providers). None of these hold
 today.
 
 | Planned | Today |
@@ -65,9 +65,10 @@ Fair to the other columns:
   fires it; only the kernel's rules always hold ([ARCHITECTURE](ARCHITECTURE.md#the-logic-ladder)).
 - **Built for this repo first.** It serves this repository and the
   author's headless server first; anyone with Nix can use it
-  ([Scope](../../programs/agents/VISION.md#scope)).
+  ([Scope](../../frontend/VISION.md#scope)).
 - **No benchmarks yet.** No measured comparison is committed. The session
-  analyzer (`python3 -I programs/agents/analyze/analyze.py`) could produce one.
+  analyzer (`python3 -I backends/claude-code/analyze/analyze.py`) could produce
+  one.
 
 [restartOf]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Hook.hs#L676
 [hookspec231]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Protocol/HookSpec.hs#L496
@@ -78,8 +79,8 @@ Fair to the other columns:
 [fold228]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Run/FoldSpec.hs#L461
 [deliver]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L1239
 [advice439]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Protocol/AdviceSpec.hs#L878
-[waitguard]: ../../programs/agents/hooks/guards/wait-guard/wait-guard.py
-[waittest]: ../../programs/agents/hooks/guards/wait-guard/test_wait-guard.py
+[waitguard]: ../../frontend/hooks/guards/wait-guard/wait-guard.py
+[waittest]: ../../frontend/hooks/guards/wait-guard/test_wait-guard.py
 [authority]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Ask.hs#L131
 [askspec32]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Run/AskSpec.hs#L42
 [askspec49]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Run/AskSpec.hs#L62
@@ -88,18 +89,18 @@ Fair to the other columns:
 [series]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Flow.hs#L162
 [flowspec42]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Category/FlowSpec.hs#L49
 [laws42]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Category/LawsSpec.hs#L94
-[guardshooks]: ../../programs/agents/hooks/guards/hooks.nix
-[secrettest]: ../../programs/agents/hooks/guards/secret-guard/test_secret-guard.py
-[readtest]: ../../programs/agents/hooks/guards/read-guard/test_read-guard.py
-[ctxtest]: ../../programs/agents/hooks/guards/context-guard/test_context-guard.py
+[guardshooks]: ../../frontend/hooks/guards/hooks.nix
+[secrettest]: ../../frontend/hooks/guards/secret-guard/test_secret-guard.py
+[readtest]: ../../frontend/hooks/guards/read-guard/test_read-guard.py
+[ctxtest]: ../../frontend/hooks/guards/context-guard/test_context-guard.py
 [tenx]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Flow/Role/TenX.hs#L39
 [tenxspec15]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Flow/Role/TenXSpec.hs#L15
 [flakepkg]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/flake.nix#L272
 [linksh]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/claude-code/kategory/link.sh#L9
-[katcheck]: ../../programs/claude-code/kategory/check.nix
+[katcheck]: ../../backends/claude-code/kategory/check.nix
 [derive106]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/lib/derive.nix#L125
 [derive109]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/lib/derive.nix#L128
-[route]: ../../programs/agents/kernel/cli/State/Cli/Route.hs
+[route]: ../../kernel/app/App/Route.hs
 [routehook]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/hooks.nix#L37-L49
 [gate]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Cli/Route.hs#L241-L261
 [advise]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L454-L455

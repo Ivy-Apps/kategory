@@ -1,0 +1,235 @@
+# Shows that each rule in rules/ can fail. `tree` is a small kernel that keeps
+# every rule: a file and its imports. Each of `faults` adds or removes a file
+# and must turn its rule red. A new rule brings its fault. Deslop does not read
+# this file.
+tree:
+  toy.cabal: |
+    cabal-version: 3.0
+    name: toy
+    version: 0
+    library shared
+      hs-source-dirs: shared
+      build-depends: base
+    library shared-testlib
+      hs-source-dirs: shared/testlib
+      build-depends: base, toy:shared
+    library engine
+      hs-source-dirs: engine
+      build-depends: base, toy:shared
+    library facts-gaps
+      hs-source-dirs: features/facts/gaps
+      build-depends: base, toy:shared, toy:engine
+    library facts-gaps-testlib
+      hs-source-dirs: features/facts/gaps/testlib
+      build-depends: base, toy:facts-gaps
+    library facts-gaps-tests
+      hs-source-dirs: features/facts/gaps/tests
+      build-depends: base, toy:facts-gaps, toy:facts-gaps-testlib
+    library facts-notes
+      hs-source-dirs: features/facts/notes
+      build-depends: base, toy:shared, toy:engine
+    library flows-blocks
+      hs-source-dirs: features/flows/blocks
+      build-depends: base, toy:shared, toy:engine, toy:facts-gaps
+    library flows-engineer
+      hs-source-dirs: features/flows/engineer
+      build-depends: base, toy:shared, toy:engine, toy:facts-gaps, toy:flows-blocks
+    library flows-ten-x
+      hs-source-dirs: features/flows/ten-x
+      build-depends: base, toy:shared, toy:engine, toy:flows-engineer
+    library processes-chief-stored
+      hs-source-dirs: features/processes/chief/stored
+      build-depends: base, toy:shared, toy:facts-gaps
+    library run
+      hs-source-dirs: run
+      build-depends: base, toy:shared, toy:engine, toy:facts-gaps, toy:facts-notes, toy:flows-blocks, toy:flows-ten-x, toy:processes-chief-stored
+    library processes-chief
+      hs-source-dirs: features/processes/chief
+      build-depends: base, toy:shared, toy:engine, toy:facts-gaps, toy:facts-notes, toy:flows-blocks, toy:flows-ten-x, toy:processes-chief-stored, toy:run, toy:processes-steps
+    library processes-steps
+      hs-source-dirs: features/processes/steps
+      build-depends: base, toy:facts-gaps, toy:facts-notes, toy:processes-chief-stored, toy:run
+    library processes-chief-tests
+      hs-source-dirs: features/processes/chief/tests
+      build-depends: base, toy:processes-chief
+    library processes-steps-tests
+      hs-source-dirs: features/processes/steps/tests
+      build-depends: base, toy:processes-steps
+    library app
+      hs-source-dirs: app
+      build-depends: base, toy:shared, toy:engine, toy:facts-gaps, toy:facts-notes, toy:run, toy:processes-chief, toy:processes-steps
+    executable state
+      hs-source-dirs: app/state
+      main-is: Main.hs
+      build-depends: base, toy:app
+    executable rules-check
+      hs-source-dirs: app/rules-check
+      main-is: Main.hs
+      build-depends: base, toy:app
+    executable upgrader-detect
+      hs-source-dirs: app/upgrader-detect
+      main-is: Main.hs
+      build-depends: base, toy:app
+    test-suite state-e2e
+      type: exitcode-stdio-1.0
+      hs-source-dirs: e2e
+      main-is: Main.hs
+      other-modules: App.E2E.Harness, App.E2E.StartSpec, App.E2E.StopSpec
+      build-depends: base, toy:app
+    test-suite gaps-test
+      type: exitcode-stdio-1.0
+      hs-source-dirs: test/gaps
+      main-is: Main.hs
+      build-depends: base, toy:facts-gaps-tests
+  shared/Shared/List.hs: []
+  shared/Shared/Stored/Id.hs: [Data.Text, System.FilePath]
+  shared/Shared/Git/Data/Derived/Diff.hs: [Shared.Stored.Id]
+  shared/Shared/Git/Effects/Git.hs: [Effectful, Shared.Git.Data.Derived.Diff]
+  shared/Shared/Git/Effects/Impl/Git.hs: [Effectful, Effectful.Dispatch.Dynamic, System.Process, Shared.Git.Effects.Git]
+  shared/testlib/Shared/Git/Testlib/Doubles/Git.hs: [Effectful.Dispatch.Dynamic, Shared.Git.Effects.Git, Shared.Git.Data.Derived.Diff]
+  engine/Engine/Graph.hs: [Shared.Stored.Id]
+  engine/Engine/Store/Effects/Log.hs: [Effectful, Shared.Stored.Id]
+  engine/Engine/Store/Effects/Impl/Log.hs: [Effectful.Dispatch.Dynamic, Database.SQLite.Simple, Engine.Store.Effects.Log]
+  engine/Engine/Store/Testlib/Doubles/Log.hs: [Effectful.Dispatch.Dynamic, Engine.Store.Effects.Log]
+  features/facts/gaps/Facts/Gaps/Api.hs: [Facts.Gaps.Data.Stored.Codec, Facts.Gaps.Logic.Decide, Facts.Gaps.Logic.Evolve, Facts.Gaps.View.Lines]
+  features/facts/gaps/Facts/Gaps/Data/Stored/Event.hs: [Data.Text, Data.Foldable, Control.Monad, Data.List, Shared.List, Shared.Stored.Id]
+  features/facts/gaps/Facts/Gaps/Data/Stored/Step/Triage.hs: [Data.Aeson, Engine.Graph]
+  features/facts/gaps/Facts/Gaps/Data/Stored/Codec.hs: [Data.Aeson, Facts.Gaps.Data.Stored.Event]
+  features/facts/gaps/Facts/Gaps/Data/Derived/State.hs: [Facts.Gaps.Data.Stored.Event, Data.Map.Strict]
+  features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Facts.Gaps.Data.Derived.State]
+  features/facts/gaps/Facts/Gaps/Logic/Decide.hs: [Facts.Gaps.Logic.Rules, Facts.Gaps.Logic.Evolve]
+  features/facts/gaps/Facts/Gaps/Logic/Evolve.hs: [Facts.Gaps.Logic.Rules]
+  features/facts/gaps/Facts/Gaps/View/Lines.hs: [Data.Aeson, Facts.Gaps.Logic.Rules]
+  features/facts/gaps/Facts/Gaps/Workflows/Close.hs: [Effectful, Engine.Store.Effects.Log, Facts.Gaps.Effects.Asker, Facts.Gaps.Logic.Decide]
+  features/facts/gaps/Facts/Gaps/Effects/Asker.hs: [Effectful, Facts.Gaps.Data.Derived.State]
+  features/facts/gaps/Facts/Gaps/Effects/Impl/Asker.hs: [Effectful.Dispatch.Dynamic, System.IO, Facts.Gaps.Effects.Asker]
+  features/facts/gaps/testlib/Facts/Gaps/Testlib/Doubles/Asker.hs: [Effectful.Dispatch.Dynamic, Facts.Gaps.Effects.Asker]
+  features/facts/gaps/testlib/Facts/Gaps/Testlib/Gen.hs: [Hedgehog, Facts.Gaps.Data.Stored.Event]
+  features/facts/gaps/tests/Facts/Gaps/Data/Stored/EventSpec.hs: [Test.Hspec, Facts.Gaps.Testlib.Gen, Facts.Gaps.Data.Stored.Event]
+  features/facts/gaps/tests/Facts/Gaps/Logic/DecideSpec.hs: [Test.Hspec, Facts.Gaps.Testlib.Gen, Facts.Gaps.Logic.Decide]
+  features/facts/gaps/tests/Facts/Gaps/Logic/EvolveSpec.hs: [Test.Hspec, Facts.Gaps.Logic.Evolve]
+  features/facts/gaps/tests/Facts/Gaps/Logic/RulesSpec.hs: [Test.Hspec, Facts.Gaps.Logic.Rules]
+  features/facts/gaps/tests/Facts/Gaps/Effects/Impl/AskerSpec.hs: [Test.Hspec, Facts.Gaps.Effects.Impl.Asker, Facts.Gaps.Testlib.Doubles.Asker]
+  features/facts/gaps/tests/GapsSpecs.hs: [Facts.Gaps.Logic.DecideSpec, Facts.Gaps.Logic.EvolveSpec]
+  features/facts/notes/Facts/Notes/Api.hs: [Facts.Notes.Data.Derived.Notes]
+  features/facts/notes/Facts/Notes/Data/Derived/Notes.hs: [Shared.Stored.Id]
+  features/flows/blocks/Flows/Blocks/Api.hs: [Flows.Blocks.Logic.Loop]
+  features/flows/blocks/Flows/Blocks/Logic/Loop.hs: [Engine.Graph]
+  features/flows/engineer/Flows/Engineer/Api.hs: [Flows.Engineer.Logic.Flow]
+  features/flows/engineer/Flows/Engineer/Logic/Flow.hs: [Flows.Blocks.Api, Facts.Gaps.Api, Facts.Gaps.Data.Stored.Step.Triage]
+  features/flows/ten-x/Flows/TenX/Api.hs: [Flows.TenX.Logic.Flow]
+  features/flows/ten-x/Flows/TenX/Logic/Flow.hs: [Flows.Engineer.Api]
+  features/processes/chief/stored/Processes/Chief/Data/Stored/Event.hs: [Shared.Stored.Id, Facts.Gaps.Data.Stored.Event]
+  features/processes/chief/stored/Processes/Chief/Data/Stored/Codec.hs: [Data.Aeson, Processes.Chief.Data.Stored.Event]
+  run/Run/Event.hs: [Facts.Gaps.Api, Facts.Notes.Api, Processes.Chief.Data.Stored.Event, Flows.TenX.Api]
+  run/Run/Codec.hs: [Data.Aeson, Processes.Chief.Data.Stored.Codec, Run.Event]
+  run/Run/Fold.hs: [Run.Event]
+  features/processes/steps/Processes/Steps/Api.hs: [Processes.Steps.Logic.Pick]
+  features/processes/steps/Processes/Steps/Logic/Pick.hs: [Facts.Gaps.Api, Facts.Notes.Api, Processes.Chief.Data.Stored.Event, Run.Fold]
+  features/processes/steps/tests/Processes/Steps/Logic/PickSpec.hs: [Processes.Steps.Logic.Pick]
+  features/processes/chief/Processes/Chief/Api.hs: [Processes.Chief.Logic.Lineage]
+  features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Processes.Chief.Data.Stored.Event, Processes.Steps.Api, Facts.Gaps.Api, Run.Fold]
+  features/processes/chief/tests/Processes/Chief/Logic/LineageSpec.hs: [Processes.Chief.Logic.Lineage]
+  features/processes/chief/Processes/Chief/Workflows/Start.hs: [Effectful, Shared.Git.Effects.Git, Processes.Chief.Logic.Lineage]
+  app/App/Next.hs: [Run.Fold]
+  app/App/Shell.hs: [Effectful, System.Exit, App.Shell.Program, App.Shell.Plans]
+  app/App/Shell/Plans.hs: [Run.Event]
+  app/App/Shell/Program.hs: [System.IO, Facts.Gaps.Api, Facts.Gaps.Workflows.Close, Facts.Gaps.Effects.Impl.Asker, Processes.Chief.Workflows.Start, Engine.Store.Effects.Impl.Log, Run.Codec]
+  app/App/Cli.hs: [System.Exit]
+  app/App/RulesCheck/Shell.hs: [App.Cli]
+  app/App/Upgrader/Shell.hs: [App.Cli]
+  app/state/Main.hs: [App.Shell.Program]
+  app/rules-check/Main.hs: [App.RulesCheck.Shell]
+  app/upgrader-detect/Main.hs: [App.Upgrader.Shell]
+  test/gaps/Main.hs: [GapsSpecs]
+  e2e/Main.hs: [App.E2E.StartSpec, App.E2E.StopSpec]
+  e2e/App/E2E/Harness.hs: [System.Process]
+  e2e/App/E2E/StartSpec.hs: [Test.Hspec, App.E2E.Harness]
+  e2e/App/E2E/StopSpec.hs: [Test.Hspec, App.E2E.Harness]
+  e2e/App/E2E/Effects/TempRepo.hs: [Effectful, App.E2E.Harness]
+faults:
+  - {rule: shared-is-the-bottom, add: {shared/Shared/Words.hs: [Engine.Graph]}}
+  - {rule: shared-is-the-bottom, add: {shared/testlib/Shared/Git/Testlib/Doubles/Git.hs: [Facts.Gaps.Api]}}
+  - {rule: engine-knows-no-feature, add: {engine/Engine/Graph.hs: [Facts.Gaps.Api]}}
+  - {rule: engine-knows-no-feature, add: {engine/Engine/Graph.hs: [Flows.Blocks.Api]}}
+  - {rule: facts-know-only-themselves, add: {features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Facts.Notes.Api]}}
+  - {rule: facts-know-only-themselves, add: {features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Run.Event]}}
+  - {rule: flows-know-no-run, add: {features/flows/blocks/Flows/Blocks/Logic/Loop.hs: [Run.Event]}}
+  - {rule: run-knows-only-stored-processes, add: {run/Run/Fold.hs: [Processes.Chief.Api]}}
+  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Facts.Gaps.Logic.Rules]}}
+  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Workflows/Start.hs: [Facts.Gaps.Workflows.Close]}}
+  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [App.Shell.Program]}}
+  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Processes.Steps.Logic.Pick]}}
+  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Facts.Gaps.Data.Stored.Event]}}
+  - {rule: stored-processes-read-stored-facts, add: {features/processes/chief/stored/Processes/Chief/Data/Stored/Event.hs: [Facts.Gaps.Logic.Rules]}}
+  - {rule: a-feature-has-one-door, add: {run/Run/Fold.hs: [Facts.Gaps.Logic.Evolve]}}
+  - {rule: a-feature-has-one-door, add: {app/App/Shell/Program.hs: [Facts.Gaps.Logic.Rules]}}
+  - {rule: a-feature-has-one-door, add: {app/state/Main.hs: [Facts.Gaps.View.Lines]}}
+  - {rule: pure-code-knows-no-effect, add: {features/facts/gaps/Facts/Gaps/Api.hs: [Facts.Gaps.Workflows.Close]}}
+  - {rule: pure-code-knows-no-effect, add: {features/facts/gaps/Facts/Gaps/View/Lines.hs: [Effectful]}}
+  - {rule: pure-code-knows-no-effect, add: {run/Run/Fold.hs: [Engine.Store.Effects.Log]}}
+  - {rule: pure-code-knows-no-effect, add: {run/Run/Fold.hs: [Facts.Gaps.Workflows.Close]}}
+  - {rule: pure-code-knows-no-effect, add: {shared/Shared/Stored/Deep.hs: [Effectful], features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Shared.Stored.Deep]}}
+  - {rule: io-lives-in-effects-impl, add: {features/facts/gaps/Facts/Gaps/Workflows/Close.hs: [System.Process]}}
+  - {rule: io-lives-in-effects-impl, add: {engine/Engine/Graph.hs: [Data.IORef]}}
+  - {rule: pure-code-knows-no-effect, add: {app/App/Next.hs: [Effectful]}}
+  - {rule: pure-code-knows-no-effect, add: {app/App/Next.hs: [Engine.Store.Effects.Log]}}
+  - {rule: pure-code-knows-no-effect, add: {app/App/Reports.hs: [Engine.Store.Effects.Log]}}
+  - {rule: pure-code-knows-no-effect, add: {app/App/Shell/Plans.hs: [Effectful]}}
+  - {rule: io-lives-in-effects-impl, add: {app/App/Next.hs: [System.Process]}}
+  - {rule: io-lives-in-effects-impl, add: {app/App/Shell/Plans.hs: [System.IO]}}
+  - {rule: only-the-store-names-sqlite, add: {engine/Engine/Graph.hs: [Database.SQLite.Simple]}}
+  - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Impl/Log.hs: [Engine.Run.Codec], engine/Engine/Run/Codec.hs: []}}
+  - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Log.hs: [Engine.Plan.Work], engine/Engine/Plan/Work.hs: []}}
+  - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Impl/Log.hs: [Engine.Store.Upcast], engine/Engine/Store/Upcast.hs: [Engine.Graph.Flow], engine/Engine/Graph/Flow.hs: []}}
+  - {rule: the-engine-core-knows-no-store, add: {engine/Engine/Graph.hs: [Engine.Store.Effects.Log]}}
+  - {rule: the-engine-core-knows-no-store, add: {engine/Engine/Run/Codec.hs: [Engine.Store.Effects.Log]}}
+  - {rule: the-engine-core-knows-no-store, add: {engine/Engine/Plan/Work.hs: [Engine.Store.Effects.Log]}}
+  - {rule: repository-commands-know-no-run, add: {app/App/Upgrader/Shell.hs: [Run.Fold]}}
+  - {rule: repository-commands-know-no-run, add: {app/App/Upgrader/Shell.hs: [App.Next]}}
+  - {rule: repository-commands-know-no-run, add: {app/App/RulesCheck/Shell.hs: [Run.Fold]}}
+  - {rule: repository-commands-know-no-run, add: {app/App/Cli.hs: [Run.Fold]}}
+  - {rule: only-the-app-picks-effects, add: {features/facts/gaps/Facts/Gaps/Workflows/Close.hs: [Facts.Gaps.Effects.Impl.Asker]}}
+  - {rule: an-api-only-re-exports, add: {features/facts/gaps/Facts/Gaps/Api.hs: [Shared.Stored.Id]}}
+  - {rule: data-is-lowest, add: {features/facts/gaps/Facts/Gaps/Data/Derived/State.hs: [Facts.Gaps.Logic.Words], features/facts/gaps/Facts/Gaps/Logic/Words.hs: []}}
+  - {rule: logic-is-above-data-only, add: {features/facts/gaps/Facts/Gaps/Logic/Decide.hs: [Facts.Gaps.View.Lines]}}
+  - {rule: evolve-never-decides, add: {features/facts/gaps/Facts/Gaps/Logic/Decide.hs: [], features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Facts.Gaps.Logic.Decide]}}
+  - {rule: data-is-lowest, add: {features/facts/gaps/tests/Facts/Gaps/Data/Stored/EventSpec.hs: [Facts.Gaps.Logic.Rules]}}
+  - {rule: stored-is-closed, add: {features/facts/gaps/Facts/Gaps/Data/Stored/Event.hs: [Facts.Gaps.Data.Derived.Words], features/facts/gaps/Facts/Gaps/Data/Derived/Words.hs: []}}
+  - {rule: stored-is-closed, add: {shared/Shared/Stored/Id.hs: [Shared.Words], shared/Shared/Words.hs: []}}
+  - {rule: stored-is-closed, add: {shared/Shared/Stored/Id.hs: [System.Directory]}}
+  - {rule: a-stored-event-has-a-codec, add: {features/facts/notes/Facts/Notes/Data/Stored/Event.hs: []}}
+  - {rule: json-in-codec-and-view, add: {features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Data.Aeson]}}
+  - {rule: json-in-codec-and-view, add: {features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Facts.Gaps.Data.Stored.Codec]}}
+  - {rule: known-place, add: {features/facts/gaps/Facts/Gaps/Helpers.hs: []}}
+  - {rule: known-place, add: {features/facts/gaps/Facts/Gaps/Data/Misc.hs: []}}
+  - {rule: known-place, add: {shared/Utils/Text.hs: []}}
+  - {rule: a-feature-is-its-own-library, remove: features/facts/notes/Facts/Notes/Api.hs}
+  - {rule: a-feature-is-its-own-library, add: {features/facts/gaps/Facts/Usage/Api.hs: []}}
+  - {rule: a-feature-is-its-own-library, add: {features/facts/notes/Facts/Gaps/Logic/Stray.hs: []}}
+  - {rule: only-the-store-names-sqlite, add: {features/facts/gaps/Facts/Gaps/Effects/Impl/Asker.hs: [Database.SQLite.Simple]}}
+  - {rule: production-imports-no-test-code, add: {features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Facts.Gaps.Testlib.Gen]}}
+  - {rule: production-imports-no-test-code, add: {app/App/Shell/Program.hs: [Hedgehog]}}
+  - {rule: a-spec-is-a-leaf, add: {features/facts/gaps/tests/Facts/Gaps/Logic/RulesSpec.hs: [Facts.Gaps.Logic.EvolveSpec]}}
+  - {rule: a-spec-is-a-leaf, add: {e2e/App/E2E/StopSpec.hs: [App.E2E.StartSpec]}}
+  - {rule: only-effects-interpret, add: {features/facts/gaps/tests/Facts/Gaps/Logic/RulesSpec.hs: [Effectful.Dispatch.Dynamic]}}
+  - {rule: a-double-knows-interface-and-data, add: {features/facts/gaps/testlib/Facts/Gaps/Testlib/Doubles/Asker.hs: [Facts.Gaps.Logic.Rules]}}
+  - {rule: a-double-is-of-its-own-effect, add: {features/facts/gaps/testlib/Facts/Gaps/Testlib/Doubles/Git.hs: []}}
+  - {rule: an-effect-has-a-double, add: {features/facts/gaps/Facts/Gaps/Effects/Clock.hs: []}}
+  - {rule: an-effect-has-a-double, add: {shared/Shared/Effects/Clock.hs: []}}
+  - {rule: decide-has-a-spec, remove: features/facts/gaps/tests/Facts/Gaps/Logic/DecideSpec.hs}
+  - {rule: evolve-has-a-spec, remove: features/facts/gaps/tests/Facts/Gaps/Logic/EvolveSpec.hs}
+  # flows are guarded as facts are, and a stored type leans on pure helpers only
+  - {rule: known-place, add: {shared/Tools/Text/Logic/Words.hs: []}}
+  - {rule: known-place, add: {features/flows/blocks/Flows/Blocks/Helpers.hs: []}}
+  - {rule: a-feature-is-its-own-library, remove: features/flows/ten-x/Flows/TenX/Api.hs}
+  - {rule: a-feature-is-its-own-library, add: {features/flows/blocks/Flows/Stray/Api.hs: []}}
+  - {rule: json-in-codec-and-view, add: {features/flows/blocks/Flows/Blocks/Logic/Loop.hs: [Data.Aeson]}}
+  - {rule: a-feature-has-one-door, add: {run/Run/Fold.hs: [Flows.Blocks.Logic.Loop]}}
+  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Flows.Blocks.Logic.Loop]}}
+  - {rule: flows-know-no-run, add: {features/flows/engineer/Flows/Engineer/Logic/Flow.hs: [Flows.Blocks.Logic.Loop]}}
+  - {rule: flows-know-no-run, add: {features/flows/engineer/Flows/Engineer/Logic/Flow.hs: [Facts.Gaps.Logic.Rules]}}
+  - {rule: flows-know-no-run, add: {features/flows/engineer/Flows/Engineer/Logic/Flow.hs: [Facts.Gaps.Data.Stored.Event]}}
+  - {rule: stored-is-closed, add: {features/facts/gaps/Facts/Gaps/Data/Stored/Event.hs: [Data.Aeson]}}
+  - {rule: stored-is-closed, add: {features/facts/gaps/Facts/Gaps/Data/Stored/Event.hs: [Control.Monad.ST]}}
+  - {rule: stored-is-closed, add: {features/facts/gaps/Facts/Gaps/Data/Stored/Event.hs: [Shared.Show], shared/Shared/Show.hs: []}}

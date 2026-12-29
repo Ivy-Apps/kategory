@@ -18,7 +18,7 @@ cannot tell the two apart proves nothing: aim it at the changed behavior.
 
   | File | Source | Build |
   |---|---|---|
-  | factory settings | `programs/claude-code/codegen/settings.nix` | `rg -o '/nix/store/[^ "]*settings[^ "]*\.json' <home.path>/bin/claude-factory` |
+  | factory settings | `backends/claude-code/codegen/settings.nix` | `rg -o '/nix/store/[^ "]*settings[^ "]*\.json' <home.path>/bin/claude-factory` |
   | admin settings | `modules/home/factory/admin.nix` | `nix eval --raw '<hm>.home.file."admin/.claude/settings.json".source'` |
   | managed settings | `modules/nixos/server/claude-policy.nix` | `nix eval --raw '<host>.environment.etc."claude-code/managed-settings.json".source'` |
 
@@ -81,7 +81,7 @@ Always test both sides: what must be denied, and what must still work
 ## Statusline
 
 - Take the example statusline payload from the current docs. Pipe it into
-  our statusline command (`programs/claude-code/statusline/statusline.nix`)
+  our statusline command (`backends/claude-code/statusline/statusline.nix`)
   and check the output renders. A new or renamed field
   shows up here first.
 

@@ -1,0 +1,318 @@
+-- | A chief and the run that handed it an approved PR, over the doubles, and GitHub as it changes.
+module App.Testlib.ChiefWorld (
+    handedOver,
+    handedOverThen,
+    otherRun,
+    clearedTo,
+    launchedOnto,
+    inLaunchedRun,
+    launchedS2,
+    launchedSession,
+    approverFile,
+    approverSet,
+    watchedAWhile,
+    headings,
+    firstAfter,
+    allAfter,
+    consumed,
+    sawAll,
+    lastVoided,
+    acts,
+    deeds,
+    toldS2,
+    ranFor,
+    asksIn,
+    asksTextIn,
+    during,
+    appendsIn,
+    change,
+    plan,
+    onPull,
+    onOpen,
+    onHead,
+) where
+
+import App.Effects.Log (Log (LastPosition))
+import App.Effects.Log qualified as RunLog
+import App.Shell qualified as Shell
+import App.Shell.Program qualified as Program
+import App.Testlib.Doubles.Log (interceptingLog)
+import App.Testlib.World
+import Control.Arrow ((&&&))
+import Control.Monad (when)
+import Data.Aeson (Value (Null))
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Foldable (for_)
+import Data.IORef (IORef, modifyIORef')
+import Data.List (unsnoc)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Effectful (Eff, (:>))
+import Effectful.Exception (throwIO)
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Kind (Pick),
+    QuestionEvent (Forwarded),
+ )
+import Numeric.Natural (Natural)
+import Processes.Chief.Api (
+    Act (..),
+    ActCase,
+    Address (..),
+    ChiefEvent (Acted, ItemsShown),
+    Deed (Told),
+    Mark (Seen),
+    OpenFacts (..),
+    PullFacts (..),
+    Receiver (LeadOf),
+    Shown (..),
+    Stage (..),
+    actCase,
+    actItems,
+    handleText,
+ )
+import Processes.Chief.Api qualified as ChiefEvent (Act)
+import Processes.Chief.Effects.Sessions (SessionState (..))
+import Processes.Chief.Testlib.GithubPulls (GitHub (..))
+import Processes.Chief.Testlib.PullGen (approvable, pull)
+import Run.Event (Envelope (..), Event (Chief, OfQuestion), Source (Cli))
+import Run.Testlib.EventGen (asksText)
+import Shared.Effects.Clock (Clock (..), now)
+import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Stored.QId (QId (..))
+import Shared.Stored.StepArtifact (Sha)
+import Shared.Stored.Words (tshow)
+import Shared.Testlib.Doubles.Clock (interceptingClock)
+import Shared.Testlib.Spelled (verbatim)
+import System.Exit (ExitCode)
+
+-- | A fleet run session @s1@ leads, and a finished run of session @s2@, idle, that handed over an approved PR.
+handedOver :: IORef World -> IO Text
+handedOver world = handedOverThen world [["gaps.done"]]
+
+-- | 'handedOver', the run of @s2@ ending with these events after its PR was ready.
+handedOverThen :: IORef World -> [[Text]] -> IO Text
+handedOverThen world events = do
+    sessionExported world
+    chief <- startedIn world ["--flow", "fleet"]
+    takenOverBy world "s1" Null chief
+    inOtherRun world $ do
+        readied world
+        takenOverBy world "s2" Null . runIdText =<< otherRun world
+        for_ events (succeeds world . ("record" :))
+    approverSet world
+    modifyIORef' world $ \w ->
+        w
+            { sessions = [(SessionId "s2", Idle)]
+            , github = w.github {pulls = Map.singleton 1 (pull (UpForMerge approvable))}
+            }
+    pure chief
+
+-- | The run of session @s2@.
+otherRun :: IORef World -> IO RunId
+otherRun world =
+    maybe (fail "no other run") (pure . (.run)) . listToMaybe
+        =<< loggedIn world otherNotes
+
+-- | A @/clear@ in the run at @/other@ started this session there.
+clearedTo :: IORef World -> Text -> IO ()
+clearedTo world session =
+    hookSucceeds world "resume"
+        . editedEvent (KeyMap.insert "source" "clear")
+        . asSession session
+        $ sessionStartIn "/other"
+
+-- | Chief launched session @s9@ on this branch of this repository.
+launchedOnto :: IORef World -> Text -> Text -> IO ()
+launchedOnto world repo branch =
+    succeeds world
+        . replacing "--repo" repo
+        . replacing "--branch" branch
+        $ launchOf "a round"
+
+{- | These calls in a run the agent of session @s2@ starts for itself, chief having
+launched it; later calls are chief's again.
+-}
+inLaunchedRun :: IORef World -> IO a -> IO a
+inLaunchedRun world calls = do
+    exported world "STATE_SESSION" "s2"
+    done <- inOtherRun world calls
+    sessionExported world
+    done <$ launchedS2 world
+
+-- | Chief launched session @s2@.
+launchedS2 :: IORef World -> IO ()
+launchedS2 = launchedSession "s2"
+
+-- | Chief launched this session.
+launchedSession :: Text -> IORef World -> IO ()
+launchedSession session world =
+    succeeds world . replacing "--session" session $ launchOf "the parser"
+
+approverFile :: FilePath
+approverFile = "/etc/approver"
+
+-- | The approver file names @ana@.
+approverSet :: IORef World -> IO ()
+approverSet world = do
+    exported world "STATE_APPROVER_FILE" approverFile
+    putFile world approverFile "ana\n"
+
+{- | What a watch prints within some minutes, all that two reads of GitHub take:
+one with nothing to print would go on for ever, so the store fails it then.
+-}
+watchedAWhile :: IORef World -> IO Ran
+watchedAWhile world = ranFor 300 world (Shell.main ["chief", "watch"])
+
+-- | What each item a watch printed is.
+headings :: [Text] -> [Text]
+headings out =
+    [ Text.takeWhile (/= ':') line
+    | line <- out
+    , not (Text.null line)
+    , not (any (`Text.isPrefixOf` line) ["item ", "  "])
+    ]
+
+-- | The first word of the first line printed that starts so, after that start.
+firstAfter :: Text -> Ran -> IO Text
+firstAfter start' ran = case allAfter start' ran of
+    word : _ -> pure word
+    [] -> fail ("no line starts so: " <> show ran.out)
+
+-- | 'firstAfter' of every such line.
+allAfter :: Text -> Ran -> [Text]
+allAfter start' ran =
+    [ word
+    | Just rest <- map (Text.stripPrefix start') ran.out
+    , word : _ <- [Text.words rest]
+    ]
+
+-- | Each act logged, with the handles of its items.
+consumed :: IORef World -> IO [(ActCase, [Text])]
+consumed world = map (actCase &&& map handleText . actItems) <$> loggedActs world
+
+loggedActs :: IORef World -> IO [ChiefEvent.Act]
+loggedActs world = do
+    events <- map (.event) <$> logged world
+    pure [act | Chief (Acted act) <- events]
+
+-- | Chief acted for good on all it was ever shown.
+sawAll :: IORef World -> IO ()
+sawAll world = do
+    chief <- parsedRunId =<< runOf world
+    shown <- map (.event) <$> logged world
+    inWorld world $
+        for_
+            [(.item) <$> items | Chief (ItemsShown items) <- shown]
+            (appendsIn chief . const . pure . Chief . Acted . Marked Seen)
+
+-- | The last line of chief's log is voided.
+lastVoided :: IORef World -> IO ()
+lastVoided world = do
+    newest <- (.seq) . last <$> logged world
+    succeeds world ["void", tshow newest, "logged in error"]
+
+-- | How chief acted, one for each act logged.
+acts :: IORef World -> IO [ActCase]
+acts world = map actCase <$> loggedActs world
+
+-- | Each deed logged, with its own data.
+deeds :: IORef World -> IO [Deed]
+deeds world = do
+    logged' <- loggedActs world
+    pure [deed | Did deed _ <- logged']
+
+-- | A command told the lead of this run so, at session @s2@'s address.
+toldS2 :: RunId -> Text -> Deed
+toldS2 run = Told (LeadOf run (Address "uds:/s2")) . verbatim
+
+-- | A watch, its store failing from this long on.
+ranFor ::
+    NominalDiffTime ->
+    IORef World ->
+    (forall es. (Program.Shell es) => Eff es ExitCode) ->
+    IO Ran
+ranFor wait world watch = do
+    ends <- addUTCTime wait <$> clockOf world
+    ranProgram world (failsFrom ends watch)
+  where
+    failsFrom :: (Clock :> es, Log :> es) => UTCTime -> Eff es a -> Eff es a
+    failsFrom ends = interceptingLog $ \below -> \case
+        LastPosition -> do
+            at <- now
+            if at >= ends
+                then throwIO (userError "disk I/O error")
+                else below LastPosition
+        other -> below other
+
+-- | The run asks the user a question now.
+asksIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
+asksIn = asksTextIn "Which?"
+
+-- | The run asks the user this question now.
+asksTextIn :: (Clock :> es, Log :> es) => Text -> RunId -> Eff es ()
+asksTextIn text asker = appendsIn asker $ \line ->
+    let qid = QId asker line
+     in [asksText text qid Pick Itself, OfQuestion (Forwarded qid TheUser)]
+
+-- | This is done just before the sleep that passes this time.
+during :: (Clock :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a
+during when' act = interceptingClock $ \below -> \case
+    Sleep wait -> do
+        at' <- now
+        when (at' < when' && when' <= addUTCTime wait at') act
+        below (Sleep wait)
+    other -> below other
+
+-- | The run logs these now, the first at the seq given.
+appendsIn ::
+    (Clock :> es, Log :> es) => RunId -> (Natural -> [Event]) -> Eff es ()
+appendsIn run' events = do
+    ts <- now
+    RunLog.locked run' $ \before' ->
+        ( [ lastOne {seq = at', ts, event, source = Cli}
+          | Just (_, lastOne) <- [unsnoc (foldMap (.events) before')]
+          , (at', event) <- zip [lastOne.seq + 1 ..] (events (lastOne.seq + 1))
+          ]
+        , ()
+        )
+
+-- | GitHub changes so, now.
+change :: IORef World -> (GitHub -> GitHub) -> IO ()
+change world f = modifyIORef' world $ \w -> w {github = f w.github}
+
+-- | GitHub changes so, this long from now.
+plan :: IORef World -> [(NominalDiffTime, GitHub -> GitHub)] -> IO ()
+plan world changes = modifyIORef' world $ \w ->
+    w
+        { github =
+            w.github
+                { planned = [(addUTCTime after w.clock, f) | (after, f) <- changes]
+                }
+        }
+
+-- | The one PR at another stage.
+onPull :: Stage -> GitHub -> GitHub
+onPull stage = onPulls (\pr -> pr {stage})
+
+-- | The one PR with these facts changed, while it is open.
+onOpen :: (OpenFacts -> OpenFacts) -> GitHub -> GitHub
+onOpen f = onPulls (\pr -> pr {stage = opened pr.stage})
+  where
+    opened = \case
+        UpForMerge facts -> UpForMerge (f facts)
+        MergedAt at' -> MergedAt at'
+        ClosedUnmerged -> ClosedUnmerged
+        BasedOn base -> BasedOn base
+        InDraft -> InDraft
+
+-- | The one PR at another head.
+onHead :: Sha -> GitHub -> GitHub
+onHead sha = onPulls (\pr -> PullFacts sha pr.stage)
+
+onPulls :: (PullFacts -> PullFacts) -> GitHub -> GitHub
+onPulls f hub = hub {pulls = Map.map f hub.pulls}
