@@ -3,6 +3,7 @@ module Processes.Chief.Logic.Pull.ReadsSpec (spec) where
 
 import Data.Bifunctor (bimap)
 import Data.List (delete, unfoldr)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -15,6 +16,7 @@ import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (HeldPr (url), Lineage)
 import Processes.Chief.Logic.Pull (Approver (..), Stage (..))
 import Processes.Chief.Logic.Pull.Query (
+    ItemAnswer (..),
     PullAnswer (..),
     PullsReply (PullsRead),
  )
@@ -75,6 +77,13 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
             failing pairs = failingSince (prsOf []) (prsOf []) pairs paces
          in map failing [["b", "a"], ["new"]]
                 `shouldBe` [Just (at 5, "no such head"), Nothing]
+
+    it "tells of no failure of an ancestry read that answered since" $
+        let paces =
+                ancestryAnswered "a" "holds" $
+                    ancestryFailed (at 3) "a" "no route" (freshPaces :: Paces Text Text)
+         in (ancestryTold paces, failingSince (prsOf []) (prsOf []) ["a"] paces)
+                `shouldBe` (Map.singleton "a" "holds", Nothing)
 
     describe "with a roadmap" $ do
         it "asks for the runs' PRs, then the items', then reads the ancestry" $
@@ -202,13 +211,13 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
 
         it
             "leaves out a PR whose merge state GitHub has not told, but not one it does not show"
-            $ shownAfter [[(2, NotToldYet), (3, NotShown)]]
+            $ shownAfter [[(2, NotToldYet), (3, Known NotShown)]]
                 `shouldBe` ([("second", False)], [])
 
         it "tells of a PR seen merged, though the reply before had not told of it yet" $
             shownAfter
                 [ [(2, NotToldYet), (3, NotToldYet)]
-                , [(2, Told (pull (MergedAt (at 9)))), (3, NotToldYet)]
+                , [(2, Known (Told (pull (MergedAt (at 9))))), (3, NotToldYet)]
                 ]
                 `shouldBe` ([("first", True)], [("first", True)])
 
@@ -231,7 +240,7 @@ ofApi :: [(Lineage, HeldPr)]
 ofApi = take 1 both
 
 -- | The limit's reset that the answer leaves, and what the watch is told.
-replyOf :: Answer -> (UTCTime, Either Text PullsReply)
+replyOf :: Answer -> (UTCTime, Either Text (PullsReply ItemAnswer))
 replyOf = \case
     Fails spentUntil -> (spentUntil, Left "HTTP 502")
     Tells -> (at 0, Right (PullsRead repo []))
@@ -320,7 +329,7 @@ ticksOver ::
 ticksOver long answers failing runs items' pairs =
     [ (after, call)
     | (after, Just call) <-
-        unfoldr tick (0, at 0, answers, (failing, pairs), freshPaces)
+        unfoldr tick (0, at 0, answers, (failing, pairs), freshPaces :: Paces Text ())
     ]
   where
     tick (after, reset, left, (fails, unread), paces)
@@ -371,16 +380,18 @@ ticksOver long answers failing runs items' pairs =
 {- | The items' PRs the newest of these replies tells of, then those of the one
 before, each with whether GitHub shows it.
 -}
-shownAfter :: [[(Natural, PullAnswer)]] -> ([(Text, Bool)], [(Text, Bool)])
+shownAfter :: [[(Natural, ItemAnswer)]] -> ([(Text, Bool)], [(Text, Bool)])
 shownAfter replies = bimap shown shown (nowAndBefore (Approver approver) items (ofItems paces))
   where
     shown half = [(name, isJust stands) | ((name, _), stands) <- half.pulls]
-    paces = foldl' told (freshPaces :: Paces Text) (zip [0, 60 ..] replies)
+    paces = foldl' told (freshPaces :: Paces Text ()) (zip [0, 60 ..] replies)
     told before (after, answers) =
         case tickCall (at after) ([] :: [(Text, ItemPr)]) items [] before of
             Just (ReadPulls list key _ _) ->
                 listAnswered (at after) list key (Right (PullsRead repo answers)) before
-            _ -> before
+            Just CheckLimit -> error "the limit is asked for, though no query failed"
+            Just (ReadAncestry _ _) -> error "an ancestry read is made, though none is due"
+            Nothing -> error "no query is due a minute after the last one"
 
 genAnswer :: Gen Answer
 genAnswer =

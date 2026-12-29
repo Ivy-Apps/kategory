@@ -23,6 +23,8 @@ module Processes.Chief.Logic.Pull.Reads (
     listAnswered,
     limitToldBoth,
     ancestryFailed,
+    ancestryAnswered,
+    ancestryTold,
 
     -- * Who may be at work
     holdInLogs,
@@ -63,6 +65,7 @@ import Processes.Chief.Logic.Lineage (
  )
 import Processes.Chief.Logic.Pull
 import Processes.Chief.Logic.Pull.Query (
+    ItemAnswer (..),
     PullAnswer (..),
     PullsQuery,
     PullsReply (..),
@@ -128,15 +131,12 @@ data Replied pull = Replied
 -- | A PR's head, since when its checks are awaited, and how far its gates let it.
 data Stands = Stands {head :: Sha, awaited :: Maybe UTCTime, gated :: Gated}
 
-{- | Each PR and where it stands. Nothing: GitHub does not show it. One
-'NotToldYet' reads the same here, so only 'nowAndBefore', which leaves it out,
-takes the replies of 'Processes.Chief.Logic.Pull.Query.parseItemPulls'.
--}
+-- | Each PR and where it stands. Nothing: GitHub does not show it.
 replied ::
     (HasField "url" pr Url) =>
     Approver ->
     [(owner, pr)] ->
-    [(Repo, PullsReply)] ->
+    [(Repo, PullsReply PullAnswer)] ->
     Replied ((owner, pr), Maybe Stands)
 replied named prs replies =
     Replied
@@ -172,7 +172,6 @@ replied named prs replies =
         InDraft -> Nothing
     unmergedAnswer = \case
         NotShown -> False
-        NotToldYet -> True
         Told pull -> unmerged pull.stage
     unmerged = \case
         MergedAt _ -> False
@@ -180,6 +179,82 @@ replied named prs replies =
         BasedOn _ _ -> True
         InDraft -> True
         UpForMerge _ -> True
+
+{- | What a watch knows between two calls when it reads the PRs of the runs and
+those of the roadmap's items. Each list has its own replies, so a bad one for
+one never blinds the other. The limit is one: GitHub counts per account.
+-}
+data Paces pair answer = Paces
+    { limit :: Limit
+    , runs :: Polls
+    , items :: Polls
+    , ancestry :: Map pair (AncestryRead answer)
+    }
+
+-- | An ancestry read that was made. An answer is for good.
+data AncestryRead answer = Answered answer | Unanswered Retry
+
+-- | A read that failed, and when it is due again.
+data Retry = Retry {due :: UTCTime, trouble :: Trouble}
+
+freshPaces :: Paces pair answer
+freshPaces = Paces NotLimited freshPolls freshPolls Map.empty
+
+-- | One list alone, to read what it tells.
+ofRuns, ofItems :: Paces pair answer -> Polls
+ofRuns = (.runs)
+ofItems = (.items)
+
+data PullList = OfRuns | OfItems
+    deriving stock (Bounded, Enum, Eq, Show)
+
+data TickCall pair branch
+    = CheckLimit
+    | ReadPulls PullList QueryKey Repo PullsQuery
+    | -- | Whether this PR's branch holds the head of the PR below it.
+      ReadAncestry pair branch
+
+{- | The one call of a tick: the check of the limit when it is to be asked for,
+else the 'longestDue' of the queries for the runs' PRs, those for the items' and
+the ancestry reads of these pairs, none answered yet, listed in this order. A
+spent limit holds back all of them: what a branch holds counts only beside a
+fresh reply.
+
+So no list can fill every tick. The limit aside, a due call waits for those due
+with it, once each, and for those that came new since. New ancestry reads come
+only from a reply or a change of the roadmap, so they cannot hold a query back
+for good.
+-}
+tickCall ::
+    (HasField "url" ofRun Url, HasField "url" ofItem Url, Ord pair) =>
+    UTCTime ->
+    [(run, ofRun)] ->
+    [(item, ofItem)] ->
+    [(pair, branch)] ->
+    Paces pair answer ->
+    Maybe (TickCall pair branch)
+tickCall now runs items pairs paces =
+    withinLimit now paces.limit . longestDue now $
+        queryCalls OfRuns runs paces.runs
+            <> queryCalls OfItems items paces.items
+            <> [ ((.due) <$> failedRead pair paces, ReadAncestry pair branch)
+               | (pair, branch) <- pairs
+               ]
+
+-- | What the query of this list told at this time, or why it told nothing.
+listAnswered ::
+    UTCTime ->
+    PullList ->
+    QueryKey ->
+    Either Text (PullsReply ItemAnswer) ->
+    Paces pair answer ->
+    Paces pair answer
+listAnswered now list key answer paces = case list of
+    OfRuns -> paces {limit, runs = told paces.runs}
+    OfItems -> paces {limit, items = told paces.items}
+  where
+    limit = limitAfter answer
+    told = pollAnswered now key answer
 
 {- | What a watch knows of one list of PRs between two calls: each query's last
 good replies, when it is due again, and the PRs seen merged, which no later read
@@ -200,7 +275,7 @@ type QueryKey = (RepoKey, Int)
 data Polled = Polled
     { due :: UTCTime
     , trouble :: Maybe Trouble
-    , good :: [PullsReply]
+    , good :: [PullsReply ItemAnswer]
     -- ^ The last two good replies at most, the newest first.
     }
 
@@ -250,10 +325,15 @@ keyed polls prs =
     , (part, (repo, query)) <- zip [0 ..] (NonEmpty.toList sameRepo)
     ]
 
-limitAfter :: Either Text PullsReply -> Limit
+limitAfter :: Either Text reply -> Limit
 limitAfter = either (const ToAsk) (const NotLimited)
 
-pollAnswered :: UTCTime -> QueryKey -> Either Text PullsReply -> Polls -> Polls
+pollAnswered ::
+    UTCTime ->
+    QueryKey ->
+    Either Text (PullsReply ItemAnswer) ->
+    Polls ->
+    Polls
 pollAnswered now key answer polls = case answer of
     Left why ->
         polls
@@ -286,7 +366,7 @@ pollAnswered now key answer polls = case answer of
         PullsRead _ pulls ->
             Map.fromList
                 [ ((fst key, number), (at, pull.head))
-                | (number, Told pull) <- pulls
+                | (number, Known (Told pull)) <- pulls
                 , MergedAt at <- [pull.stage]
                 ]
 
@@ -337,13 +417,14 @@ nowAndBefore named prs polls = (told 0, told 1)
                 ]
             }
       where
-        replies = [(repo, reply) | (repo, good) <- asked, reply <- take 1 (drop age good)]
+        replies =
+            [(repo, toldOf reply) | (repo, good) <- asked, reply <- take 1 (drop age good)]
         answer = replied named prs replies
         isTold (_, held) =
             or
                 [ case reply of
                     RepoNotFound -> True
-                    PullsRead _ pulls -> any (/= NotToldYet) (lookup pr.number pulls)
+                    PullsRead _ pulls -> isJust (lookup pr.number pulls)
                 | Just pr <- [prAddress held.url]
                 , (repo, reply) <- replies
                 , repoKey repo == repoKey pr.repo
@@ -351,22 +432,29 @@ nowAndBefore named prs polls = (told 0, told 1)
     seenMerged (_, held) = (`Map.lookup` polls.merged) =<< prKey held.url
     mergedAs at head' = Stands head' Nothing (Settled (Merged at))
 
-{- | Since when a query of these PRs or an ancestry read still to make fails, and
-why: the one that fails longest.
+-- | The reply without the PRs it does not tell of yet.
+toldOf :: PullsReply ItemAnswer -> PullsReply PullAnswer
+toldOf = \case
+    RepoNotFound -> RepoNotFound
+    PullsRead facts pulls ->
+        PullsRead facts [(number, answer) | (number, Known answer) <- pulls]
+
+{- | Since when a query of these PRs or the ancestry read of one of these pairs
+fails, and why: the one that fails longest.
 -}
 failingSince ::
     (HasField "url" ofRun Url, HasField "url" ofItem Url, Ord pair) =>
     [(run, ofRun)] ->
     [(item, ofItem)] ->
     [pair] ->
-    Paces pair ->
+    Paces pair answer ->
     Maybe (UTCTime, Text)
 failingSince runs items pairs paces =
     listToMaybe . sortOn fst $
         failingIn runs paces.runs
             <> failingIn items paces.items
             <> [ (failed.trouble.since, failed.trouble.why)
-               | Just failed <- map (`Map.lookup` paces.unread) pairs
+               | Just failed <- map (`failedRead` paces) pairs
                ]
 
 failingIn ::
@@ -377,90 +465,44 @@ failingIn prs polls =
     , Just trouble <- [(.trouble) =<< Map.lookup key polls.queries]
     ]
 
-{- | What a watch knows between two calls when it reads the PRs of the runs and
-those of the roadmap's items. Each list has its own replies, so a bad one for
-one never blinds the other. The limit is one: GitHub counts per account.
--}
-data Paces pair = Paces
-    { limit :: Limit
-    , runs :: Polls
-    , items :: Polls
-    , unread :: Map pair Retry
-    -- ^ The ancestry reads that failed.
-    }
-
--- | A read that failed, and when it is due again.
-data Retry = Retry {due :: UTCTime, trouble :: Trouble}
-
-freshPaces :: Paces pair
-freshPaces = Paces NotLimited freshPolls freshPolls Map.empty
-
--- | One list alone, to read what it tells.
-ofRuns, ofItems :: Paces pair -> Polls
-ofRuns = (.runs)
-ofItems = (.items)
-
-data PullList = OfRuns | OfItems
-    deriving stock (Bounded, Enum, Eq, Show)
-
-data TickCall pair branch
-    = CheckLimit
-    | ReadPulls PullList QueryKey Repo PullsQuery
-    | -- | Whether this PR's branch holds the head of the PR below it.
-      ReadAncestry pair branch
-
-{- | The one call of a tick: the check of the limit when it is to be asked for,
-else the 'longestDue' of the queries for the runs' PRs, those for the items' and
-the ancestry reads still to make, listed in this order. A spent limit holds back
-all of them: what a branch holds counts only beside a fresh reply.
-
-So no list can fill every tick. The limit aside, a due call waits for those due
-with it, once each, and for those that came new since. New ancestry reads come
-only from a reply, so they cannot hold a query back for good.
--}
-tickCall ::
-    (HasField "url" ofRun Url, HasField "url" ofItem Url, Ord pair) =>
-    UTCTime ->
-    [(run, ofRun)] ->
-    [(item, ofItem)] ->
-    [(pair, branch)] ->
-    Paces pair ->
-    Maybe (TickCall pair branch)
-tickCall now runs items pairs paces =
-    withinLimit now paces.limit . longestDue now $
-        queryCalls OfRuns runs paces.runs
-            <> queryCalls OfItems items paces.items
-            <> [ ((.due) <$> Map.lookup pair paces.unread, ReadAncestry pair branch)
-               | (pair, branch) <- pairs
-               ]
-
--- | What the query of this list told at this time, or why it told nothing.
-listAnswered ::
-    UTCTime ->
-    PullList ->
-    QueryKey ->
-    Either Text PullsReply ->
-    Paces pair ->
-    Paces pair
-listAnswered now list key answer paces = case list of
-    OfRuns -> paces {limit, runs = told paces.runs}
-    OfItems -> paces {limit, items = told paces.items}
-  where
-    limit = limitAfter answer
-    told = pollAnswered now key answer
-
 -- | When the limit both lists share resets, if it is spent.
-limitToldBoth :: UTCTime -> Maybe UTCTime -> Paces pair -> Paces pair
+limitToldBoth ::
+    UTCTime -> Maybe UTCTime -> Paces pair answer -> Paces pair answer
 limitToldBoth now spent paces = paces {limit = limitFrom now spent}
 
 -- | An ancestry read failed at this time, and why: it waits as long as a failed query does.
 ancestryFailed ::
-    (Ord pair) => UTCTime -> pair -> Text -> Paces pair -> Paces pair
-ancestryFailed now pair why paces = paces {unread = Map.alter again pair paces.unread}
+    (Ord pair) =>
+    UTCTime -> pair -> Text -> Paces pair answer -> Paces pair answer
+ancestryFailed now pair why paces =
+    ancestryRead pair (Unanswered (Retry (retryAt now trouble.times) trouble)) paces
   where
-    again known = Just (Retry (retryAt now trouble.times) trouble)
-      where
-        trouble = failedAgain now why ((.trouble) <$> known)
+    trouble = failedAgain now why ((.trouble) <$> failedRead pair paces)
+
+-- | An ancestry read told this, and is not made again.
+ancestryAnswered ::
+    (Ord pair) => pair -> answer -> Paces pair answer -> Paces pair answer
+ancestryAnswered pair = ancestryRead pair . Answered
+
+ancestryRead ::
+    (Ord pair) =>
+    pair -> AncestryRead answer -> Paces pair answer -> Paces pair answer
+ancestryRead pair made paces = paces {ancestry = Map.insert pair made paces.ancestry}
+
+-- | The answers the ancestry reads gave.
+ancestryTold :: Paces pair answer -> Map pair answer
+ancestryTold = Map.mapMaybe answerOf . (.ancestry)
+  where
+    answerOf = \case
+        Answered answer -> Just answer
+        Unanswered _ -> Nothing
+
+-- | How the ancestry read of this pair fails, if it was made and has no answer.
+failedRead :: (Ord pair) => pair -> Paces pair answer -> Maybe Retry
+failedRead pair paces =
+    Map.lookup pair paces.ancestry >>= \case
+        Answered _ -> Nothing
+        Unanswered retry -> Just retry
 
 -- | Why the logs of the root runs that hold this PR hold it up, if they do.
 holdInLogs :: [Member] -> Url -> Maybe Hold

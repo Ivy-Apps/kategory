@@ -8,6 +8,7 @@ module Processes.Chief.Logic.Pull.Query (
     pullsQueries,
     PullsReply (..),
     PullAnswer (..),
+    ItemAnswer (..),
     parsePulls,
     parseItemPulls,
 
@@ -121,32 +122,45 @@ alias number = "p" <> tshow number
 
 -- * The reply
 
-data PullsReply
+-- | What GitHub told, with an @answer@ for each PR.
+data PullsReply answer
     = -- | GitHub shows this account no such repository.
       RepoNotFound
     | -- | Each PR asked for, in order.
-      PullsRead RepoFacts [(Natural, PullAnswer)]
-    deriving stock (Eq, Show)
+      PullsRead RepoFacts [(Natural, answer)]
+    deriving stock (Eq, Functor, Show)
 
 data PullAnswer
     = -- | GitHub knows no PR by this number.
       NotShown
-    | -- | GitHub has not computed yet whether it merges.
-      NotToldYet
     | Told PullFacts
     deriving stock (Eq, Show)
 
--- | The reply to the query for these PRs, none of them 'NotToldYet': one such fails it whole.
-parsePulls :: NonEmpty Natural -> Value -> Either String PullsReply
-parsePulls = parseWith (fail "GitHub has not computed yet whether the PR merges")
+-- | The answer for an item's PR, which may be missing for that PR alone.
+data ItemAnswer
+    = -- | GitHub has not computed yet whether it merges.
+      NotToldYet
+    | Known PullAnswer
+    deriving stock (Eq, Show)
+
+-- | The reply to the query for these PRs: one 'NotToldYet' fails it whole.
+parsePulls ::
+    NonEmpty Natural -> Value -> Either String (PullsReply PullAnswer)
+parsePulls = parseWith $ \case
+    NotToldYet -> fail "GitHub has not computed yet whether the PR merges"
+    Known answer -> pure answer
 
 -- | The same reply, where a PR 'NotToldYet' leaves the others told.
-parseItemPulls :: NonEmpty Natural -> Value -> Either String PullsReply
-parseItemPulls = parseWith (pure NotToldYet)
+parseItemPulls ::
+    NonEmpty Natural -> Value -> Either String (PullsReply ItemAnswer)
+parseItemPulls = parseWith pure
 
 parseWith ::
-    Parser PullAnswer -> NonEmpty Natural -> Value -> Either String PullsReply
-parseWith unknown numbers value = do
+    (ItemAnswer -> Parser answer) ->
+    NonEmpty Natural ->
+    Value ->
+    Either String (PullsReply answer)
+parseWith accepted numbers value = do
     missing <- traverse notFound =<< optionalErrors [["repository"]] value
     flip parseEither value . withObject "reply" $ \reply ->
         if [String "repository"] `elem` missing
@@ -156,7 +170,9 @@ parseWith unknown numbers value = do
                 repo <- objectAt ["data", "repository"] reply
                 facts <- repoFacts (Login login) repo
                 PullsRead facts
-                    <$> for (toList numbers) (\number -> (number,) <$> pullAt missing facts repo number)
+                    <$> for
+                        (toList numbers)
+                        (\number -> (number,) <$> (accepted =<< pullAt missing facts repo number))
   where
     notFound failed
         | failed.kind == Just (ErrorType "NOT_FOUND") && failed.path `elem` sources =
@@ -166,9 +182,9 @@ parseWith unknown numbers value = do
     sources = [String "repository"] : map aliasPath (toList numbers)
     aliasPath number = [String "repository", String (alias number)]
     pullAt missing facts repo number
-        | aliasPath number `elem` missing = pure NotShown
+        | aliasPath number `elem` missing = pure (Known NotShown)
         | otherwise =
-            objectAt [alias number] repo >>= pullAnswer unknown facts.defaultBranch
+            objectAt [alias number] repo >>= pullAnswer facts.defaultBranch
 
 repoFacts :: Login -> Object -> Parser RepoFacts
 repoFacts viewer repo = do
@@ -194,13 +210,13 @@ repoFacts viewer repo = do
 {- | A PR's facts, as far as its stage asks: a merged PR's merge state always
 reads @UNKNOWN@, and its long list of checks is nobody's concern. On another
 base nothing else is: a merge into an epic's branch is not one into main. One
-up for merge whose merge state GitHub has not computed gives @unknown@.
+up for merge whose merge state GitHub has not computed is 'NotToldYet'.
 -}
-pullAnswer :: Parser PullAnswer -> Branch -> Object -> Parser PullAnswer
-pullAnswer unknown main pull = do
+pullAnswer :: Branch -> Object -> Parser ItemAnswer
+pullAnswer main pull = do
     head' <- shaAt "headRefOid" pull
     base <- Branch <$> pull .: "baseRefName"
-    let told = Told . PullFacts head'
+    let told = Known . Told . PullFacts head'
         stage = \case
             "MERGED" -> told . MergedAt <$> pull .: "mergedAt"
             "CLOSED" -> pure (told ClosedUnmerged)
@@ -209,7 +225,7 @@ pullAnswer unknown main pull = do
                     True -> pure (told InDraft)
                     False ->
                         pull .: "mergeStateStatus" >>= \case
-                            "UNKNOWN" -> unknown
+                            "UNKNOWN" -> pure NotToldYet
                             state ->
                                 told . UpForMerge
                                     <$> (openFacts pull =<< mergeabilityOf state)

@@ -117,8 +117,11 @@ spec = describe "Processes.Chief.Logic.Pull.Query" $ do
                             repository someRules [("p7", inMergeState "UNKNOWN"), ("p9", mergedPull)]
                     mergedPull = with ["state" .= t "MERGED", "mergedAt" .= at 300]
                 fmap answersOf (told parseItemPulls)
-                    `shouldBe` Right [(7, NotToldYet), (9, Told (PullGen.pull (MergedAt (at 300))))]
-                told parsePulls
+                    `shouldBe` Right
+                        [ (7, NotToldYet)
+                        , (9, Known (Told (PullGen.pull (MergedAt (at 300)))))
+                        ]
+                fmap answersOf (told parsePulls)
                     `shouldBe` Left "Error in $: GitHub has not computed yet whether the PR merges"
         it "reads a dismissed review as no opinion" $
             fmap
@@ -283,12 +286,12 @@ stageOf node =
 stageWith :: [Pair] -> Either String Stage
 stageWith = stageOf . with
 
-pullsOf :: PullsReply -> [(Integer, Bool)]
+pullsOf :: PullsReply PullAnswer -> [(Integer, Bool)]
 pullsOf = \case
     RepoNotFound -> []
     PullsRead _ pulls -> [(toInteger number, found /= NotShown) | (number, found) <- pulls]
 
-answersOf :: PullsReply -> [(Natural, PullAnswer)]
+answersOf :: PullsReply answer -> [(Natural, answer)]
 answersOf = \case
     RepoNotFound -> []
     PullsRead _ pulls -> pulls
@@ -335,15 +338,16 @@ ciRun = PullGen.check "ci-ok"
 -- * The reply GitHub gives
 
 -- | What the query for these PRs reads of this repository, with these errors.
-parsed :: NonEmpty Natural -> [Value] -> Value -> Either String PullsReply
+parsed ::
+    NonEmpty Natural -> [Value] -> Value -> Either String (PullsReply PullAnswer)
 parsed = parsedBy parsePulls
 
 parsedBy ::
-    (NonEmpty Natural -> Value -> Either String PullsReply) ->
+    (NonEmpty Natural -> Value -> Either String (PullsReply answer)) ->
     NonEmpty Natural ->
     [Value] ->
     Value ->
-    Either String PullsReply
+    Either String (PullsReply answer)
 parsedBy parse numbers errors =
     parse numbers . reply query.request.document agent errors
   where
