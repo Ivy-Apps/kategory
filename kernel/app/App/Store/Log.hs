@@ -22,6 +22,7 @@ module App.Store.Log (
     open,
     Logged (..),
     Unread (..),
+    droppedFor,
     children,
     roots,
     lastPosition,
@@ -101,7 +102,7 @@ import Engine.Store.Query (
  )
 import Engine.Store.Refused (Refused (..))
 import Engine.Store.Tsv (Result, terminalLines, tsv)
-import Engine.Store.Upcast (Cause, Upcasts, shipped)
+import Engine.Store.Upcast (Cause (..), DropReason (..), Upcasts, shipped)
 import Facts.Gaps.Api (
     Format,
     GapEvent (GapSame),
@@ -235,6 +236,12 @@ data Unread = Unread
     , cause :: Cause
     }
     deriving stock (Eq, Show)
+
+-- | The reason the row's version is no longer read, if it was dropped.
+droppedFor :: Unread -> Maybe Text
+droppedFor row = case row.cause of
+    NotReadable -> Nothing
+    DroppedFor (DropReason why) -> Just why
 
 -- | Whether the run was started.
 exists :: (Log :> es) => RunId -> Eff es Bool

@@ -250,7 +250,6 @@ import Engine.Store.Effects.Log (Position)
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Engine.Store.Path (stateHome)
 import Engine.Store.Query (boundsAt)
-import Engine.Store.Upcast (Cause (..), DropReason (..))
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Gaps.Api (
     Evidence (..),
@@ -10942,9 +10941,9 @@ unreadRefusal run unread =
         (unreadText unread)
         (pure fix)
   where
-    fix = case unread.cause of
-        NotReadable -> "upgrade state"
-        DroppedFor _ -> "state dump " <> runIdText run
+    fix = case Log.droppedFor unread of
+        Nothing -> "upgrade state"
+        Just _ -> "state dump " <> runIdText run
 
 unreadText :: Log.Unread -> Text
 unreadText unread =
@@ -10955,9 +10954,7 @@ unreadText unread =
         <> " (schema_version "
         <> tshow unread.schemaVersion
         <> ")"
-        <> case unread.cause of
-            NotReadable -> ""
-            DroppedFor (DropReason why) -> ", dropped: " <> why
+        <> foldMap (", dropped: " <>) (Log.droppedFor unread)
 
 -- | A log whose events read but the flow refuses: written by another kernel, or edited by hand.
 unreplayed :: RunId -> Failure -> Failure

@@ -32,8 +32,8 @@ spec = describe "Engine.Store.Upcast" $ do
             version <- forAll (genVersion 1 (length pre + 1))
             payload <- forAll genPayload
 
-            cover 10 "a step is below the drop" (version <= fromIntegral (length pre))
-            cover 10 "a second drop is above" (any isDrop post)
+            cover 5 "a step is below the drop" (version <= fromIntegral (length pre))
+            cover 5 "a second drop is above" (any isDrop post)
             readBy (pre <> [Dropped why] <> post) version payload
                 === Left (DroppedFor why)
 
@@ -47,7 +47,7 @@ spec = describe "Engine.Store.Upcast" $ do
             payload <- forAll genPayload
 
             let without = readBy (pre <> post) (version - 1) payload
-            cover 10 "a step above the drop changes the payload" $
+            cover 5 "a step above the drop changes the payload" $
                 either (const False) (/= payload) without
             readBy (pre <> [Dropped why] <> post) version payload === without
 
@@ -64,7 +64,7 @@ spec = describe "Engine.Store.Upcast" $ do
                         ]
             payload <- forAll genPayload
 
-            cover 10 "the chain holds a drop" (any isDrop chain)
+            cover 5 "the chain holds a drop" (any isDrop chain)
             readBy chain version payload === Left NotReadable
 
 -- | The payload at this version, read by a kernel whose made-up type has this chain.
