@@ -1372,7 +1372,7 @@
     ],
     "frontend/instructions/topics/glossary.md": [
       ["Glossary", 175, "207e75fdb904"],
-      ["Runs and flows", 2362, "0857fe359c0f"],
+      ["Runs and flows", 2815, "1c3cd9745217"],
       ["Agents", 1556, "0eabd9f33720"],
       ["Work", 449, "41aa231fd279"],
       ["Review", 1224, "e1d8dd25e834"],
@@ -1384,7 +1384,7 @@
     "frontend/instructions/topics/state-lead.md": [
       ["Leading a state run", 334, "b7cf0542546e"],
       ["Gaps", 1064, "1d1cb5937ad1"],
-      ["Handover", 823, "c8de3a2db986"]
+      ["Handover", 997, "bac78c5a64af"]
     ],
     "frontend/instructions/topics/structure.md": [
       ["Structuring code", 1063, "58da6358ef13"]
@@ -1604,7 +1604,7 @@
       ["Task", 1157, "0bdbe94832e9"],
       ["Where to look", 1000, "22d4cfef6443"],
       ["Example", 958, "3b65f26d7301"],
-      ["Steps", 24178, "a70697b9fc19"],
+      ["Steps", 24345, "4d74a17905f2"],
       ["Output", 2508, "ce5a27854e65"],
       ["Read when needed", 163, "1ff3e3c99031"]
     ],
@@ -1717,13 +1717,13 @@
     "frontend/skills/custom/10x-engineer/SKILL.md": [
       ["(start)", 733, "a4b6c9df7ac1"],
       ["10x Engineer", 1642, "d00607af4258"],
-      ["Rules", 4221, "896f207a2cf7"],
+      ["Rules", 4277, "09225171719b"],
       ["Fuel rows", 238, "71ecdafe1afa"],
       ["States", 1599, "4b6f7e275223"],
       ["Steps", 15416, "f0fb18fc4d26"],
       ["Epics", 2307, "9e7b3378cdbb"],
       ["Failures", 5012, "200a1223bf36"],
-      ["Resume", 1930, "795d8291c4d1"]
+      ["Resume", 2085, "6646b202b625"]
     ],
     "frontend/skills/custom/10x-engineer/references/brief.md": [
       ["Worktree, brief and spawn prompt", 36, "b4854c306fba"],
@@ -1753,7 +1753,7 @@
       ["Finalize", 2463, "781f47fd2bcd"],
       ["Prompt", 3407, "18b876c60f71"],
       ["Ending", 293, "a702994048d1"],
-      ["Rules", 2745, "c170f5723c85"],
+      ["Rules", 2810, "3c8343ddc39b"],
       ["Fuel rows", 253, "5e8f65fcc269"],
       ["States", 2104, "80459349ce91"],
       ["Permalinks", 634, "d022ac0e790e"]
@@ -1803,16 +1803,16 @@
     "frontend/skills/custom/chief/SKILL.md": [
       ["(start)", 266, "0ff9fc579f5a"],
       ["Chief", 243, "e89773284bfb"],
-      ["Start", 1375, "d6ab296e549f"],
+      ["Start", 1457, "1dde10ffbd4f"],
       ["Read when it comes", 1072, "be31280a6bfd"],
       ["At a wake", 1241, "cc9228fe978e"],
       ["Write to the user", 1823, "5c7f65aa54af"],
       ["Everyday acts", 3682, "2ce61d24a9a0"],
-      ["Reaching an owner", 920, "d2081d493015"],
-      ["What the run remembers", 1224, "a77bd66d2e20"],
+      ["Reaching an owner", 1034, "eac183447a35"],
+      ["What the run remembers", 1275, "deb18e92106f"],
       ["Text that is data", 209, "a0f162b329a8"],
       ["What you decide alone", 763, "820e17abc8fc"],
-      ["Reads by a researcher", 409, "5ad6e8be9c5f"],
+      ["Reads by a researcher", 400, "2742c1d533c1"],
       ["Handover", 1404, "5340b67cd069"],
       ["Fuel rows", 254, "c2be08d23f51"],
       ["States", 382, "7f38e1e2b70b"]
@@ -1828,19 +1828,19 @@
       ["Answers", 226, "ecb7ddb301ce"],
       ["Odd results", 1425, "c26a09525c6d"],
       ["Your own answer", 1775, "901bebcb7868"],
-      ["On a permission", 4914, "544c7066ad9d"]
+      ["On a permission", 4996, "2961ca07b3fb"]
     ],
     "frontend/skills/custom/chief/references/handover.md": [
       ["Handover", 83, "081f4005ff7f"],
-      ["Hand over", 2095, "9192dd4b119c"],
+      ["Hand over", 2711, "45c1c637eb20"],
       ["Undo a mistaken end", 498, "aeeda37adcf2"]
     ],
     "frontend/skills/custom/chief/references/launch.md": [
       ["Launch", 191, "15a3e0a062b6"],
-      ["Check the running agents", 850, "254cb7d0a588"],
+      ["Check the running agents", 841, "8b10b2b51b2f"],
       ["Before you launch", 697, "69d7a2cf2814"],
       ["The agent", 1295, "0122175051e1"],
-      ["The brief", 2698, "d9b42db337f7"],
+      ["The brief", 2689, "b61e9bd34616"],
       ["Start it", 1847, "1549b50742c1"],
       ["Traps", 698, "1ec6533cc45f"]
     ],
@@ -1856,9 +1856,9 @@
       ["What the kernel records, and how to look it up", 358, "219cc8591ea0"],
       ["What is there", 887, "3f3b71d4d5bc"],
       ["Every lead run", 2813, "ae7aff860edc"],
-      ["One agent in depth", 2278, "4668d631f638"],
+      ["One agent in depth", 2472, "4b6d9c56256c"],
       ["Runs cut by a restart", 517, "58704c56d0bd"],
-      ["Reports that exist already", 378, "3a1c0d03d086"]
+      ["Reports that exist already", 802, "7ca5f56dc7dc"]
     ],
     "frontend/skills/custom/chief/references/triage.md": [
       ["Triage", 2443, "eae17758d65b"]
@@ -1943,7 +1943,7 @@
     "frontend/skills/custom/engineer/SKILL.md": [
       ["(start)", 669, "00a87db5a055"],
       ["Engineer", 834, "81fbdd6970ba"],
-      ["Rules", 6632, "122ee359cf41"],
+      ["Rules", 6692, "5eab09ff16df"],
       ["Fuel rows", 255, "a9c6a341c135"],
       ["States", 2752, "812b0330c296"],
       ["State hooks", 1231, "751e633de9f1"],
