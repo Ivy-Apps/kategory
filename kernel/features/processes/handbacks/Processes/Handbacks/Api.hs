@@ -80,6 +80,9 @@ module Processes.Handbacks.Api (
     -- * Why a hand-back records nothing or logs no gap, with the fix
     unloggedGaps,
     handbackFailure,
+
+    -- * A child run's hand-back on its way up
+    Up (..),
 ) where
 
 import Processes.Handbacks.Data.Derived.Attempt (
@@ -96,6 +99,7 @@ import Processes.Handbacks.Data.Derived.Handback (
     Token (..),
     Typed (..),
  )
+import Processes.Handbacks.Data.Derived.Up (Up (..))
 import Processes.Handbacks.Data.Stored.Refusal (
     Refusal (..),
     RefusalCase (..),

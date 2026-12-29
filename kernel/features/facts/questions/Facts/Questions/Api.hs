@@ -92,8 +92,13 @@ module Facts.Questions.Api (
     explainQuestion,
     needCloses,
     answeredBy,
+
+    -- * An answer on its way down
+    Down (..),
+    Sent (..),
 ) where
 
+import Facts.Questions.Data.Derived.Down (Down (..), Sent (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Derived.Routing (
     Cond (..),

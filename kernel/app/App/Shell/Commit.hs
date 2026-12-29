@@ -32,9 +32,6 @@ module App.Shell.Commit (
     nextAsk,
     stamped,
     Over (..),
-    Up (..),
-    Down (..),
-    Sent (..),
     sentEvent,
     downOf,
     now,
@@ -72,16 +69,17 @@ import Engine.Graph.Step (StateName)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
-import Engine.Run.Stored.Principal (Parent (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Questions.Api (
     Above (ParentRun),
     Asker (..),
     Asking (..),
     Decider (..),
+    Down (..),
     Pending (asking),
     Question (..),
     QuestionEvent (..),
+    Sent (..),
  )
 import Facts.Questions.Api qualified as Ask
 import Facts.Workgraph.Api (SliceMove (..), WorkgraphEvent (..), sliceMoveText)
@@ -120,7 +118,7 @@ import Shared.Stored.Id (
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply qualified as Ask (Reply (..))
 import Shared.Stored.StepArtifact (Sha, shellWord)
-import Shared.Stored.Text (OneLine, oneLineText)
+import Shared.Stored.Text (oneLineText)
 
 -- | A run as a hook or a command found it under its lock, and the stamp of the lines it logs there.
 data LockedRun = LockedRun Stamp Loaded
@@ -432,25 +430,6 @@ stamped stamp source run n event =
 and the relay worktree its launch dir names, if one stands there.
 -}
 data Over = Over {run :: RunId, own :: Bool, relay :: Maybe AbsPath}
-
-{- | A child run's hand-back to its parent: the parent, the child's run, its
-role, what makes the hand-back one, and the text.
--}
-data Up = Up
-    { parent :: Parent
-    , child :: RunId
-    , role :: AgentRole
-    , once :: Text
-    , text :: Text
-    }
-
-{- | An answer on its way down: the run that holds it, the child that asked
-it of that run, the question and its answer.
--}
-data Down = Down {above :: RunId, child :: RunId, qid :: QId, sent :: Sent}
-
--- | What goes down: the answer and who decided it, or why the question is parked.
-data Sent = Replied Ask.Reply Decider | ParkedFor OneLine
 
 -- | The event that writes it in the child's log, and the command that writes it there by hand.
 sentEvent :: Down -> (Event, Text)

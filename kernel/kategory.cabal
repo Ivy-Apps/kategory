@@ -454,6 +454,7 @@ library facts-questions
   hs-source-dirs:  features/facts/questions
   exposed-modules:
     Facts.Questions.Api
+    Facts.Questions.Data.Derived.Down
     Facts.Questions.Data.Derived.Pending
     Facts.Questions.Data.Derived.Routing
     Facts.Questions.Data.Derived.Ruling
@@ -857,6 +858,7 @@ library processes-handbacks
     Processes.Handbacks.Api
     Processes.Handbacks.Data.Derived.Attempt
     Processes.Handbacks.Data.Derived.Handback
+    Processes.Handbacks.Data.Derived.Up
     Processes.Handbacks.Logic.Attempt
     Processes.Handbacks.Logic.Child
     Processes.Handbacks.Logic.Done
