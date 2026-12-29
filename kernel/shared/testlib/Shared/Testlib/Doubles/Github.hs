@@ -9,7 +9,6 @@ module Shared.Testlib.Doubles.Github (
     Tracked (..),
     openIssue,
     Pull (..),
-    PullState (..),
     pullsOf,
     Commit (..),
     Tip (..),
@@ -35,7 +34,6 @@ import Data.Aeson (
     (.=),
  )
 import Data.Aeson.Types (Pair, Parser, parseMaybe)
-import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Foldable (find)
 import Data.Function (on)
@@ -53,12 +51,8 @@ import Numeric.Natural (Natural)
 import Shared.Effects.Github (Gh (..), GhOutage (..))
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
 import Shared.Github.PrView (PrRef (..), PrView (..))
-import Shared.Github.Rest (
-    ApiPath (..),
-    RestResponse (..),
-    RestResult (..),
-    headers,
- )
+import Shared.Github.PullRequest (PrState (..))
+import Shared.Github.Rest (ApiPath (..), RestResult (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
@@ -71,7 +65,7 @@ import Shared.Stored.StepArtifact (
     urlOf,
  )
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Spelled (httpStatus, text)
+import Shared.Testlib.Spelled (responded, text)
 
 {- | GitHub holding this PR view, read in a worktree on this branch, or on a
 detached HEAD for 'Nothing'. A branch read on a detached HEAD fails as gh
@@ -154,7 +148,7 @@ data Tracked = Tracked
 
 -- | A PR from a branch of the repository itself, never of a fork.
 data Pull = Pull
-    { state :: PullState
+    { state :: PrState
     , title :: Text
     , body :: Maybe Text
     , head :: Branch
@@ -162,9 +156,6 @@ data Pull = Pull
     , draft :: Bool
     -- ^ GitHub keeps it on a closed PR too.
     }
-    deriving stock (Eq, Show)
-
-data PullState = PullOpen | PullClosed | PullMerged
     deriving stock (Eq, Show)
 
 data Commit = Commit
@@ -393,7 +384,7 @@ pullOpened :: Value -> Tracker -> Maybe Outcome
 pullOpened payload tracker = judged <$> sent payload pullOf
   where
     pullOf fields =
-        Pull PullOpen
+        Pull OpenPr
             <$> fields .: "title"
             <*> fields .:? "body"
             <*> (Branch <$> fields .: "head")
@@ -415,7 +406,7 @@ pullOpened payload tracker = judged <$> sent payload pullOf
                 ]
             , tracker {entries = Map.insert number (APullRequest pull) tracker.entries}
             )
-    rivals pull other = other.state == PullOpen && other.base == pull.base
+    rivals pull other = other.state == OpenPr && other.base == pull.base
     -- Issues and PRs share their numbers.
     number = maybe 1 (succ . fst) (Map.lookupMax tracker.entries)
     Url url = prUrl (PrAddress tracker.repo number)
@@ -433,7 +424,7 @@ branchMerged payload tracker = judged <$> sent payload mergeOf
         tip <- orRefused 404 "Base does not exist" (tipOf base tracker)
         new <- orRefused 404 "Head does not exist" (commitNamed name)
         if new `isWithin` tip.sha $ tracker
-            then pure (responded 204 "", tracker)
+            then pure (responded 204 [] "", tracker)
             else do
                 when ((base, new) `elem` tracker.conflicts) $
                     refused 409 "Merge conflict"
@@ -453,17 +444,14 @@ sent :: Value -> (Object -> Parser a) -> Maybe a
 sent payload fields = parseMaybe (withObject "payload" fields) payload
 
 created :: [Pair] -> RestResult
-created = responded 201 . Lazy.toStrict . encode . object
+created = responded 201 [] . Lazy.toStrict . encode . object
 
 refused :: Natural -> Text -> Either RestResult a
 refused status why =
-    Left . responded status . Lazy.toStrict . encode $ object ["message" .= why]
+    Left . responded status [] . Lazy.toStrict . encode $ object ["message" .= why]
 
 orRefused :: Natural -> Text -> Maybe a -> Either RestResult a
 orRefused status why = maybe (refused status why) Right
-
-responded :: Natural -> ByteString -> RestResult
-responded status = Responded . RestResponse (httpStatus status) (headers [])
 
 -- | The commit made, and GitHub's response to it.
 withCommit :: Commit -> Tracker -> (RestResult, Tracker)

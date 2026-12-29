@@ -74,7 +74,13 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Trigger (Trigger (..))
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Spelled (absolutePath, runId, titled, verbatim)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    fromRight',
+    runId,
+    titled,
+    verbatim,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -503,7 +509,7 @@ promptOf role fuel words' =
         repo
         (Branch "main")
         branch
-        (either (error . show) id (leadOf role fuel))
+        (fromRight' (leadOf role fuel))
         (EventRef run 7)
         (verbatim words')
 
@@ -514,7 +520,7 @@ itemPromptOf role fuel =
         session
         repo
         PrBranches {head = branch, base = Branch "main"}
-        (either (error . show) id (leadOf role fuel))
+        (fromRight' (leadOf role fuel))
         (EventRef run 7)
         (itemId "log")
 

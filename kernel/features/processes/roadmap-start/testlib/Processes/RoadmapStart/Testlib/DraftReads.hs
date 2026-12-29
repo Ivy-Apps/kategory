@@ -14,6 +14,7 @@ import Data.Text (Text)
 import Facts.Roadmap.Testlib.Fixtures (sha)
 import Processes.RoadmapStart.Api (shownQuery)
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
+import Shared.Github.PullRequest (PrState (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     Repo (..),
@@ -82,11 +83,11 @@ replyFrom branch tracker =
             , "baseRefName" .= branchText pull.base
             , "isCrossRepository" .= False
             ]
-    stateText :: Double.PullState -> Text
+    stateText :: PrState -> Text
     stateText = \case
-        Double.PullOpen -> "OPEN"
-        Double.PullClosed -> "CLOSED"
-        Double.PullMerged -> "MERGED"
+        OpenPr -> "OPEN"
+        ClosedPr -> "CLOSED"
+        MergedPr -> "MERGED"
 
 -- | @main@ alone, at one commit.
 repository :: Tracker

@@ -5,7 +5,7 @@ import Data.Maybe (isNothing)
 import Effectful (runPureEff)
 import Effectful.State.Static.Local (runState)
 import Facts.Roadmap.Api (Role (..))
-import Facts.Roadmap.Testlib.Fixtures (itemId, itemOf, lower, sha)
+import Facts.Roadmap.Testlib.Fixtures (itemId, itemOf, lower)
 import Hedgehog (Gen, annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -16,6 +16,7 @@ import Shared.Github.Answer (classify)
 import Shared.Github.PrView (PrView (..))
 import Shared.Github.PullRequest (PrState (..))
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
+import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
@@ -88,11 +89,11 @@ spec = do
                 `shouldBe` Left (BranchTaken branch Nothing)
 
         it "is refused on a commit that names the item and changes files" $
-            first' (at emptyCommit {parents = [Parent (Sha "changed")]})
+            first' (at emptyCommit {parents = [Parent (TreeId "changed")]})
                 `shouldBe` Left (BranchTaken branch Nothing)
 
         it "is refused on a merge that names the item" $
-            first' (at emptyCommit {parents = [Parent sha, Parent sha]})
+            first' (at emptyCommit {parents = [Parent sameTree, Parent sameTree]})
                 `shouldBe` Left (BranchTaken branch Nothing)
 
     describe "a draft run again until it is through" $
@@ -134,13 +135,19 @@ spec = do
             , base
             , fromFork = False
             }
-    work = BranchTip {message = "Build it", tree = Sha "new", parents = [Parent sha]}
+    work =
+        BranchTip
+            { message = "Build it"
+            , tree = TreeId "new"
+            , parents = [Parent sameTree]
+            }
     emptyCommit =
         BranchTip
             { message = "Roadmap item lower\n\nRoadmap-Item: lower\n"
-            , tree = sha
-            , parents = [Parent sha]
+            , tree = sameTree
+            , parents = [Parent sameTree]
             }
+    sameTree = TreeId "same"
 
 -- | The repository has moved on from the tree the item's commit was made on.
 nothingYet :: Shown
@@ -148,7 +155,7 @@ nothingYet =
     Shown
         { repo = acme
         , main =
-            DefaultBranch {name = Branch "main", sha = Sha "tip", tree = Sha "moved on"}
+            DefaultBranch {name = Branch "main", sha = Sha "tip", tree = TreeId "moved on"}
         , tip = Nothing
         , pulls = []
         }

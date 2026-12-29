@@ -10,6 +10,7 @@ import Processes.RoadmapStart.Api
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
 import Shared.Github.PullRequest (PrState (..))
 import Shared.Github.Rest (ApiPath (..), RestResponse (..), headers)
+import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
@@ -34,7 +35,7 @@ spec = do
             parseShown (reply (Just tipJson) [pullJson])
                 `shouldBe` Right
                     shown
-                        { tip = Just (BranchTip "Build it" otherSha [Parent sha])
+                        { tip = Just (BranchTip "Build it" mainTree [Parent olderTree])
                         , pulls = [BranchPull 7 MergedPr (Branch "main") True]
                         }
 
@@ -132,10 +133,14 @@ shown :: Shown
 shown =
     Shown
         { repo = Repo "acme" "widgets"
-        , main = DefaultBranch {name = Branch "main", sha, tree = otherSha}
+        , main = DefaultBranch {name = Branch "main", sha, tree = mainTree}
         , tip = Nothing
         , pulls = []
         }
+
+mainTree, olderTree :: TreeId
+mainTree = TreeId "89abcdef0123456789abcdef0123456789abcdef"
+olderTree = TreeId "0123456789abcdef0123456789abcdef01234567"
 
 -- | GitHub's reply for a repository whose default branch is at 'sha'.
 reply :: Maybe Value -> [Value] -> Value

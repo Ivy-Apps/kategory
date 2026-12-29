@@ -12,6 +12,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Chief.Data.Stored.Event (Deed (IssueClosed))
+import Shared.Github.PullRequest qualified as PrState (PrState (OpenPr))
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (Branch (..), Repo (..), Url (..))
 import Shared.Stored.Words (tshow)
@@ -20,7 +21,6 @@ import Shared.Testlib.Doubles.Github (
     Fault (..),
     OnClose (..),
     Pull (..),
-    PullState (..),
     Tracked (..),
     Tracker (..),
     noTracker,
@@ -282,7 +282,7 @@ pull :: Entry
 pull =
     APullRequest
         Pull
-            { state = PullOpen
+            { state = PrState.OpenPr
             , title = "Fix the widget"
             , body = Nothing
             , head = Branch "fix"

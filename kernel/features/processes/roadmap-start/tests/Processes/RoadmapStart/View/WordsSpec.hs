@@ -1,7 +1,6 @@
 module Processes.RoadmapStart.View.WordsSpec (spec) where
 
 import Data.Foldable (for_)
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
@@ -24,11 +23,10 @@ import Shared.Stored.StepArtifact (
     Branch (..),
     EpicName,
     Sha,
-    parseEpicName,
     shaText,
  )
 import Shared.Testlib.ArtifactGen (genSha)
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (epicNamed, httpStatus)
 import System.Environment (getEnv)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -183,7 +181,7 @@ made (conflicts, cause, lead) =
     firstStart {conflicts = conflicts, cause = cause, lead = lead}
 
 logEpic :: EpicName
-logEpic = fromMaybe (error "log names an epic") (parseEpicName "log")
+logEpic = epicNamed "log"
 
 {- | The rules chief's skill gives an engineer's brief: the Rules of its
 launch.md, with the swap made and the Both sides line of its SKILL.md put in.

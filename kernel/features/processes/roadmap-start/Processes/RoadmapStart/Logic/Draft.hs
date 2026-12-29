@@ -28,6 +28,7 @@ import Data.Text qualified as Text
 import Facts.Roadmap.Api (ItemId, Role (..), itemIdText)
 import Numeric.Natural (Natural)
 import Shared.Github.PullRequest (PrState (..))
+import Shared.Stored.MergedTree (TreeId)
 import Shared.Stored.StepArtifact (
     Branch,
     PrAddress (..),
@@ -63,14 +64,14 @@ data Shown = Shown
     }
     deriving stock (Eq, Show)
 
-data DefaultBranch = DefaultBranch {name :: Branch, sha :: Sha, tree :: Sha}
+data DefaultBranch = DefaultBranch {name :: Branch, sha :: Sha, tree :: TreeId}
     deriving stock (Eq, Show)
 
 -- | The commit a branch is at.
-data BranchTip = BranchTip {message :: Text, tree :: Sha, parents :: [Parent]}
+data BranchTip = BranchTip {message :: Text, tree :: TreeId, parents :: [Parent]}
     deriving stock (Eq, Show)
 
-newtype Parent = Parent {tree :: Sha}
+newtype Parent = Parent {tree :: TreeId}
     deriving stock (Eq, Show)
 
 data BranchPull = BranchPull

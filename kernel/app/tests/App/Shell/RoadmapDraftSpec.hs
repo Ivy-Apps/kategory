@@ -61,7 +61,7 @@ spec = describe "state chief roadmap draft over the doubles" $ before draftWorld
 
     it "refuses a branch that holds other work" $ \world -> do
         chiefsItem world "lower" "engineer"
-        tracking world $ \t -> t {refs = [(itsBranch, root) | (_, root) <- t.refs] <> t.refs}
+        tracking world $ \t -> t {refs = [(lowerBranch, root) | (_, root) <- t.refs] <> t.refs}
 
         (said, _) <- unchanged world (refusal world "" (drafting "lower"))
 
@@ -85,7 +85,7 @@ spec = describe "state chief roadmap draft over the doubles" $ before draftWorld
         draftsNow world `shouldReturn` ([Branch "main"], [])
   where
     itsUrl = urlText (Artifact.prUrl firstPull)
-    oneDraft = ([itsBranch, Branch "main"], [(1, True)])
+    oneDraft = ([lowerBranch, Branch "main"], [(1, True)])
     throttledFor seconds =
         Responded
             (RestResponse (httpStatus 429) (headers [("retry-after", seconds)]) "")
@@ -96,8 +96,5 @@ draftsNow world = shape <$> trackerNow world
   where
     shape t =
         ( map fst t.refs
-        , [(fromIntegral number, pull.draft) | (number, pull) <- pullsOf itsBranch t]
+        , [(fromIntegral number, pull.draft) | (number, pull) <- pullsOf lowerBranch t]
         )
-
-itsBranch :: Branch
-itsBranch = Branch "roadmap-lower"

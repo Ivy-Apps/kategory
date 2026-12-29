@@ -1,19 +1,17 @@
 module Processes.RoadmapStart.Workflows.MergingSpec (spec) where
 
-import Data.ByteString (ByteString)
 import Data.Function (on)
 import Data.List (nubBy)
 import Data.Maybe (fromMaybe)
 import Hedgehog (Gen, annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Numeric.Natural (Natural)
 import Processes.RoadmapStart.Workflows.Merging
 import Shared.Github.Answer (Hint (..), NoWord (..), NotDone (..))
-import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
+import Shared.Github.Rest (RestResult (..))
 import Shared.Stored.StepArtifact (Sha (..))
 import Shared.Testlib.ArtifactGen (genSha)
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (responded, response)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -40,8 +38,8 @@ spec = describe "merging a start's heads" $ do
             `shouldBe` ([one, two], Stopped (Unknown TimedOut))
 
     it "stops at a refusal that is no conflict" $
-        merging [(one, answered 404 "Not Found"), (two, merged)]
-            `shouldBe` ([one], Stopped (Failed (response 404 "Not Found")))
+        merging [(one, responded 404 [] "Not Found"), (two, merged)]
+            `shouldBe` ([one], Stopped (Failed (response 404 [] "Not Found")))
 
     it "posts in order, and leaves a head out only for a 409" $
         hedgehog $ do
@@ -93,19 +91,13 @@ genAnswers =
             , (2, pure conflict)
             , (1, Gen.element failures)
             ]
-    failures = [throttled, answered 404 "Not Found", answered 502 "", RestTimeout]
+    failures = [throttled, responded 404 [] "Not Found", responded 502 [] "", RestTimeout]
 
 merged, alreadyIn, conflict, throttled :: RestResult
-merged = answered 201 "{}"
-alreadyIn = answered 204 ""
-conflict = answered 409 "{\"message\":\"Merge conflict\"}"
-throttled = answered 429 ""
-
-answered :: Natural -> ByteString -> RestResult
-answered code = Responded . response code
-
-response :: Natural -> ByteString -> RestResponse
-response code = RestResponse (httpStatus code) (headers [])
+merged = responded 201 [] "{}"
+alreadyIn = responded 204 [] ""
+conflict = responded 409 [] "{\"message\":\"Merge conflict\"}"
+throttled = responded 429 [] ""
 
 one, two, three :: Sha
 one = Sha "1111111111111111111111111111111111111111"
