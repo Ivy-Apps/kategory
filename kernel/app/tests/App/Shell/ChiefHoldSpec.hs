@@ -1,7 +1,7 @@
 -- | Chief's acts over the doubles while its session has pages of the handover due.
 module App.Shell.ChiefHoldSpec (spec) where
 
-import App.Testlib.ChiefWorld (heldActs)
+import App.Testlib.ChiefWorld (heldActs, neverHeld)
 import App.Testlib.World
 import Control.Monad (replicateM_)
 import Data.Aeson (Value (Null))
@@ -32,20 +32,13 @@ spec = describe "state chief with a page due, over the doubles" $ before newWorl
 
         notHeld ran
 
-    for_
-        [ ["chief", "check"]
-        , launchOf "main work"
-        , ["chief", "revived", "0a1b2c3d", "--session", "s7"]
-        , ["chief", "round-started", "ab00"]
-        , ["chief", "archive", "0a1b2c3d", "--ended", "gone", "--session", "s7"]
-        ]
-        $ \argv ->
-            it ("does not hold " <> Text.unpack (Text.unwords (take 4 argv))) $ \world -> do
-                _ <- onPageOne world
+    for_ neverHeld $ \argv ->
+        it ("does not hold " <> Text.unpack (Text.unwords (take 4 argv))) $ \world -> do
+            _ <- onPageOne world
 
-                ran <- state world argv
+            ran <- state world argv
 
-                notHeld ran
+            notHeld ran
 
     it "still holds the successor once its predecessor asked for every page" $ \world -> do
         run <- onPageOne world

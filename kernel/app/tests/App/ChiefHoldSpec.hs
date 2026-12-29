@@ -3,8 +3,7 @@ module App.ChiefHoldSpec (spec) where
 
 import App.ChiefHold (waitsForPages)
 import App.Command (Command (Chief), parseCommand)
-import App.Testlib.ChiefWorld (heldActs)
-import App.Testlib.World (launchOf)
+import App.Testlib.ChiefWorld (heldActs, neverHeld)
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -27,17 +26,13 @@ spec = describe "waitsForPages" $ do
   where
     shown = Text.unpack . Text.unwords . take 4
     free =
-        [ ["chief", "check"]
-        , launchOf "main work"
-        , ["chief", "revived", "0a1b2c3d", "--session", "s7"]
-        , ["chief", "round-started", "ab00"]
-        , ["chief", "archive", "0a1b2c3d", "--ended", "gone", "--session", "s7"]
-        , ["chief", "open"]
-        , ["chief", "acts"]
-        , ["chief", "watch"]
-        , ["chief", "seen", "ab00"]
-        , ["chief", "take", "ab00"]
-        ]
+        neverHeld
+            <> [ ["chief", "open"]
+               , ["chief", "acts"]
+               , ["chief", "watch"]
+               , ["chief", "seen", "ab00"]
+               , ["chief", "take", "ab00"]
+               ]
 
 waits :: [Text] -> Bool -> Expectation
 waits argv verdict = do

@@ -1,6 +1,7 @@
 -- | A chief and the run that handed it an approved PR, over the doubles, and GitHub as it changes.
 module App.Testlib.ChiefWorld (
     heldActs,
+    neverHeld,
     handedOver,
     handedOverThen,
     otherRun,
@@ -340,3 +341,13 @@ heldActs =
         ]
   where
     asked = ["--title", "fix it", "--brief", "0a1b2c3d:5", "--goal", "fix the parser"]
+
+-- | A call of @chief check@ and of each chief command that records an act already done: none waits.
+neverHeld :: [[Text]]
+neverHeld =
+    [ ["chief", "check"]
+    , launchOf "main work"
+    , ["chief", "revived", "0a1b2c3d", "--session", "s7"]
+    , ["chief", "round-started", "ab00"]
+    , ["chief", "archive", "0a1b2c3d", "--ended", "gone", "--session", "s7"]
+    ]
