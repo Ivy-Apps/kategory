@@ -133,7 +133,8 @@ data Lead = LeadsPr | LeadsEpic EpicName
 -- | The item's lead, the repository's default branch given, or why the pull request's branches do not fit.
 leadOn :: Branch -> PrBranches -> Role -> Either StartRefusal Lead
 leadOn defaultBranch branches role
-    | branches.base /= defaultBranch = Left (TargetsOther branches.base defaultBranch)
+    | branches.base /= defaultBranch =
+        Left (TargetsOther branches.base defaultBranch)
     | otherwise = case role of
         Engineer -> Right LeadsPr
         TenXEngineer ->

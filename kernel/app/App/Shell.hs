@@ -882,7 +882,7 @@ data Told
     | {- | The first on stdout, for a program that parses it, and on stderr what
       the caller should know beside it. Exit 0.
       -}
-      Beside Text Text
+      Noted Text Text
 
 -- | A command's text, said.
 saying :: (Functor f) => f (Either Failure Text) -> f (Either Failure Told)
@@ -912,7 +912,7 @@ toldOut = \case
     Unwatched why -> Console.err why $> ExitFailure 1
     Unfinished out why -> Console.out out *> Console.err why $> ExitFailure 3
     Partly exit out why -> Console.out out *> Console.err why $> exitOf exit
-    Beside out note -> Console.out out *> Console.err note $> ExitSuccess
+    Noted out note -> Console.out out *> Console.err note $> ExitSuccess
 
 -- | A failure's exit code.
 exitOf :: Exit -> ExitCode
@@ -3476,7 +3476,8 @@ chiefDraftedItem name repo = runExceptT $ do
     before' <- ExceptT (onChiefLog (\_ run _ -> ([], Right run)))
     let roadmap = before'.state.roadmap
         named = Roadmap.readItem roadmap name
-    drafted <- lift . runErrorNoCallStack $ draftOf repo =<< orStop (itemFound before' named)
+    drafted <-
+        lift . runErrorNoCallStack $ draftOf repo =<< orStop (itemFound before' named)
     ExceptT . onChiefLog $ \stamp run _ ->
         fmap (<> foldMap shownPr drafted)
             <$> roadmapSaved
@@ -6799,7 +6800,8 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         ChiefStart.CutsBranch ->
             Git.worktreePlace byChief at (Git.NewBranch Git.Cut {branch, base})
         ChiefStart.ReusesLeftover -> Git.worktreeLock byChief at
-    pure (launchText session ask.title repo path prompt earlier branch Nothing Nothing)
+    pure
+        (launchText session ask.title repo path prompt earlier branch Nothing Nothing)
   where
     ask = agent.ask
     asking = "chief start new --help"
@@ -6857,10 +6859,15 @@ chiefStartsRound asked = runErrorNoCallStack $ do
                 )
             )
     worktree <- inRepo (roundPlaced path branch placing)
-    pure (launchText session ask.title repo worktree prompt earlier branch item Nothing)
+    pure
+        (launchText session ask.title repo worktree prompt earlier branch item Nothing)
   where
     ask = asked.ask
-    onPr = StartOn {asking = roundHelp, subject = "--pr " <> urlText (Artifact.prUrl asked.pr)}
+    onPr =
+        StartOn
+            { asking = roundHelp
+            , subject = "--pr " <> urlText (Artifact.prUrl asked.pr)
+            }
     inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
     inRepo = FileSystem.inDirectory (absPathText ask.dir)
 
@@ -6883,7 +6890,7 @@ chiefStartsItem asked = runExceptT $ do
     -- The repair of the name is logged for a start that went on, and shown for one refused.
     repaired <- ExceptT . onChiefLog $ \stamp run _ ->
         roadmapSaved stamp run (foldMap (toList . (.repair)) named) ([] <$ started)
-    (`Beside` repaired) <$> except started
+    (`Noted` repaired) <$> except started
 
 {- | The start of this item's agent, as its launcher reads it. Every fact is
 read, and every refusal made that can be, before the first merge on GitHub.
@@ -6898,7 +6905,11 @@ itemStarted asked run item = do
     let allowed ::
             (Error Failure :> es') => Either RoadmapStart.StartRefusal a -> Eff es' a
         allowed = orStop . Bifunctor.first (startRefusal item atWork)
-    planned <- maybe unknown (allowed . RoadmapStart.mayStart item.pr) (Roadmap.standing ended roadmap item.id)
+    planned <-
+        maybe
+            unknown
+            (allowed . RoadmapStart.mayStart item.pr)
+            (Roadmap.standing ended roadmap item.id)
     lead <- orStop (Bifunctor.first otherFuel (itemLead item.role asked.fuel))
     title <-
         maybe (throwError (startRefused itemHelp subject Relay.titleRule)) pure $
@@ -6924,16 +6935,24 @@ itemStarted asked run item = do
     earlier <- launchedOn repo branches.head
     session <- newSession
     let promptWith conflicts =
-            orStop . Bifunctor.first tooLong $
-                ChiefStart.itemPrompt session repo branches.base branches.head lead item.brief item.id item.issues $
-                    RoadmapStart.startLines
-                        RoadmapStart.StartBrief
-                            { conflicts
-                            , pr = planned.pr
-                            , branch = branches.head
-                            , cause = planned.cause
-                            , lead = leads
-                            }
+            orStop . Bifunctor.first tooLong
+                $ ChiefStart.itemPrompt
+                    session
+                    repo
+                    branches.base
+                    branches.head
+                    lead
+                    item.brief
+                    item.id
+                    item.issues
+                $ RoadmapStart.startLines
+                    RoadmapStart.StartBrief
+                        { conflicts
+                        , pr = planned.pr
+                        , branch = branches.head
+                        , cause = planned.cause
+                        , lead = leads
+                        }
     -- One too long even with no conflict to name is refused before GitHub changes.
     _ <- promptWith []
     merged <-
@@ -6950,20 +6969,30 @@ itemStarted asked run item = do
             throwError (stopped (RoadmapStart.notDoneText at notDone))
     prompt <- promptWith conflicts
     worktree <-
-        FileSystem.inDirectory (absPathText asked.dir) (roundPlaced path branches.head placing)
-    pure . launchText session title repo worktree prompt earlier branches.head Nothing $
-        Just ChiefStart.Building {item = item.id, bases = planned.onto}
+        FileSystem.inDirectory
+            (absPathText asked.dir)
+            (roundPlaced path branches.head placing)
+    pure
+        . launchText session title repo worktree prompt earlier branches.head Nothing
+        $ Just ChiefStart.Building {item = item.id, bases = planned.onto}
   where
     roadmap = run.state.roadmap
     subject = "item " <> Roadmap.itemIdText item.id
     unknown =
-        throwError . explainIn run.g run.state . State.RoadmapRefused . Roadmap.ItemGraph $
-            Work.Unknown item.id
+        throwError
+            . explainIn run.g run.state
+            . State.RoadmapRefused
+            . Roadmap.ItemGraph
+            $ Work.Unknown item.id
     otherFuel fixed =
         startRefused
             itemHelp
             ("--fuel " <> fuelName asked.fuel)
-            ("the Fuel of a " <> Roadmap.roleText item.role <> " is always " <> fuelName fixed)
+            ( "the Fuel of a "
+                <> Roadmap.roleText item.role
+                <> " is always "
+                <> fuelName fixed
+            )
     tooLong size =
         startRefused
             "state roadmap change --help"
@@ -7001,7 +7030,9 @@ runAtWork ::
 runAtWork ended = \case
     Roadmap.Landed _ -> pure Nothing
     Roadmap.Unmerged underway ->
-        case filter (`Map.notMember` ended) (map (.session) (Roadmap.allStarts underway.starts)) of
+        case filter
+            (`Map.notMember` ended)
+            (map (.session) (Roadmap.allStarts underway.starts)) of
             [] -> pure Nothing
             session : _ ->
                 firstEventsOf session <&> \opened -> case Caller.ownRun session opened of
@@ -7016,7 +7047,11 @@ startRefusal item atWork = \case
     RoadmapStart.StillAtWork ->
         refused
             "its agent is still at work"
-            (maybe ("chief sessions live" `commented` "find its session") reviveOnceDead atWork)
+            ( maybe
+                ("chief sessions live" `commented` "find its session")
+                reviveOnceDead
+                atWork
+            )
     RoadmapStart.ChecksStillRun ->
         refused
             "its PR's checks still run: start it once they ended"
@@ -7047,7 +7082,10 @@ startRefusal item atWork = \case
         refused
             ("its PR is to " <> Artifact.branchText base <> ", not to the default branch")
             ( onPr $ \url ->
-                "gh pr edit " <> url <> " --base " <> shellWord (Artifact.branchText defaultBranch)
+                "gh pr edit "
+                    <> url
+                    <> " --base "
+                    <> shellWord (Artifact.branchText defaultBranch)
             )
     RoadmapStart.NoEpicBranch branch ->
         refused

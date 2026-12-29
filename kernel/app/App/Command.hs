@@ -2102,7 +2102,9 @@ commandInfo steps scope argv =
         sub
             "start"
             "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
-            (Optparse.hsubparser (chiefStartNew <> chiefStartRound <> chiefStartItem <> chiefStartRevive))
+            ( Optparse.hsubparser
+                (chiefStartNew <> chiefStartRound <> chiefStartItem <> chiefStartRevive)
+            )
     chiefStartNew =
         sub
             "new"
