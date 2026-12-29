@@ -219,7 +219,8 @@ refused_with() {
 }
 
 @test "a wall that does not start is refused, not taken for one that hides" {
-  stub bwrap 'echo "bwrap: no namespaces here" >&2; exit 1'
+  # It reads its options first: else wall.sh's printf may write to a closed pipe and say so on stderr.
+  stub bwrap 'mapfile -d "" -t _ <&3; echo "bwrap: no namespaces here" >&2; exit 1'
 
   refused_with "bwrap: no namespaces here"
 }
