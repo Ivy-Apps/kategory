@@ -207,6 +207,7 @@ module Processes.Chief.Api (
     PullFacts (..),
     Stage (..),
     OpenFacts (..),
+    Mergeability (Conflicted),
     Block (..),
     Opinion (..),
     Said (..),
@@ -214,6 +215,7 @@ module Processes.Chief.Api (
     Reported (..),
     Approver (..),
     parseApprover,
+    changesWait,
     Gated (..),
     Approvable (branch),
     OwnerAtWork (..),
@@ -227,6 +229,8 @@ module Processes.Chief.Api (
     -- * Pull: the query
     PullsQuery (..),
     pullsQueries,
+    PullsReply (..),
+    PullAnswer (Told),
     parseItemPulls,
     parsePulls,
 
@@ -470,6 +474,7 @@ import Processes.Chief.Logic.Pull (
     Block (..),
     Gated (..),
     Hold (..),
+    Mergeability (Conflicted),
     OpenFacts (..),
     Opinion (..),
     OwnerAtWork (..),
@@ -478,6 +483,7 @@ import Processes.Chief.Logic.Pull (
     Reported (..),
     Said (..),
     Stage (..),
+    changesWait,
     lastTouched,
     parseApprover,
     settle,
@@ -486,7 +492,9 @@ import Processes.Chief.Logic.Pull.OpenPrs (
     openPrsQuery,
  )
 import Processes.Chief.Logic.Pull.Query (
+    PullAnswer (Told),
     PullsQuery (..),
+    PullsReply (..),
     pullsQueries,
  )
 import Processes.Chief.Logic.Pull.Reads (

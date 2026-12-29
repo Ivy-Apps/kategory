@@ -13,6 +13,7 @@ module App.Testlib.ItemDrafts (
     upperBuilt,
     drafting,
     starting,
+    agentLaunched,
     agentAtWork,
     agentEnded,
     lowerTop,
@@ -129,16 +130,21 @@ drafting item = ["chief", "roadmap", "draft", item, "--repo", repoText acme]
 starting :: Text -> [Text]
 starting item = ["chief", "start", "item", item, "--repo", "/work", "--fuel", "max"]
 
-{- | The item's launch on these bases is logged, and its session, this one, opened
-a run in this worktree, which goes on: the run's id.
--}
-agentAtWork :: IORef World -> Text -> FilePath -> Text -> [Text] -> IO Text
-agentAtWork world session top item bases = do
+-- | The item's launch on these bases is logged, its session in this worktree.
+agentLaunched :: IORef World -> Text -> FilePath -> Text -> [Text] -> IO ()
+agentLaunched world session top item bases =
     succeeds world $
         ["chief", "launched", "--repo", repoText acme, "--worktree", Text.pack top]
             <> ["--branch", "roadmap-" <> item, "--title", "Item " <> item]
             <> ["--session", session, "--roadmap-item", item]
             <> foldMap (\base -> ["--base", base]) bases
+
+{- | 'agentLaunched', and its session, this one, opened
+a run in this worktree, which goes on: the run's id.
+-}
+agentAtWork :: IORef World -> Text -> FilePath -> Text -> [Text] -> IO Text
+agentAtWork world session top item bases = do
+    agentLaunched world session top item bases
     bySession world (Text.unpack session) top $ do
         run <- startedIn world ["--notes", "/agent-notes-" <> session]
         run <$ takenOverBy world session Null run

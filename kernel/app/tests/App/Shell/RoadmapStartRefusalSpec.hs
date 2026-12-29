@@ -3,12 +3,16 @@ fix line, and that GitHub, git and the log stay as they were.
 -}
 module App.Shell.RoadmapStartRefusalSpec (spec) where
 
+import App.Testlib.ChiefWorld (approverSet, change)
 import App.Testlib.ItemDrafts
+import App.Testlib.Starts (printed)
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.IORef (IORef)
+import Data.IORef (IORef, modifyIORef')
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Facts.Roadmap.Api (
     Obstacle (..),
     RoadmapEvent (CodeTakenOut, ItemAdded, PrSeen),
@@ -23,15 +27,35 @@ import Facts.Roadmap.Testlib.Fixtures (
     other,
     upper,
  )
+import Processes.Chief.Api (
+    Mergeability (Conflicted),
+    OpenFacts (..),
+    Stage (UpForMerge),
+ )
+import Processes.Chief.Effects.Sessions (SessionState (..))
+import Processes.Chief.Testlib.GithubPulls (GitHub (..))
+import Processes.Chief.Testlib.PullGen (approvable, pull, wantsChanges)
+import Processes.RoadmapStart.Testlib.DraftReads (acme)
+import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
+    PrAddress (..),
     Sha (..),
     knownNonBlank,
+    repoText,
     urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact (prUrl)
 import Shared.Testlib.Doubles.Github (Tracker (..))
-import Test.Hspec (Spec, before, describe, it, shouldReturn)
+import Test.Hspec (
+    Spec,
+    before,
+    describe,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldReturn,
+ )
 
 spec :: Spec
 spec = describe "state chief start item refuses" $ before startWorld $ do
@@ -50,6 +74,50 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
 
         refusedStart world (starting "lower")
             `shouldReturn` ( "state chief: item lower - its agent is still at work"
+                           , ["chief start revive " <> run <> "  # when its session is dead"]
+                           )
+
+    describe "an item on whose PR a session was launched that opened no run yet" $ do
+        for_
+            [
+                ( "while it is at work"
+                , AtWork "busy"
+                , ("session s9 still works on this", "message that session, or end it first")
+                )
+            ,
+                ( "while it is idle"
+                , Idle
+                , ("session s9 still works on this", "message that session, or end it first")
+                )
+            ,
+                ( "while nobody can tell"
+                , CannotTell "no answer"
+                ,
+                    ( "cannot tell whether session s9 still works on this: no answer"
+                    , "run the same command again"
+                    )
+                )
+            ]
+            $ \(when', state', (why, fix)) ->
+                it when' $ \world -> do
+                    roundLaunched world state'
+
+                    refusedStart world (starting "lower") `shouldReturn` (onLowerPr why, [fix])
+
+        it "but not once it is dead" $ \world -> do
+            roundLaunched world Dead
+
+            succeeds world (starting "lower")
+
+    it "an item whose PR a live run holds, naming how to revive it" $ \world -> do
+        drafted world "lower" "engineer" lowerBranch
+        addWorktree world "/other"
+        run <-
+            bySession world "s7" "/other" $
+                startedIn world ["--notes", "/theirs", "--pr", lowerPrUrl]
+
+        refusedStart world (starting "lower")
+            `shouldReturn` ( onLowerPr ("run " <> run <> " has it and is not over: message its session")
                            , ["chief start revive " <> run <> "  # when its session is dead"]
                            )
 
@@ -78,8 +146,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
 
     describe "an item with nothing new to merge, a needed one still open" $ do
         it "where its PR only conflicts with main, naming the open item" $ \world -> do
-            builtOnLower world
-            upperSeen world Conflicting
+            upperConflicts world id
 
             refusedStart world (starting "upper")
                 `shouldReturn` ( "state chief: item upper - its PR only conflicts with main, which goes in once lower merged: a start changes nothing until then"
@@ -91,6 +158,30 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
             upperSeen world ChangesRequested
 
             succeeds world (starting "upper")
+
+        it "nor where such a review waits behind the conflict, and tells the agent" $ \world -> do
+            upperConflicts world changesAsked
+
+            ran <- state world (starting "upper")
+
+            ran.code `shouldBe` 0
+            foldMap Text.unpack (printed "prompt" ran)
+                `shouldContain` "a review asks for changes on the PR."
+
+    it "an item in conflict where GitHub does not tell of the changes asked for" $ \world -> do
+        upperConflicts world changesAsked
+        change world (\hub -> hub {down = Just "HTTP 502"})
+
+        ran <- unchanged world (state world (starting "upper"))
+
+        (ran.code, take 1 ran.err)
+            `shouldBe` ( 1
+                       ,
+                           [ "state chief: item upper, its PR "
+                                <> urlText (Artifact.prUrl upperPull)
+                                <> " - HTTP 502"
+                           ]
+                       )
 
     describe "an item that needs one whose PR is in another repository" $ do
         it "while that one is open" $ \world -> do
@@ -153,6 +244,9 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
         , ["chief roadmap retry --help  # once what stopped it is gone"]
         )
     seeRoadmap = "state roadmap  # where each item stands"
+    changesAsked open = open {opinions = [wantsChanges]}
+    onLowerPr why = "state chief: item lower, its PR " <> lowerPrUrl <> " - " <> why
+    lowerPrUrl = urlText (Artifact.prUrl firstPull)
 
 -- | The refusal of this start, its words and its fixes, which changed nothing.
 refusedStart :: IORef World -> [Text] -> IO (Text, [Text])
@@ -169,6 +263,30 @@ failedStart :: IORef World -> Text -> IO ()
 failedStart world session = do
     succeeds world (starting "lower")
     agentEnded world session lowerTop "lower" []
+
+-- | The item @lower@, a session @s9@ in this state launched on its PR for a round.
+roundLaunched :: IORef World -> SessionState -> IO ()
+roundLaunched world standing = do
+    drafted world "lower" "engineer" lowerBranch
+    succeeds world
+        . replacing "--repo" (repoText acme)
+        . replacing "--branch" "roadmap-lower"
+        $ launchOf "a round"
+    modifyIORef' world $ \w -> w {sessions = [(SessionId "s9", standing)]}
+
+-- | 'builtOnLower', the PR of @upper@ in conflict with main, its other facts changed so.
+upperConflicts :: IORef World -> (OpenFacts -> OpenFacts) -> IO ()
+upperConflicts world facts = do
+    builtOnLower world
+    upperSeen world Conflicting
+    approverSet world
+    change world $ \hub ->
+        hub
+            { repo = acme
+            , pulls =
+                Map.singleton upperPull.number . pull . UpForMerge $
+                    facts approvable {mergeability = Conflicted}
+            }
 
 -- | The item @upper@, whose agent built on the open branch of @lower@ and ended.
 builtOnLower :: IORef World -> IO ()
