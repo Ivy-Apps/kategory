@@ -17,6 +17,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Api
+import Processes.RoadmapCommands.Logic.Input (Input (..), inputText)
 import Shared.Stored.Id (
     EventRef,
     RunId,
@@ -116,13 +117,13 @@ spelled program = \case
 
 flagWords :: Flag -> [Text]
 flagWords = \case
-    BriefIs brief -> ["--brief", given "<run>:<seq>" eventRefText brief]
-    RoleIs role -> ["--role", shellWord (roleText role)]
-    IssueIs url -> ["--issue", shellWord (urlText url)]
-    AfterAll needs -> ["--after", given "<id>" listed needs]
-    UntilIs end -> ["--until", shellWord (untilText end)]
-    PrIs -> ["--pr", blank "<pr-url>"]
-    TookOut lower -> ["--took-out", itemWord (Known lower), blank "<why>"]
+    BriefIs brief -> [inputText BriefFlag, given "<run>:<seq>" eventRefText brief]
+    RoleIs role -> [inputText RoleFlag, shellWord (roleText role)]
+    IssueIs url -> [inputText IssueFlag, shellWord (urlText url)]
+    AfterAll needs -> [inputText AfterFlag, given "<id>" listed needs]
+    UntilIs end -> [inputText UntilFlag, shellWord (untilText end)]
+    PrIs -> [inputText PrFlag, blank "<pr-url>"]
+    TookOut lower -> [inputText TookOutFlag, itemWord (Known lower), blank "<why>"]
   where
     listed needs
         | Set.null needs = "none"

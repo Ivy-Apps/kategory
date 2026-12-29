@@ -1,0 +1,6 @@
+Usage: state chief roadmap deploy <item> requested|live
+
+  A deploy of the merged item was asked for, or is live
+
+Available options:
+  -h,--help                Show this help text

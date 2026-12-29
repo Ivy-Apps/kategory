@@ -8,7 +8,7 @@ import Facts.Roadmap.Testlib.Fixtures
 import Hedgehog (evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.RoadmapCommands.Api
+import Processes.RoadmapCommands.View.Command
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (prUrl)

@@ -10,7 +10,7 @@ import Facts.Roadmap.Testlib.Fixtures (at, decided, itemId, itemOf)
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.RoadmapCommands.Api
+import Processes.RoadmapCommands.Logic.Input
 import Shared.Repaired (Repaired (..), repairLine)
 import Shared.Stored.Id (eventRefText)
 import Shared.Stored.StepArtifact (PrAddress (..), prUrl, repoText, urlText)
@@ -57,6 +57,13 @@ spec = describe "the flags of the roadmap's commands" $ do
             [ ("an item the roadmap never had", ItemName, "c", UnknownItem ItemName "c")
             , ("an unknown item among the needs", AfterFlag, "a,c", UnknownItem AfterFlag "c")
             , ("none beside other needs", AfterFlag, "none,a", UnknownItem AfterFlag "none")
+            , ("needs after none", AfterFlag, "none;a", UnknownItem AfterFlag "none;a")
+            ,
+                ( "needs after none and a space"
+                , AfterFlag
+                , "None. a"
+                , UnknownItem AfterFlag "None."
+                )
             , ("needs that name nothing", AfterFlag, " , ", UnknownItem AfterFlag "")
             , ("a role nobody has", RoleFlag, "reviewer", NotAForm RoleFlag "reviewer")
             , ("an end it does not know", UntilFlag, "later", NotAForm UntilFlag "later")

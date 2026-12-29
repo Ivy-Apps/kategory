@@ -40,8 +40,8 @@ noFlags =
 data EditRefusal
     = -- | A change with no flag.
       NothingToChange ItemId
-    | -- | A logged change retries a failure, and the item stands so instead.
-      NotFailed ItemId Standing
+    | -- | A logged change retries a failure, and the item has none.
+      NotFailed ItemId
     | -- | The watch saw no finished pull request of it, so there is no head to leave open.
       NothingToLeaveOpen ItemId
     deriving stock (Eq, Show)
@@ -72,7 +72,7 @@ unchanged =
         }
 
 {- | Ends a park. The roadmap itself refuses the user's words where no step of
-theirs is open, and any retry of a dropped item.
+theirs is open, a change where one is, and any retry of a dropped item.
 -}
 retry ::
     Map SessionId Ended ->
@@ -83,8 +83,8 @@ retry ::
 retry ended roadmap item release = case (release, standing ended roadmap item) of
     (UserDid _, _) -> released
     (Changed _, Nothing) -> released
-    (Changed _, Just (Parked (ByFailure _))) -> released
-    (Changed _, Just stands) -> Left (NotFailed item stands)
+    (Changed _, Just (Parked _)) -> released
+    (Changed _, Just _) -> Left (NotFailed item)
   where
     released = Right (ItemReleased item release)
 

@@ -8,7 +8,7 @@ import Facts.Roadmap.Api (Ended (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.RoadmapCommands.Api
+import Processes.RoadmapCommands.Logic.Ended
 import Shared.Stored.Id (SessionId (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

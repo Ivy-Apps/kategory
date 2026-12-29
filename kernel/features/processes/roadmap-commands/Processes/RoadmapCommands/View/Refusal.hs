@@ -8,6 +8,7 @@ module Processes.RoadmapCommands.View.Refusal (
     inputRefused,
     notMade,
     takeRefused,
+    parksRefused,
     takeOfOwnRun,
 ) where
 
@@ -48,14 +49,14 @@ inputRefused :: InputRefusal -> Refused
 inputRefused = \case
     UnknownItem flag given ->
         textRefused flag given "no_such_item" "the roadmap never had this item" $
-            pure listed
+            pure listsItems
     SeveralItems flag given found ->
         textRefused
             flag
             given
             "several_items"
             ("it may be any of " <> names found <> ": type one as it is written")
-            $ pure listed
+            $ pure listsItems
     BadNewItem given why ->
         textRefused NewItemName given "bad_new_item" why $
             pure (addNew "under an id of that form")
@@ -68,19 +69,22 @@ inputRefused = \case
             , what = inputText TookOutFlag
             , why =
                 "it takes the item and how its code left the branch, and that text is blank"
-            , fixes = pure listed
+            , fixes = pure listsItems
             }
-    BriefAtUrl brief ->
+    BriefAtUrl taker brief ->
         textRefused
             BriefFlag
             (eventRefText brief)
             "brief_at_url"
             "that line holds a URL, and an item's agent is handed the stored text of its brief"
-            $ pure (addNew "with the line of a file that state artifact stored")
+            . pure
+            $ case taker of
+                AddedItem -> addNew storedLine
+                ChangedItem item -> Fix (change item (pure (BriefIs Blank))) storedLine
   where
-    listed = Fix (commandText ShowRoadmap) "lists the items"
     textRefused flag given code why fixes =
         Refused {code, what = inputText flag <> " " <> given, why, fixes}
+    storedLine = "with the line of a file that state artifact stored"
 
 -- | Of a command that made no event of what it read.
 notMade :: EditRefusal -> Refused
@@ -91,20 +95,18 @@ notMade = \case
             "nothing_to_change"
             "no flag says what to change: give one or more of --brief, --role, --issue, --after, --until, --pr, --first and --took-out"
             $ pure (Fix (change item (pure (BriefIs Blank))) "or any other of those flags")
-    NotFailed item _ ->
+    NotFailed item ->
         itemRefused
             item
             "item_not_failed"
             "only an item parked as failed is retried because something changed"
-            $ pure shows'
+            $ pure showsItem
     NothingToLeaveOpen item ->
         itemRefused
             item
             "nothing_to_leave_open"
             "the watch saw no finished pull request of it, so there is none to leave open"
-            $ pure shows'
-  where
-    shows' = Fix (commandText ShowRoadmap) "shows how it stands"
+            $ pure showsItem
 
 -- | Of a take from this run. It takes all or nothing.
 takeRefused :: RunId -> TakeRefusal -> Refused
@@ -131,6 +133,22 @@ takeRefused run = \case
                 , why = refused.why <> ", so nothing was taken"
                 , fixes = refused.fixes
                 }
+
+{- | Of a take that brings a park into a run that is not chief's. The code is the
+one that the run's own rule on who logs what has.
+-}
+parksRefused :: RunId -> Refused
+parksRefused run =
+    Refused
+        { code = "not_chiefs_run"
+        , what = "the take"
+        , why =
+            "a new item is parked in run "
+                <> runIdText run
+                <> ", a take brings its park too, and only chief's own run logs a park: nothing was taken"
+        , fixes =
+            pure (addNew "to add here, by hand, the items you need: that logs no park")
+        }
 
 takeOfOwnRun :: RunId -> Refused
 takeOfOwnRun run =
@@ -272,7 +290,7 @@ refusedOf origin = \case
                 (Fix (commandText (RetryAsChanged item)) "say what changed since it failed")
     NoUserStep item Nothing ->
         itemRefused item "no_user_step" "it waits for no step of the user" $
-            Fix (commandText ShowRoadmap) "shows how it stands"
+            showsItem
                 :| [ Fix
                         (commandText (RetryAsChanged item))
                         "only if its pull request was closed or its starts ran out"
@@ -292,7 +310,7 @@ graphRefused :: Origin -> Work.Refusal ItemId -> Refused
 graphRefused origin = \case
     Work.Unknown item ->
         itemRefused item "unknown_roadmap_item" "it is not in the roadmap" $
-            Fix (commandText ShowRoadmap) "lists the items"
+            listsItems
                 :| [Fix (commandText (AddItem (Known item) newItem)) "to add it"]
     Work.Exists item ->
         itemRefused
@@ -342,12 +360,22 @@ graphRefused origin = \case
                             <> pure (DropItem item)
                         )
                     )
-                    ("each --after: all that item needs but " <> itemIdText item <> ", or none")
+                    ( "each --after: all that item needs but "
+                        <> itemIdText item
+                        <> ", or none. One whose branch holds the code of "
+                        <> itemIdText item
+                        <> " keeps that need: first take the code out, in chief's run, with "
+                        <> inputText TookOutFlag
+                    )
                 )
 
 -- | A refusal of this item.
 itemRefused :: ItemId -> Text -> Text -> NonEmpty Fix -> Refused
 itemRefused item code why fixes = Refused {code, what = "item " <> itemIdText item, why, fixes}
+
+listsItems, showsItem :: Fix
+listsItems = Fix (commandText ShowRoadmap) "lists the items"
+showsItem = Fix (commandText ShowRoadmap) "shows how it stands"
 
 -- | A blank list, never one the kernel fills: the refused command's own list is not known here.
 needs :: ItemId -> Text -> Fix

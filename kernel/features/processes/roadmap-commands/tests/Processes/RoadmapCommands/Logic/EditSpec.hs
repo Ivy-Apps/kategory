@@ -11,7 +11,7 @@ import Facts.Roadmap.Api hiding (Item (..))
 import Facts.Roadmap.Testlib.Fixtures
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
-import Processes.RoadmapCommands.Api hiding (ChangeOnly (..), TypedFlags (..))
+import Processes.RoadmapCommands.Logic.Edit
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (NonBlank, Url (..), knownNonBlank)
 import Shared.Testlib.Spelled (verbatim)
@@ -50,21 +50,24 @@ spec = do
                     retried ended events byChange `shouldBe` Right (ItemReleased lower byChange)
 
         for_
-            [ ("that did not fail", [added], NoDraftPr)
-            ,
-                ( "that waits for the user's step"
-                , [added, needsUser]
-                , Parked (ByUserStep loggingIn)
-                )
-            , ("with starts still at work", [added, prSet] <> threeStarts, Building AtWork)
+            [ ("that did not fail", [added])
+            , ("with starts still at work", [added, prSet] <> threeStarts)
             ]
-            $ \(name, events, stands) ->
+            $ \(name, events) ->
                 it ("by a change is refused for an item " <> name) $
-                    retried Map.empty events byChange `shouldBe` Left (NotFailed lower stands)
+                    retried Map.empty events byChange `shouldBe` Left (NotFailed lower)
 
         it "by the user's words is left to the roadmap's rules" $
             for_ [[added, needsUser], [added]] $ \events ->
                 retried Map.empty events byWords `shouldBe` Right (ItemReleased lower byWords)
+
+        it
+            "by a change is refused by the roadmap where the user's step is open, as only their words end it"
+            $ do
+                let released = retried Map.empty [added, needsUser] byChange
+
+                (decided . ([added, needsUser] <>) . pure <$> released)
+                    `shouldBe` Right (Left (UserStepOpen lower loggingIn))
 
         it "of a dropped item is left to the roadmap's rules" $
             retried Map.empty [added, ItemDropped lower] byChange
@@ -130,9 +133,6 @@ retried ended events = retry ended (roadmapOf events) lower
 
 leaving :: [RoadmapEvent] -> Either EditRefusal RoadmapEvent
 leaving events = leaveOpen (roadmapOf events) lower flakyCheck
-
-roadmapOf :: [RoadmapEvent] -> Roadmap
-roadmapOf = either (error . show) id . decided
 
 threeStarts :: [RoadmapEvent]
 threeStarts = [building session lower [] | session <- sessions]
