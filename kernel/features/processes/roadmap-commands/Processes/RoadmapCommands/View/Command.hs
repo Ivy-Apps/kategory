@@ -255,7 +255,7 @@ given name written = \case
     Known value -> shellWord (written value)
     Blank -> blank name
 
-{- | A blank as one word. Its name is one that @App.Record.slotName@ knows, so
+{- | A blank as one word. Its name is one that @Shared.FixLine.slotName@ knows, so
 what fills the kernel's other lines fills this one. The double quotes keep the
 value one word, and its @<@ no redirection.
 -}
