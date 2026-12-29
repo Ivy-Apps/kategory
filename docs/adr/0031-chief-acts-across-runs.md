@@ -70,10 +70,10 @@ When chief is unsure it waits for the user, unless a permission covers the act.*
   keeps it open. One it did mark ready waits for the merge or the user's word.
   Chief tells the user what it closed, why it had stopped and the way back.
 - **Chief never stops an agent at work by itself.** Only when the user's words
-  cancel or move the work, another agent has it, or it made no progress for
-  6 hours since chief's message, chief tells the agent to stop itself. Then it
-  archives the run and tells the user. While a PR it marked ready is open, the
-  archive waits for the merge or the user's word.
+  cancel or move the work, another agent has it, or 6 hours passed after
+  chief's first message since its last progress, chief tells the agent to stop
+  itself. Then it archives the run and tells the user. While a PR it marked
+  ready is open, the archive waits for the merge or the user's word.
 - **A dead run is closed without asking**, open questions included, so it never
   comes back to a list. Closing deletes nothing. Its line names each question,
   unused answer, open PR and unsaved worktree left behind.

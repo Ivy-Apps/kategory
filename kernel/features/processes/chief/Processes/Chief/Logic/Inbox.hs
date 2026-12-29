@@ -68,9 +68,12 @@ import Processes.Chief.Data.Derived.LiveSessions (
     LiveSessions (..),
  )
 import Processes.Chief.Data.Stored.Event (
+    Act (Did),
     ChiefEvent (..),
+    Deed (Told),
     Handle (..),
     ItemKey (..),
+    Receiver (LeadOf),
     Settling (..),
     Shown (..),
     actItems,
@@ -1138,7 +1141,8 @@ openAt now session logged items =
   where
     alone (todo, one) = Showing todo (pure one)
     together group = Showing (fst (NonEmpty.head group)) (snd <$> group)
-    (lostQuiet, others) = partition (\(_, (_, item)) -> kindOf item == LostQuiet) open
+    (lostQuiet, others) = partition (\(_, (_, item)) -> kindOf item == LostQuiet) (filter isDue open)
+    isDue (_, (_, item)) = not (hasTimeLeft now logged item)
     open =
         [ (if printed key >= printsForChief then ShowUser else actOf kind, (key, item))
         | item <- items
@@ -1156,6 +1160,24 @@ openAt now session logged items =
         ClaimsFor wait -> line.session == Just session && within wait
       where
         within wait = stillWithin now wait line
+
+{- | Whether an agent quiet for 'hungAfter' still has some of the time chief's
+message gave it, so chief may not stop it yet. The first message since its last
+progress counts: a later one, such as news of a merge, would hide a hung agent
+for longer. One chief may archive now waits for nothing.
+-}
+hasTimeLeft :: UTCTime -> [Envelope] -> Item -> Bool
+hasTimeLeft now logged item =
+    or
+        [ stillWithin now hungAfter told
+        | QuietItem root _ (StillSixHours _) progress _ False <- [item]
+        , Just told <- [find (isToldSince root.run progress) logged]
+        ]
+  where
+    isToldSince run progress line =
+        line.ts >= progress && case line.event of
+            Chief (Acted (Did (Told (LeadOf to _) _) _)) -> to == run
+            _ -> False
 
 -- | The plans chief may confirm among these: whoever prints them reads each file.
 plansIn :: [Showing] -> [AbsPath]
