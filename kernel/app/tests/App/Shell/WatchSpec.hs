@@ -690,14 +690,15 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             chief <- parsedRunId =<< runOf world
             start' <- clockOf world
 
-            watched <-
-                ranFor 2400 world $
-                    during
-                        (addUTCTime 95 start')
-                        (appendsIn chief (const (map Roadmap (closedAndDropped upper))))
-                        (Shell.main ["chief", "watch"])
+            (watched, took) <-
+                timed world $
+                    ranFor 2400 world $
+                        during
+                            (addUTCTime 95 start')
+                            (appendsIn chief (const (map Roadmap (closedAndDropped upper))))
+                            (Shell.main ["chief", "watch"])
 
-            watched.out `shouldBe` []
+            (watched.out, took) `shouldBe` ([], 2400)
             filter (shaText lowerHead `Text.isInfixOf`) watched.err
                 `shouldSatisfy` ((== 1) . length)
 

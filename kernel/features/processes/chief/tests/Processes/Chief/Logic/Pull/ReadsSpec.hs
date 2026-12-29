@@ -85,6 +85,10 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
          in (ancestryTold paces, failingSince (prsOf []) (prsOf []) ["a"] paces)
                 `shouldBe` (Map.singleton "a" "holds", Nothing)
 
+    it "tells since when the query of the items' PRs fails, and why" $
+        failingSince ofApi items [] (pacesAfter [Right [], Left "HTTP 502"])
+            `shouldBe` Just (at 70, "acme/web: HTTP 502")
+
     describe "with a roadmap" $ do
         it "asks for the runs' PRs, then the items', then reads the ancestry" $
             ticksIn 70 [] [] ["a", "b"]
@@ -225,7 +229,7 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
             "gives when the older of a PR's last two replies was asked for, if that one tells of it"
             $ askedSince
                 items
-                ( ofItems . pacesAfter $
+                ( ofItems . pacesAfter . map Right $
                     [ [(2, Known NotShown), (3, Known NotShown)]
                     , [(2, Known NotShown), (3, NotToldYet)]
                     , [(2, Known NotShown), (3, Known NotShown)]
@@ -234,7 +238,7 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
                 `shouldBe` Map.singleton "first" (at 65)
 
         it "gives no such time after one reply" $
-            askedSince items (ofItems (pacesAfter [[(2, Known NotShown)]]))
+            askedSince items (ofItems (pacesAfter [Right [(2, Known NotShown)]]))
                 `shouldBe` Map.empty
 
 data Answer
@@ -402,11 +406,15 @@ shownAfter =
         . nowAndBefore (Approver approver) items
         . ofItems
         . pacesAfter
+        . map Right
   where
     shown half = [(name, isJust stands) | ((name, _), stands) <- half.pulls]
 
--- | A watch of the items' PRs after these replies, each asked for 60 s after the one before and 5 s on its way.
-pacesAfter :: [[(Natural, ItemAnswer)]] -> Paces Text ()
+{- | A watch of the items' PRs after these replies, or why there was none, each
+asked for 60 s after the one before and 5 s on its way. A failure comes last:
+the limit is asked for after it.
+-}
+pacesAfter :: [Either Text [(Natural, ItemAnswer)]] -> Paces Text ()
 pacesAfter = foldl' told freshPaces . zip [0, 65 ..]
   where
     told before (after, answers) =
@@ -416,7 +424,7 @@ pacesAfter = foldl' told freshPaces . zip [0, 65 ..]
                     (at (after + 5))
                     list
                     key
-                    (Right (Heard (at after) (PullsRead repo answers)))
+                    (Heard (at after) . PullsRead repo <$> answers)
                     before
             Just CheckLimit -> error "the limit is asked for, though no query failed"
             Just (ReadAncestry _ _) -> error "an ancestry read is made, though none is due"

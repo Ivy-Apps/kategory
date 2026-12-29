@@ -7,13 +7,16 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime (..), fromGregorian)
 import Facts.Roadmap.Api
 import Facts.Roadmap.Testlib.Fixtures
 import Facts.Roadmap.Testlib.RoadmapGen (Accepted (..), genAccepted)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.RoadmapCommands.Api
+import Processes.RoadmapCommands.Testlib.StartSessionGen (
+    genStartSession,
+    overAt,
+ )
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (shaText)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -444,16 +447,14 @@ linesOf item lines' = case dropWhile (not . Text.isSuffixOf (": " <> item)) line
     heading : rest -> heading : takeWhile (Text.isPrefixOf " ") rest
 
 runOver :: StartSession
-runOver = OwnRunOver (UTCTime (fromGregorian 2026 12 28) 0)
+runOver = OwnRunOver overAt
 
 -- | What is known of some of the sessions a generated roadmap has.
 genStarts :: Gen (Map SessionId StartSession)
 genStarts =
     Map.mapMaybe id
         <$> traverse
-            ( const . Gen.maybe . Gen.element $
-                [runOver, OwnRunGoesOn, NoRunAndDead, NoRunMaybeAlive]
-            )
+            (const (Gen.maybe genStartSession))
             ( Map.fromSet
                 id
                 (Set.fromList (map SessionId ["session-1", "session-2", "session-3"]))

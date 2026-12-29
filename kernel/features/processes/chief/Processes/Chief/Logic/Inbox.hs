@@ -396,7 +396,7 @@ itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
     -- An approval is not yet the go for an item's PR: its own item says when to merge it.
     isRoadmapMerge item =
         kindOf item == PrApproved && any (`Set.member` roadmapPrs) (prKey =<< prIn item)
-    roadmapPrs = Set.fromList (mapMaybe (prKey . prUrl) (toList facts.roadmap.prs))
+    roadmapPrs = Set.fromList . mapMaybe (prKey . prUrl) . toList $ facts.roadmap.prs
 
     -- The runs' own replies tell of it then.
     isAskedForARun url = prKey url `elem` map (prKey . (.read.url)) facts.github.pulls

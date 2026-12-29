@@ -67,9 +67,8 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- Of the processes only autonomous, handover, hooks, roadmap-commands and
-  roadmap-watch have an `Api.hs`: callers of the others import the modules inside. Each fact and
-  flow has one.
+- Each feature has an `Api.hs` but the process handbacks, whose callers import
+  the modules inside.
   Some callers still import an inner module, as when two modules of a feature
   export the same name.
 - Only `facts/roadmap` has a `Logic/Decide`, with its `Logic/Evolve` and
