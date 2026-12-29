@@ -122,7 +122,6 @@ import Engine.Graph.Step (
     spawnedOutcome,
     stateNameText,
  )
-import Engine.Plan.Work (versionText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (handoverReasonText, reasonText, stopText)
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)
@@ -183,34 +182,19 @@ import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     ConcernId,
     GroupCount (..),
-    ReviewEvent (
-        CauseOwned,
-        FileDeferred,
-        ReviewerDropped,
-        ReviewerMoved,
-        ShardDropped,
-        ShardPlanned
-    ),
+    ReviewEvent (ReviewerMoved),
     ReviewerMove (..),
-    TierRefusal (..),
     Tiered (..),
     Undecided (..),
     VerifierGroup,
     concernDropFlag,
     concernIdText,
     concernRaiseCommand,
-    factSwitches,
     findingIdText,
-    parseConcernId,
-    parseSlot,
-    shardDeferCommand,
-    shardDropCommand,
+    groupOf,
+    slotOf,
     slotText,
-    tierChoices,
-    tieredBy,
-    undecidedText,
  )
-import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as Event (ReviewEvent (..))
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Review
@@ -231,7 +215,6 @@ import Numeric.Natural (Natural)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
 import Options.Applicative.Help.Pretty (pretty, vsep)
-import Options.Applicative.NonEmpty (some1)
 import Paths_kategory (version)
 import Processes.Chief.Api (
     AnswerMode (..),
@@ -307,7 +290,6 @@ import Run.Table (Steps, agentRoles, families, familyOf)
 import Shared.Arguments (
     flowNamed,
     freeText,
-    fuelOf,
     labelsOption,
     named,
     oneLine,
@@ -325,7 +307,6 @@ import Shared.Arguments (
     textOption,
     tierOf,
     tierOption,
-    titleOf,
     usage,
  )
 import Shared.Console (
@@ -341,7 +322,6 @@ import Shared.Console (
 import Shared.FixLine (
     Slot (..),
     commented,
-    endedAlreadyWhy,
     goOn,
     orNext,
     override,
@@ -362,7 +342,6 @@ import Shared.Stored.Artifact (
     uriText,
     urlKindText,
  )
-import Shared.Stored.FilePath (pathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     ReviewedFlow (..),
@@ -376,24 +355,19 @@ import Shared.Stored.Fuel (
     Fuel,
     atFuel,
     choices,
-    fuelName,
     parseByName,
     parseByNameAnyCase,
  )
 import Shared.Stored.Id (
     EventRef (..),
     RunId,
-    ShardId,
     SliceId,
     SpanId (..),
     eventIdText,
     eventRefText,
-    newShardId,
     parseEventId,
     parseEventRef,
     runIdText,
-    seamsShard,
-    shardIdText,
     sliceIdText,
  )
 import Shared.Stored.QId (QId, parseQId, qidText)
@@ -1007,18 +981,9 @@ commandInfo steps scope argv =
             , Optparse.command "epic" (fmap epicCommand <$> Task.epicInfo)
             , Optparse.command "task" (fmap taskCommand <$> Task.taskInfo)
             , Optparse.command "slice" (fmap sliceCommand <$> Task.sliceInfo)
-            , sub
-                "shard"
-                "Add or drop a shard of the review's plan, at review_plan"
-                (Optparse.hsubparser (shardAdd <> shardDrop <> shardDefer))
-            , sub
-                "concern"
-                "Raise findings from a reviewer's concern, at triage"
-                (Optparse.hsubparser concernRaise)
-            , sub
-                "cause"
-                "Give a skeptic's cause, C<n>, the lane's reviewer that answers for it, or settle it for a reason"
-                causeOwned
+            , Optparse.command "shard" (fmap reviewCommand <$> Review.shardInfo)
+            , Optparse.command "concern" (fmap ConcernRaise <$> Review.concernInfo)
+            , Optparse.command "cause" (fmap reviewCommand <$> Review.causeInfo)
             , sub
                 "requirement"
                 "Add, change or drop a requirement, by its id R<number>"
@@ -1049,29 +1014,8 @@ commandInfo steps scope argv =
                         "how the user feels about the work"
                     <*> sentence "<the user's words>"
                 )
-            , sub
-                "reviewer"
-                "Drop a requirement group's reviewer, or record a reviewer's spawn"
-                (Optparse.hsubparser (reviewerDrop <> reviewerSpawned))
-            , sub
-                "reviewers"
-                "Print the locked reviewers a review spawns, by Fuel, tier and facts"
-                ( ( \fuel tier on groups ->
-                        Reviewers
-                            <$> fuelOf fuel
-                            <*> tieredNamed (`elem` on) tier
-                            <*> maybe (Right (GroupCount 0)) (fmap GroupCount . groupsOf) groups
-                  )
-                    <$> textOption "fuel" (choices fuelName) "the review's Fuel"
-                    <*> textOption "tier" tierChoices "the diff's tier, as review_plan.done takes it"
-                    <*> (concat <$> traverse factSwitch factSwitches)
-                    <*> optional
-                        ( textOption
-                            "groups"
-                            "<number>"
-                            "how many requirement groups it draws (default 0)"
-                        )
-                )
+            , Optparse.command "reviewer" (fmap reviewCommand <$> Review.reviewerInfo)
+            , Optparse.command "reviewers" (fmap reviewersCommand <$> Review.reviewersInfo)
             , sub "handover" "Hand the run over to a fresh agent" $
                 ( \reason summary first' rest review ->
                     (`HandOver` review)
@@ -1413,116 +1357,6 @@ commandInfo steps scope argv =
                 )
             <*> labelsOption
             <*> tierOption
-    shardAdd =
-        sub
-            "add"
-            "Add a shard at review_plan"
-            $ ( \raw title why assigned context ports scope' ->
-                    OnRun . Record . Plain . OfReview . ShardPlanned
-                        <$> ( Log.Shard
-                                <$> shardIdOf raw
-                                <*> titleOf title
-                                <*> whyOf why
-                                <*> traverse shardPathOf assigned
-                                <*> traverse shardPathOf context
-                                <*> traverse shardPathOf ports
-                                <*> pure scope'
-                            )
-              )
-                <$> textArgument "<id>"
-                <*> textOption "title" "<title>" "what the shard is, in a few words"
-                <*> textOption "why" "<why>" "why its files belong together"
-                <*> some1
-                    ( textOption
-                        "assign"
-                        "<path>"
-                        "a file or directory its reviewers review, one per flag; repeatable"
-                    )
-                <*> many
-                    ( textOption
-                        "context"
-                        "<path>"
-                        "a file or directory its reviewers read for context, one per flag; repeatable"
-                    )
-                <*> many
-                    ( textOption
-                        "port"
-                        "<path>"
-                        "a file or directory, in the checkout or deleted by the diff, whose code the shard moves or rewrites; repeatable"
-                    )
-                <*> Optparse.flag
-                    Log.Whole
-                    Log.TestsOnly
-                    ( Optparse.long "tests"
-                        <> Optparse.help
-                            ( "its files are tests alone: the "
-                                <> Text.unpack Reviewer.skippingTests
-                                <> " lanes skip it"
-                            )
-                    )
-    concernRaise =
-        sub
-            "raise"
-            "Raise the findings on stdin, as a reviewer's ## Findings holds them, from an open concern: that settles it"
-            $ ( \raw ->
-                    ConcernRaise
-                        <$> parsedOr
-                            ("concern " <> raw)
-                            "a concern id is <round>.<reviewer>.c<n>, as the triage lists it"
-                            (parseConcernId raw)
-              )
-                <$> textArgument "<concern-id>"
-    causeOwned =
-        ( \raw owner ->
-            OnRun . Record . Plain . OfReview
-                <$> ( CauseOwned
-                        <$> parsedOr
-                            ("cause " <> raw)
-                            "a cause's id is C<n>, as state next lists it at review_plan"
-                            (Cause.parseCauseId raw)
-                        <*> owner
-                    )
-        )
-            <$> textArgument "<id>"
-            <*> ( ( \raw ->
-                        Cause.OwnedBy
-                            <$> parsedOr
-                                ("--owner " <> raw)
-                                "an owner is a lane's reviewer, then @<shard> on a planned shard, as state show lists it: never a group's G<n>"
-                                (Cause.laneSlot =<< parseSlot raw)
-                  )
-                    <$> textOption
-                        "owner"
-                        "<lane>[@<shard>]"
-                        "the lane's reviewer that files the cause as a finding, or says in its coverage why not"
-                    <|> fmap Cause.Settled . whyOf
-                        <$> ( Optparse.flag'
-                                ()
-                                (Optparse.long "settled" <> Optparse.help "no lane answers for it")
-                                *> textOption "why" "<why>" "why no reviewer needs to"
-                            )
-                )
-    shardDrop =
-        sub "drop" "Drop a shard at review_plan" $
-            fmap (OnRun . Record . Plain . OfReview . ShardDropped) . shardIdOf
-                <$> textArgument "<id>"
-    shardDefer =
-        sub
-            "defer"
-            "Leave the diff's files under a path out of the plan at review_plan, for a reason: they still count as unread"
-            $ ( \raw why ->
-                    OnRun . Record . Plain . OfReview
-                        <$> (FileDeferred <$> shardPathOf raw <*> whyOf why)
-              )
-                <$> textArgument "<path>"
-                <*> textOption "why" "<why>" "why no reviewer needs to read them"
-    shardPathOf raw =
-        parsedOr
-            ("path " <> raw)
-            "a path is relative to the repository's root, with no empty, . or .. segment and no space, colon, backtick or <"
-            (Log.shardPath raw)
-    whyOf raw =
-        parsedOr ("why " <> raw) "a why is one line, not blank" (parseNonBlank raw)
     requirementAdd =
         freeText
             "add"
@@ -1611,20 +1445,6 @@ commandInfo steps scope argv =
                 (parseNonBlank raw)
         )
             <$> textOption flag meta about
-    reviewerDrop =
-        sub "drop" "Drop a group's reviewer, G<n>: its id is never used again" $
-            fmap (OnRun . Record . Plain . OfReview . ReviewerDropped) . slotOf
-                <$> textArgument "<id>"
-    reviewerSpawned =
-        sub
-            "spawned"
-            "A worker was sent to the reviewer: when the spawn hook missed it"
-            $ fmap
-                ( \reviewer ->
-                    OnRun . Record . Plain . OfReview $ ReviewerMoved reviewer ReviewerSent
-                )
-                . slotOf
-                <$> textArgument "<id>"
     -- Only the role a reviewer runs as works it; a slice's job's role is checked as its hand-back records.
     reviewerWorked role raw =
         slotOf raw >>= \reviewer -> case Reviewer.roleOf reviewer.reviewer of
@@ -1640,25 +1460,12 @@ commandInfo steps scope argv =
                                 <> raw
                             )
                         )
-    slotOf raw =
-        parsedOr
-            ("reviewer " <> raw)
-            "a reviewer's id is a lane's name or G<n>, then @<shard> on a planned shard, as state show lists it"
-            (parseSlot raw)
-    groupOf raw =
-        parsedOr
-            ("verifier " <> raw)
-            "a verifier's group is its number, as its brief's Verifier: line names it"
-            (Verifier.parseGroup raw)
     requirementTextOf raw =
         parsedOr
             ("text " <> raw)
             "a requirement is one line, not blank"
             (parseNonBlank raw)
-    factSwitch name = (\on -> [name | on]) <$> Optparse.switch (Optparse.long (Text.unpack name))
     portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
-    groupsOf raw =
-        parsedOr ("--groups " <> raw) "a count, from 0" (readMaybe (Text.unpack raw))
     secondsOf raw =
         parsedOr
             ("--seconds " <> raw)
@@ -1827,6 +1634,12 @@ sliceCommand = \case
 
 retryCommand :: Task.Retrial -> Command
 retryCommand (Task.Retrial task retrying why) = OnRun (Retry task retrying why)
+
+reviewCommand :: ReviewEvent -> Command
+reviewCommand = OnRun . Record . Plain . OfReview
+
+reviewersCommand :: Review.ReviewersAsk -> Command
+reviewersCommand (Review.ReviewersAsk fuel tiered groups) = Reviewers fuel tiered groups
 
 {- | An artifact's location and kind, as typed: text that is an absolute URI
 is a URL, any other a path. A kind that does not fit the location is
@@ -2079,21 +1892,6 @@ namesCode raw = case leadingQuestion raw of
     Just (TypedCode _) -> True
     Just (TypedQId _) -> False
     Nothing -> False
-
--- | A tier and its facts as @state reviewers@ takes them, refused as @review_plan.done@ refuses them.
-tieredNamed :: (Text -> Bool) -> Text -> Either Failure Tiered
-tieredNamed on raw = case tieredBy on raw of
-    Right tiered -> Right tiered
-    Left (NoTier _) -> Left (usage ("no tier " <> raw) ("one of " <> tierChoices))
-    Left SweepOffDocs ->
-        Left
-            ( usage
-                ("--sweep-hit on a " <> raw <> " diff")
-                "only a docs-only diff is swept: drop --sweep-hit"
-            )
-
-shardIdOf :: Text -> Either Failure ShardId
-shardIdOf raw = first (usage raw) (newShardId raw)
 
 -- | An @--until@ seq: a line's, so from 1.
 untilOf :: Text -> Either Failure Until
@@ -2720,185 +2518,13 @@ explain g strict fuel at = \case
                 (Requirement.requirementIdText rid)
                 "a requirement of the run has this id already, live or dropped: an id is taken once"
                 (requirementAddFix `commented` "it takes the next free id")
-    ReviewerRefused refusal -> reviewerRefused refusal
+    ReviewerRefused refusal -> Review.explainReviewer (byHand strict spawnedOutcome) refusal
     VerifierUnbriefed group ->
         refused
             ("verifier " <> Verifier.groupText group)
             "its prompt is not its brief: spawn it again with the whole output of this line as its prompt, as printed"
             (briefCommand Roles.verifier (OfVerifier group))
-    -- No command writes a review event yet: its steps' writers fix what they log.
-    ReviewRefused refusal -> case refusal of
-        Log.UnknownFinding fid ->
-            refused
-                "unknown_finding"
-                ( "the review raised no finding "
-                    <> findingIdText fid
-                    <> ": a decision names a raised one"
-                )
-                goOn
-        Log.FindingTaken fid ->
-            refused
-                (findingIdText fid)
-                "another finding holds this id already: a finding id is raised once"
-                goOn
-        Log.ShardTaken shard ->
-            refused
-                (shardIdText shard)
-                "another shard holds this id already: a shard id is planned once"
-                goOn
-        Log.UnknownShard shard ->
-            refused
-                (shardIdText shard)
-                "the review planned no such shard: a file is read or a finding raised in a planned one"
-                goOn
-        Log.MixedShards ->
-            refused
-                "the whole diff"
-                "the review reads the diff whole or in planned shards, never both"
-                goOn
-        Log.ShardReviewed shard sitting ->
-            refused
-                (shardIdText shard)
-                ( "reviewers sit on it: "
-                    <> Text.intercalate ", " (map slotText (toList sitting))
-                    <> ". A shard its reviewers were planted on stays"
-                )
-                ( goOn
-                    `commented` "keep it: a locked reviewer is never dropped, so its shard stays"
-                )
-        Log.Unassigned paths ->
-            refused
-                "review_plan.done"
-                ( "every file of the diff but a filtered, deferred or deleted one is in some shard, and these are in none: "
-                    <> pathList paths
-                )
-                ( shardAdd paths
-                    `commented` "a shard assigning them, or drop a shard and add it again with them too"
-                )
-        Log.Unmatched paths ->
-            refused
-                "review_plan.done"
-                ("these assigned paths cover no file of the diff: " <> pathList paths)
-                ( shardDropCommand (slot IdSlot)
-                    `commented` "the shard assigning one, then add it again with paths the diff index lists"
-                )
-        Log.SeamsMissing others ->
-            refused
-                "review_plan.done"
-                ( "a plan of two or more shards holds shard "
-                    <> shardIdText seamsShard
-                    <> " for the files where they meet, and it has none beside: "
-                    <> shardIds (fmap (.id) others)
-                )
-                ( shardAddAs
-                    (shardIdText seamsShard)
-                    (NonEmpty.head (NonEmpty.head others).assigned :| [])
-                    `commented` "an --assign per file where the shards meet, this one a path the plan assigns"
-                )
-        Log.SeamsTests shard ->
-            refused
-                (shardIdText shard.id)
-                "it reviews whole where the shards meet, so it is never tests-only"
-                (shardAddOf shard {Log.scope = Log.Whole} `commented` "without --tests")
-        Log.ShardTooLarge read' files ->
-            let (subject, holding, split) = case read' of
-                    Log.ReadWhole ->
-                        ( "review_plan.done"
-                        , "no shard is planned, and the diff has "
-                        , shardAdd (firstFiles files)
-                        )
-                    Log.ReadShard shard ->
-                        ( shardIdText shard.id
-                        , "it covers "
-                        , shardAddOf shard {Log.assigned = firstFiles files}
-                        )
-             in choose
-                    subject
-                    ( holding
-                        <> tshow (length files)
-                        <> " files to plan, past the "
-                        <> tshow Log.maxShardFiles
-                        <> " a reviewer reads whole: "
-                        <> pathList files
-                    )
-                    ( ( split
-                            `commented` ( "its first "
-                                            <> tshow Log.maxShardFiles
-                                            <> "; then another shard for the rest, "
-                                            <> tshow Log.maxShardFiles
-                                            <> " files at most each"
-                                        )
-                      )
-                        :| [ shardDeferCommand (Artifact.shellWord (pathText (NonEmpty.last files)))
-                                `commented` "this or another file or directory no reviewer needs to read, so it leaves the plan"
-                           ]
-                    )
-        Log.PortsMissing shard missing ->
-            refused
-                (shardIdText shard.id)
-                ( "it ports from paths neither in the checkout nor deleted by the diff: "
-                    <> Text.unwords (map pathText (toList missing))
-                )
-                ( shardAddOf shard {Log.ports = filter (`notElem` missing) shard.ports}
-                    `commented` "each --port a path as the repository's root names it, in the checkout or deleted by the diff"
-                )
-        Log.NothingToDefer path ->
-            refused
-                (pathText path)
-                "it covers no file of the diff a reviewer would read: none, or only filtered or deleted ones"
-                ( goOn
-                    `commented` "then defer a path the diff index lists, not filtered nor deleted"
-                )
-        Log.DeferredTwice path ->
-            refused
-                (pathText path)
-                "it is deferred already for another reason: a path is deferred once"
-                (goOn `commented` "keep its first reason")
-        Log.GatheredTwice kind ->
-            refused
-                (Log.sourceKindText kind)
-                "the round gathered this kind of source already: a kind is gathered once"
-                goOn
-        Log.GatherIncomplete missing ->
-            refused
-                "the sources gathered"
-                ( "a review reads every kind of source, and these are missing: "
-                    <> Text.unwords (map Log.sourceKindText (toList missing))
-                )
-                goOn
-        Log.NotThisRound fid ->
-            refused
-                (findingIdText fid)
-                "a finding raised now is this round's: its id names the current round"
-                goOn
-        Log.NotNew fid ->
-            refused
-                (findingIdText fid)
-                "it was raised this round, so nothing fixed or refuted it: keep it or reject it"
-                (NonEmpty.head (settleFixes (OnFinding fid :| [])))
-        Log.Unsettled open ->
-            Failure
-                BadInput
-                "the findings decided"
-                ( "the review decides every finding and concern, and these have no decision: "
-                    <> Text.unwords (map undecidedText (toList open))
-                )
-                (settleFixes open)
-        Log.UnknownConcern cid ->
-            refused
-                (concernIdText cid)
-                "no reviewer's hand-back left this concern: state next lists each open one at the triage"
-                goOn
-        Log.ConcernSettled cid ->
-            refused
-                (concernIdText cid)
-                "the lead settled this concern already: it is raised or dropped once"
-                goOn
-        Log.UnknownCause cid ->
-            refused
-                (Cause.causeIdText cid)
-                "the review's skeptics listed no such cause: state next lists each one at review_plan"
-                goOn
+    ReviewRefused refusal -> Review.explainReview settleFixes refusal
     -- The command that judges them varies by step: the requirements file names each to judge.
     Unjudged event missing ->
         refused
@@ -3093,42 +2719,6 @@ explain g strict fuel at = \case
             <> slotName WhySlot
             <> "\""
                 `commented` "or --basis with the id of the line that answered it"
-    reviewer = ("reviewer " <>) . slotText
-    shardIds = Text.intercalate ", " . map shardIdText . toList
-    pathList = Text.unwords . map pathText . toList
-    -- A new shard's add assigning these paths.
-    shardAdd = shardAddAs (slot IdSlot)
-    shardAddAs id' paths =
-        Text.unwords
-            ( [ "state shard add"
-              , id'
-              , "--title"
-              , slot TitleSlot
-              , "--why"
-              , slot WhySlot
-              ]
-                <> ["--assign " <> Artifact.shellWord (pathText path) | path <- toList paths]
-            )
-    -- The shard's own add, as the lead wrote it.
-    shardAddOf (shard :: Log.Shard) =
-        Text.unwords
-            ( [ "state shard add"
-              , shardIdText shard.id
-              , "--title"
-              , Artifact.shellWord (Artifact.nonBlankText shard.title)
-              , "--why"
-              , Artifact.shellWord (Artifact.nonBlankText shard.why)
-              ]
-                <> [ "--assign " <> Artifact.shellWord (pathText path)
-                   | path <- toList shard.assigned
-                   ]
-                <> ["--context " <> Artifact.shellWord (pathText path) | path <- shard.context]
-                <> ["--port " <> Artifact.shellWord (pathText path) | path <- shard.ports]
-                <> case shard.scope of
-                    Log.Whole -> []
-                    Log.TestsOnly -> ["--tests"]
-            )
-    firstFiles (file :| rest) = file :| take (Log.maxShardFiles - 1) rest
     requirementIds = Text.unwords . map Requirement.requirementIdText . toList
     {- One group of every live requirement is a partition within any cap: the
     plan step records it, so a run elsewhere is moved there first. -}
@@ -3173,101 +2763,6 @@ explain g strict fuel at = \case
             )
       where
         concerns = [cid | OnConcern cid <- toList undecided]
-    reviewers = ("reviewers " <>) . Text.unwords . map slotText . toList
-    -- A reviewer's plan is the kernel's: its fix waits on the review, but a group's reviewer is dropped.
-    reviewerRefused = \case
-        Reviewer.KeptLocked one ->
-            refused
-                (reviewer one)
-                "locked reviewers cannot be dropped: the kernel's rule seeded it"
-                (goOn `commented` "only a group's reviewer is dropped")
-        Reviewer.SpanRefused inner -> case inner of
-            Work.SpanGraph graph -> case graph of
-                Work.Unknown one ->
-                    refused
-                        "unknown_reviewer"
-                        (reviewer one <> " is not in the review's plan")
-                        goOn
-                Work.Exists one ->
-                    refused
-                        (reviewer one)
-                        "the plan has a reviewer of that id already"
-                        goOn
-                Work.Dropped one ->
-                    refused
-                        (reviewer one)
-                        "it was dropped, and a dropped reviewer's id is never used again"
-                        goOn
-                -- A reviewer waits on none, so neither of these is met yet.
-                Work.Cycle ring ->
-                    refused
-                        "reviewer_cycle"
-                        (reviewers ring <> " would wait on each other in a cycle")
-                        goOn
-                Work.Needed one needing ->
-                    refused
-                        ("dropping " <> reviewer one)
-                        (reviewers needing <> " wait on it")
-                        goOn
-            Work.Unsettled open ->
-                refused "the reviewers' end" (reviewers open <> " are not done") goOn
-            Work.Full cap ->
-                refused
-                    "a new reviewer"
-                    ("the plan holds its cap of " <> tshow cap <> " live reviewers at the run's Fuel")
-                    ( "state reviewer drop "
-                        <> slot IdSlot
-                            `commented` "a group's reviewer the review no longer needs"
-                    )
-            Work.Unstopped one ->
-                refused
-                    ("dropping " <> reviewer one)
-                    "its worker runs: its stop is recorded first"
-                    (goOn `commented` "until its worker stops, then drop it")
-            Work.NotLive one v ->
-                refused
-                    ("version " <> versionText v <> " of " <> reviewer one)
-                    "it is not the reviewer's live version"
-                    goOn
-            Work.VersionDone one v ->
-                refused
-                    ("a worker for " <> reviewer one)
-                    ("version " <> versionText v <> " is done")
-                    goOn
-            Work.OutOfRetries one v ->
-                refused
-                    ("a retry of " <> reviewer one)
-                    ("version " <> versionText v <> " spent its retries at the run's Fuel")
-                    goOn
-            Work.OutOfSuccessors one v ->
-                refused
-                    ("a successor for " <> reviewer one)
-                    ("version " <> versionText v <> " spent its successors at the run's Fuel")
-                    goOn
-            Work.OutOfAttempts one most ->
-                refused
-                    ("a worker for " <> reviewer one)
-                    ("it failed: it took its " <> tshow most <> " workers, the first included")
-                    goOn
-            Work.NeverSent one v ->
-                refused
-                    ("the hand-back of " <> reviewer one)
-                    ("no worker of version " <> versionText v <> " was sent")
-                    ( case strict of
-                        Lenient ->
-                            "state reviewer spawned "
-                                <> slotText one
-                                    `commented` "if its spawn went unrecorded"
-                        -- A strict run records a spawn by its hook alone.
-                        Strict ->
-                            goOn
-                                `commented` "the reviewer counts unsent: spawn the reviewer its SPAWN names"
-                    )
-            Work.EndedAlready one v ->
-                refused
-                    ("the hand-back of " <> reviewer one)
-                    ("its worker of version " <> versionText v <> " ended already")
-                    (goOn `commented` endedAlreadyWhy)
 
 {- | The @state brief@ line that prints this part of a role's brief, as a
 refusal's @fix:@ names it.

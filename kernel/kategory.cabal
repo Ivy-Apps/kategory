@@ -518,11 +518,13 @@ library facts-review
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
+    Facts.Review.View.Command
     Facts.Review.View.Decision
     Facts.Review.View.Github
     Facts.Review.View.Lines
     Facts.Review.View.Packet
     Facts.Review.View.PostPlan
+    Facts.Review.View.Refusal
     Facts.Review.View.Render
     Facts.Review.View.Table
 
@@ -536,6 +538,7 @@ library facts-review
     , kategory:engine
     , kategory:shared
     , network-uri
+    , optparse-applicative
     , process
     , text
     , time

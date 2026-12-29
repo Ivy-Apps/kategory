@@ -486,20 +486,32 @@ module Facts.Review.Api (
     viewStage,
 
     -- * Commands
+    ReviewersAsk (..),
     attachNote,
+    causeInfo,
     causeOwnerCommand,
     causeSettledCommand,
     concernDropFlag,
+    concernInfo,
     concernRaiseCommand,
     decisionOn,
     decisionUsage,
+    groupOf,
     noteOn,
+    reviewerInfo,
+    reviewersInfo,
     settledDecision,
     shardAddUsage,
     shardDeferCommand,
     shardDeferUsage,
     shardDropCommand,
     shardDropUsage,
+    shardInfo,
+    slotOf,
+
+    -- * Refusals
+    explainReview,
+    explainReviewer,
 ) where
 
 import Facts.Review.Data.Derived.PostPlan (
@@ -926,6 +938,16 @@ import Facts.Review.Logic.Verifiers (
     verifierBriefPrefix,
     verifierKind,
  )
+import Facts.Review.View.Command (
+    ReviewersAsk (..),
+    causeInfo,
+    concernInfo,
+    groupOf,
+    reviewerInfo,
+    reviewersInfo,
+    shardInfo,
+    slotOf,
+ )
 import Facts.Review.View.Decision (
     attachNote,
     decisionOn,
@@ -976,6 +998,7 @@ import Facts.Review.View.PostPlan (
     postPlanPairs,
     reportVersion3,
  )
+import Facts.Review.View.Refusal (explainReview, explainReviewer)
 import Facts.Review.View.Render (
     FileComment (..),
     InlineComment (..),
