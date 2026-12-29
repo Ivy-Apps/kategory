@@ -109,6 +109,12 @@ module Facts.Workgraph.Api (
     handbackMissing,
     sliceLine,
 
+    -- * A task, as text
+    agentLost,
+    orphanedText,
+    recordTask,
+    taskLine,
+
     -- * The run's work, as text
     briefWith,
     childRuns,
@@ -313,4 +319,10 @@ import Facts.Workgraph.View.Slices (
     drawnSliceLine,
     handbackMissing,
     sliceLine,
+ )
+import Facts.Workgraph.View.Tasks (
+    agentLost,
+    orphanedText,
+    recordTask,
+    taskLine,
  )

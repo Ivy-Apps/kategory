@@ -59,7 +59,6 @@ module App.Next (
     deliverPrompt,
     ownAsk,
     factLines,
-    taskLine,
     childBudget,
     missedStepHook,
     missedShown,
@@ -168,8 +167,6 @@ import Engine.Graph.Ty (TyOf (..), TyVal)
 import Engine.Plan.Work (ChildRun (..), Work (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (
-    handoverReasonText,
-    reasonText,
     stopText,
     stopToken,
     tokenWordText,
@@ -187,7 +184,6 @@ import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Principal qualified as Event (Op (..))
 import Engine.Run.Stored.Span (
-    AgentGone (..),
     TokenWord (AwaitWord, NeedsDecisionWord, ReadyWord),
  )
 import Facts.Delivery.Api (Outcome (..), Readiness (..), Sing (AwaitCi, Ready))
@@ -270,7 +266,7 @@ import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as ReviewerMove
 import Facts.Review.Api qualified as Roles
 import Facts.Review.Api qualified as Slot
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api (
     Outcome (..),
     Sing (Draft, SliceS),
@@ -279,24 +275,25 @@ import Facts.Workgraph.Api (
     Standing (..),
     TaskState (..),
     TaskWork,
+    agentLost,
     atSlicesLine,
     capSpentText,
     closedOn,
     drawnSliceLine,
     fanNamed,
     handbackMissing,
+    orphanedText,
+    recordTask,
     sliceLine,
     sliceText,
-    taskStateArgs,
-    taskStateName,
+    taskLine,
  )
 import Facts.Workgraph.Api qualified as Fan
+import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Slice qualified as Slice
 import Flows.Blocks.Api (deriskName, gatherName)
 import Numeric.Natural (Natural)
-import Processes.Handbacks.Logic.Attempt qualified as Attempt
-import Processes.Handbacks.Logic.Handback (
+import Processes.Handbacks.Api (
     Need (Asks),
     Token (NeedsDecision),
     awaitedStep,
@@ -304,6 +301,7 @@ import Processes.Handbacks.Logic.Handback (
     tokenLine,
     touchesText,
  )
+import Processes.Handbacks.Api qualified as Attempt
 import Processes.Handover.Api (childLeadRoom)
 import Processes.Handover.Api qualified as Relay
 import Run.Catalog (
@@ -1457,25 +1455,6 @@ readySpawns asking fan =
 spawnFor :: Task -> Action
 spawnFor task = Spawn (taskRole task) (Just (ForTask task.id))
 
-{- | Why an orphaned child takes a fresh agent: its lead reopened it, a
-restart lost its own, or its own is gone.
--}
-orphanedText :: Work.ChildRun -> Text
-orphanedText c = case (Work.reopened c, agentLost c.agent) of
-    (True, _) -> "reopened"
-    (False, Just why) -> why
-    {- An agent of this session at a node no worker holds: its task was set
-    aside, then moved on. Its agent may live, so a fresh one is the safe resume. -}
-    (False, Nothing) -> "lost at a restart"
-
--- | Why a child's agent no longer lives, as its fresh agent's line says; none while it does.
-agentLost :: Work.ChildAgent -> Maybe Text
-agentLost = \case
-    Work.InSession -> Nothing
-    Work.LostAtRestart -> Just "lost at a restart"
-    Work.Gone (HandoverBy reason) -> Just ("handed over (" <> handoverReasonText reason <> ")")
-    Work.Gone (Released why) -> Just ("released: " <> oneLineText why)
-
 -- | The role whose agent works on the task: its flow's lead.
 taskRole :: Task -> AgentRole
 taskRole task = (Role.role task.flow).name
@@ -1520,15 +1499,11 @@ recordsFinished fan =
     , Work.unrecorded Task.kind fan task.id
     ]
 
-recordTask :: TaskId -> TaskState -> Text
-recordTask task recorded =
-    "state record task " <> taskIdText task <> " " <> taskStateArgs recorded
-
 {- | At @slice@: draw the plan as slices, then on to their await, which
 'Run.Fold' refuses with no slice drawn.
 -}
 atSlicing :: OpenGraph -> Place -> SliceWork -> Action
-atSlicing g place work = Run $ case Work.nodesOf Slice.kind work of
+atSlicing g place work = Run $ case Work.nodesOf Slice.sliceKind work of
     [] -> addSlice :| []
     _ : _ -> addSlice NonEmpty.<| recordOutcomes g place SliceS
   where
@@ -1557,7 +1532,7 @@ atSlices ::
     Action
 atSlices addUsage fuel asked unreported running work = case slicesAtOnce fuel asked unreported work of
     first : _ -> first
-    [] -> case (Work.busy Slice.kind work, Work.unsettled Slice.kind work) of
+    [] -> case (Work.busy Slice.sliceKind work, Work.unsettled Slice.sliceKind work) of
         (_ : _, _) ->
             Run
                 ( one
@@ -1764,7 +1739,7 @@ windowPassed now logged state slot = all ((<= now) . addUTCTime resumeWindow) ha
 
 {- | At @verifiers@, the verifiers' await: send a worker to each group that
 takes one, all at once ('verifiersAtOnce'); else wait while one runs. A
-spent group settles ('Verifier.unsettled'), so the await never waits on it.
+spent group settles ('Verifier.unsettledGroups'), so the await never waits on it.
 -}
 atVerifiers :: Category.Fuel -> Set FindingId -> VerifierWork -> Action
 atVerifiers fuel verified work = case verifiersAtOnce fuel verified work of
@@ -1782,7 +1757,7 @@ findings with a verdict, in the plan's order: parallel spans.
 verifiersAtOnce :: Category.Fuel -> Set FindingId -> VerifierWork -> [Action]
 verifiersAtOnce fuel verified work =
     [ Spawn Roles.verifier (Just (ForVerifier node.group))
-    | node <- Verifier.sendable fuel verified work
+    | node <- Verifier.sendableGroups fuel verified work
     ]
 
 {- | What the lead does at once at the slices' await, in the plan's order: pipe
@@ -1823,7 +1798,8 @@ slicesAtOnce fuel asked unreported work =
             ]
   where
     standings =
-        [ (slice, Slice.standing fuel work slice) | slice <- Work.nodesOf Slice.kind work
+        [ (slice, Slice.standing fuel work slice)
+        | slice <- Work.nodesOf Slice.sliceKind work
         ]
     merge slice =
         Run
@@ -1972,8 +1948,8 @@ factLines g facts state =
                         slice
            | atState (stepName SliceS)
                 || atWhere Fan.awaitsSlices
-                || not (Work.settled Slice.kind state.slices)
-           , slice <- Work.nodesOf Slice.kind state.slices
+                || not (Work.settled Slice.sliceKind state.slices)
+           , slice <- Work.nodesOf Slice.sliceKind state.slices
            ]
         <> [ reReviewScope (touchesText state.fixTouched) (fuelOf state) state.fixTouched
            | atState (stepName ReReview)
@@ -1999,64 +1975,6 @@ factLines g facts state =
         IsReady -> " (ready)"
         IsMerged -> " (merged)"
         IsClosed -> " (closed)"
-
-{- | A task of the 10x's breakdown: its latest child and what it said, its PR,
-its tries. A child's question shows while it is open, these its ids.
--}
-taskLine :: TaskWork -> [QId] -> Task -> Text
-taskLine fan open task =
-    "task "
-        <> taskIdText task.id
-        <> ": "
-        <> Text.intercalate
-            ", "
-            ( childText
-                <> foldMap (pure . movedText) (Work.statusOf fan task.id)
-                <> atWork
-                <> ["tries " <> tshow (Work.tries Task.kind fan task.id)]
-                <> held
-            )
-  where
-    latestChild = Work.latestChildOf Task.kind fan task.id
-    childText = case latestChild of
-        Nothing -> ["not started"]
-        Just c ->
-            [ "child "
-                <> runIdText c.child.run
-                <> " "
-                <> standingText c (Work.standing Task.kind fan c)
-            ]
-    -- A child that never handed back says "running" already.
-    atWork =
-        [ "agent at work"
-        | Set.member task.id fan.atWork
-        , all (isJust . Work.latest) latestChild
-        ]
-    held =
-        [ "held " <> urlText url | (heldTask, url) <- fan.notes.held, heldTask == task.id
-        ]
-    standingText c = \case
-        Work.Running -> "running"
-        Work.Orphaned -> orphanedText c
-        Work.HandedBack said -> saidText said
-    saidText = \case
-        Finished summary _ -> "finished: " <> oneLineText summary
-        AsksUp qid
-            | qid `elem` open -> "asks " <> qidText qid
-            | Set.member task.id fan.atWork -> "running"
-            | otherwise -> "waits to resume"
-        Awaits Ci ref -> "awaits CI on " <> oneLineText ref
-        Awaits Merge refs -> "awaits the merge of " <> oneLineText refs
-        Ended stop -> "stopped " <> reasonText stop.reason <> ": " <> stop.why
-    movedText moved =
-        "PR " <> taskStateName moved <> case moved of
-            InCi url -> " " <> urlText url
-            InReview url -> " " <> urlText url
-            Merged url -> " " <> urlText url
-            Kept url -> " " <> urlText url
-            Round url -> " " <> urlText url
-            Parked why pr -> foldMap ((" " <>) . urlText) pr <> ": " <> why
-            Delivered url -> " " <> urlText url
 
 {- | The advice held while a worker of the run is still at work and its line
 would hand the run back: a lead hands back only after its workers, as a
@@ -2781,7 +2699,7 @@ atLine steps g state action more = case state.at of
         Just Fan.Slices ->
             atSlicesLine
                 (atPlace place)
-                (batchLines Slice.kind.noun)
+                (batchLines Slice.sliceKind.noun)
                 (missedHook id . Just)
                 (sliceRole spawned state.slices)
                 (spawnedId spawned)
@@ -2801,7 +2719,7 @@ atLine steps g state action more = case state.at of
         Just Fan.Verifiers ->
             atVerifiersLine
                 (atPlace place)
-                (batchLines Verifier.kind.noun)
+                (batchLines Verifier.verifierKind.noun)
                 -- The spawn hook alone records a verifier's span: no command records it by hand.
                 (missedHook id Nothing)
                 (spawnedRole spawned)
@@ -2845,7 +2763,7 @@ sliceRole spawned work = case (spawned, nubOrd (map (Slice.roleOf . (.job)) slic
     (Nothing, _) -> spawnedRole spawned
     (Just _, _) -> spawnedRole spawned
   where
-    slices = Work.nodesOf Slice.kind work
+    slices = Work.nodesOf Slice.sliceKind work
 
 -- | The facts of the run a step's lines add to what the step is.
 stepFacts :: RunState -> AnyStep -> [Text]
@@ -2982,7 +2900,8 @@ awaits = \case
 -- | The slices' workers the run waits on, of any job: on a live slice, a dropped one or none.
 sliceWorkersRunning :: RunState -> Int
 sliceWorkersRunning state =
-    length (filter ((`Set.member` Slice.kind.workers) . (.family)) state.workers)
+    length
+        (filter ((`Set.member` Slice.sliceKind.workers) . (.family)) state.workers)
 
 {- | At @review_plan@, the sources the lead writes requirements and shards
 from ('PlanLead'), in reading priority, fenced as a reviewer's packet

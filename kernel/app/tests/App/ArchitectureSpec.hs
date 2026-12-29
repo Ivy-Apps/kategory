@@ -1009,6 +1009,7 @@ inLayer = \case
         , "Facts.Workgraph.View.Brief"
         , "Facts.Workgraph.View.Lines"
         , "Facts.Workgraph.View.Slices"
+        , "Facts.Workgraph.View.Tasks"
         , "Processes.Chief.Data.Stored.Codec"
         , "Processes.Chief.Data.Stored.Event"
         , "Processes.Handbacks.Data.Stored.Codec"
