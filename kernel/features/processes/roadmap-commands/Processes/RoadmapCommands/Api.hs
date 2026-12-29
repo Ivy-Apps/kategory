@@ -1,8 +1,12 @@
-{- | The door of the roadmap's commands: how their flags are read, what they log,
-which starts of its items are over, and how a take, a refusal and where each
-item stands read.
+{- | The door of the roadmap's commands: their arguments, how their flags are
+read, what they log, which starts of its items are over, and how a take, a
+refusal and where each item stands read.
 -}
 module Processes.RoadmapCommands.Api (
+    -- * The arguments of @state roadmap@
+    RoadmapStep (..),
+    roadmapInfo,
+
     -- * An edit as typed, and what it logs
     TypedEdit (..),
     TypedFlags (..),
@@ -52,6 +56,7 @@ import Processes.RoadmapCommands.Logic.Edit
 import Processes.RoadmapCommands.Logic.Ended
 import Processes.RoadmapCommands.Logic.Input
 import Processes.RoadmapCommands.Logic.Typed
+import Processes.RoadmapCommands.View.Command (RoadmapStep (..), roadmapInfo)
 import Processes.RoadmapCommands.View.Forms
 import Processes.RoadmapCommands.View.Refusal
 import Processes.RoadmapCommands.View.Standing
