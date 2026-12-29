@@ -1,38 +1,47 @@
 -- | Which standings of a roadmap item need chief.
-module Processes.RoadmapWatch.Logic.Wake (wakesOf, wakeOf) where
+module Processes.RoadmapWatch.Logic.Wake (wakesOf, wakeOf, wakeKey) where
 
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Facts.Roadmap.Api hiding (standing)
-import Processes.RoadmapWatch.Data.Derived.Wake (Wake (..))
+import Processes.RoadmapWatch.Data.Derived.Wake (Wake (..), WakeReason (..))
 import Processes.RoadmapWatch.Logic.Sightings (Ancestry, trulyLacked)
 import Shared.Stored.Id (SessionId)
 
 {- | The items that need chief now, in the roadmap's order. It takes the time now,
-that of each item's newest roadmap event, git's answers and the starts that ended.
+that of each item's newest roadmap event, git's answers, the items whose pull
+request the log tells of as GitHub does ('settled'), and the starts that ended.
+
+An engineer may make its pull request ready and end before the log tells of that,
+so an item not settled gives no wake that a finished pull request would undo.
+Known gap: the last two replies may be older than that end. An engineer that ends
+before GitHub is next read, a minute later or once it answers again, can still
+give such a wake.
 -}
 wakesOf ::
     UTCTime ->
     (ItemId -> Maybe UTCTime) ->
     Ancestry ->
+    Set ItemId ->
     Map SessionId Ended ->
     Roadmap ->
     [Wake]
-wakesOf now newest ancestry ended roadmap = mapMaybe wake (standings ended roadmap)
+wakesOf now newest ancestry settled ended roadmap =
+    [ wake
+    | (item, stands) <- standings ended roadmap
+    , let lacked = trulyLacked ancestry roadmap item.id
+    , Just wake <- [wakeOf now (changed item.id) lacked item.id stands]
+    , isNothing item.pr
+        || item.id `Set.member` settled
+        || not (undoneByPr wake.reason)
+    ]
   where
-    wake (item, stands) =
-        wakeOf
-            now
-            (changed item.id)
-            (trulyLacked ancestry roadmap item.id)
-            item.id
-            stands
     -- The event that added it is one, so every item has a time.
     changed = fromMaybe now . newest
 
@@ -42,42 +51,66 @@ whose final head its branch lacks on a real answer.
 -}
 wakeOf :: UTCTime -> UTCTime -> Set ItemId -> ItemId -> Standing -> Maybe Wake
 wakeOf now newest lacked item standing =
-    wake <$> reasonOf (now `diffUTCTime` newest) lacked standing
-  where
-    wake reason =
-        Wake {item, standing, key = "roadmap_item" :| itemIdText item : reason}
+    Wake item <$> reasonOf (now `diffUTCTime` newest) lacked standing
 
-{- | What the item waits for chief with, as its key says it. Stored for good by
-its digest: a change to a word opens every such item again.
+{- | What makes it the same wake, its kind first. Stored for good by its digest: a
+change to a word opens every such item again.
 -}
-reasonOf :: NominalDiffTime -> Set ItemId -> Standing -> Maybe [Text]
+wakeKey :: Wake -> NonEmpty Text
+wakeKey wake =
+    "roadmap_item" :| itemIdText wake.item : case wake.reason of
+        DeployToAsk -> ["deploy_due"]
+        DeployOverdue -> ["deploying"]
+        ClosedWithoutMerge -> ["closed"]
+        StartsSpent -> ["out_of_starts"]
+        HeadsLacked lowers -> "lacks_heads" : idTexts lowers
+        ToMergeFirst -> ["merge_first"]
+        DraftPrMissing -> ["no_draft_pr"]
+        EngineerGone lowers -> "building" : idTexts lowers
+        ReadyToStart lowers -> "ready" : idTexts lowers
+
+-- | Whether a finished pull request would end the standing behind it.
+undoneByPr :: WakeReason -> Bool
+undoneByPr = \case
+    EngineerGone _ -> True
+    StartsSpent -> True
+    DeployToAsk -> False
+    DeployOverdue -> False
+    ClosedWithoutMerge -> False
+    HeadsLacked _ -> False
+    ToMergeFirst -> False
+    DraftPrMissing -> False
+    ReadyToStart _ -> False
+
+-- | What the item waits for chief with.
+reasonOf :: NominalDiffTime -> Set ItemId -> Standing -> Maybe WakeReason
 reasonOf quiet lacked = \case
     Done -> Nothing
     Deploying
-        | quiet >= deployOverdue -> Just ["deploying"]
+        | quiet >= deployOverdue -> Just DeployOverdue
         | otherwise -> Nothing
-    DeployDue -> Just ["deploy_due"]
+    DeployDue -> Just DeployToAsk
     -- Chief parked these itself.
     Parked (ByUserStep _) -> Nothing
     Parked (ByFailure (SaidFailed _)) -> Nothing
-    Parked (ByFailure ClosedUnmerged) -> Just ["closed"]
-    Parked (ByFailure OutOfStarts) -> Just ["out_of_starts"]
+    Parked (ByFailure ClosedUnmerged) -> Just ClosedWithoutMerge
+    Parked (ByFailure OutOfStarts) -> Just StartsSpent
     -- The lower item's own close wakes chief.
     Held (BaseClosed _) _ -> Nothing
     Held (MergeHeld (NeedsNotMerged _)) _ -> Nothing
     Held (MergeHeld (LacksHeads _)) AtWork -> Nothing
     -- The log says so of a lower item before anyone read the branch.
     Held (MergeHeld (LacksHeads lowers)) (Idle _)
-        | all (`Set.member` lacked) lowers -> Just ("lacks_heads" : idTexts lowers)
+        | all (`Set.member` lacked) lowers -> Just (HeadsLacked lowers)
         | otherwise -> Nothing
     InReview _ _ -> Nothing
-    MergeFirst -> Just ["merge_first"]
-    NoDraftPr -> Just ["no_draft_pr"]
+    MergeFirst -> Just ToMergeFirst
+    NoDraftPr -> Just DraftPrMissing
     Building AtWork -> Nothing
     Building (Idle (WaitsFor _)) -> Nothing
-    Building (Idle (OnBranchesOf lowers)) -> Just ("building" : idTexts lowers)
+    Building (Idle (OnBranchesOf lowers)) -> Just (EngineerGone lowers)
     Waiting _ -> Nothing
-    Ready lowers -> Just ("ready" : idTexts lowers)
+    Ready lowers -> Just (ReadyToStart lowers)
 
 -- | How long a deploy may take before chief looks at it.
 deployOverdue :: NominalDiffTime

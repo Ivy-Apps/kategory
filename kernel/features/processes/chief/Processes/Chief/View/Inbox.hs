@@ -10,7 +10,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Codec (stopText)
 import Facts.Questions.Api (Question (..), kindName)
-import Facts.Roadmap.Api (Standing (MergeFirst), itemIdText)
+import Facts.Roadmap.Api (itemIdText)
 import Processes.Chief.Data.Stored.Event (ItemKey (..))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
@@ -41,7 +41,7 @@ import Processes.Chief.Logic.Waiting (
     questionCode,
  )
 import Processes.Chief.View.PullState (pullStateText, whyText)
-import Processes.RoadmapWatch.Api (Wake (..))
+import Processes.RoadmapWatch.Api (Wake (..), WakeReason (ToMergeFirst))
 import Run.Commands (itemFlag, reviveForm, tellForm, tellLine)
 import Run.Commands qualified as Commands
 import Shared.Show (onOneLine)
@@ -291,7 +291,7 @@ factsOf plans = \case
         ["roadmap item: " <> itemIdText due.item]
             <> foldMap (\url -> ["pr: " <> urlText url]) pr
             <> [ "before the merge: read the approver's words on the PR"
-               | due.standing == MergeFirst
+               | due.reason == ToMergeFirst
                ]
             <> ["next step: " <> next]
     MainRed repo head' -> ["repo: " <> repoText repo, "head: " <> shaText head']

@@ -11,12 +11,12 @@ module Processes.RoadmapWatch.Logic.Sightings (
     trulyLacked,
 ) where
 
-import Data.Either (partitionEithers)
 import Data.List (mapAccumL)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
 import Data.Set (Set)
+import Data.Set qualified as Set
 import Facts.Roadmap.Api
 import GHC.Records (HasField (..))
 import Shared.Stored.Id (EventRef)
@@ -58,6 +58,8 @@ data Sightings = Sightings
     -- ^ In the order to log them.
     , toRead :: Map HeadPair PrAddress
     -- ^ The questions still open, each with the pull request of that branch.
+    , settled :: Set ItemId
+    -- ^ The items looked at with nothing to log and no question open.
     }
     deriving stock (Eq, Show)
 
@@ -70,10 +72,13 @@ The line is any of chief's run: a sighting moves the roadmap the same at each.
 sightings :: EventRef -> Ancestry -> Map ItemId Look -> Roadmap -> Sightings
 sightings line ancestry looks roadmap =
     Sightings
-        { toLog = merges <> snd (changing line afterMerges judged)
+        { toLog
         , toRead = Map.unions unread
+        , settled = Map.keysSet looks Set.\\ (news <> Map.keysSet unread)
         }
   where
+    toLog = merges <> snd (changing line afterMerges (Map.elems judged))
+    news = Set.fromList [item | PrSeen item _ _ _ <- toLog]
     -- A merge decides which heads the others are asked for, so it goes first.
     (merged, open) = Map.partition ((== Merged) . (.seen)) looks
     (afterMerges, merges) =
@@ -81,11 +86,7 @@ sightings line ancestry looks roadmap =
             . map (\(item, look) -> prSeen item look look.seen)
             . Map.toList
             $ merged
-    (unread, judged) =
-        partitionEithers
-            . map (uncurry (judge line ancestry afterMerges))
-            . Map.toList
-            $ open
+    (unread, judged) = Map.mapEitherWithKey (judge line ancestry afterMerges) open
 
 -- | The questions to answer first, or the sighting to log if it changes anything.
 judge ::

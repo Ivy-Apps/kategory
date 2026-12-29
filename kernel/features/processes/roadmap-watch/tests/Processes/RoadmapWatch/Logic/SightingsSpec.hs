@@ -49,7 +49,7 @@ spec = describe "the sightings of a tick" $ do
     describe "of an item GitHub would merge, on a merged one" $ do
         it "ask first whether its branch holds the final head" $
             ofUpper Map.empty [seenMerged]
-                `shouldBe` Right (Sightings [] (Map.singleton pair thirdPr))
+                `shouldBe` Right ([], Map.singleton pair thirdPr)
 
         it "log what the answer makes of it" $ do
             ofUpper (Map.singleton pair Holds) [seenMerged]
@@ -68,7 +68,21 @@ spec = describe "the sightings of a tick" $ do
             Map.empty
             (Map.fromList [(lower, mergedLook), (upper, upperLook)])
             onLower
-            `shouldBe` Right (Sightings [seenMerged] (Map.singleton pair thirdPr))
+            `shouldBe` Right ([seenMerged], Map.singleton pair thirdPr)
+
+    it "settle an item once its state is logged and no question on it is open" $ do
+        let settledBy ancestry looks =
+                fmap ((.settled) . sightings (at 200) ancestry (Map.fromList looks)) . decided
+            upperOn ancestry more = settledBy ancestry [(upper, upperLook)] (onLower <> more)
+
+        settledBy Map.empty [] [added, prSet] `shouldBe` Right Set.empty
+        settledBy Map.empty [(lower, look draft)] [added, prSet]
+            `shouldBe` Right Set.empty
+        settledBy Map.empty [(lower, look draft)] [added, prSet, seenAs draft]
+            `shouldBe` Right (Set.singleton lower)
+        upperOn Map.empty [seenMerged] `shouldBe` Right Set.empty
+        upperOn (Map.singleton pair Holds) [seenMerged, upperSeen CanMerge]
+            `shouldBe` Right (Set.singleton upper)
 
     it "come from two replies that agree on the head and the state" $ do
         let told = Map.fromList [(lower, look draft), (upper, upperLook)]
@@ -107,6 +121,18 @@ spec = describe "the sightings of a tick" $ do
                 logged <- either (fail . show) pure (loggedOn tick.roadmap found.toLog)
                 (sightings (at 200) tick.ancestry tick.looks logged).toLog === []
 
+        it "settle every item looked at once logged, unless a question is open" $
+            hedgehog $ do
+                tick <- forAll genTick
+                let found = sightings (at 200) tick.ancestry tick.looks tick.roadmap
+                logged <- either (fail . show) pure (loggedOn tick.roadmap found.toLog)
+                let next = sightings (at 200) tick.ancestry tick.looks logged
+                    allSettled = next.settled == Map.keysSet tick.looks
+                cover 10 "an item was not settled before" (found.settled /= next.settled)
+                cover 5 "a question is open" $ not (null next.toRead)
+
+                allSettled === null next.toRead
+
         it "never say it can merge before every final head is known to be held" $
             hedgehog $ do
                 tick <- forAll genTick
@@ -122,7 +148,7 @@ spec = describe "the sightings of a tick" $ do
 
                 filter (/= Just Holds) asked === []
   where
-    logs events = Right (Sightings events Map.empty)
+    logs events = Right (events, Map.empty)
     look = Look onePr sha . SeenUnmerged
     mergedLook = Look onePr sha Merged
     ofLower events seen = ofLooks Map.empty (Map.singleton lower seen) events
@@ -133,8 +159,14 @@ spec = describe "the sightings of a tick" $ do
     pair = HeadPair otherSha sha
 
 ofLooks ::
-    Ancestry -> Map ItemId Look -> [RoadmapEvent] -> Either Refusal Sightings
-ofLooks ancestry looks = fmap (sightings (at 200) ancestry looks) . decided
+    Ancestry ->
+    Map ItemId Look ->
+    [RoadmapEvent] ->
+    Either Refusal ([RoadmapEvent], Map HeadPair PrAddress)
+ofLooks ancestry looks =
+    fmap
+        ((\found -> (found.toLog, found.toRead)) . sightings (at 200) ancestry looks)
+        . decided
 
 loggedOn :: Roadmap -> [RoadmapEvent] -> Either Refusal Roadmap
 loggedOn = replayed decide (at . (+ 200))
