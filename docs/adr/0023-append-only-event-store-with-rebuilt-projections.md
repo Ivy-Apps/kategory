@@ -170,7 +170,7 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   `ArchitectureSpec` holds the rule, as it holds the kernel's other
   layers. Every mapping is pure, so round trips are property tests with
   no database.
-- **Reading out never decodes a payload, but for one report and the search.**
+- **Reading out never decodes a payload, but for one report, the search and `state show`.**
   - `state dump <run>` prints the raw rows: JSON Lines, one object per
     `events` row, every column but `position` a key and `data` as stored.
     `position` is SQLite's rowid alias, store-internal append order. The
@@ -186,6 +186,9 @@ usage, projections --best row, its run--> v_usage                a view, resolve
     never fails on a row. It ranks the texts in a full-text index of an
     in-memory database of its own, so neither they nor the words touch the
     disk.
+  - `state show <run>` and its parts are the last exception: they decode the
+    whole log of one run, and refuse a run with a row they cannot read. A log
+    that no longer replays still prints, its status told as far as it goes.
   - The self-improve analyzer opens the store read-only.
 
 The log laws and their tests:

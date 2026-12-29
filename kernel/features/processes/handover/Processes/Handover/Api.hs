@@ -129,8 +129,9 @@ module Processes.Handover.Api (
     LogPoint (..),
     cursorText,
     parseCursor,
+    atCursor,
     resumeCommand,
-    resumePage,
+    pagedBy,
     resumePages,
 ) where
 
@@ -242,15 +243,16 @@ import Processes.Handover.View.Page (
     Page (..),
     PageNo (..),
     Place (..),
+    atCursor,
     cursorText,
     pageAt,
     pageLimit,
     pageText,
+    pagedBy,
     pages,
     parseCursor,
     placeOf,
     resumeCommand,
-    resumePage,
     resumePages,
     widest,
  )

@@ -247,6 +247,7 @@ library app
   import:          shared-properties
   hs-source-dirs:  app
   exposed-modules:
+    App.Argument
     App.Cli
     App.Command
     App.LineText
@@ -267,15 +268,18 @@ library app
     App.RulesCheck.Faults
     App.RulesCheck.Samples
     App.RulesCheck.Shell
+    App.RunPart
     App.RunTexts
     App.Search
     App.Shell
     App.Show
+    App.ShowTarget
     App.SqlHelp
     App.Store.Context
     App.Store.Log
     App.Store.Runs
     App.Store.Spans
+    App.Summary
     App.Upgrader.Shell
     App.Upgrader.Tools
     App.Views
@@ -1619,6 +1623,7 @@ library app-tests
     App.Shell.ReviewerSpec
     App.Shell.ReviewRunSpec
     App.Shell.SelfResumeSpec
+    App.Shell.ShowRunSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
     App.Shell.TitleSpec
@@ -1629,9 +1634,11 @@ library app-tests
     App.ShellSpec
     App.Show.RelayedAnswerSpec
     App.ShowSpec
+    App.ShowTargetSpec
     App.Store.ChiefQueriesSpec
     App.Store.LogSpec
     App.Store.UsageSpec
+    App.SummarySpec
     App.Upgrader.ToolsSpec
 
   build-depends:
@@ -2489,6 +2496,7 @@ test-suite state-e2e
     App.E2E.ReviewerResumeSpec
     App.E2E.RulesCheckSpec
     App.E2E.SearchSpec
+    App.E2E.ShowRunSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
     App.E2E.TenXSpec
