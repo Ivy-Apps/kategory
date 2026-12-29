@@ -458,7 +458,9 @@ heldActs =
           ]
             <> asked
         , ["start", "round", "--repo", "/work", "--pr", prUrl] <> asked
+        , ["start", "item", "lower", "--repo", "/work", "--fuel", "max"]
         , ["start", "revive", "0a1b2c3d"]
+        , ["roadmap", "draft", "lower", "--repo", "acme/widget"]
         , ["admin", "--order", "5", "/deploy web"]
         , ["tell", "0a1b2c3d", "go on"]
         , ["answer", "K52 A", "--said", "A"]
@@ -469,7 +471,7 @@ heldActs =
   where
     asked = ["--title", "fix it", "--brief", "0a1b2c3d:5", "--goal", "fix the parser"]
 
--- | A call of @chief check@ and of each chief command that records an act already done: none waits.
+-- | A call of @chief check@ and of each chief command that only writes to chief's log: none waits.
 neverHeld :: [[Text]]
 neverHeld =
     [ ["chief", "check"]
@@ -477,4 +479,6 @@ neverHeld =
     , ["chief", "revived", "0a1b2c3d", "--session", "s7"]
     , ["chief", "round-started", "ab00"]
     , ["chief", "archive", "0a1b2c3d", "--ended", "gone", "--session", "s7"]
+    , ["chief", "roadmap", "deploy", "lower", "requested"]
+    , ["chief", "autonomous", "off", "I'm back"]
     ]
