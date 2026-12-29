@@ -84,7 +84,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         first <- called world ["init", "--resume", run]
         rest <- replicateM 2 (called world ["next"])
         let noteIn = Text.length . Text.takeWhileEnd (== 'n')
-        sum (map noteIn (concatMap (filter ("nnnn" `Text.isSuffixOf`)) (first : rest)))
+        sum (map noteIn (foldMap (filter ("nnnn" `Text.isSuffixOf`)) (first : rest)))
             `shouldBe` 40000
 
     it "leaves the successor its pages, whatever its predecessor runs" $ \world -> do
