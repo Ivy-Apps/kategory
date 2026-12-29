@@ -46,9 +46,9 @@ time, not in a user's run. Every rule should be a law with a test. ADR
 - **A worker only stops; its lead triages.** A worker that meets a
   question the repo, brief and plan do not settle commits, pushes and hands
   back `NEEDS_DECISION`. The lead holds the goals and the user's answers,
-  so it rules or forwards it with `state ask`. A fleet run asks no question
-  of its own, as an open one stops chief's timer: it lists each such
-  hand-back beside its step until chief closes it with `state void <seq>`.
+  so it rules or forwards it with `state ask`. In a fleet run an open
+  question stops chief's timer, so it lists each such hand-back beside its
+  step until chief closes it with `state void <seq>`.
 - **Only leads spawn.** The lead spawns every worker; the review-lead
   spawns its reviewers. Implementers and fixers spawn nobody.
 - **One plan text, passed by path.** The plan exists once, as a file. Each

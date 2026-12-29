@@ -116,10 +116,10 @@ kind. Each kind is a case of [`Action`][action], printed by
 [`deliver`][deliver]. Lines below it give where the run is (`at <state>:`),
 the options or outcomes, the Fuel, the meters and the step's task.
 
-A fleet run, which chief leads, never asks a question of its own: an open one
-stops its timer. So a worker's hand-back that waits on triage never leads
-there. The step stays the hub's own, and each such hand-back is a line below
-it, oldest first, with the command that closes it once it is settled:
+An open question stops the timer of a fleet run, which chief leads. So a
+worker's hand-back that waits on triage never leads there. The step stays the
+hub's own, and each such hand-back is a line below it, oldest first, with the
+command that closes it once it is settled:
 
 ```text
 waits: researcher handed back: NEEDS_DECISION <question> - settled: state void 7 "<why>"
