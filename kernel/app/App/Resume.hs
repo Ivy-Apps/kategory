@@ -35,10 +35,11 @@ module App.Resume (
 ) where
 
 import App.Command (
-    Command (HandOver, InitResume, Resume, ShowLine),
+    Command (HandOver, InitResume, Resume, ShowStored),
  )
 import App.Render (fuelBlock)
 import App.Route qualified as Route
+import App.RunTexts (fileName)
 import App.Show (
     LaterWords (..),
     aboutText,
@@ -50,6 +51,7 @@ import App.Show (
     pendingLines,
     replacedNote,
  )
+import App.ShowTarget (ShowTarget (LineOf))
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (toList)
 import Data.List (find, sortOn)
@@ -217,7 +219,6 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.Text (Verbatim, oneLineText, verbatimText)
 import Shared.Stored.Tier (Tier (..), tierFlag, tierPriority, tierText)
 import Shared.Stored.Words (timeText, tshow)
-import System.FilePath (takeFileName)
 
 {- | A run's log as the packet reads it. The shell cuts the log at
 a cursor's line before it replays it, so this one log feeds every section.
@@ -262,7 +263,7 @@ contextCalls steps = \case
             [ [HandoverCall | HandOver {} <- [c]]
                 <> [ResumeCall | InitResume {} <- [c]]
                 <> [ResumeCall | Resume {} <- [c]]
-                <> [LoadCall | ShowLine _ <- [c]]
+                <> [LoadCall | ShowStored (LineOf _ Nothing) <- [c]]
             | c <- stateCalls steps command
             ]
     CalledTool _ -> []
@@ -337,8 +338,8 @@ loadedItems steps run items called =
         CalledShell command ->
             any (`elem` shown command) (shown (itemLoad run ref))
         CalledTool _ -> False
-    -- The lines a command's @state@ calls show.
-    shown command = [ref | ShowLine ref <- stateCalls steps command]
+    -- The lines a command's @state@ calls show. A later page is the same load, going on.
+    shown command = [ref | ShowStored (LineOf ref Nothing) <- stateCalls steps command]
 
 -- | The @state@ calls of a shell command that parse, in order.
 stateCalls :: Steps -> Text -> [Command]
@@ -742,7 +743,7 @@ bigMark = \case
 itemName :: ItemRef -> Text
 itemName = \case
     NoteItem _ note -> "note " <> quoted note.topic
-    FileItem _ file -> Text.pack (takeFileName (absPathText file.ref.path))
+    FileItem _ file -> fileName file
     UrlItem _ kind _ -> urlKindText kind
     InstructionItem _ instruction ->
         instructionKindText instruction.kind

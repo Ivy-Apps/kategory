@@ -5,7 +5,7 @@ module App.E2E.ResumeSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.Testlib.World (nextAt, nextPage, ownWorktreeNamed)
+import App.Testlib.World (nextAt, ownWorktreeNamed)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
@@ -502,14 +502,6 @@ spec = stateSpec $ \bin hookBin -> do
                                    ]
                                )
                            ]
-
--- | What this call prints, then what each command under a page prints, up to the last page.
-pagesFrom :: FilePath -> Repo -> [String] -> IO [[Text]]
-pagesFrom bin repo argv = do
-    page <- called bin repo argv
-    (page :) <$> case nextPage page of
-        [] -> pure []
-        next -> pagesFrom bin repo (map Text.unpack next)
 
 -- | The registration of this file as useful notes.
 notesArtifact :: FilePath -> [String]

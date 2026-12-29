@@ -26,6 +26,7 @@ import App.Testlib.World (
     newWorld,
     nextPage,
     onGitHub,
+    pagesFrom,
     prUrl,
     putFile,
     removeFile,
@@ -139,6 +140,9 @@ loadedSpec = describe "loadedItems" $ do
             `shouldBe` [planItem]
     it "maps the load the packet printed for a note to its note" $
         loaded (CalledShell (itemLoad Spelled.run noteItem.ref)) `shouldBe` [noteItem]
+    it "maps a later page of a note's line to nothing: its first call was the load" $
+        loaded (CalledShell (itemLoad Spelled.run noteItem.ref <> " --page 2@9"))
+            `shouldBe` []
     it "maps a query, and a show of another run's line, to nothing" $
         [ loaded (CalledShell command)
         | command <-
@@ -351,7 +355,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 succeeds world ["note", "--tier", "useful", "--topic", "topic-" <> tshow n, "t"]
 
             listed <- called world (unreviewedHandover "s")
-            printed <- pagesOf world ["resume"]
+            printed <- pagesFrom world ["resume"]
 
             filter ("core: " `Text.isPrefixOf`) listed
                 `shouldBe` ["core: ~7.5k tok, 3 pages"]
@@ -949,7 +953,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 run <- longRun world
                 at <- length <$> logRows world
 
-                printed <- pagesOf world ["resume"]
+                printed <- pagesFrom world ["resume"]
 
                 let total = length printed
                 map (take 1) printed
@@ -970,7 +974,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 registered world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
             succeeds world (digest "plan-digest.md" plan Useful)
 
-            printed <- pagesOf world ["resume"]
+            printed <- pagesFrom world ["resume"]
 
             [ Text.unwords (take 3 (Text.words title))
               | _ : title : row : _ <- printed
@@ -980,11 +984,11 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
         it "changes no page for what is logged after its point" $ \world -> do
             _ <- longRun world
-            before' <- pagesOf world ["resume"]
+            before' <- pagesFrom world ["resume"]
             first <- called world ["resume"]
             succeeds world ["note", "--tier", "core", "--topic", "late", "a late note"]
 
-            rest <- pagesOf world (nextPage first)
+            rest <- pagesFrom world (nextPage first)
 
             first : rest `shouldBe` before'
 
@@ -997,7 +1001,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
             hookSucceeds world "route" $
                 stateCallFrom (subagentOf "Explore" "a1") ("state resume " <> run)
-            _ <- pagesOf world ["resume", run]
+            _ <- pagesFrom world ["resume", run]
 
             after <- logRows world
             after `shouldBe` rows
@@ -1043,7 +1047,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             for_ ["2", "18446744073709551617"] $ \page -> do
                 ran <- state world ["resume", "--page", page <> "@1"]
                 ran
-                    `shouldRefuseWith` [ "state resume: the packet has no page "
+                    `shouldRefuseWith` [ "state resume: state resume "
+                                            <> run
+                                            <> " has no page "
                                             <> page
                                             <> " - its last page is 1"
                                        , "fix: state resume " <> run <> " --page 1@1"
@@ -1533,21 +1539,11 @@ listedRows printed =
   where
     number = read . Text.unpack . Text.takeWhile isDigit
 
-{- | What this @state resume@ prints, then what each command under a page
-prints, up to the last page.
--}
-pagesOf :: IORef World -> [Text] -> IO [[Text]]
-pagesOf world argv = do
-    page <- called world argv
-    (page :) <$> case nextPage page of
-        [] -> pure []
-        next -> pagesOf world next
-
 {- | The packet of a run whose packet takes several pages: the pages' bodies
 joined, each without its page line, its last line and a title it repeats.
 -}
 wholePacket :: IORef World -> IO [Text]
-wholePacket world = foldl' joined [] <$> pagesOf world ["resume"]
+wholePacket world = foldl' joined [] <$> pagesFrom world ["resume"]
   where
     joined before' page =
         before' <> case splitAt 1 (dropEnd1 (drop 1 page)) of

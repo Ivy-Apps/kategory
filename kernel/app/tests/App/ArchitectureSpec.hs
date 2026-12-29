@@ -847,6 +847,7 @@ inLayer :: Layer -> [String]
 inLayer = \case
     Words ->
         [ "Engine.Store.Search"
+        , "Shared.Show"
         , "Shared.Stored.Words"
         ]
     Core ->
@@ -862,7 +863,6 @@ inLayer = \case
         , "Shared.Json"
         , "Shared.List"
         , "Shared.ShellCommand"
-        , "Shared.Show"
         , "Shared.Stored.FlowName"
         , "Shared.Stored.Fuel"
         ]
@@ -1080,12 +1080,14 @@ inLayer = \case
         , "App.RunTexts"
         , "App.Search"
         , "App.Store.Log"
+        , "App.Summary"
         ]
     Protocol ->
         [ "App.Next"
         , "App.Ready"
         , "App.Record"
         , "App.Recorded"
+        , "App.RunPart"
         , "Facts.Usage.Api"
         , "Facts.Usage.Data.Stored.Codec"
         , "Facts.Usage.Data.Stored.Usage"
@@ -1137,7 +1139,8 @@ inLayer = \case
         , "Shared.Effects.Impl.Github"
         ]
     Commands ->
-        [ "App.Command"
+        [ "App.Argument"
+        , "App.Command"
         , "App.LineText"
         , "App.Render"
         , "App.Render.Mermaid"
@@ -1145,6 +1148,7 @@ inLayer = \case
         , "App.Route"
         , "App.Shell"
         , "App.Show"
+        , "App.ShowTarget"
         , "App.SqlHelp"
         , "Processes.Chief.Api"
         , "Processes.Chief.View.Inbox"

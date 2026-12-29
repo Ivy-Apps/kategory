@@ -238,6 +238,7 @@ module App.Testlib.World (
     nextIn,
     nextAt,
     nextPage,
+    pagesFrom,
     ownWorktreeNamed,
 ) where
 
@@ -851,8 +852,18 @@ nextAt top = "cd " <> Text.pack top <> " && state next"
 ownWorktreeNamed :: Text -> Maybe Text
 ownWorktreeNamed = Text.stripPrefix "next: cd " >=> Text.stripSuffix " && state next"
 
-{- | The arguments of the @state@ command under a page of a packet, none under
-the last. A takeover's pages end in @cd <worktree> && state next@, the last too.
+{- | What this call prints, then what each command under a page prints, up to
+the last page.
+-}
+pagesFrom :: (HasCallStack) => IORef World -> [Text] -> IO [[Text]]
+pagesFrom world argv = do
+    page <- called world argv
+    (page :) <$> case nextPage page of
+        [] -> pure []
+        next -> pagesFrom world next
+
+{- | The arguments of the @state@ command under a page, none under the last. A
+takeover's pages end in @cd <worktree> && state next@, the last too.
 -}
 nextPage :: [Text] -> [Text]
 nextPage page = case Text.words . command . snd <$> unsnoc page of

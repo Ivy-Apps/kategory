@@ -9,6 +9,8 @@ module Run.Testlib.LogLines (
     started,
     fuelSet,
     noted,
+    registered,
+    filed,
     unlabelled,
     untiered,
 ) where
@@ -27,6 +29,7 @@ import Facts.Questions.Api (QuestionEvent (..))
 import Numeric.Natural (Natural)
 import Run.Catalog (outcome)
 import Run.Event
+import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (Digest (..), RunId, SessionId (..))
@@ -71,6 +74,19 @@ fuelSet level = Took mempty (outcome (LevelSet level))
 -- | A useful note of this text, with no labels.
 noted :: Text -> Event
 noted text = OfNote (Noted "topic" text mempty RunTier.Useful)
+
+-- | A useful artifact, with no labels.
+registered :: Artifact.Artifact -> Event
+registered artifact = OfNote (ArtifactLogged artifact Nothing Nothing mempty RunTier.Useful)
+
+-- | An empty report at this path, 'registered'.
+filed :: FilePath -> Event
+filed path =
+    registered . Artifact.File . Artifact.FileArtifact Artifact.Report $
+        Artifact.FileRef
+            (absolutePath path)
+            (Artifact.sha256Of "")
+            (Artifact.sizeOf "")
 
 -- | A CLI line of 'run', at its seq.
 line :: Natural -> Event -> Envelope

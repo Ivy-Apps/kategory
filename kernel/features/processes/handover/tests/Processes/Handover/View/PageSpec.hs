@@ -130,7 +130,7 @@ spec = do
                     `shouldBe` [Before (PageNo 2), Before (PageNo 3), Last]
                 fmap placeOf (pages (Bytes 0) (rowsUnder "rows:" 1 :| [])) `shouldBe` Only :| []
 
-    describe "resumePage"
+    describe "pagedBy"
         $ it
             "leads from page 1 to every page by the command under each one, and only the last says it is the last"
             . hedgehog
@@ -139,7 +139,7 @@ spec = do
             at <- forAll genLogPoint
             copies <- forAll (Gen.int (Range.constant 1 40))
             sections <- stimes copies <$> forAll genSections
-            let printedAt cursor = resumePage run cursor sections
+            let printedAt cursor = pagedBy (resumeCommand (Just run)) cursor sections
                 printed = followed run printedAt Cursor {page = PageNo 1, at}
                 total = genericLength printed
                 linesOf = map Text.lines printed
