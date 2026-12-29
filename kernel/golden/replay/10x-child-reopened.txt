@@ -62,7 +62,7 @@ archive [0.0]: 0 items and 14 events, ~1.0k tok
   state dump f2b1968b
 
 How to load:
-- Core is ~186 tok, against a soft budget of ~10k tok.
+- Core is ~186 tok.
 - Load a core item now when only its load command or URL is above.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one

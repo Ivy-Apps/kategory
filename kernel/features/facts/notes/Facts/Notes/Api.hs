@@ -23,12 +23,17 @@ module Facts.Notes.Api (
 
     -- * The run's notes
     Notes (..),
+    Movable (..),
+    Bound (..),
     Refusal (..),
+    tiersFor,
     decide,
     evolve,
 ) where
 
 import Facts.Notes.Data.Derived.State (
+    Bound (..),
+    Movable (..),
     Notes (..),
     Refusal (..),
     Stopgap (..),
@@ -49,3 +54,4 @@ import Facts.Notes.Data.Stored.Stopgap (
  )
 import Facts.Notes.Logic.Decide (decide)
 import Facts.Notes.Logic.Evolve (evolve)
+import Facts.Notes.Logic.Tiers (tiersFor)

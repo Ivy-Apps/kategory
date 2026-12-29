@@ -36,6 +36,7 @@ import Engine.Store.Query (SqlRefusal (..))
 import Engine.Store.Relation (Relation (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
+import Facts.Notes.Api (Bound (..))
 import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
 import Facts.Questions.Api qualified as Ask
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
@@ -76,7 +77,7 @@ import Run.Commands (slotName)
 import Run.Event (Event (OfReview))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
-import Run.State (Break (..), Refusal (..), Retierable (..), RunState (..))
+import Run.State (Refusal (..), RunState (..))
 import Run.Strictness (Hatch (..), Strictness (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)
@@ -107,6 +108,7 @@ import Shared.Stored.StepArtifact (
     Url (..),
     VerdictKey (..),
  )
+import Shared.Stored.Tier (Tier (..))
 import Shared.Testlib.Golden (golden)
 import Shared.Testlib.IdGen (genSliceId, genTaskId)
 import Shared.Testlib.Spelled (
@@ -149,7 +151,11 @@ spec = do
                 `shouldBe` [RefusalCode "no_basis", RefusalCode "at_work"]
 
         it "names a void that breaks the log void_breaks, whatever it breaks" $
-            (refusalCode . FoldRefused . VoidBreaks 3 . BreaksAt 4 . childGraphRefused)
+            ( refusalCode
+                . FoldRefused
+                . (\why -> VoidBreaks 3 why (pure 4))
+                . childGraphRefused
+            )
                 (Work.Unknown ids.task)
                 `shouldBe` RefusalCode "void_breaks"
 
@@ -278,6 +284,7 @@ foldReachableWhenStrict :: Refusal -> Bool
 foldReachableWhenStrict = \case
     NoSingleState {} -> False
     NotVoidable {} -> False
+    StartVoided {} -> False
     VoidBreaks {} -> False
     SliceRefused {} -> False
     FanRefused {} -> False
@@ -316,6 +323,7 @@ foldReachableWhenStrict = \case
     NoActiveInstruction {} -> True
     NoOpenNeed {} -> True
     UnknownItem {} -> True
+    TierRefused {} -> True
 
 {- | What is wrong with each fix line of a refusal, once its slots are
 filled: nothing for a line that runs as written. Read by the gate hook's own
@@ -468,6 +476,8 @@ samplesWith given =
     constructorSamples given
         <> childVariants given
         <> sourceVariants given
+        <> voidVariants given
+        <> tierVariants
         <> reviewerVariants given
         <> noneOpen given
         <> hatchVariants
@@ -488,6 +498,22 @@ childVariants given = [FoldRefused . childRefused $ Work.ChildAtWork given.task 
 -- | The refusals that share a code with a constructor sample: a gap's source on a seq that is no gap is @unknown_gap@.
 sourceVariants :: Ids -> [CommandRefusal]
 sourceVariants given = [FoldRefused (UnknownGap 5 (Gap.Sources Gap.Code) [EventRef given.run 4])]
+
+{- | The refusals that share a code with a constructor sample: a void of the
+started line, and one with several lines in its way, are @void_breaks@.
+-}
+voidVariants :: Ids -> [CommandRefusal]
+voidVariants given =
+    map
+        FoldRefused
+        [StartVoided 0, VoidBreaks 4 (UnknownItem given.run 4 []) (5 :| [7, 9])]
+
+-- | The refusals that share a code with a constructor sample: every other line kept from a tier.
+tierVariants :: [CommandRefusal]
+tierVariants =
+    map
+        FoldRefused
+        [TierRefused 9 CurrentFleetGoal Useful, TierRefused 9 Rule Archive]
 
 {- | One refusal per constructor, in declaration order, but a fan-out's in
 the order the golden first listed them, each new one after them. A constructor added
@@ -685,7 +711,7 @@ constructorSamples given =
         , Ungroupable live (Requirement.TooManyGroups 2 1)
         , NotAtFan
         , NotVoidable 4
-        , VoidBreaks 4 (BreaksAt 5 StartedTwice)
+        , VoidBreaks 4 StartedTwice (pure 5)
         , UnknownGap
             5
             (Gap.Moves . Gap.Close . Gap.WontFix $ oneLine "it's out of scope")
@@ -704,7 +730,8 @@ constructorSamples given =
         , EpicRefused (Epic.EpicUnmerged epic)
         , NoActiveInstruction 7 GoalInstruction [3, 6]
         , NoOpenNeed 8 [EventRef run 2]
-        , UnknownItem given.run 9 NotesAndArtifacts
+        , UnknownItem given.run 9 [3, 6]
+        , TierRefused 9 CurrentGoal Useful
         ]
     live = [requirement, requirementId 2]
     cap = case Map.elems g.caps of

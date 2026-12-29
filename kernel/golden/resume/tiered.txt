@@ -15,8 +15,6 @@ plan 00010203:6 /work/plan.md ~5 tok:
   the plan
   step two
 dump.bin  BIG  ~262k  read /work/dump.bin
-core is over its soft budget of ~10k tok. Demote what you do not need now:
-  dump.bin  ~262k  state retier 7 --tier useful
 
 useful [0.5]: load on demand
   note "traps"         ~5    state show 00010203:4
@@ -27,7 +25,7 @@ archive [0.0]: 3 items and 14 events, ~1.0k tok
   state dump 00010203
 
 How to load:
-- Core is ~262k tok, against a soft budget of ~10k tok.
+- Core is ~262k tok.
 - Load a core item now when only its load command or URL is above.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one

@@ -11,6 +11,7 @@ module App.Show (
     replacedNote,
     LaterWords (..),
     laterWords,
+    aboutText,
     gapHeadline,
     BriefRefusal (..),
     briefPart,
@@ -91,7 +92,7 @@ import Facts.Gaps.Api (
     severityText,
  )
 import Facts.Gaps.Api qualified as Gap
-import Facts.Notes.Api (Instruction (..))
+import Facts.Notes.Api (About (..), Instruction (..))
 import Facts.Questions.Api (
     Asker (..),
     Asking (..),
@@ -471,6 +472,15 @@ questionHead question =
         <> kindName question.kind
         <> ": "
         <> oneLineText question.text
+
+-- | What the user's words are about: the question, and the reply they gave it.
+aboutText :: About -> Text
+aboutText about =
+    "(the reply to "
+        <> qidText about.question
+        <> ": "
+        <> quoted (replyWords about.reply)
+        <> ")"
 
 {- | What the hooks record of the flow's events, so no agent records them
 by hand: the spawn and the hand-back of each step a subagent runs as a child

@@ -394,6 +394,7 @@ library facts-notes
     Facts.Notes.Data.Stored.Stopgap
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
+    Facts.Notes.Logic.Tiers
 
   build-depends:
     , aeson
@@ -839,6 +840,7 @@ library processes-handover
     Processes.Handover.Logic.Title
     Processes.Handover.View.Context
     Processes.Handover.View.Drain
+    Processes.Handover.View.Leaving
     Processes.Handover.View.Load
     Processes.Handover.View.Page
     Processes.Handover.View.Relay
@@ -1762,6 +1764,7 @@ library facts-notes-tests
     Facts.Notes.Data.Stored.StopgapSpec
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
+    Facts.Notes.Logic.TiersSpec
 
   build-depends:
     , containers
@@ -2127,6 +2130,7 @@ library processes-handover-tests
     Processes.Handover.Logic.SpawnSpec
     Processes.Handover.Logic.TitleSpec
     Processes.Handover.View.ContextSpec
+    Processes.Handover.View.LeavingSpec
     Processes.Handover.View.LoadSpec
     Processes.Handover.View.PageSpec
     Processes.Handover.View.SectionSpec

@@ -496,14 +496,14 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
             (refused.code, ran.code, drop 1 ran.out)
                 `shouldBe` (2, 0, ["next: state next"])
 
-        it "refuses an unreviewed context handover, exit 2, and logs nothing" $ \world -> do
+        it "lists what can move before a context handover, exit 0, and logs nothing" $ \world -> do
             _ <- goalRun world
             before' <- loggedEvents world
 
             ran <- handoverFor "context" world
 
             after <- loggedEvents world
-            (ran.code, after) `shouldBe` (2, before')
+            (ran.code, after) `shouldBe` (0, before')
 
         it "takes a user's or a crash handover in one call, with no review" $ \world -> do
             _ <- goalRun world
