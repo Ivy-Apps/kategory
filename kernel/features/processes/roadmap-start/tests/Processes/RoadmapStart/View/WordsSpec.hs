@@ -4,6 +4,7 @@ import Data.Foldable (for_)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.IO qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Facts.Roadmap.Api (
     ClosedBase (..),
@@ -18,6 +19,7 @@ import Hedgehog.Range qualified as Range
 import Processes.RoadmapStart.Api
 import Shared.Github.Answer (Hint (..), NoWord (..), NotDone (..))
 import Shared.Github.Rest (RestResponse (..), headers)
+import Shared.Show (onOneLine)
 import Shared.Stored.StepArtifact (
     Branch (..),
     EpicName,
@@ -27,13 +29,15 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Testlib.ArtifactGen (genSha)
 import Shared.Testlib.Spelled (httpStatus)
+import System.Environment (getEnv)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = do
     describe "the lines of a start's prompt" $ do
-        it "tell an engineer's first start to pull, the rules, and where to stop" $
+        it "tell an engineer's first start to pull, chief's rules, and where to stop" $ do
+            rules <- skillRules
             startLines firstStart
                 `shouldBe` [ "Commit what is here, then git pull --no-rebase origin roadmap-log. Never reset, rebase or force push."
                            ]
@@ -181,12 +185,29 @@ made (conflicts, cause, lead) =
 logEpic :: EpicName
 logEpic = fromMaybe (error "log names an epic") (parseEpicName "log")
 
-rules :: [Text]
-rules =
-    [ "The user runs this work through chief, another session. Answers recorded in your run count: one marked as the user's is the user's own, given to chief; one marked as chief's is allowed by the user. An answer marked as the user's confirms your plan. So does one marked as chief's: it rests on a permission of the user's. When chief messages you that an answer is recorded, run state show, act on it, then state next."
-    , "Log every question, the plan confirmation included, with state ask."
-    , "Keep both changes. Where only one can stay, follow the user's intent. Where that is unclear, ask with state ask --kind Design."
-    ]
+{- | The rules chief's skill gives an engineer's brief: the Rules of its
+launch.md, with the swap made and the Both sides line of its SKILL.md put in.
+-}
+skillRules :: IO [Text]
+skillRules = do
+    skill <- getEnv "CHIEF_SKILL"
+    launch <- Text.readFile (skill <> "/references/launch.md")
+    guide <- Text.readFile (skill <> "/SKILL.md")
+    let swapped = between "```text\n" "\n```" (after "\nOne swap" launch)
+        bothSides = between "\"" "\"" (after "**Both sides**" guide)
+    pure
+        . Text.lines
+        . Text.replace "<the Both sides line of SKILL.md>" (onOneLine bothSides)
+        . Text.replace "Only an answer marked as the user's confirms a plan." swapped
+        . between "\n## Rules\n" "\n```"
+        $ launch
+
+between :: Text -> Text -> Text -> Text
+between open close = fst . Text.breakOn close . after open
+
+-- | What follows the first such words, nothing where there are none.
+after :: Text -> Text -> Text
+after words' text = Text.drop (Text.length words') . snd $ Text.breakOn words' text
 
 stopsThere :: Text
 stopsThere = "Once the work is done, mark the PR ready and stop there, chief merges it."

@@ -211,6 +211,38 @@ END
   [[ "$stderr" == *"start Claude Code once in $WORK/repo and trust it"* ]] || fail "$stderr"
 }
 
+@test "an item in an untrusted clone is refused before the kernel, which would merge, however --repo is given" {
+  echo '{}' >"$config"
+
+  local flags
+  while read -r -a flags; do
+    run --separate-stderr chief start item "${flags[@]}"
+
+    refused "is not trusted"
+    [[ "$stderr" == *"start Claude Code once in $WORK/repo and trust it"* ]] || fail "${flags[*]}: $stderr"
+    [ ! -s "$CALLS" ] || fail_showing "$CALLS" "${flags[*]}: the kernel was called"
+  done <<END
+lower --repo $WORK/repo --fuel max
+--fuel max --repo=$WORK/repo lower
+lower --fuel max --repo $WORK/worktree
+END
+}
+
+@test "an item whose --repo is missing or no repository is the kernel's to refuse" {
+  echo '{}' >"$config"
+  stub state 'echo "not a repository" >&2; exit 2'
+  cd "$WORK/repo"
+
+  local flags
+  for flags in "" "--repo" "--repo=" "--repo $WORK/none"; do
+    # shellcheck disable=SC2086 # the flags are words
+    run --separate-stderr chief start item lower $flags
+
+    [ "$status" -eq 2 ] || fail "$flags: exit $status"
+    [ "$stderr" = "not a repository" ] || fail "$flags: $stderr"
+  done
+}
+
 @test "the kernel's refusal ends the start with its exit and words" {
   stub state 'echo "not chief" >&2; exit 2'
 
