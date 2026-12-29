@@ -5,7 +5,6 @@ module App.Show (
     showRun,
     reviewerLines,
     labelled,
-    section,
     pendingLines,
     answerLine,
     replacedNote,
@@ -192,6 +191,7 @@ import Run.Table (
     securityReferences,
     stepsRunBy,
  )
+import Shared.Layout (section)
 import Shared.Show (quoted)
 import Shared.Stored.Artifact (AbsPath, absPathText, uriText)
 import Shared.Stored.FlowName (
@@ -374,12 +374,6 @@ labelled logged =
     Map.fromListWith
         (flip (<>))
         [(label, e.seq :| []) | e <- logged, label <- Set.toList (labelsOf e.event)]
-
--- | A titled section, its items indented under it; none when it has no items.
-section :: Text -> [Text] -> [Text]
-section title = \case
-    [] -> []
-    items -> title : map ("  " <>) items
 
 {- | A forwarded question and the answer that came down, and who decided it
 when chief relayed it.
