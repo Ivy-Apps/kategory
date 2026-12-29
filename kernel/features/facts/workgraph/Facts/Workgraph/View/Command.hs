@@ -193,7 +193,7 @@ taskChange =
 taskDrop :: Optparse.Mod Optparse.CommandFields (Either Failure TaskEdit)
 taskDrop =
     sub "drop" "Drop a task no agent works on and no live task builds on" $
-        (\raw -> Right (DropTask (TaskId raw)))
+        Right . DropTask . TaskId
             <$> textArgument "<id>"
 
 {- | A task @state task add@ adds, its options not given at their defaults:
@@ -428,7 +428,7 @@ fixOptions =
 sliceDrop :: Optparse.Mod Optparse.CommandFields (Either Failure SliceEdit)
 sliceDrop =
     sub "drop" "Drop a slice no worker runs on and no live slice waits on" $
-        fmap (DropSlice) . sliceIdOf
+        fmap DropSlice . sliceIdOf
             <$> textArgument "<id>"
 
 sliceWorktree :: Optparse.Mod Optparse.CommandFields (Either Failure SliceEdit)
