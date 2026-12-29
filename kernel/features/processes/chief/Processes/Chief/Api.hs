@@ -301,7 +301,6 @@ import Processes.Chief.Logic.Acts (
 import Processes.Chief.Logic.ChiefAdmin (
     admitted,
     parseOpening,
-    startJson,
  )
 import Processes.Chief.Logic.ChiefArchive (
     Checkout (..),
@@ -320,8 +319,6 @@ import Processes.Chief.Logic.ChiefArchive (
     gate,
     leadingSession,
     outputLine,
-    parsePrState,
-    passJson,
     placesToCheck,
     prStateQuery,
     prsToAsk,
@@ -379,7 +376,6 @@ import Processes.Chief.Logic.ChiefStart (
     newPrompt,
     notHeld,
     ofRepository,
-    parsePullRequest,
     placeNew,
     placeRound,
     prQuery,
@@ -389,7 +385,6 @@ import Processes.Chief.Logic.ChiefStart (
     reviveRepo,
     roleName,
     roundPrompt,
-    startingJson,
     takesRound,
     unchangedSince,
  )
@@ -408,8 +403,6 @@ import Processes.Chief.Logic.CloseIssue (
     issueRefText,
     issueUrl,
     namedIn,
-    parseCloseReply,
-    parseIssue,
     parseIssueRef,
     targetlessName,
  )
@@ -541,6 +534,21 @@ import Processes.Chief.Logic.Waiting (
  )
 import Processes.Chief.View.Acts (
     actsDone,
+ )
+import Processes.Chief.View.ChiefAdmin (
+    startJson,
+ )
+import Processes.Chief.View.ChiefArchive (
+    parsePrState,
+    passJson,
+ )
+import Processes.Chief.View.ChiefStart (
+    parsePullRequest,
+    startingJson,
+ )
+import Processes.Chief.View.CloseIssue (
+    parseCloseReply,
+    parseIssue,
  )
 import Processes.Chief.View.Inbox (
     answerMessage,

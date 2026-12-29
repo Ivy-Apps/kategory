@@ -701,6 +701,10 @@ library processes-chief
     Processes.Chief.Logic.Snapshot
     Processes.Chief.Logic.Waiting
     Processes.Chief.View.Acts
+    Processes.Chief.View.ChiefAdmin
+    Processes.Chief.View.ChiefArchive
+    Processes.Chief.View.ChiefStart
+    Processes.Chief.View.CloseIssue
     Processes.Chief.View.Inbox
     Processes.Chief.View.Open
     Processes.Chief.View.PullState
@@ -1887,6 +1891,9 @@ library processes-chief-tests
     Processes.Chief.Logic.RelayedAnswerSpec
     Processes.Chief.Logic.WaitingSpec
     Processes.Chief.View.ActsSpec
+    Processes.Chief.View.ChiefArchiveSpec
+    Processes.Chief.View.ChiefStartSpec
+    Processes.Chief.View.CloseIssueSpec
     Processes.Chief.View.InboxSpec
     Processes.Chief.View.OpenSpec
     Processes.Chief.View.RenderActsSpec

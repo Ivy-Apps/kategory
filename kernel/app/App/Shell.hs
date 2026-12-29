@@ -332,6 +332,13 @@ import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
+import Processes.Chief.Api qualified as ChiefAdmin (startJson)
+import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
+import Processes.Chief.Api qualified as ChiefStart (
+    parsePullRequest,
+    startingJson,
+ )
+import Processes.Chief.Api qualified as CloseIssue (parseCloseReply, parseIssue)
 import Processes.Chief.Data.Stored.Event (
     Act (..),
     Address (..),

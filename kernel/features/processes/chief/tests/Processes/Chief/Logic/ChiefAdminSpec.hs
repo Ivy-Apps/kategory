@@ -23,6 +23,7 @@ import Processes.Chief.Logic.ChiefStart (
     maxPromptBytes,
     promptText,
  )
+import Processes.Chief.View.ChiefAdmin (startJson)
 import Run.Testlib.EventGen (genInstruction)
 import Shared.Stored.Id (EventRef (..), SessionId (..))
 import Shared.Stored.Text (verbatimText)
