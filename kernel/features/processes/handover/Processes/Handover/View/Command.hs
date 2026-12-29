@@ -36,10 +36,10 @@ import Shared.Stored.StepArtifact (NonBlank, parseNonBlank)
 import Shared.Stored.Text (Verbatim, parseVerbatim)
 import Text.Read (readMaybe)
 
--- | A handover, and whether its caller saw the index its successor loads.
+-- | A handover, and whether its caller saw the list of what can move.
 data HandingOver = HandingOver Handover Review
 
-{- | Whether a handover's caller saw the index its successor loads, which a
+{- | Whether a handover's caller saw the list of what can move, which a
 context handover prints first: a confirmation of the command, no fact of the
 run, so no event stores it.
 -}
@@ -70,7 +70,7 @@ handoverInfo argv =
                 Reviewed
                 ( Optparse.long "reviewed"
                     <> Optparse.help
-                        "a context handover's index, which it prints first, was seen; a user's or crash handover ignores it"
+                        "hand over now: without it a context handover only lists what can move and logs nothing; a user's or crash handover ignores it"
                 )
         )
         (Optparse.progDesc "Hand the run over to a fresh agent")

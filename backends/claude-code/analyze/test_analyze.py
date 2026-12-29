@@ -2545,7 +2545,8 @@ class TestStateCtx:
     def test_a_refusal_showing_an_index_above_its_fix_fails_only_its_step(
         self, home: Home
     ) -> None:
-        # Given: the handover refusal prints the index between its line and fix
+        # Given: an older session, whose unreviewed handover was refused with
+        # the index between its line and fix
         main = Transcript().human(0, "go")
         _ = main.bash(
             1,
@@ -2577,6 +2578,36 @@ class TestStateCtx:
             "state handover: your successor loads the index below - retier",
         ]
         assert row(report, "state-ctx", "state next")[1:3] == ["1", "0"]
+
+    def test_the_list_before_a_handover_fails_no_step(self, home: Home) -> None:
+        # Given: an unreviewed handover printed what can move and exited 0
+        main = Transcript().human(0, "go")
+        _ = main.bash(
+            1,
+            "state next; state handover --reason context 2>&1 | cat",
+            2,
+            outcome=Outcome(
+                "\n".join(
+                    [
+                        "SPAWN fixer",
+                        "not handed over yet: nothing was logged",
+                        "core: ~14k tok, 2 pages",
+                        '  12  core    permission "merge when green"  ~120',
+                        '  31  useful  note "ci"  ~850',
+                        "... 9 earlier: state dump 37c18d85",
+                        "archive: 168 items",
+                        'state record title "<words>"',
+                        "state handover --reason context --reviewed",
+                    ]
+                )
+            ),
+        )
+        home.session("s1", main)
+        # When
+        report = home.report()
+        # Then
+        assert row(report, "state-ctx", "state handover")[1:3] == ["1", "0"]
+        assert headline(report, "state-ctx") == "2 calls, 0 failed, 0 overrides"
 
     def test_a_usage_error_in_a_piped_call_fails_the_step_it_names(
         self, home: Home

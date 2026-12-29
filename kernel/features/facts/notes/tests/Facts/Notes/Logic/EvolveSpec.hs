@@ -11,6 +11,7 @@ import Facts.Notes.Data.Stored.Event (NoteEvent (..))
 import Facts.Notes.Logic.Evolve (evolve)
 import Facts.Notes.Testlib.NotesGen (genNoteEvent, genNotes)
 import Hedgehog (cover, forAll, (===))
+import Shared.Stored.Tier (Tier (Core))
 import Test.Hspec (Spec, describe, it)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -26,8 +27,10 @@ spec = describe "the notes after an event" $ do
                 ArtifactLogged _ _ _ _ tier -> Map.lookup logged after.tiers === Just tier
                 Noted _ _ _ tier -> Map.lookup logged after.tiers === Just tier
                 Retiered target tier -> Map.lookup target after.tiers === Just tier
+                -- Core whatever tier the one it replaces had.
                 Instructed instruction _ ->
-                    Map.lookup logged after.instructions === Just instruction
+                    (Map.lookup logged after.instructions, Map.lookup logged after.tiers)
+                        === (Just instruction, Just Core)
                 StopgapSet at value reason ->
                     Map.lookup at after.stopgaps === Just (Stopgap logged value reason)
                 StopgapUnset at _ -> Map.lookup at after.stopgaps === Nothing
@@ -45,7 +48,7 @@ spec = describe "the notes after an event" $ do
                     Instructed _ replaces ->
                         let named = Set.fromList (logged : maybeToList replaces)
                          in notes
-                                { tiers = Map.withoutKeys notes.tiers (Set.fromList (maybeToList replaces))
+                                { tiers = Map.withoutKeys notes.tiers named
                                 , instructions = Map.withoutKeys notes.instructions named
                                 }
                     StopgapSet at _ _ -> notes {stopgaps = Map.delete at notes.stopgaps}

@@ -8,11 +8,9 @@ module Facts.Workgraph.View.Slices (
     sliceMoveText,
 ) where
 
-import Data.Foldable (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Plan.Work qualified as Work
@@ -27,6 +25,7 @@ import Facts.Workgraph.Data.Stored.Codec (sliceEndingText)
 import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceMove (..))
 import Facts.Workgraph.Logic.Slice (sliceText)
 import Facts.Workgraph.Logic.Slice qualified as Slice
+import Shared.Show (clippedLine)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Fuel (Fuel)
 import Shared.Stored.Id (SliceId, sliceIdText)
@@ -150,12 +149,7 @@ capSpentText = \case
 whether it is the report before it pipes it in.
 -}
 closedOn :: Maybe Text -> Text
-closedOn = foldMap (("; it closed on: " <>) . cut . firstMessageLine)
-  where
-    cut line = case Text.splitAt closingWidth line of
-        (shown, "") -> shown
-        (shown, _) -> shown <> "..."
-    firstMessageLine = fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
+closedOn = foldMap (("; it closed on: " <>) . clippedLine closingWidth)
 
 -- | The characters of a closing message 'closedOn' shows.
 closingWidth :: Int

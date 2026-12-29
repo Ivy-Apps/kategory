@@ -36,6 +36,10 @@ When chief is unsure it waits for the user, unless a permission covers the act.*
 
 - **Only chief acts.** Every command first checks that its session leads a
   live `fleet` run. A hook stops a subagent (ADR 0016).
+- **An act waits for the whole handover.** While chief's session has a page of it
+  due, the kernel refuses each act that can't be undone and names the next page.
+  A command that records an act already done is never held. Nor are `git push`,
+  `gh pr merge`, a message to another session, `state answer` and `chief admin --close`.
 - **An answer names its decider.** The run that asked stores it, and only that
   one counts. It holds the user's words, or chief's proof: the quote, where it
   stands and, without a permission, the second opinion. The user's answer wins over chief's, never the

@@ -1,0 +1,15 @@
+Usage: state handover --reason context|user|crash --summary <s> --next <step>
+                      [--reviewed]
+
+  Hand the run over to a fresh agent
+
+Available options:
+  --reason context|user|crash
+                           why the agent hands over
+  --summary <s>            where the work stands
+  --next <step>            a next step, once per step
+  --next <step>            a next step, once per step
+  --reviewed               hand over now: without it a context handover only
+                           lists what can move and logs nothing; a user's or
+                           crash handover ignores it
+  -h,--help                Show this help text

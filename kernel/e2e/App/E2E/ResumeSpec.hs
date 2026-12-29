@@ -5,14 +5,16 @@ module App.E2E.ResumeSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.Testlib.World (nextIn, ownWorktreeNamed)
+import App.Testlib.World (nextAt)
 import Data.Aeson (Value (Null))
+import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (sort)
-import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Shared.Show (utf8Bytes)
 import Shared.Stored.StepArtifact (Task (worktree), shellPath)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Concurrently (bothAtOnce)
 import Shared.Testlib.TaskFixtures (plainTask)
 import System.Directory (
@@ -45,8 +47,8 @@ spec = stateSpec $ \bin hookBin -> do
             removeFile (repo.work </> "b.md")
             handedOver <- called bin repo contextHandover
             removeFile (repo.work </> "notes.md")
-            newer <- called bin repo ["artifact", "show", run <> ":5"]
-            original <- called bin repo ["artifact", "show", run <> ":4"]
+            newer <- called bin repo ["show", run <> ":5"]
+            original <- called bin repo ["show", run <> ":4"]
             ( any ("skipped " `Text.isPrefixOf`) handedOver
                 , any
                     (Text.isSuffixOf "b.md: gone or unreadable, its last snapshot kept")
@@ -66,15 +68,41 @@ spec = stateSpec $ \bin hookBin -> do
             removeFile notes
             _ <- called bin repo contextHandover
             resumed <- called bin repo ["resume"]
-            shown <- called bin repo ["artifact", "show", Text.unpack run <> ":3"]
-            ( filter (Text.isInfixOf "state artifact show") resumed
+            shown <- called bin repo ["show", Text.unpack run <> ":3"]
+            ( filter (Text.isInfixOf "state show") resumed
                 , filter (Text.isPrefixOf "  1. ") resumed
                 , shown
                 )
-                `shouldBe` ( ["  notes.md  ~1  state artifact show " <> run <> ":3"]
+                `shouldBe` ( ["  notes.md  ~1  state show " <> run <> ":3"]
                            , ["  1. go on"]
                            , ["v1"]
                            )
+
+    it
+        "prints a long packet in pages: each names the command of the next one, up to the last, and joined they hold it all"
+        $ \repo -> do
+            _ <- goalRun bin repo
+            let steps = ["step-" <> Text.replicate 1000 (tshow n) | n <- [1 .. 9 :: Int]]
+                note n =
+                    [ "note"
+                    , "--tier"
+                    , "core"
+                    , "--topic"
+                    , "t" <> show n
+                    , Text.unpack (Text.unwords steps)
+                    ]
+            for_ [1 .. 5 :: Int] (called bin repo . note)
+
+            printed <- pagesFrom bin repo ["resume"]
+
+            map ((<= 25000) . utf8Bytes . Text.unlines) printed
+                `shouldBe` (True <$ printed)
+            [n | (n, page) <- zip [1 ..] printed, "this is the last page" `elem` page]
+                `shouldBe` [length printed]
+            length printed `shouldSatisfy` (> 1)
+            -- Two lines are around a page's body: its number, and the next command or that it is the last.
+            let joined = Text.concat (foldMap (init . drop 1) printed)
+            map (`Text.count` joined) steps `shouldBe` (5 <$ steps)
 
     it "resumes a moved run at its new worktree" $ \repo -> do
         _ <- startedRun bin repo
@@ -176,7 +204,7 @@ spec = stateSpec $ \bin hookBin -> do
                            , ["\"reopened\""]
                            , take 1 going
                            )
-            printed `shouldContain` [nextIn old.work]
+            printed `shouldContain` [nextAt old.work]
 
     it
         "keeps a 10x run in its run directory when its relayed lead resumes it from the worktree it was launched in, and routes its state calls there"
@@ -198,7 +226,7 @@ spec = stateSpec $ \bin hookBin -> do
             said <- hooked hookBin repo "route" (ranIn repo Null "state next")
             moved <- movesOf bin repo run
 
-            printed `shouldContain` [nextIn tenX]
+            printed `shouldContain` [nextAt tenX]
             replyField "decision" said `shouldBe` Just "deny"
             replyField "reason" said
                 `shouldSatisfy` any
@@ -236,10 +264,8 @@ spec = stateSpec $ \bin hookBin -> do
                     (uncurry (movesOf bin))
                     [(repo, tenXRun), (w1, engineerRun), (lead, reviewRun)]
 
-            [ [line | line <- printed, isJust (ownWorktreeNamed line)]
-              | printed <- resumed
-              ]
-                `shouldBe` [ [nextIn at]
+            map (filter (" && state next" `Text.isSuffixOf`)) resumed
+                `shouldBe` [ [nextAt at]
                            | at <- [repo.work, w1.work, lead.work]
                            ]
             moved `shouldBe` [[], [], []]

@@ -14,13 +14,14 @@ import App.Testlib.Continues (continues)
 import App.Testlib.SlotFill (filler)
 import App.Testlib.World
 import Control.Monad (replicateM_, void)
-import Data.Aeson (Value (..), decodeStrictText)
+import Data.Aeson (Object, Value (..), decodeStrictText)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef')
 import Data.List (sort, unsnoc)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -75,6 +76,34 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                     [plainTask "t0" [], plainTask "t1" [], plainTask "t2" ["t1"]]
             -- Seq 5 adds t1, seq 6 t2 after it: the fix names 6 itself.
             fixedAfter world "void_breaks" ["void", "5", "a", "wrong", "task"]
+
+        it "void_breaks: a rule moved twice, each move voided, then it" $ \world -> do
+            _ <- startedIn world []
+            succeeds world ["record", "instructed", "rule", "Use tabs."]
+            [n] <- seqsOf world "instructed"
+            succeeds world ["retier", n, "--tier", "useful"]
+            succeeds world ["retier", n, "--tier", "core"]
+            fixedAfter world "void_breaks" ["void", n, "a", "wrong", "rule"]
+            shown <- called world ["resume"]
+            shown `shouldSatisfy` (not . any ("Use tabs." `Text.isInfixOf`))
+
+        it "tier_refused: the current goal, once a new goal replaces it" $ \world -> do
+            _ <- startedIn world []
+            succeeds world ["record", "instructed", "goal", "Ship it."]
+            [n] <- seqsOf world "instructed"
+            fixedAfter world "tier_refused" ["retier", n, "--tier", "useful"]
+
+        it "unknown_item: the instruction in force shown by its seq" $ \world -> do
+            _ <- startedIn world []
+            succeeds world ["record", "instructed", "rule", "Use tabs."]
+            [n] <- seqsOf world "instructed"
+            run <- runShown world
+            fixes <- refusedWith world "unknown_item" ["retier", "99", "--tier", "useful"]
+            let shows' = filter ("state show " `Text.isPrefixOf`) fixes
+            shows'
+                `shouldBe` ["state show " <> run <> ":" <> n <> "  # an instruction in force"]
+            -- Its first line is SQL, which the in-memory store has none of.
+            for_ shows' (ranAsWritten world)
 
         it
             "outside the run's worktree: the call run in the worktree of the session's run"
@@ -371,11 +400,11 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
 
     describe "an uncoded refusal: each command its fix names runs" $ do
         it
-            "an unreviewed context handover: its own command with --reviewed, a two-line summary kept one line"
+            "no refusal but the list before a context handover: its last line hands over, a two-line summary kept one line"
             $ \world -> do
                 _ <- startedIn world ["--goal", "ship the fix"]
-                fixes <-
-                    fixesOf
+                listed <-
+                    called
                         world
                         [ "handover"
                         , "--reason"
@@ -385,7 +414,9 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                         , "--next"
                         , "finish"
                         ]
-                for_ fixes (ranAsWritten world)
+                traverse_ (ranAsWritten world . snd) (unsnoc listed)
+                rows <- dumped world
+                (KeyMap.lookup "type" . snd =<< unsnoc rows) `shouldBe` Just (String "handover")
 
         it
             "a context handover before the warn limit, an agent at work: state next, naming the agent, keeps leading"
@@ -1005,15 +1036,31 @@ refusedWithIn world code input argv = do
 -- | The code of the refusal the worktree's run logged last, if its last line is one.
 loggedCode :: IORef World -> IO (Maybe Text)
 loggedCode world = do
-    run <- runShown world
-    rows <- called world ["dump", run]
-    pure $ case decodeStrictText . snd =<< unsnoc rows of
-        Just (Object row)
+    rows <- dumped world
+    pure $ case snd <$> unsnoc rows of
+        Just row
             | Just (String "refused") <- KeyMap.lookup "type" row
             , Just (Object note) <- KeyMap.lookup "data" row
             , Just (String code) <- KeyMap.lookup "code" note ->
                 Just code
         _ -> Nothing
+
+-- | The seq of each line of this type in the log of the worktree's run.
+seqsOf :: IORef World -> Text -> IO [Text]
+seqsOf world kind = do
+    rows <- dumped world
+    pure
+        [ tshow (round n :: Int)
+        | row <- rows
+        , Just (String kind) == KeyMap.lookup "type" row
+        , Just (Number n) <- [KeyMap.lookup "seq" row]
+        ]
+
+-- | The log of the worktree's run, as @state dump@ prints it.
+dumped :: IORef World -> IO [Object]
+dumped world = do
+    rows <- called world . (\run -> ["dump", run]) =<< runShown world
+    pure (mapMaybe decodeStrictText rows)
 
 -- | The id of the run of the worktree calls run in, as @state show@ names it.
 runShown :: IORef World -> IO Text

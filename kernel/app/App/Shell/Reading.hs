@@ -1,14 +1,17 @@
 -- | Commands that print where a run is: the next step, the tasks, a stored artifact, a dump, the resume packet.
 module App.Shell.Reading (
-    nextStep,
+    stepHere,
     awaitFor,
     awaitPoll,
     incomplete,
-    showArtifact,
+    showLine,
+    showSummary,
+    showPart,
     storedArtifact,
     tasks,
     dump,
-    resumePacket,
+    resumedPage,
+    resumeInput,
     Beside (..),
     besideHere,
     packetInput,
@@ -16,15 +19,17 @@ module App.Shell.Reading (
     rendered,
 ) where
 
-import App.Command (Block (..), NextFormat (..), Until (..), initLineOf)
+import App.Command (Block (..), NextFormat (..), initLineOf)
 import App.Effects.Log (Log, eventsOnly)
 import App.Effects.Log qualified as Log
+import App.LineText (LineText (..), agentText, lineText, voidMark)
 import App.Next (Advice (..), deliver)
 import App.Next qualified as Advice
 import App.Render qualified as Render
 import App.Render.Mermaid (mermaid)
 import App.Resume (Missing (..), missingFix)
 import App.Resume qualified as Resume
+import App.RunPart (Part, partCommand, summaryCommand)
 import App.Shell.Commit (Loaded (..), loggedAll, printed, recordedLines)
 import App.Shell.Gather (gatheredHere, readFacts, stillAtGather)
 import App.Shell.Here (harnessTools, stateSession, worktreeHere)
@@ -32,19 +37,31 @@ import App.Shell.OnRun (Ran (..), handingBack, noRun, onLog, onRun, orNoRun)
 import App.Shell.PlanOf (untaken)
 import App.Shell.Program (Shell)
 import App.Shell.Reads (Stored (..), storedLine)
-import App.Shell.Replay (noSuchRun, replayed, runAt, startedAs, unreadRefusal)
+import App.Shell.Replay (
+    logUntil,
+    noSuchRun,
+    noSuchRunAnd,
+    replayed,
+    runAt,
+    startedAs,
+    unreadRefusal,
+    withinLog,
+ )
 import App.Shell.Settled (adviceOf, fuelSetText, gatheredText, readyOf)
 import App.Show qualified as View
+import App.ShowTarget (lineCommand)
+import App.Summary (partSections, summary)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Bifunctor qualified as Bifunctor
-import Data.Foldable (toList)
+import Data.Foldable (toList, traverse_)
 import Data.Functor (($>), (<&>))
-import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.List (genericLength, genericTake)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
@@ -55,9 +72,17 @@ import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (Start (..))
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Review.Api (exampleBlock, renderBlock)
-import Processes.Handover.Api (utf8Bytes)
+import Processes.Handover.Api (
+    Cursor (..),
+    LogPoint (..),
+    PageNo (..),
+    pagedBy,
+    resumeCommand,
+ )
 import Processes.Hooks.Workflows.Slot (slotBinding, slotFor)
+import Run.Commands (resumeInit)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
+import Run.Fold qualified as Fold
 import Run.Role (RoleDef (..), graphOf)
 import Run.Role qualified as Role
 import Run.State (RunState (..), askedAt)
@@ -68,7 +93,8 @@ import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console qualified as Console
 import Shared.Effects.Git qualified as Git
-import Shared.Show (jsonText)
+import Shared.Layout qualified as Layout
+import Shared.Show (controlsEscaped, jsonText, utf8Bytes)
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
@@ -88,14 +114,15 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.StepArtifact (runFlowName)
+import Shared.Stored.Words (tshow)
 
-{- | @state next@: records what is due, then prints the next step's advice,
-as 'shown' leaves it, or the ready list.
+{- | The run's next step under the lock, no page looked for: records what is
+due, then prints the advice, as 'shown' leaves it, or the ready list.
 -}
-nextStep ::
+stepHere ::
     (Shell es) =>
     Steps -> (Advice -> Advice) -> NextFormat -> Eff es (Either Failure Text)
-nextStep steps shown format = do
+stepHere steps shown format = do
     -- Read before the lock: GitHub may take its whole timeout.
     (facts, told) <- readFacts
     top <- either (const Nothing) Just <$> Git.toplevel
@@ -152,24 +179,105 @@ incomplete missing =
         NoGoal -> "the run's goal"
         NoPlan _ -> "the plan file"
 
-{- | @state artifact show <run:seq>@: the stored bytes of a file artifact,
-once the store checked they hash to its key, or a URL artifact's URL. A file
-whose bytes were not stored exits 3 and a line that is no artifact 4
-(#552's Appendix B E). The bytes go out as stored, in no encoding.
+{- | @state show <run:seq>@: any run's line in full, from any worktree. A
+file's stored bytes, once the store checked they hash to its key, go out as
+stored, in no encoding; any other line prints as "App.LineText" says. A file
+whose bytes were not stored exits 3 and a line no run stores 4. A voided line
+says so on stderr. In a run with a row this state cannot read, no line does, and
+an agent's hand-back is not known. All but a file prints with its control
+characters escaped, in pages, from the log as it was at the cursor, so a later
+line changes no page.
 -}
-showArtifact :: (Shell es) => EventRef -> Eff es (Either Failure Text)
-showArtifact ref =
-    storedArtifact ref >>= traverse shown
+showLine ::
+    (Shell es) => EventRef -> Maybe Cursor -> Eff es (Either Failure Text)
+showLine ref cursor = runExceptT $ do
+    end <- lift (LogPoint . genericLength <$> Log.rows ref.run)
+    let at = maybe end (.at) cursor
+        paged text = except $ do
+            withinLog command ref.run end (Just at)
+            pageOr
+                command
+                at
+                cursor
+                (Layout.Section Nothing (Text.lines (controlsEscaped text)) :| [])
+        row = paged =<< ExceptT (storedRow ref)
+    whole <-
+        lift $
+            either (const Nothing) (Just . Fold.unvoided . (.events))
+                <$> Log.readUntil ref.run (Just at.seq)
+    stored <- lift (storedLine ref)
+    lift $
+        traverse_
+            (Console.err . ("state show: " <>) . (<> "\n"))
+            (voidMark ref . snd =<< whole)
+    case stored of
+        Left _ -> row
+        -- A retired row is no line of the log, yet it is stored.
+        Right NoSuchRun -> row
+        Right NoSuchLine -> row
+        Right (StoredLine line) -> case lineText line of
+            AnArtifact artifact ->
+                ExceptT (artifactBytes artifact) >>= \case
+                    StoredUrl uri -> paged (uriText uri <> "\n")
+                    StoredFile (Blob bytes) -> do
+                        except (traverse_ (Left . pagedFile) cursor)
+                        lift (Console.outBytes bytes $> "")
+            InWords text -> paged text
+            AnAgent spanId start -> paged (agentText spanId start whole)
+            AsRow -> row
   where
-    shown = \case
-        StoredUrl uri -> pure (uriText uri <> "\n")
-        StoredFile (Blob bytes) -> Console.outBytes bytes $> ""
+    command = lineCommand ref
+    pagedFile given =
+        Failure
+            BadInput
+            (command (Just given))
+            "a file goes out whole, as stored, in no pages"
+            (pure (command Nothing))
+
+-- | @state show <run>@: one page about any run, one that no longer replays too.
+showSummary :: (Log :> es) => RunId -> Eff es (Either Failure Text)
+showSummary run =
+    fmap (summary . snd)
+        <$> logUntil (noRunToShow run) (const (summaryCommand run)) run Nothing
+
+-- | @state show <run> <part>@: a page of that part of any run, one that no longer replays too.
+showPart ::
+    (Log :> es) => RunId -> Part -> Maybe Cursor -> Eff es (Either Failure Text)
+showPart run part cursor =
+    logUntil (noRunToShow run) command run ((.at) <$> cursor) <&> \stored -> do
+        (at, logged) <- stored
+        pageOr command at cursor (partSections part logged)
+  where
+    command = partCommand run part
+
+-- | 'noSuchRun' for @state show@, which also prints a run nobody names.
+noRunToShow :: RunId -> Failure
+noRunToShow =
+    noSuchRunAnd ", and state show alone prints the worktree's run"
+
+-- | The row of this seq as @state dump@ prints it, of any type or version.
+storedRow :: (Log :> es) => EventRef -> Eff es (Either Failure Text)
+storedRow ref =
+    Log.rows ref.run <&> \case
+        [] -> noLine "no such run in the run store"
+        rows ->
+            maybe
+                (noLine "the run has no such line")
+                (Right . dumpText . pure)
+                (lookup ref.seq (zip [1 ..] rows))
+  where
+    noLine = Left . notThatLine ("line " <> eventRefText ref)
+
+-- | No line, or none of the kind asked for: exit 4.
+notThatLine :: Text -> Text -> Failure
+notThatLine what why = Failure NotAnArtifact what why (pure "state resume")
 
 -- | What an artifact line's artifact reads as from the store alone.
 data StoredArtifact = StoredUrl Uri | StoredFile Blob
 
 {- | The artifact a line names, read from the store: any run's, from any
-worktree. Refused as 'showArtifact' says.
+worktree. A line that is no artifact is refused, exit 4, and a file as
+'artifactBytes' says.
 -}
 storedArtifact ::
     (Shell es) => EventRef -> Eff es (Either Failure StoredArtifact)
@@ -185,19 +293,19 @@ storedArtifact ref = runExceptT $ do
                 ( listToMaybe
                     [artifact | OfNote (ArtifactLogged artifact _ _ _ _) <- [line.event]]
                 )
-    case artifact of
-        Url _ uri -> pure (StoredUrl uri)
-        File file ->
-            ExceptT $
-                maybe (Left (notStored file.ref)) (Right . StoredFile)
-                    <$> Log.blob file.ref.sha256
+    ExceptT (artifactBytes artifact)
   where
-    noArtifact why =
-        Failure
-            NotAnArtifact
-            ("artifact " <> eventRefText ref)
-            why
-            (pure "state resume")
+    noArtifact = notThatLine ("artifact " <> eventRefText ref)
+
+-- | An artifact's URL or stored bytes: a file whose bytes were not stored exits 3.
+artifactBytes ::
+    (Log :> es) => Artifact -> Eff es (Either Failure StoredArtifact)
+artifactBytes = \case
+    Url _ uri -> pure (Right (StoredUrl uri))
+    File file ->
+        maybe (Left (notStored file.ref)) (Right . StoredFile)
+            <$> Log.blob file.ref.sha256
+  where
     notStored file =
         Failure
             NotStored
@@ -275,27 +383,66 @@ dump run =
 dumpText :: [Text] -> Text
 dumpText = foldMap (<> "\n")
 
-{- | @state resume [<run>] [--until <seq>]@: the packet a fresh agent takes
-the run up from ("App.Resume"), of the run named, else the run the
-session (@STATE_SESSION@) is bound to, else the worktree's. Read in one
-statement without the lock, and cut at @--until@ before any line is read: a
-line this state cannot read refuses the packet only when the cut keeps it.
-Each child run's notes dir is read from its first line alone, so a child's
-unreadable line refuses nothing here.
+{- | @state resume [<run>] [--page <n>@<seq>]@: a page of the packet a fresh
+agent takes the run up from, of the run named, else the run the session
+(@STATE_SESSION@) is bound to, else the worktree's. With no cursor, page 1 of
+the packet as the log stands: the seq it prints keeps the later pages there.
 -}
-resumePacket ::
-    (Shell es) => Maybe RunId -> Maybe Until -> Eff es (Either Failure Text)
-resumePacket named k = runExceptT $ do
+resumedPage ::
+    (Shell es) => Maybe RunId -> Maybe Cursor -> Eff es (Either Failure Text)
+resumedPage named cursor = runExceptT $ do
     run <-
         maybe (except . maybe (Left noRun) Right =<< ExceptT resumedRun) pure named
-    stored <-
-        ExceptT
-            (Bifunctor.first (unreadRefusal run) <$> Log.readUntil run ((.seq) <$> k))
-    logged <- except (maybe (Left (noSuchRun run)) Right (nonEmpty stored.events))
-    (_, state) <- except (replayed run logged)
+    (at, input) <- ExceptT (resumeInput run ((.at) <$> cursor))
+    except . pageOr (resumeCommand (Just run)) at cursor $
+        Resume.packetSections input
+
+-- | The page of a text the cursor names, else page 1 of it at this point of the log.
+pageOr ::
+    (Maybe Cursor -> Text) ->
+    LogPoint ->
+    Maybe Cursor ->
+    NonEmpty Layout.Section ->
+    Either Failure Text
+pageOr command at cursor =
+    Bifunctor.first (pastLastPage command asked) . pagedBy command asked
+  where
+    asked = fromMaybe Cursor {page = PageNo 1, at} cursor
+
+{- | The run's packet as it was after this line of its log, else after its
+last, and that line's seq ("App.Resume"), for @state resume@ and for each page
+of a takeover ('takeoverAt'), read by 'logUntil'. Each child run's notes dir is
+read from its first line alone, so a child's unreadable line refuses nothing here.
+-}
+resumeInput ::
+    (Shell es) =>
+    RunId -> Maybe LogPoint -> Eff es (Either Failure (LogPoint, Resume.Input))
+resumeInput run point = runExceptT $ do
+    (end, logged) <-
+        ExceptT (logUntil (noSuchRun run) (resumeCommand (Just run)) run point)
+    (_, state) <-
+        except
+            (Bifunctor.first (maybe id (cutUnreplayed run) point) (replayed run logged))
     beside <- lift (besideOf state logged)
-    dumped <- maybe id (take . fromIntegral . (.seq)) k <$> lift (Log.rows run)
-    pure (Resume.packet (packetInput beside dumped state logged))
+    -- Cut here too: a line logged since the first read is none of this packet's.
+    rows <- genericTake end.seq <$> lift (Log.rows run)
+    pure (end, packetInput beside rows state logged)
+
+-- | A log cut after this line that does not replay: the whole one may, as a later line can void the one refused.
+cutUnreplayed :: RunId -> LogPoint -> Failure -> Failure
+cutUnreplayed run point refusal =
+    refusal
+        { what = refusal.what <> " up to line " <> tshow point.seq
+        , fixes = pure (resumeInit run)
+        }
+
+pastLastPage :: (Maybe Cursor -> Text) -> Cursor -> PageNo -> Failure
+pastLastPage command asked total =
+    Failure
+        BadInput
+        (command Nothing <> " has no page " <> tshow asked.page.no)
+        ("its last page is " <> tshow total.no)
+        (pure (command (Just asked {page = PageNo 1})))
 
 {- | What a packet reads beside its log: each child run's notes dir, from its
 first line, and the stored bytes of the core files, under their keys.

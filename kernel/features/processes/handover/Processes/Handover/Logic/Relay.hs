@@ -14,9 +14,10 @@ lies far beyond (@hooks/context.json@), and is no dead stop either. A lead
 that reaches it is told again to hand over and run the launcher.
 
 A drain lasts from a @drain_started@ to the next handover. Handover mode
-('Mode') belongs to the session that drained and lasts until it ends: its
-successor, or a session resumed by hand after a drain with no handover, is a
-new session and leads until its own warn limit. While it drains, it still
+('Mode') belongs to the session that drained and lasts until it ends or the
+run is taken over in that same session, as a subagent does: its
+successor, or a session resumed by hand after a drain with no handover, leads
+until its own warn limit. While it drains, it still
 spawns the agent of each task it recorded @spawning@ before ('Processes.Handover.Logic.Spawn.owing'): the
 drain waits on that task. Chief's drain holds no work back: it is told how
 to drain, and only its handover waits for the agents at work ('DrainPace').
@@ -118,8 +119,9 @@ predecessorEnded events =
 answer is no answer for this one.
 
 * 'Bound': a @session_started@ by @state init@. Only another session logs
-one ("Processes.Hooks.Logic.Session"), and a session revived by hand logs its
-harness's start instead.
+one, or another agent of the same session after a handover
+("Processes.Hooks.Logic.Session"), never the predecessor itself. A session
+revived by hand logs its harness's start instead.
 * 'Idle': a @wake_armed@ by the session that launched the successor. Its
 lead's every turn end logs one, while the run is live.
 -}

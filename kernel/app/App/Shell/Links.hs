@@ -22,7 +22,6 @@ import App.Shell.OnRun (Ran (..), loadedBy, noRun)
 import App.Shell.Program (Shell)
 import App.Shell.Reading (resumedRun)
 import App.Shell.Replay (
-    parentRun,
     replayed,
     replayedLeniently,
     replayedRun,
@@ -41,6 +40,7 @@ import Data.Text (Text)
 import Effectful (Eff, (:>))
 import Engine.Graph.Graph (OpenGraph (..))
 import Engine.Run.Stored.Event (RefusalCode (..), Start (..))
+import Engine.Run.Stored.Principal (parentRun)
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
