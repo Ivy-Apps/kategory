@@ -16,7 +16,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
 import Engine.Run.Stored.Child (Child (..))
-import Engine.Run.Stored.Event (EngineEvent (WorktreeMoved))
+import Engine.Run.Stored.Event (EngineEvent (WorkerHandedBack, WorktreeMoved))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
@@ -642,6 +642,44 @@ spec = describe "state over the doubles" $ do
                     `shouldBe` [ "RUN state ask --kind <kind> --from implementer <question> - triage: BLOCKED no access"
                                ]
                 ruled `shouldSatisfy` (not . any ("triage: BLOCKED no access" `Text.isInfixOf`))
+
+            describe "in a fleet run" $ do
+                it
+                    "keeps the hub's advice first and lists each waiting hand-back, oldest first, with the void that closes it"
+                    $ \world -> do
+                        fleetHeard world threeStops
+                        succeeds world ["record", "instructed", "goal", "Option A: I deploy it"]
+
+                        advised <- called world ["next"]
+                        shown <- called world ["show"]
+                        resumed <- hook world "resume" sessionStart
+
+                        listed <- listedStops world threeStops
+                        take 1 advised `shouldBe` ["RUN one option below"]
+                        waitsIn advised `shouldBe` listed
+                        waitsIn shown `shouldBe` listed
+                        -- Once in the run it shows, once in the advice.
+                        foldMap (waitsIn . Text.lines) (contextOf resumed) `shouldBe` listed <> listed
+
+                it "drops a hand-back once its printed void ran, and keeps the others" $ \world -> do
+                    fleetHeard world threeStops
+                    listed <- listedStops world threeStops
+
+                    traverse_
+                        (ranAsWritten world . snd . Text.breakOnEnd " - settled: ")
+                        (take 1 listed)
+
+                    advised <- called world ["next"]
+                    waitsIn advised `shouldBe` drop 1 listed
+
+                it "names the void, not a question, when the hand-back is recorded" $ \world -> do
+                    fleetHeard world (take 1 threeStops)
+
+                    ran <- researcherSaid world "BLOCKED no access"
+
+                    listed <- listedStops world (take 1 threeStops <> ["BLOCKED no access"])
+                    waitsIn ran `shouldBe` drop 1 listed
+                    ran `shouldSatisfy` (not . any ("state ask" `Text.isInfixOf`))
 
             it
                 "refuses a hand-back with no token on line 1, its fix piping it again with one"
@@ -2472,6 +2510,49 @@ spec = describe "state over the doubles" $ do
                                    , "fix: run the installed state, which sets it"
                                    ]
                                )
+
+-- | A researcher's stops that no step's outcome takes: each is the run's to settle.
+threeStops :: [Text]
+threeStops =
+    [ "NEEDS_DECISION does the owner deploy, or chief?"
+    , "BLOCKED no access to the host"
+    , "FAILED it died"
+    ]
+
+-- | A fleet run at its hub, a researcher spawned for each of these hand-backs and heard.
+fleetHeard :: IORef World -> [Text] -> IO ()
+fleetHeard world said = do
+    _ <- startedFleet world
+    succeeds world ["record", "fuel.set", "balanced"]
+    traverse_ (researcherSaid world) said
+
+-- | A researcher spawned from the hub hands this back: what recording it prints.
+researcherSaid :: IORef World -> Text -> IO [Text]
+researcherSaid world said = do
+    succeeds world ["record", "fleet.research"]
+    succeeds world ["record", "fleet/research.spawned"]
+    ran <- stateIn world (encodeUtf8 (said <> "\n")) ["handback", "researcher"]
+    shouldSucceedCleanly ran
+    pure ran.out
+
+-- | The lines that list these hand-backs of a researcher, each naming the seq its line was logged at.
+listedStops :: IORef World -> [Text] -> IO [Text]
+listedStops world said = do
+    log' <- logged world
+    let seqs = [e.seq | e <- log', OfEngine (WorkerHandedBack _ _) <- [e.event]]
+    length seqs `shouldBe` length said
+    pure
+        [ "waits: researcher handed back: "
+            <> line
+            <> " - settled: state void "
+            <> tshow n
+            <> " \"<why>\""
+        | (n, line) <- zip seqs said
+        ]
+
+-- | The lines of an output that list a waiting hand-back.
+waitsIn :: [Text] -> [Text]
+waitsIn = filter ("waits: " `Text.isPrefixOf`) . map Text.stripStart
 
 -- | A run driven to its end at Low; its id.
 finishedRun :: IORef World -> IO Text
