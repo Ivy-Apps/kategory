@@ -34,7 +34,6 @@ module Processes.Chief.Api (
     -- * Chief admin
     parseOpening,
     startJson,
-    deploySentence,
     admitted,
 
     -- * Chief archive
@@ -690,7 +689,6 @@ import Processes.Chief.View.Acts (
     actsDone,
  )
 import Processes.Chief.View.ChiefAdmin (
-    deploySentence,
     startJson,
  )
 import Processes.Chief.View.ChiefArchive (
