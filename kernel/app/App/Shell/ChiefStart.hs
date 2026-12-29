@@ -13,7 +13,6 @@ import App.Shell.ChiefLog (
     chiefHere,
     chiefRunHere,
     fleetLaunches,
-    gitHubTells,
     itemOfPr,
     itemOfRun,
     launchedOn,
@@ -75,7 +74,6 @@ import Processes.Chief.Api (
     worktreeFailed,
  )
 import Processes.Chief.Api qualified as ChiefAdmin (startJson)
-import Processes.Chief.Api qualified as ChiefStart (parsePullRequest)
 import Processes.Chief.Api qualified as Inbox
 import Processes.Chief.Api qualified as ProvenAnswer
 import Processes.Chief.Data.Stored.Event (Handle (..))
@@ -89,6 +87,7 @@ import Processes.Chief.Logic.ChiefStart (
  )
 import Processes.Chief.Logic.ChiefStart qualified as ChiefStart
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
+import Processes.Chief.Workflows.GitHub (prShown)
 import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.SelfResume (SelfResume (..))
 import Run.Caller qualified as Caller
@@ -96,7 +95,7 @@ import Run.Commands (reopenInit, reviveForm)
 import Run.Event (Envelope (..), Event (..))
 import Run.Place qualified as Place
 import Run.State (RunState (..))
-import Shared.Console (Exit (..), Failure (..))
+import Shared.Console (Failure (..))
 import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Environment (Environment)
@@ -104,7 +103,6 @@ import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
-import Shared.Effects.Github (Gh)
 import Shared.Effects.Random (Random)
 import Shared.FixLine (commented)
 import Shared.FixLine qualified as FixLine
@@ -118,7 +116,6 @@ import Shared.Stored.StepArtifact (
     Repo,
     nonBlankText,
     runFlowName,
-    urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 import System.FilePath (takeDirectory, takeFileName)
@@ -566,21 +563,6 @@ reviveRefused asking run = \case
   where
     ofRun = startRefused asking ("run " <> runIdText run)
     fixedBy why fix = (ofRun why) {fixes = pure fix}
-
--- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
-prShown ::
-    (Gh :> es) =>
-    PrAddress -> Eff es (Either Failure (Maybe ChiefStart.PullRequest))
-prShown pr =
-    Bifunctor.first outage
-        <$> gitHubTells (ChiefStart.prQuery pr) ChiefStart.parsePullRequest
-  where
-    outage why =
-        Failure
-            Outage
-            ("--pr " <> urlText (Artifact.prUrl pr))
-            why
-            (pure "run the same command again once GitHub and gh work")
 
 {- | @state chief admin@: the start of the one admin session, as the JSON
 object its launcher starts it from. It logs nothing. Chief's run is read under

@@ -798,6 +798,8 @@ library processes-chief
     Processes.Chief.View.StartRefusal
     Processes.Chief.View.Waiting
     Processes.Chief.Workflows.AtWork
+    Processes.Chief.Workflows.CloseIssue
+    Processes.Chief.Workflows.GitHub
     Processes.Chief.Workflows.ProvenAnswer
     Processes.Chief.Workflows.ReadNow
     Processes.Chief.Workflows.RelayedAnswer

@@ -173,6 +173,8 @@ spec = describe "kernel architecture" $ do
                 [ "App.Shell"
                 , "App.Shell."
                 , "Processes.Chief.Workflows.AtWork"
+                , "Processes.Chief.Workflows.CloseIssue"
+                , "Processes.Chief.Workflows.GitHub"
                 , "Processes.Chief.Workflows.ReadNow"
                 , "Processes.Chief.Workflows.Runs"
                 , "Processes.Handbacks.Workflows.Verdicts"

@@ -16,7 +16,6 @@ import App.Shell.Commit (Loaded (..), keptEvents, loggedOnRun)
 import App.Shell.Here (originRepoHere)
 import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell, orStop)
-import Data.Aeson qualified as Aeson
 import Data.Bifunctor qualified as Bifunctor
 import Data.ByteString qualified as BS
 import Data.Foldable (for_)
@@ -28,7 +27,6 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
 import Effectful (Eff, (:>))
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
-import Effectful.Exception (try)
 import Engine.Run.Stored.Event (Start (..))
 import Facts.Notes.Api (Instruction (..), NoteEvent (..))
 import Processes.Chief.Api (
@@ -43,7 +41,6 @@ import Processes.Chief.Api (
     repoNotNamed,
     wordsText,
  )
-import Processes.Chief.Api qualified as CloseIssue (parseCloseReply, parseIssue)
 import Processes.Chief.Api qualified as Inbox
 import Processes.Chief.Api qualified as Reads
 import Processes.Chief.Api qualified as Waiting
@@ -63,8 +60,8 @@ import Processes.Chief.Logic.Lineage (
     PrClaim (..),
     prKey,
  )
+import Processes.Chief.Workflows.CloseIssue (closeOnGitHub, issueAt, postReason)
 import Processes.Chief.Workflows.Runs (Runs (..), membersOf)
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
 import Run.Event (Event (..))
 import Run.State (RunState (..))
 import Shared.Console (Exit (..), Failure (..))
@@ -72,13 +69,11 @@ import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
-import Shared.Effects.Github (Gh)
 import Shared.Effects.Github qualified as Gh
 import Shared.FixLine (commented)
 import Shared.FixLine qualified as FixLine
-import Shared.Github.Rest (ApiPath (..), RestResponse (..), RestResult (..))
 import Shared.Stored.Artifact (absPathText)
-import Shared.Stored.StepArtifact (NonBlank, PrAddress (..), Repo, shellWord)
+import Shared.Stored.StepArtifact (NonBlank, PrAddress (..), Repo)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Tier (Tier (..))
@@ -307,107 +302,3 @@ chiefCloseIssue closing = runErrorNoCallStack $ do
             loaded.state.instructions =
             Right ()
         | otherwise = Left (repoNotNamed loaded.state.run repo)
-
--- | The issue closed for its reason, a duplicate's target read first.
-closeOnGitHub ::
-    (Error Failure :> es, Gh :> es) =>
-    CloseIssue.Closing -> CloseIssue.IssueId -> Eff es ()
-closeOnGitHub closing issue = do
-    reason <-
-        traverse
-            (fmap (.id) . issueAt . CloseIssue.IssueRef closing.issue.repo)
-            closing.reason
-    try (Gh.graphql (CloseIssue.closeMutation issue reason)) >>= \case
-        Left (Gh.GhOutage why) ->
-            throwError
-                ( outage
-                    ("it may be closed, no comment posted: " <> Text.strip why)
-                    (commentByHand closing "only if it is closed: else run the close again")
-                )
-        Right reply -> case CloseIssue.parseCloseReply reply of
-            CloseIssue.Closed -> pure ()
-            CloseIssue.NotClosed why ->
-                throwError
-                    (outage ("not closed: " <> why) "run it again once GitHub allows it")
-  where
-    outage why = Failure Outage (CloseIssue.issueRefText closing.issue) why . pure
-
--- | The one public line of a closed issue, posted.
-postReason ::
-    (Error Failure :> es, Gh :> es) => CloseIssue.Closing -> Eff es ()
-postReason closing =
-    Gh.restPost
-        ( ApiPath
-            ( "repos/"
-                <> Artifact.repoText closing.issue.repo
-                <> "/issues/"
-                <> tshow closing.issue.number
-                <> "/comments"
-            )
-        )
-        (Aeson.object ["body" Aeson..= CloseIssue.commentText closing.why])
-        >>= \case
-            Responded response
-                | response.status.statusCode == 201 -> pure ()
-                | otherwise ->
-                    throwError
-                        ( unposted
-                            ("closed, comment not posted: HTTP " <> tshow response.status.statusCode)
-                            "posts it"
-                        )
-            RestTimeout -> throwError (unheard "no reply in time")
-            RestFailed why -> throwError (unheard (Text.strip why))
-  where
-    -- No reply is no proof that nothing was posted, and the line must never stand there twice.
-    unheard why =
-        unposted
-            ("closed, comment perhaps not posted: " <> why)
-            "only if the issue does not show it yet"
-    unposted why =
-        Failure Outage (CloseIssue.issueRefText closing.issue) why
-            . pure
-            . commentByHand closing
-
--- | The fix that posts the closed issue's line, and when to run it.
-commentByHand :: CloseIssue.Closing -> Text -> Text
-commentByHand closing when' =
-    Text.unwords
-        [ "gh issue comment"
-        , tshow closing.issue.number
-        , "--repo " <> Artifact.repoText closing.issue.repo
-        , "--body " <> shellWord (CloseIssue.commentText closing.why)
-        ]
-        `commented` when'
-
--- | The issue GitHub has at this reference, else why it can be neither closed nor a duplicate's target.
-issueAt ::
-    (Error Failure :> es, Gh :> es) =>
-    CloseIssue.IssueRef -> Eff es CloseIssue.Issue
-issueAt ref =
-    try (Gh.graphql (CloseIssue.issueQuery ref)) >>= \case
-        Left (Gh.GhOutage why) -> throwError (unread why)
-        Right reply -> either (throwError . unusable) pure (CloseIssue.parseIssue ref reply)
-  where
-    shown = CloseIssue.issueRefText ref
-    refused why fix = Failure BadInput shown why (pure fix)
-    unread why =
-        Failure
-            Outage
-            shown
-            ("not read, nothing closed: " <> Text.strip why)
-            (pure "run it again once gh reads GitHub")
-    unusable = \case
-        CloseIssue.NoSuchRepo ->
-            refused
-                "GitHub shows this account no repository of that name, or it was renamed"
-                "ask the user for the repository's name now"
-        CloseIssue.NoSuchNumber -> refused "it does not exist" anIssue
-        CloseIssue.IsPullRequest -> refused "it is a pull request, not an issue" anIssue
-        CloseIssue.MovedTo home ->
-            refused
-                ("it moved to " <> Artifact.repoText home)
-                "ask the user whether to close it there"
-        CloseIssue.Unread why -> unread why
-    anIssue =
-        ("gh issue list --repo " <> Artifact.repoText ref.repo)
-            `commented` "pick an issue's number"

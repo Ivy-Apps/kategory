@@ -4,9 +4,6 @@ module App.Shell.ChiefLog (
     chiefLaunched,
     onChiefLog,
     onChiefLogOf,
-    gitHubAsked,
-    openPulls,
-    gitHubTells,
     foldedRuns,
     readPulls,
     chiefActs,
@@ -41,7 +38,6 @@ import App.Store.Log qualified as Log
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
-import Data.Aeson qualified as Aeson
 import Data.Bifunctor qualified as Bifunctor
 import Data.Either (rights)
 import Data.Foldable (for_, toList)
@@ -52,17 +48,14 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime)
 import Data.Traversable (for)
 import Effectful (Eff, (:>))
 import Effectful.Error.Static (Error, runErrorNoCallStack)
-import Effectful.Exception (try)
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
 import Engine.Store.Open (OpenRefusal (..))
 import Processes.Chief.Api (
     HeldPr (..),
     Lineage (..),
-    Pace,
     PullNow (..),
     PullsQuery (..),
     itemNamed,
@@ -70,8 +63,6 @@ import Processes.Chief.Api (
     launchedOtherwise,
     launchesIn,
     notChief,
-    openPrsQuery,
-    parseOpenPrs,
     parsePulls,
     settledBy,
  )
@@ -90,8 +81,8 @@ import Processes.Chief.Data.Stored.Event (
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (Sessions)
-import Processes.Chief.Logic.Open qualified as Open
 import Processes.Chief.Workflows.AtWork (ownersAtWork)
+import Processes.Chief.Workflows.GitHub (gitHubTells)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.ReadNow (approverNamed)
 import Processes.Chief.Workflows.Runs (Root (..), Runs (..))
@@ -101,7 +92,6 @@ import Run.Event qualified as Event
 import Run.State (RunState (..))
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Clock (Clock)
-import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console qualified as Console
 import Shared.Effects.Environment (Environment)
 import Shared.Effects.FileSystem (RoFileSystem)
@@ -109,8 +99,6 @@ import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
 import Shared.Effects.Github (Gh)
-import Shared.Effects.Github qualified as Gh
-import Shared.Github.GraphQl qualified as Gather (GraphQl)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (LedFlow (Fleet))
@@ -199,40 +187,6 @@ onChiefLogOf session act = chiefRunOf session >>= either (pure . Left) (onLog le
     leading (Stamp ts head' _) run =
         let stamp = Stamp ts head' session
          in either (([],) . Left) (act stamp run) (stillChief stamp run)
-
--- | The one call to GitHub that is due, if any, and what it told.
-gitHubAsked ::
-    (Clock :> es, Gh :> es) => UTCTime -> [(Lineage, HeldPr)] -> Pace -> Eff es Pace
-gitHubAsked at prs pace = case Reads.nextCall at prs pace of
-    Nothing -> pure pace
-    Just (Reads.AskPulls key _ query) -> do
-        told <- gitHubTells query.request (parsePulls query.numbers)
-        done <- Clock.now
-        pure (Reads.answered done key told pace)
-    Just Reads.AskLimit -> do
-        limit <- Gh.rateLimit
-        done <- Clock.now
-        pure $ case limit of
-            Right spent | spent.remaining == 0 -> Reads.limitTold done (Just spent.resetsAt) pace
-            _ -> Reads.limitTold done Nothing pace
-
--- | What GitHub tells of the open PRs of these repositories.
-openPulls :: (Gh :> es) => NonEmpty Repo -> Eff es Open.Pulls
-openPulls repos =
-    either Open.NoAnswer Open.Answered
-        <$> gitHubTells (openPrsQuery repos) (parseOpenPrs repos)
-
--- | GitHub's answer to this query as it parses, or why there is none.
-gitHubTells ::
-    (Gh :> es) =>
-    Gather.GraphQl ->
-    (Aeson.Value -> Either String answer) ->
-    Eff es (Either Text answer)
-gitHubTells query parse =
-    try (Gh.graphql query) <&> \answer ->
-        Bifunctor.first Text.strip $
-            Bifunctor.first (\(Gh.GhOutage why) -> why) answer
-                >>= Bifunctor.first Text.pack . parse
 
 {- | The runs, each root read again only when it moved since these: a store
 that stands still has the same chief too. The position is read first, so an

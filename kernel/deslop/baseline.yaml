@@ -43,7 +43,6 @@
 - kernel#a-feature-has-one-door#lib/app/App/Shell/ChiefArchive
 - kernel#a-feature-has-one-door#lib/app/App/Shell/ChiefGitHub
 - kernel#a-feature-has-one-door#lib/app/App/Shell/ChiefInbox
-- kernel#a-feature-has-one-door#lib/app/App/Shell/ChiefLog
 - kernel#a-feature-has-one-door#lib/app/App/Shell/ChiefStart
 - kernel#a-feature-has-one-door#lib/app/App/Shell/Commit
 - kernel#a-feature-has-one-door#lib/app/App/Shell/Handback

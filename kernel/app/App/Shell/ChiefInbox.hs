@@ -17,12 +17,10 @@ import App.Shell.ChiefLog (
     chiefRunOf,
     fileOnMain,
     foldedRuns,
-    gitHubAsked,
     itemOfRun,
     noteActed,
     onChiefInbox,
     onChiefLogOf,
-    openPulls,
  )
 import App.Shell.ChiefStart (reviveFixOf)
 import App.Shell.Commit (
@@ -105,6 +103,7 @@ import Processes.Chief.Logic.ProvenAnswer qualified as ProvenAnswer
 import Processes.Chief.View.Open qualified as OpenText (fixes, row)
 import Processes.Chief.View.RenderActs qualified as ActsText (row)
 import Processes.Chief.Workflows.AtWork (leadReach, ownersAtWork)
+import Processes.Chief.Workflows.GitHub (gitHubAsked, openPulls)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.ReadNow (approverNamed, planNow)
 import Processes.Chief.Workflows.RelayedAnswer qualified as RelayedAnswer
