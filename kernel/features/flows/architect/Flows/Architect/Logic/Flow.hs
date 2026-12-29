@@ -29,7 +29,7 @@ import Engine.Graph.Ty (TyOf (..))
 import Facts.Planning.Data.Stored.Step.Plan (PlanStep (Adopt), Sing (Adopt))
 import Facts.Planning.Data.Stored.Step.Ticket (Sing (..), TicketStep (..))
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Flows.Blocks.Logic.Block (
+import Flows.Blocks.Api (
     DeriskS,
     DiscussS,
     ProposeS,
@@ -38,7 +38,7 @@ import Flows.Blocks.Logic.Block (
     discuss,
     propose,
  )
-import Flows.Engineer.Logic.Flow (EngineerS, engineer)
+import Flows.Engineer.Api (EngineerS, engineer)
 
 {- | One spawned engineer per run: the cap counts the spawn arm's 'Brief',
 as a 'Fork' of a whole flow takes no cap. Another needs the user's yes.

@@ -17,10 +17,8 @@ module Flows.Upgrader.Logic.Scrub (
     Line (..),
     Column (..),
     Hit (..),
-    renderHit,
     Span (..),
     Visibility (..),
-    ghAnswer,
     UserName (..),
     HostName (..),
     RepoName,
@@ -33,14 +31,10 @@ module Flows.Upgrader.Logic.Scrub (
     Context (..),
     Scrubbed (..),
     scrub,
-    tshow,
 ) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
-import Data.Aeson (eitherDecodeStrict, withObject, (.:))
-import Data.Aeson.Types (parseEither)
-import Data.ByteString (ByteString)
 import Data.Char (
     isAlphaNum,
     isAscii,
@@ -71,10 +65,8 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8Lenient)
 import Network.URI (isIPv4address, isIPv6address)
 import Numeric (readHex)
-import System.Exit (ExitCode (..))
 import Text.Read (readMaybe)
 
 -- | The order is the overlap priority: on a tie the earlier class wins.
@@ -114,11 +106,6 @@ newtype Column = Column Int
 data Hit = Hit {hitClass :: Class, hitLine :: Line, hitColumn :: Column}
     deriving stock (Eq, Show)
 
--- | The stderr line of a hit: @<class>\\t<line>:<col>@.
-renderHit :: Hit -> Text
-renderHit (Hit cls (Line line) (Column column)) =
-    classId cls <> "\t" <> tshow line <> ":" <> tshow column
-
 -- | Code-point offsets into the body, the end exclusive.
 data Span = Span {start :: Int, end :: Int}
     deriving stock (Eq, Show)
@@ -126,32 +113,6 @@ data Span = Span {start :: Int, end :: Int}
 -- | gh's answer for a repository.
 data Visibility = Public | NotFound | Private | Internal
     deriving stock (Eq, Show)
-
-{- | What @gh repo view <owner/name> --json visibility@ said: its exit code,
-stdout and stderr. GitHub answers not-found for a private repository the
-token cannot see too, so that one is left like a public one. Any other
-failure (no auth exits 4, a network error 1) is our error text: an
-unanswered check must never let a body through.
--}
-ghAnswer :: ExitCode -> ByteString -> ByteString -> Either Text Visibility
-ghAnswer exit out err = case exit of
-    ExitSuccess -> case parseEither (withObject "repository" (.: "visibility"))
-        =<< eitherDecodeStrict out of
-        Right ("PUBLIC" :: Text) -> Right Public
-        Right "PRIVATE" -> Right Private
-        Right "INTERNAL" -> Right Internal
-        Right other -> Left ("gh answered visibility " <> other)
-        Left reason -> Left ("unreadable gh answer: " <> Text.pack reason)
-    ExitFailure 1
-        | "GraphQL: Could not resolve to a Repository" `Text.isPrefixOf` stderr ->
-            Right NotFound
-    ExitFailure code ->
-        Left $
-            "gh exited "
-                <> tshow code
-                <> foldMap (": " <>) (listToMaybe (Text.lines stderr))
-  where
-    stderr = decodeUtf8Lenient err
 
 newtype UserName = UserName Text
     deriving stock (Eq, Show)
@@ -235,7 +196,7 @@ data Context = Context
     , visibility :: Map RepoName Visibility
     -- ^ gh's answer for every name 'repoCandidates' lists
     , secrets :: [Span]
-    -- ^ gitleaks' finds, from 'Flows.Upgrader.Logic.Scrub.Gitleaks.gitleaksSpans'
+    -- ^ gitleaks' finds, from 'App.Upgrader.Tools.gitleaksSpans'
     }
     deriving stock (Show)
 
@@ -902,6 +863,3 @@ maximumMaybe :: [Int] -> Maybe Int
 maximumMaybe = \case
     [] -> Nothing
     ns -> Just (maximum ns)
-
-tshow :: (Show a) => a -> Text
-tshow = Text.pack . show

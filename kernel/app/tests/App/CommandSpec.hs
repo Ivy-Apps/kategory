@@ -2,23 +2,18 @@ module App.CommandSpec (spec) where
 
 import App.Command (
     Command (..),
-    Exit (..),
-    Failure (..),
     InitArgs (..),
     Location (..),
     Origin (..),
     Relayed (..),
     Review (..),
     RunCommand (..),
-    Until (..),
-    Usage (..),
     anyEvent,
     argvText,
     explain,
     failureText,
     help,
     openQid,
-    optparseText,
     parseCommand,
     parseHook,
     unknownEvent,
@@ -108,6 +103,7 @@ import Processes.Chief.Logic.ProvenAnswer (
     pickedText,
  )
 import Processes.Chief.Logic.Waiting (typedText)
+import Processes.Handover.Api (cursorText)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Catalog (
     AnyStep (..),
@@ -129,6 +125,7 @@ import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.RunGen (g, happyPath, loadSteps, runAt, securityScope)
 import Run.Testlib.SessionGen (runLabels)
+import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Stored.Artifact (uriRule)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
@@ -1375,13 +1372,18 @@ spec = describe "App.Command" $ do
             (fmap dumped . parse <$> [["dump", "r1"], ["dump", "r1:2"]])
                 `shouldBe` [Right (Just (runId "r1")), Left "no run id r1:2"]
 
-        it "takes resume with an optional run id and an --until seq from 1" $
+        it "takes resume with an optional run id and a --page <n>@<seq>, both from 1" $
             map
                 (fmap resumed . parse)
-                [["resume"], ["resume", "r1", "--until", "3"], ["resume", "--until", "0"]]
+                [ ["resume"]
+                , ["resume", "r1", "--page", "2@3"]
+                , ["resume", "--page", "0@3"]
+                , ["resume", "--page", "2"]
+                ]
                 `shouldBe` [ Right (Just (Nothing, Nothing))
-                           , Right (Just (Just (runId "r1"), Just 3))
-                           , Left "--until 0"
+                           , Right (Just (Just (runId "r1"), Just "2@3"))
+                           , Left "--page 0@3"
+                           , Left "--page 2"
                            ]
 
         it
@@ -1962,9 +1964,9 @@ spec = describe "App.Command" $ do
     changed = \case
         ChangeGap ref change -> Just (ref, change)
         _ -> Nothing
-    resumed :: Command -> Maybe (Maybe RunId, Maybe Natural)
+    resumed :: Command -> Maybe (Maybe RunId, Maybe Text)
     resumed = \case
-        Resume run k -> Just (run, (.seq) <$> k)
+        Resume run cursor -> Just (run, cursorText <$> cursor)
         _ -> Nothing
     goalOf :: Command -> Maybe Text
     goalOf = initArgs >=> fmap verbatimText . (.goal)

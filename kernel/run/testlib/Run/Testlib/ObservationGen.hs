@@ -12,6 +12,7 @@ module Run.Testlib.ObservationGen (
 
 import Data.Maybe (fromMaybe)
 import Data.Time (UTCTime (..), addUTCTime)
+import Engine.Graph.Flow (AgentRole (..))
 import Engine.Testlib.SpanGen (genAgentRole)
 import Facts.Review.Testlib.FindingGen qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genRepair)
@@ -34,8 +35,8 @@ import Processes.Hooks.Data.Stored.Observation (
     parseAttempts,
     watchdogWait,
  )
-import Run.Event
 import Shared.Stored.HttpStatus (parseHttpStatus)
+import Shared.Stored.Id (SpanId (..))
 import Shared.Testlib.ArtifactGen (genSha)
 import Shared.Testlib.IdGen (genKey, genRunId, genTime)
 import Shared.Testlib.JsonGen (genIJsonNatural)

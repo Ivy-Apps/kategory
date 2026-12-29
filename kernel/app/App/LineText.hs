@@ -13,7 +13,7 @@ import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (EngineEvent (..))
-import Engine.Run.Stored.Span (closingText)
+import Engine.Run.Stored.Span (SpanStart (..), closingText)
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Notes.Api (Instruction (..), NoteEvent (..))
@@ -24,7 +24,8 @@ import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Numeric.Natural (Natural)
 import Run.Event
 import Shared.Stored.Artifact (Artifact)
-import Shared.Stored.Id (EventRef (..), eventRefText)
+import Shared.Stored.Id (EventRef (..), SpanId (..), eventRefText)
+import Shared.Stored.Text (verbatimText)
 
 data LineText
     = -- | Its bytes or URL, which the store holds.

@@ -11,15 +11,14 @@ module Processes.Handover.View.Leaving (
     table,
 ) where
 
-import Data.ByteString qualified as ByteString
 import Data.Foldable (find)
 import Data.List (transpose)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
 import Numeric.Natural (Natural)
-import Shared.Show (counted)
+import Processes.Handover.View.Page (Bytes (..), pageLimit)
+import Shared.Show (counted, utf8Bytes)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.Text (OneLine, oneLineText)
 import Shared.Stored.Tier (Tier, tierChoice, tierText)
@@ -141,11 +140,7 @@ table rows =
     pad width = Text.justifyLeft width ' '
 
 fitsPage :: [Text] -> Bool
-fitsPage = (< pageBytes) . ByteString.length . encodeUtf8 . Text.unlines
-
--- | What an agent's shell shows of one output, in bytes of UTF-8.
-pageBytes :: Int
-pageBytes = 25_000
+fitsPage = (< pageLimit.count) . utf8Bytes . Text.unlines
 
 -- | The most rows a list prints, however short they are.
 rowCap :: Int

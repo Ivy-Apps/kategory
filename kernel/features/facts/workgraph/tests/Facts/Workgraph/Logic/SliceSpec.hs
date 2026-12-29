@@ -24,18 +24,8 @@ import Engine.Plan.Work (
     Stamp (..),
  )
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Stored.Event (EngineEvent (SpanEnded, SpanStarted, Started))
-import Engine.Run.Stored.Span (
-    Checkout (..),
-    Harness (..),
-    SpanEnding (..),
-    SpanOrigin (..),
-    SpanStart (..),
-    unreported,
- )
-import Facts.Workgraph.Data.Stored.Event (
-    WorkgraphEvent (SliceAdded, SliceMoved),
- )
+import Facts.Workgraph.Data.Derived.SliceWork (SliceWork)
+import Facts.Workgraph.Data.Derived.SliceWork qualified as SliceWork
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
@@ -43,7 +33,6 @@ import Facts.Workgraph.Data.Stored.Slice (
     SliceMove (..),
  )
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Facts.Workgraph.Logic.Slice (SliceWork)
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Facts.Workgraph.Testlib.SliceGen (genSlice, sliceOf)
 import Hedgehog (Gen, PropertyT, cover, forAll, (===))
@@ -51,18 +40,8 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Event (
-    Envelope (..),
-    Event (OfEngine, OfWorkgraph),
-    Source (..),
- )
-import Run.Fold (replay)
-import Run.Revisions qualified as Revisions
-import Run.State (RunState (..))
-import Run.Testlib.LogLines (fuelSet, line, logOf, start)
-import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (Fuel (..), atFuel)
-import Shared.Stored.Id (Digest (..), SliceId, SpanId (..))
+import Shared.Stored.Id (SliceId)
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.StepArtifact (Label (..), Sha (..))
 import Shared.Testlib.ArtifactGen (genSha)
@@ -97,9 +76,9 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
     describe "a slice's job" $ do
         it "takes a worker of its kind's families" $ hedgehog $ do
             slice <- forAll genSlice
-            Hedgehog.assert (Set.member (Slice.roleOf slice.job) Slice.kind.workers)
+            Hedgehog.assert (Set.member (Slice.roleOf slice.job) Slice.sliceKind.workers)
         it "is worked by its own role alone: an implementer builds, a fixer fixes" $ do
-            let work = planned [add "s1" [], Slice.added Low 1 fixS2]
+            let work = planned [add "s1" [], Slice.sliceAdded Low 1 fixS2]
                 briefed slice = "Slice: " <> slice <> "\nBrief: v1\n"
                 worked role slice = (\plan -> Slice.sliceWorked plan role (briefed slice)) <$> work
             map
@@ -111,14 +90,14 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                 `shouldBe` Just (s "s9")
     describe "the plan" $ do
         it "takes slices in the order added, each waiting on the ones it names" $
-            map (\slice -> (slice.id, slice.deps)) . Work.nodesOf Slice.kind
+            map (\slice -> (slice.id, slice.deps)) . Work.nodesOf Slice.sliceKind
                 <$> planned [add "s1" [], add "s2" ["s1"]]
                 `shouldBe` Right [(s "s1", []), (s "s2", [s "s1"])]
         it "refuses an id it has, one dropped, and a slice waiting on one it lacks" $
             map
                 planned
                 [ [add "s1" [], add "s1" []]
-                , [add "s1" [], Slice.dropped (s "s1"), add "s1" []]
+                , [add "s1" [], Slice.sliceDropped (s "s1"), add "s1" []]
                 , [add "s2" ["s1"]]
                 ]
                 `shouldBe` [ Left (SpanGraph (Exists (s "s1")))
@@ -129,13 +108,13 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
             ringOf (planned [add "s1" [], add "s2" ["s1"], change "s1" ["s2"]])
                 `shouldBe` Left [s "s1", s "s2"]
         it "refuses to drop a slice a live slice waits on" $
-            planned [add "s1" [], add "s2" ["s1"], Slice.dropped (s "s1")]
+            planned [add "s1" [], add "s2" ["s1"], Slice.sliceDropped (s "s1")]
                 `shouldBe` Left (SpanGraph (Needed (s "s1") (s "s2" :| [])))
         it "refuses a slice past its cap of live slices at each Fuel" $
             map
                 ( \(fuel, cap) ->
                     planned
-                        [ Slice.added fuel 1 (sliceOf (Text.pack (show n)) [])
+                        [ Slice.sliceAdded fuel 1 (sliceOf (Text.pack (show n)) [])
                         | n <- [1 .. cap + 1 :: Int]
                         ]
                 )
@@ -151,7 +130,7 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                 ]
                 `shouldBe` [Right 1, Right 2]
         it "reopens a merged slice once changed past its worker" $
-            (\work -> Work.settledAt Slice.kind work (s "s1"))
+            (\work -> Work.settledAt Slice.sliceKind work (s "s1"))
                 <$> planned [add "s1" [], send "s1", merge "s1", rebrief "s1" "more"]
                 `shouldBe` Right False
 
@@ -175,24 +154,7 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                 `shouldBe` [Left (OutOfRetries (s "s1") (Revision 1)), Right ()]
 
     describe "a slice's checkouts" $ do
-        let cut slice path = Slice.moved Low (Stamp 1) (s slice) (WorktreeCut (absolutePath path))
-            revision c = Sha (Text.replicate 40 c)
-            spawned slice version base =
-                OfEngine
-                    ( SpanStarted
-                        ( SpanStart
-                            implementer
-                            implementer
-                            (Harness "claude-code")
-                            (Text.unlines (Slice.briefHead (s slice) version))
-                            Nothing
-                            Nothing
-                            Nothing
-                            (InRepo (absolutePath "/work/slice") base)
-                            Fresh
-                        )
-                    )
-            endedAt seq' = OfEngine . SpanEnded (SpanId seq') (NoHandback Nothing) unreported
+        let cut slice path = Slice.sliceMoved Low (Stamp 1) (s slice) (WorktreeCut (absolutePath path))
         it "is the worktree the lead cut last for the slice" $
             (\work -> map (Slice.worktreeOf work) [s "s1", s "s2", s "s3"])
                 <$> planned
@@ -204,56 +166,31 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                     , cut "s1" "/work/c"
                     ]
                 `shouldBe` Right [Just (absolutePath "/work/c"), Just (absolutePath "/work/b"), Nothing]
-        it "runs from its first worker's base to the head its last ended worker left" $
-            let logged =
-                    logOf
-                        ( spawned "s1" 1 (revision "a")
-                            :| [ endedAt 0 (Just (revision "b"))
-                               , spawned "s2" 1 (revision "c")
-                               , spawned "s1" 2 (revision "b")
-                               , endedAt 3 (Just (revision "d"))
-                               , endedAt 2 Nothing
-                               ]
-                        )
-             in map (`Revisions.revisionsIn` logged) [s "s1", s "s2", s "s3"]
-                    `shouldBe` [Just (revision "a", revision "d"), Nothing, Nothing]
 
     describe "the slices' join" $ do
         it
             "waits on a done slice until the lead merges it, sending it no worker meanwhile"
             $ ( \work ->
-                    ( Work.settled Slice.kind work
+                    ( Work.settled Slice.sliceKind work
                     , readyIds work
-                    , Work.unrecorded Slice.kind work (s "s1")
+                    , Work.unrecorded Slice.sliceKind work (s "s1")
                     )
               )
                 <$> planned [add "s1" [], add "s2" ["s1"], send "s1", done "s1"]
                 `shouldBe` Right (False, [], True)
         it "frees a slice's dependents once it merged, and settles once all merged" $
             map
-                ( fmap (readyIds &&& Work.settled Slice.kind)
+                ( fmap (readyIds &&& Work.settled Slice.sliceKind)
                     . planned
                     . ([add "s1" [], add "s2" ["s1"], send "s1", done "s1", merge "s1"] <>)
                 )
                 [[], [send "s2", done "s2", merge "s2"]]
                 `shouldBe` [Right ([s "s2"], False), Right ([], True)]
 
-    it "takes a spawn the hook and the lead both record as one worker" $
-        (`Work.attemptsOf` s "s1") . (.slices)
-            <$> replay
-                g
-                ( logOf
-                    ( OfEngine (Started start)
-                        :| [fuelSet Low, OfWorkgraph (SliceAdded (sliceOf "s1" [])), spawn]
-                    )
-                    <> pure ((line 4 spawn) {source = Hook (Digest "00000000deadbeef")})
-                )
-            `shouldBe` Right [Attempt (Revision 1) Runs Work.Recorded]
-
     it "acyclic: no sequence of slice edits stores a cycle" . hedgehog $ do
         edits <- forAll ((<>) <$> genPlan <*> Gen.list (Range.linear 1 12) genEdit)
         let work = lenient edited Work.empty edits
-            live = Work.nodesOf Slice.kind work
+            live = Work.nodesOf Slice.sliceKind work
         cover 10 "a slice waits on another" (not (all (null . (.deps)) live))
         kahn live === True
 
@@ -268,12 +205,12 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                 work = lenient (movedBy fuel) base moves
                 standings =
                     [ (slice.id, Slice.standing fuel work slice)
-                    | slice <- Work.nodesOf Slice.kind work
+                    | slice <- Work.nodesOf Slice.sliceKind work
                     ]
                 ready = readyIds work
                 taken slice =
                     either (const False) (/= work) $
-                        Slice.moved fuel (Stamp 99) slice (sent work slice) work
+                        Slice.sliceMoved fuel (Stamp 99) slice (sent work slice) work
             cover 10 "a slice takes a worker" (any (sendable . snd) standings)
             cover 1 "a slice is spent" (any (spent . snd) standings)
             [(slice, sendable standing, spent standing) | (slice, standing) <- standings]
@@ -324,7 +261,7 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
         . hedgehog
         $ do
             fuel <- forAll (Gen.element [Low, Balanced, Max])
-            let cap = atFuel fuel Slice.kind.runsAs.perPlan
+            let cap = atFuel fuel Slice.sliceKind.runsAs.perPlan
             -- Distinct adds, half the time past the cap, so each Fuel's cap comes into reach.
             count <-
                 forAll
@@ -335,8 +272,8 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                     )
             let slices = [sliceOf (Text.pack (show n)) [] | n <- [1 .. count]]
                 live =
-                    genericLength . Work.nodesOf Slice.kind $
-                        lenient (Slice.added fuel 1) Work.empty slices
+                    genericLength . Work.nodesOf Slice.sliceKind $
+                        lenient (Slice.sliceAdded fuel 1) Work.empty slices
             cover 5 "the plan holds its cap of slices" (live == cap)
             cover 5 "the plan holds its cap of slices at Max" (fuel == Max && live == cap)
             Hedgehog.assert (live <= cap)
@@ -360,9 +297,9 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
   where
     s = sliceId
     planned = foldM (&) Work.empty
-    add slice deps = Slice.added Low 1 (sliceOf slice deps)
-    change slice deps = Slice.changed (sliceOf slice deps)
-    rebrief slice brief = Slice.changed (Slice (s slice) [] (titled brief) Builds)
+    add slice deps = Slice.sliceAdded Low 1 (sliceOf slice deps)
+    change slice deps = Slice.sliceChanged (sliceOf slice deps)
+    rebrief slice brief = Slice.sliceChanged (Slice (s slice) [] (titled brief) Builds)
     fixS2 = Slice (s "s2") [] (titled "fix A") (Fixes (Row (Label "A") :| []))
     implementer = Fan.implementer
     fixer = Fan.fixer
@@ -371,14 +308,19 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
     stop = movedBy Low (Stop "s1")
     merge = movedBy Low . Merge
     done slice work =
-        Work.ended Slice.kind (s slice) (Work.versionOf work (s slice)) Completed work
-    merged n (slice, sha') = fromRight' . Slice.moved Low (Stamp n) (s slice) (SliceMerged sha' Nothing)
-    readyIds = map (.id) . Work.ready Slice.kind []
+        Work.ended
+            Slice.sliceKind
+            (s slice)
+            (Work.versionOf work (s slice))
+            Completed
+            work
+    merged n (slice, sha') =
+        fromRight' . Slice.sliceMoved Low (Stamp n) (s slice) (SliceMerged sha' Nothing)
+    readyIds = map (.id) . Work.ready Slice.sliceKind []
     ringOf = first sortedRing
     sortedRing = \case
         SpanGraph (Cycle ring) -> NonEmpty.toList (NonEmpty.sort ring)
         other -> error (show other)
-    spawn = OfWorkgraph (SliceMoved (s "s1") (WorkerSent 1))
 
 ids :: [Text]
 ids = ["s1", "s2", "s3"]
@@ -454,33 +396,33 @@ movedBy fuel move work = case move of
             (WorkerEnded (Slice.briefedAt work (sliceId slice)) ending Set.empty)
     Stop slice -> moved slice WorkerStopped
     Merge slice -> moved slice (SliceMerged sha Nothing)
-    Rebrief slice brief -> Slice.changed (Slice (sliceId slice) [] (titled brief) Builds) work
+    Rebrief slice brief -> Slice.sliceChanged (Slice (sliceId slice) [] (titled brief) Builds) work
   where
-    moved slice event = Slice.moved fuel (Stamp 9) (sliceId slice) event work
+    moved slice event = Slice.sliceMoved fuel (Stamp 9) (sliceId slice) event work
 
 -- | A worker sent to the slice at its live version.
 sent :: SliceWork -> SliceId -> SliceMove
 sent work slice = WorkerSent (Slice.liveVersion work slice)
 
-sendable :: Slice.Standing -> Bool
+sendable :: SliceWork.Standing -> Bool
 sendable = \case
-    Slice.Sendable _ -> True
-    Slice.MergedAt _ -> False
-    Slice.Built -> False
-    Slice.RunsLive -> False
-    Slice.RunsStale -> False
-    Slice.Waits _ -> False
-    Slice.Spent _ -> False
+    SliceWork.Sendable _ -> True
+    SliceWork.MergedAt _ -> False
+    SliceWork.Built -> False
+    SliceWork.RunsLive -> False
+    SliceWork.RunsStale -> False
+    SliceWork.Waits _ -> False
+    SliceWork.Spent _ -> False
 
-spent :: Slice.Standing -> Bool
+spent :: SliceWork.Standing -> Bool
 spent = \case
-    Slice.Spent _ -> True
-    Slice.Sendable _ -> False
-    Slice.MergedAt _ -> False
-    Slice.Built -> False
-    Slice.RunsLive -> False
-    Slice.RunsStale -> False
-    Slice.Waits _ -> False
+    SliceWork.Spent _ -> True
+    SliceWork.Sendable _ -> False
+    SliceWork.MergedAt _ -> False
+    SliceWork.Built -> False
+    SliceWork.RunsLive -> False
+    SliceWork.RunsStale -> False
+    SliceWork.Waits _ -> False
 
 -- | Each slice added, waiting on some of those before it.
 genPlan :: Gen [Edit]
@@ -500,9 +442,9 @@ genEdit = do
 
 edited :: Edit -> SliceWork -> Either (SpanRefusal SliceId) SliceWork
 edited = \case
-    Add slice -> Slice.added Low 1 slice
-    Change slice -> Slice.changed slice
-    Drop slice -> Slice.dropped slice
+    Add slice -> Slice.sliceAdded Low 1 slice
+    Change slice -> Slice.sliceChanged slice
+    Drop slice -> Slice.sliceDropped slice
 
 {- | No slice waits on itself: Kahn's order, taking a slice once every slice
 it waits on is taken, takes them all.

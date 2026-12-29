@@ -236,10 +236,11 @@ module App.Testlib.World (
     atResearch,
     hookEvent,
     nextIn,
+    nextPage,
     ownWorktreeNamed,
 ) where
 
-import App.Next (PullRequest (..), Readiness (..))
+import App.Next (PullRequest (..))
 import App.Record (fillWith)
 import App.Shell qualified as Shell
 import App.Store.Log qualified as RunLog
@@ -302,6 +303,7 @@ import Engine.Store.Testlib.Doubles.Log (
     withAccess,
  )
 import Engine.Store.Upcast (shipped)
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Conversation qualified as Conversation (
     Conversation (..),
@@ -346,7 +348,6 @@ import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
-import Run.Event qualified as Task (Task (flow))
 import Shared.Effects.Clock (Clock (..))
 import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
@@ -366,6 +367,7 @@ import Shared.Stored.StepArtifact (
     Url (..),
     parseRepo,
  )
+import Shared.Stored.StepArtifact qualified as Task (Task (flow))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Clock (runClockFake)
 import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
@@ -821,6 +823,12 @@ nextIn top = "next: cd " <> Text.pack top <> " && state next"
 -- | The worktree a child's next line names: @next: cd <path> && state next@.
 ownWorktreeNamed :: Text -> Maybe Text
 ownWorktreeNamed = Text.stripPrefix "next: cd " >=> Text.stripSuffix " && state next"
+
+-- | The arguments of the @state@ command under a page of a packet, none under the last.
+nextPage :: [Text] -> [Text]
+nextPage page = case Text.words . snd <$> unsnoc page of
+    Just ("state" : argv) -> argv
+    _ -> []
 
 -- | A fleet run started here, bound to no session.
 startedFleet :: IORef World -> IO Text

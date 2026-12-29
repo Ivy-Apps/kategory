@@ -248,6 +248,48 @@ spec = stateSpec $ \bin hookBin -> do
                 eventsOf ["handover_context"] repo run `shouldReturn` []
 
         it
+            "let a subagent that takes a run over in its predecessor's session spawn again"
+            $ \repo -> do
+                limited <- exporting "STATE_SESSION" "s1" <$> withLimits repo
+                _ <-
+                    drive bin repo $
+                        Record ["fuel.set", "balanced"]
+                            : toSliceStep
+                                <> [Slicing ["add", "s1", "Build", "it"], Record ["slice.done"]]
+                _ <- called bin repo ["record", "instructed", "goal", "ship the fix"]
+                run <- runOf bin repo
+                let engineer = (`worker` "engineer")
+                    spawnBy agent =
+                        hooked
+                            hookBin
+                            limited
+                            "route"
+                            (spawnedAs repo (engineer agent) "implementer" "i1")
+                    spawnLines = filter ("SPAWN " `Text.isPrefixOf`) <$> called bin limited ["next"]
+                _ <- resumedAs "s1" (engineer "e1") bin hookBin limited run
+                _ <-
+                    hooked hookBin limited "context" $
+                        shellDone
+                            "s1"
+                            repo
+                            (engineer "e1")
+                            "ls"
+                            []
+                            (object ["tokens" .= (310000 :: Int)])
+                _ <- called bin limited contextHandover
+                held <- (,) <$> spawnLines <*> (replyField "decision" <$> spawnBy "e1")
+
+                _ <- resumedAs "s1" (engineer "e2") bin hookBin limited run
+
+                advised <- spawnLines
+                routed <- spawnBy "e2"
+                (held, advised, routed)
+                    `shouldBe` ( ([], Just "deny")
+                               , ["SPAWN implementer --slice s1 background: yes"]
+                               , []
+                               )
+
+        it
             "log a successor's context at a plain state resume"
             $ \repo -> do
                 run <- boundGoalRun bin hookBin repo

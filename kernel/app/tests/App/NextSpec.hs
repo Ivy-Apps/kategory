@@ -19,11 +19,20 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, addUTCTime)
-import Engine.Graph.Flow (scopePath)
+import Engine.Graph.Effect (Waiting (..))
+import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Graph (Node (..), Place (..), placeName, places)
+import Engine.Graph.Step (StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))
+import Engine.Run.Stored.Child (
+    Child (..),
+    Said (..),
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
+ )
 import Engine.Run.Stored.Event (
     EngineEvent (
         Extended,
@@ -37,9 +46,29 @@ import Engine.Run.Stored.Event (
     Start (..),
  )
 import Engine.Run.Stored.Event qualified as Event (Start (..))
+import Engine.Run.Stored.Principal (
+    ChildTask (..),
+    Link (..),
+    Op (..),
+    Parent (..),
+    Principal (..),
+ )
+import Engine.Run.Stored.Span (
+    AgentGone (..),
+    Checkout (..),
+    HandoverReason (..),
+    Harness (..),
+    SpanEnding (..),
+    SpanOrigin (..),
+    SpanStart (..),
+    TokenWord (..),
+    Told (..),
+    unreported,
+ )
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf, genSaid)
 import Engine.Testlib.SpanGen (genAgentGone)
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
@@ -75,7 +104,7 @@ import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Handover.Logic.Relay qualified as Relay
+import Processes.Handover.Api qualified as Relay
 import Run.Event
 import Run.Fold (Triaging (..), replay)
 import Run.Role (skipHere)
@@ -110,11 +139,33 @@ import Run.Testlib.RunGen (
  )
 import Run.Testlib.SessionGen (genStart)
 import Run.Testlib.SpanLines (childSpawned)
-import Shared.Stored.FlowName (ReviewedFlow (..), flowText, ledFlow)
+import Shared.Stored.FlowName (
+    FlowName (..),
+    LedFlow (..),
+    ReviewedFlow (..),
+    flowText,
+    ledFlow,
+ )
 import Shared.Stored.Fuel (Fuel (..))
+import Shared.Stored.Id (AgentId (..), SpanId (..), TaskRef (..), runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.StepArtifact (epicNameText)
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    DraftPr (..),
+    Label (..),
+    Picks (..),
+    PlanCall (..),
+    ReviewTarget (..),
+    RunFlow (..),
+    Sha (..),
+    Shape (..),
+    Task (..),
+    TaskId (..),
+    Url (..),
+    epicNameText,
+    runFlowName,
+ )
 import Shared.Stored.Text (OneLine)
 import Shared.Testlib.ArtifactGen (
     genEpicName,
@@ -1988,12 +2039,14 @@ genFanOutEvents tasks = do
         Gen.choice
             [ OfWorkgraph . Spawned <$> (childOf <$> child <*> task)
             , pure (OfEngine Restarted)
-            , (\a b -> OfWorkgraph (Resumed a b)) . runId <$> child <*> pure Nothing
-            , (\a b c -> OfWorkgraph (HandedBack a b c)) . runId
-                <$> child
-                <*> pure Nothing
-                <*> genSaid
-            , (\a b -> OfWorkgraph (TaskMoved a b)) . refTo <$> task <*> genTaskState
+            , OfWorkgraph <$> (Resumed . runId <$> child <*> pure Nothing)
+            , OfWorkgraph
+                <$> ( HandedBack . runId
+                        <$> child
+                        <*> pure Nothing
+                        <*> genSaid
+                    )
+            , OfWorkgraph <$> (TaskMoved . refTo <$> task <*> genTaskState)
             ]
     accepted kept e = either (const kept) (const (kept <> [e])) (tenXReplay tasks (kept <> [e]))
 

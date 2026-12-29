@@ -139,7 +139,6 @@ import Facts.Review.Logic.Post (
     bodyBytes,
     bodyLimit,
     commentsPerReview,
-    prefixWithin,
  )
 import Facts.Review.Logic.Skip (Skip (..))
 import Facts.Review.Logic.TestCode (codeIn)
@@ -161,7 +160,7 @@ import Facts.Review.Logic.Verification qualified as Treatment (Treatment (..))
 import GHC.Generics (Generic, Generically (..))
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
 import Numeric.Natural (Natural)
-import Shared.Show (counted)
+import Shared.Show (counted, prefixWithin)
 import Shared.Stored.Artifact (sha256Of, sha256Text)
 import Shared.Stored.FilePath (
     Line,

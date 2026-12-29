@@ -38,10 +38,7 @@ import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (Gen, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Event (
-    Envelope (..),
-    Event (OfEngine, OfFeedback, OfGap),
- )
+import Run.Event (Envelope (..), Event (OfEngine, OfFeedback, OfGap))
 import Run.Fold qualified as Fold
 import Run.State (RunState (..))
 import Run.Testlib.LogLines (fuelSet, lineOf, start, started)

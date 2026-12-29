@@ -23,7 +23,7 @@ import Engine.Graph.Graph (
     places,
  )
 import Engine.Graph.Step (StateName (..), stateNameText)
-import Facts.Workgraph.Data.Stored.Step.Fan (awaitedNamed)
+import Facts.Workgraph.Api (awaitedNamed)
 
 {- | In the graph's order, which is the term's: a block's states before the
 next block's. 'Out' and 'Exit' are both ends, @[*]@, told apart by the label.

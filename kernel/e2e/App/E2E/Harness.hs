@@ -44,6 +44,8 @@ module App.E2E.Harness (
     leadCalled,
     boundGoalRun,
     resumedBy,
+    resumedAs,
+    shellDone,
     commandInput,
     calledShell,
     loggedTypes,
@@ -435,14 +437,18 @@ boundGoalRun :: FilePath -> FilePath -> Repo -> IO Text
 boundGoalRun bin hookBin repo =
     leadRun bin hookBin repo ["--goal", "ship the fix"]
 
-{- | @state init --resume@ of this run by this session, bound to it by its
+{- | @state init --resume@ of this run by this session's lead, bound to it by its
 hook: what it printed.
 -}
 resumedBy :: Text -> FilePath -> FilePath -> Repo -> Text -> IO [Text]
-resumedBy session bin hookBin repo run = do
+resumedBy session = resumedAs session Null
+
+-- | 'resumedBy', by this agent of the session.
+resumedAs :: Text -> Value -> FilePath -> FilePath -> Repo -> Text -> IO [Text]
+resumedAs session agent bin hookBin repo run = do
     printed <- called bin repo ["init", "--resume", Text.unpack run]
     let command = "state init --resume " <> Text.unpack run
-    _ <- hooked hookBin repo "bind" (ranShellIn session repo Null command printed)
+    _ <- hooked hookBin repo "bind" (ranShellIn session repo agent command printed)
     pure printed
 
 -- | A shell call's input: its command.

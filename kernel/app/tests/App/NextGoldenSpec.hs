@@ -83,12 +83,12 @@ import Facts.Workgraph.Data.Stored.Slice (
  )
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (SliceDone))
 import Facts.Workgraph.Testlib.SliceGen (sliceOf)
-import Processes.Handover.Logic.Relay (
+import Processes.Handover.Api (
     Crossing (..),
     DrainPace (..),
     crossingText,
  )
-import Processes.Hooks.Logic.Hook (Begin (..), flowSkill, leadSkillName)
+import Processes.Hooks.Api (Begin (..), flowSkill, leadSkillName)
 import Run.Catalog (outcome)
 import Run.Event (Event (..))
 import Run.Fold (Triaging (..), replay)

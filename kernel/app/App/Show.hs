@@ -8,11 +8,9 @@ module App.Show (
     section,
     pendingLines,
     answerLine,
-    proofSourceText,
     replacedNote,
     LaterWords (..),
     laterWords,
-    quoted,
     aboutText,
     gapHeadline,
     BriefRefusal (..),
@@ -46,10 +44,8 @@ import App.Next (
 import App.Render qualified as Render
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
-import Data.Aeson (Value (String))
 import Data.Bifunctor qualified as Bifunctor
 import Data.Bool (bool)
-import Data.Char (isControl, ord)
 import Data.Foldable (find, fold, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -83,7 +79,7 @@ import Engine.Run.Stored.Principal (
     Parent (..),
     Principal (ByRole),
  )
-import Facts.Gaps.Data.Stored.Gap (
+import Facts.Gaps.Api (
     Closure (..),
     Evidence (..),
     Gap (..),
@@ -95,57 +91,61 @@ import Facts.Gaps.Data.Stored.Gap (
     gapTextText,
     severityText,
  )
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Notes.Data.Stored.Instruction (About (..), Instruction (..))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Gaps.Api qualified as Gap
+import Facts.Notes.Api (About (..), Instruction (..))
+import Facts.Questions.Api (
+    Asker (..),
+    Asking (..),
     Decider (..),
+    Pending (..),
     Proof (..),
-    ProofSource (..),
- )
-import Facts.Questions.Data.Stored.Question (
     Question (..),
+    Waits (..),
     byWeight,
     kindName,
     otherNote,
+    proofSourceText,
     replyText,
     replyWords,
     rulingLine,
  )
-import Facts.Review.Data.Stored.BodyKind (Reader (Verifier))
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
     Decision (..),
     Finding (..),
+    Placed (..),
+    Reader (Verifier),
+    ReviewerId (..),
+    Slot (..),
+    Tiered (..),
+    VerifierGroup,
+    fenced,
     findingIdText,
     locationPath,
     locationText,
+    originText,
+    packet,
+    quoteText,
+    readerSources,
+    slotText,
+    verifierText,
  )
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Reviewer (ReviewerId (..), originText)
-import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..), slotText)
-import Facts.Review.Data.Stored.Source qualified as Log (Diff (..))
-import Facts.Review.Data.Stored.Verification (VerifierGroup)
+import Facts.Review.Api qualified as Finding
+import Facts.Review.Api qualified as Log
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Fence (fenced)
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (Tiered (..))
-import Facts.Review.Logic.Verification (quoteText)
 import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Review.View.Packet (packet, readerSources, verifierText)
-import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Facts.Workgraph.Logic.Epic (
+import Facts.Workgraph.Api (
     Epic,
+    Slice (..),
+    SliceJob (..),
+    TaskWork,
     epicBranch,
     epicPr,
     epicRepo,
     stageName,
  )
+import Facts.Workgraph.Api qualified as Fan
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import Facts.Workgraph.Logic.Task (TaskWork)
-import Facts.Workgraph.Logic.Task qualified as Task
-import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.RelayedAnswer (
     Decided (..),
@@ -155,17 +155,17 @@ import Processes.Chief.Logic.RelayedAnswer (
     replacedBefore,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handover.Api (engineerDir, sectionLines, titled)
 import Processes.Handover.Data.Stored.SelfResume (selfResumeLine)
-import Processes.Handover.Logic.Relay (engineerDir)
-import Processes.Hooks.Data.Stored.Observation (
-    Observation (WakeArmed),
-    observationLine,
- )
-import Processes.Hooks.Logic.Hook (
+import Processes.Hooks.Api (
     Begin (..),
     HookName (HandbackHook, SpawnHook),
     hookName,
     opensChild,
+ )
+import Processes.Hooks.Data.Stored.Observation (
+    Observation (WakeArmed),
+    observationLine,
  )
 import Run.Catalog (AnyStep (..))
 import Run.Commands (resumeInit)
@@ -193,9 +193,8 @@ import Run.Table (
     securityReferences,
     stepsRunBy,
  )
-import Shared.Show (jsonText)
+import Shared.Show (quoted)
 import Shared.Stored.Artifact (AbsPath, absPathText, uriText)
-import Shared.Stored.FilePath (lineText, pathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (Fleet),
@@ -235,13 +234,12 @@ import Shared.Stored.StepArtifact (
     runFlowName,
     shaText,
     shellPathText,
-    shortSha,
     taskIdText,
     topicText,
     urlText,
  )
 import Shared.Stored.Text (oneLineText, verbatimText)
-import Shared.Stored.Words (breaksLine, timeText, tshow)
+import Shared.Stored.Words (timeText, tshow)
 
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
 the tasks of each breakdown a later one replaced, questions, rulings, the
@@ -381,9 +379,7 @@ labelled logged =
 
 -- | A titled section, its items indented under it; none when it has no items.
 section :: Text -> [Text] -> [Text]
-section title = \case
-    [] -> []
-    items -> title : map ("  " <>) items
+section title = foldMap sectionLines . titled title
 
 {- | A forwarded question and the answer that came down, and who decided it
 when chief relayed it.
@@ -412,22 +408,6 @@ answerLine answered =
                     (\note -> "(" <> note <> ")")
                     (maybeToList (otherNote kind answered.given) <> [who])
             )
-
--- | Where a proof's quote stands: the line of chief's run, or the repo's file at its commit.
-proofSourceText :: Proof -> Text
-proofSourceText proof = case proof.foundIn of
-    InstructedLine n -> instructed n
-    PermittedPlan n _ -> instructed n
-    RepoFile repo sha path at ->
-        repoText repo
-            <> "@"
-            <> shortSha sha
-            <> " "
-            <> pathText path
-            <> ":"
-            <> lineText at
-  where
-    instructed n = "instructed " <> numberedText proof.chief n
 
 {- | The line under an answer that replaced another one of chief's own: work
 may stand on the old one. A question a child run asked had its answer handed
@@ -492,17 +472,6 @@ questionHead question =
         <> kindName question.kind
         <> ": "
         <> oneLineText question.text
-
-{- | Text as a JSON string on one line, so no line break or terminal escape in
-it can fake a line. JSON itself leaves some of both as they are.
--}
-quoted :: Text -> Text
-quoted = Text.concatMap escaped . jsonText . String
-  where
-    escaped c
-        | isControl c || breaksLine c =
-            "\\u" <> Text.justifyRight 4 '0' (Text.pack (showHex (ord c) ""))
-        | otherwise = Text.singleton c
 
 -- | What the user's words are about: the question, and the reply they gave it.
 aboutText :: About -> Text

@@ -1,11 +1,9 @@
 module Processes.Handover.View.LeavingSpec (spec) where
 
-import Data.ByteString qualified as ByteString
 import Data.Char (isDigit)
 import Data.List (isSuffixOf)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
 import Hedgehog (Gen, annotateShow, assert, cover, diff, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -17,6 +15,7 @@ import Processes.Handover.Api (
     leavingList,
     newestOnes,
  )
+import Shared.Show (utf8Bytes)
 import Shared.Stored.Text (flattened, oneLineText)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Words (tshow)
@@ -208,7 +207,7 @@ summary given =
         <> show given.lastCommand.typed
 
 bytes :: [Text] -> Int
-bytes = ByteString.length . encodeUtf8 . Text.unlines
+bytes = fromIntegral . utf8Bytes . Text.unlines
 
 -- | The rows' lines are the ones between the core's size and the count or the archive.
 rowLines :: [Text] -> [Text]

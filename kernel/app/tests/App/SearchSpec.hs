@@ -10,10 +10,22 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
+import Engine.Graph.Step (StateName (..))
+import Engine.Run.Stored.Child (
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
+ )
 import Engine.Run.Stored.Event (
     AgentLaunch (..),
     EngineEvent (..),
     Start (..),
+ )
+import Engine.Run.Stored.Principal (
+    Link (..),
+    Op (..),
+    Parent (..),
+    Principal (..),
  )
 import Engine.Store.Query (Bounds (..), parseSince)
 import Engine.Store.Search (searchWords)
@@ -21,7 +33,18 @@ import Run.Event
 import Run.Testlib.EventGen (drafted, goalTold, ruleTold)
 import Run.Testlib.LogLines (inSession, noted)
 import Run.Testlib.Store.Fixtures (atStore, cellsOf, raw, writeLogs)
-import Shared.Stored.FlowName (ReviewedFlow (PrReview))
+import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (PrReview))
+import Shared.Stored.Id (SessionId (..))
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    DraftPr (..),
+    PlanCall (..),
+    Repo (..),
+    ReviewTarget (..),
+    RunFlow (..),
+    Shape (..),
+    Url (..),
+ )
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (absolutePath, runId, spelled, titled)
 import System.FilePath ((</>))

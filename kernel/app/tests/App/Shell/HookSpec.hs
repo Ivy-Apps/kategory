@@ -4,7 +4,6 @@ binary.
 -}
 module App.Shell.HookSpec (spec) where
 
-import App.Next (Readiness (..))
 import App.Render qualified as Render
 import App.Testlib.ChiefWorld (
     clearedTo,
@@ -47,6 +46,7 @@ import Engine.Run.Stored.Span (
     TokenWord (ReadyWord),
     Told (Told),
  )
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Data.Stored.Gap (Gap (..), gapTextText)
 import Facts.Notes.Api (NoteEvent (Instructed))
@@ -1720,6 +1720,35 @@ spec = describe "state-hook over the doubles" $ do
                     said
                         `shouldSatisfy` any (Text.isInfixOf "fix: stop: make no more calls for this run")
                     said `shouldSatisfy` (not . any (Text.isInfixOf "cd "))
+
+            it
+                "logs a takeover in the session that led before as no restart: its child stays at work"
+                $ \world -> do
+                    parent <- tenXAtFanOut world
+                    succeeds world ["record", "instructed", "goal", "ship it"]
+                    takenOverBy world "s1" (subagentOf "10x" "l1") parent
+                    _ <- spawnedChildOf world parent
+                    atWorktree world "/work"
+                    succeeds world userHandover
+                    later world 60
+
+                    takenOverBy world "s1" (subagentOf "10x" "l2") parent
+
+                    binds <-
+                        filter (`elem` ["session_started", "restarted"]) <$> loggedEvents world
+                    advised <- called world ["next"]
+                    packet <- called world ["resume"]
+                    ( binds
+                        , filter ("lost at a restart" `Text.isInfixOf`) advised
+                        , takeWhile (/= "") . dropWhile (/= "sessions:") $ packet
+                        )
+                        `shouldBe` ( ["session_started", "session_started"]
+                                   , []
+                                   ,
+                                       [ "sessions:"
+                                       , "  s1 claude-code 2026-11-13T00:00:00.000Z to 2026-11-13T00:01:00.000Z transcript /home/u/.claude/projects/p/s1.jsonl"
+                                       ]
+                                   )
 
             it "lets the session that took a run over call state on it" $ \world -> do
                 _ <- boundThenTakenOver world

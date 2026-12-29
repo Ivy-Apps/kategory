@@ -251,7 +251,8 @@ spec = describe "Processes.Handover.Logic.Relay" $ do
             assert . not . draining $ started <> [handover]
 
     describe "handover mode" $ do
-        it "drains, then stays handed over in the session that drained until it ends"
+        it
+            "drains, then stays handed over in the session that drained while none binds it again"
             . hedgehog
             $ do
                 events <- forAll genLog
@@ -270,6 +271,41 @@ spec = describe "Processes.Handover.Logic.Relay" $ do
                 let drained = map (inSession predecessor) . numbered $ events <> [drainStarted]
                 modeOf (Just predecessor) drained === HandsOver Drains
                 modeOf (Just successorSession) drained === Leads
+
+        it
+            "leads again once a successor binds the run in the same session, until its own drain"
+            . hedgehog
+            $ do
+                events <- forAll genLog
+                handover <- forAll genHandover
+                let cycled = events <> [drainStarted, handover, startedIn Nothing]
+                    modeAfter = modeOf (Just predecessor) . map (inSession predecessor) . numbered
+                modeAfter cycled === Leads
+                modeAfter (cycled <> [drainStarted]) === HandsOver Drains
+                modeAfter (cycled <> [drainStarted, handover]) === HandsOver HandedOn
+                modeAfter (cycled <> [drainStarted, handover, startedIn Nothing]) === Leads
+
+        it "reads a session's mode and crossings from its own latest bind on" . hedgehog $ do
+            past <- forAll genRelayedLog
+            since <- forAll genRelayedLog
+            let bound = (predecessor, startedIn Nothing) : since
+                whole = relayedLines (past <> bound)
+                crossed = crossings (Limits (Tokens 1) (Tokens 2)) (Tokens 2) (Just predecessor)
+            cover 20 "drained before the bind" ((predecessor, drainStarted) `elem` past)
+            cover 20 "drained since the bind" ((predecessor, drainStarted) `elem` since)
+            modeOf (Just predecessor) whole
+                === modeOf (Just predecessor) (relayedLines bound)
+            crossed whole === crossed (relayedLines bound)
+
+        it "keeps a session's mode whatever other session binds the run, wherever"
+            . hedgehog
+            $ do
+                before <- forAll genRelayedLog
+                after <- forAll genRelayedLog
+                let modeIn = modeOf (Just predecessor) . relayedLines
+                cover 20 "in handover mode" (modeIn (before <> after) /= Leads)
+                modeIn (before <> [(successorSession, startedIn Nothing)] <> after)
+                    === modeIn (before <> after)
 
         it "starts at the warn limit and lasts past the hard stop" . hedgehog $ do
             events <- forAll genLog
@@ -549,7 +585,6 @@ spec = describe "Processes.Handover.Logic.Relay" $ do
         NothingToRelay -> False
     launched event = not (null [() | SelfResumed (SuccessorLaunched _) <- [event]])
     isLaunch step = not (null [() | SuccessorLaunched _ <- [step]])
-    drainStarted = SelfResumed (DrainStarted (Tokens 1))
     owedIn = owing Nothing . numbered
 
 -- | The size of a context, up to a million tokens.
@@ -663,6 +698,25 @@ genRole =
 
 researcher :: AgentRole
 researcher = AgentRole "researcher"
+
+-- | What the predecessor and its successor session logged of drains, handovers and binds, in order.
+genRelayedLog :: Gen [(SessionId, Event)]
+genRelayedLog =
+    Gen.list (Range.linear 0 12) $
+        (,)
+            <$> Gen.element [predecessor, successorSession]
+            <*> Gen.frequency
+                [ (3, pure drainStarted)
+                , (2, genHandover)
+                , (1, pure (startedIn Nothing))
+                ]
+
+-- | The lines of these events, each of its session, from seq 1.
+relayedLines :: [(SessionId, Event)] -> [Envelope]
+relayedLines logged = zipWith inSession (map fst logged) (numbered (map snd logged))
+
+drainStarted :: Event
+drainStarted = SelfResumed (DrainStarted (Tokens 1))
 
 -- | The lines of these events, from seq 1.
 numbered :: [Event] -> [Envelope]

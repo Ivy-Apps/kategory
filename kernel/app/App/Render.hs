@@ -61,7 +61,7 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Orchestrator, ReviewLead, User, Worker))
 import Engine.Run.Stored.Span (TokenWord (NeedsDecisionWord))
-import Facts.Gaps.Data.Stored.Gap (
+import Facts.Gaps.Api (
     GapSource,
     Severity,
     gapLineRule,
@@ -70,37 +70,30 @@ import Facts.Gaps.Data.Stored.Gap (
     severityMeaning,
     severityText,
  )
-import Facts.Planning.Data.Stored.Step.Gather (Sing (DeriskResearch, Research))
-import Facts.Questions.Data.Stored.Question (
-    Cond (..),
-    Kind,
-    Rule (..),
-    authority,
-    kindName,
- )
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Data.Stored.Finding (
-    CategoryCase (OtherCase),
-    Stated (..),
-    categoryLabel,
-    exposureText,
- )
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Step.Review (Sing (PickRows), skillDryRun)
-import Facts.Review.Logic.Clamp (
+import Facts.Planning.Api (Sing (DeriskResearch, Research))
+import Facts.Questions.Api (Cond (..), Kind, Rule (..), authority, kindName)
+import Facts.Requirements.Api qualified as Requirement
+import Facts.Review.Api (
     CapSource (..),
+    CategoryCase (OtherCase),
+    Code (Test),
+    Sing (PickRows),
+    Stated (..),
     capSourceName,
     categoryCap,
+    categoryLabel,
     codeCap,
     exposureCap,
+    exposureText,
+    reviewAgents,
+    skillDryRun,
  )
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as ReviewLog
-import Facts.Review.Logic.Seed (reviewAgents)
-import Facts.Review.Logic.TestCode (Code (Test))
+import Facts.Review.Api qualified as Finding
+import Facts.Review.Api qualified as ReviewLog
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Logic.Handback (areaNames, tokenWords)
 import Run.Catalog (AnyStep (..), shownEdges, stepNamed, termSkips)

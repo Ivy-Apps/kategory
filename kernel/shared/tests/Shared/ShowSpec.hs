@@ -1,10 +1,10 @@
 module Shared.ShowSpec (spec) where
 
 import Data.Text qualified as Text
-import Hedgehog (assert, forAll, (===))
+import Hedgehog (assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Show (clippedLine, onOneLine, spanText)
+import Shared.Show (clippedLine, onOneLine, prefixWithin, spanText, utf8Bytes)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -35,3 +35,19 @@ spec =
                 width <- forAll (Gen.int (Range.linear 0 30))
                 raw <- forAll (Gen.text (Range.linear 0 80) Gen.unicode)
                 assert (Text.length (clippedLine width raw) <= width + 3)
+
+        it
+            "takes the longest start of a text within a limit of bytes, cut on a character"
+            . hedgehog
+            $ do
+                limit <- forAll (Gen.int (Range.linearFrom 0 (-2) 40))
+                raw <-
+                    forAll
+                        (Gen.text (Range.linear 0 30) (Gen.element ['a', '\xE9', '\x20AC', '\x1F600']))
+                let start = prefixWithin limit raw
+                    longer = Text.take (Text.length start + 1) raw
+                cover 20 "a cut text" (start /= raw)
+                cover 20 "a whole text" (start == raw)
+                assert (start `Text.isPrefixOf` raw)
+                assert (Text.null start || fromIntegral (utf8Bytes start) <= limit)
+                assert (start == raw || fromIntegral (utf8Bytes longer) > limit)

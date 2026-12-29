@@ -16,8 +16,8 @@ module Run.Testlib.FlowGen (
     series,
     builds,
     graphOf,
+    -- Re-export: goes with task owners.
     pathTo,
-    skipsKept,
     composes,
     redrawn,
     threeWay,
@@ -69,17 +69,16 @@ import Engine.Graph.Step (
     EventName (..),
     OutcomeEdge (..),
     OutcomeName (..),
-    StateName,
  )
 import Engine.Graph.Stored.Step.Pick (Sing (Pick), pickOutcomes)
 import Engine.Graph.Ty (KnownTy, NotSum, TyOf (..))
-import Facts.Delivery.Data.Stored.Step.Ship (ShipStep (..), Sing (..))
-import Facts.Planning.Data.Stored.Step.Plan (Sing (..))
-import Facts.Review.Data.Stored.Step.Review (Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Build (BuildStep (..), Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (Sing (..), engineers)
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Flows.Blocks.Logic.Block (gather, sliced)
+import Facts.Delivery.Api (ShipStep (..), Sing (..))
+import Facts.Planning.Api (Sing (..))
+import Facts.Review.Api (Sing (..))
+import Facts.Workgraph.Api (BuildStep (..), Sing (..), engineers)
+import Facts.Workgraph.Api qualified as Fan
+import Flows.Blocks.Api (gather, sliced)
+import Flows.Blocks.Testlib.Skips (pathTo)
 import Flows.Blocks.Testlib.Triage (Sing (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
@@ -347,36 +346,6 @@ genWalkTo port g = Gen.just $ do
         inside -> do
             (event, next) <- Gen.element inside
             fmap (event :) <$> go (n - 1 :: Int) next
-
--- | The events of a shortest walk between two nodes, breadth first.
-pathTo :: OpenGraph -> Node -> Node -> Maybe [EventName]
-pathTo g from target = go (Set.singleton from) [(from, [])]
-  where
-    go _ [] = Nothing
-    go seen ((node, walked) : queue)
-        | node == target = Just (reverse walked)
-        | otherwise =
-            let next =
-                    [ (edge.to, event : walked)
-                    | At place <- [node]
-                    , (event, edge) <- outOf place g.edges
-                    , edge.to `Set.notMember` seen
-                    ]
-             in go (foldr (Set.insert . fst) seen next) (queue <> next)
-
-{- | Each kept state a run can bypass: none, by
-#351's Keep law. A flow whose graph does not build skips them all.
--}
-skipsKept :: Either e OpenGraph -> [StateName] -> [StateName]
-skipsKept built kept = [name | name <- kept, either (const True) (`bypasses` name) built]
-
-{- | A run at this level can reach the end without running a step of this
-name: it takes a skip, which leaves the skipped step's state.
--}
-bypasses :: OpenGraph -> StateName -> Bool
-bypasses g name = isJust (pathTo without (At g.inPort) Out)
-  where
-    without = g {edges = Map.filterWithKey (\(from, _) _ -> from.name /= name) g.edges}
 
 -- | Each edge starts where the one before it ends: a path of @Cap@.
 composes :: [OutcomeEdge] -> Bool

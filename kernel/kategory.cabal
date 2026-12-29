@@ -58,6 +58,7 @@ library shared
   hs-source-dirs:  shared
   exposed-modules:
     Shared.Backoff
+    Shared.Console
     Shared.Effects.Clock
     Shared.Effects.Console
     Shared.Effects.Environment
@@ -115,6 +116,7 @@ library shared
     , effectful
     , filepath
     , network-uri
+    , optparse-applicative
     , process
     , scientific
     , text
@@ -232,22 +234,19 @@ library run
     , kategory:flows-blocks
     , kategory:flows-chief
     , kategory:flows-engineer
+    , kategory:flows-review
     , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:processes-chief-stored
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
     , kategory:shared
     , text
     , time
 
-library joined-app
+library app
   import:          shared-properties
-  hs-source-dirs:
-    app features/processes/chief features/processes/handover
-    features/processes/hooks features/processes/poster
-
+  hs-source-dirs:  app
   exposed-modules:
     App.Cli
     App.Command
@@ -261,7 +260,9 @@ library joined-app
     App.Render
     App.Render.Mermaid
     App.Reports
+    App.Resume
     App.ReviewReport
+    App.Route
     App.RulesCheck.Alive
     App.RulesCheck.Book
     App.RulesCheck.Faults
@@ -277,65 +278,18 @@ library joined-app
     App.Store.Runs
     App.Store.Spans
     App.Upgrader.Shell
+    App.Upgrader.Tools
     App.Views
-    Processes.Chief.Effects.Impl.Sessions
-    Processes.Chief.Effects.Sessions
-    Processes.Chief.Logic.Acts
-    Processes.Chief.Logic.ChiefAdmin
-    Processes.Chief.Logic.ChiefArchive
-    Processes.Chief.Logic.ChiefMerge
-    Processes.Chief.Logic.ChiefStart
-    Processes.Chief.Logic.CloseIssue
-    Processes.Chief.Logic.DeadRuns
-    Processes.Chief.Logic.Inbox
-    Processes.Chief.Logic.Lineage
-    Processes.Chief.Logic.LiveSessions
-    Processes.Chief.Logic.Open
-    Processes.Chief.Logic.ProvenAnswer
-    Processes.Chief.Logic.Pull
-    Processes.Chief.Logic.Pull.OpenPrs
-    Processes.Chief.Logic.Pull.Query
-    Processes.Chief.Logic.Pull.Reads
-    Processes.Chief.Logic.RelayedAnswer
-    Processes.Chief.Logic.Snapshot
-    Processes.Chief.Logic.Waiting
-    Processes.Chief.View.Acts
-    Processes.Chief.View.Inbox
-    Processes.Chief.View.Open
-    Processes.Chief.View.PullState
-    Processes.Chief.View.RenderActs
-    Processes.Chief.View.Waiting
-    Processes.Chief.Workflows.ProvenAnswer
-    Processes.Chief.Workflows.RelayedAnswer
-    Processes.Handover.Api
-    Processes.Handover.Logic.Relay
-    Processes.Handover.View.Leaving
-    Processes.Handover.View.Load
-    Processes.Handover.View.Packet
-    Processes.Handover.View.Resume
-    Processes.Hooks.Effects.Impl.Listener
-    Processes.Hooks.Effects.Listener
-    Processes.Hooks.Logic.Binding
-    Processes.Hooks.Logic.Hook
-    Processes.Hooks.Logic.Route
-    Processes.Hooks.Workflows.Listener
-    Processes.Poster.Logic.Ledger
-    Processes.Poster.Logic.Wait
-    Processes.Poster.View.Command
-    Processes.Poster.Workflows.GitHub
-    Processes.Poster.Workflows.Step
 
   other-modules:   Paths_kategory
   autogen-modules: Paths_kategory
   build-depends:
     , aeson
-    , async
     , bytestring
     , containers
     , directory
     , effectful
     , filepath
-    , http-types
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-feedback
@@ -349,14 +303,17 @@ library joined-app
     , kategory:facts-workgraph
     , kategory:flows-blocks
     , kategory:flows-upgrader
+    , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
+    , kategory:processes-handover
     , kategory:processes-handover-stored
+    , kategory:processes-hooks
     , kategory:processes-hooks-stored
+    , kategory:processes-poster
     , kategory:run
     , kategory:shared
-    , network
     , optparse-applicative
     , process
     , temporary
@@ -364,15 +321,16 @@ library joined-app
     , time
     , transformers
     , unix
-    , wai
-    , warp
     , yaml
-    , zlib
 
 library facts-delivery
   import:          shared-properties
   hs-source-dirs:  features/facts/delivery
-  exposed-modules: Facts.Delivery.Data.Stored.Step.Ship
+  exposed-modules:
+    Facts.Delivery.Api
+    Facts.Delivery.Data.Derived.Readiness
+    Facts.Delivery.Data.Stored.Step.Ship
+
   build-depends:
     , aeson
     , kategory:engine
@@ -383,11 +341,13 @@ library facts-feedback
   hs-source-dirs:  features/facts/feedback
   exposed-modules:
     Facts.Feedback.Api
+    Facts.Feedback.Data.Stored.Codec
     Facts.Feedback.Data.Stored.Event
     Facts.Feedback.Data.Stored.Feedback
     Facts.Feedback.View.Table
 
   build-depends:
+    , aeson
     , kategory:engine
     , kategory:shared
     , text
@@ -418,11 +378,13 @@ library facts-notes
   hs-source-dirs:  features/facts/notes
   exposed-modules:
     Facts.Notes.Api
+    Facts.Notes.Data.Stored.Codec
     Facts.Notes.Data.Stored.Event
     Facts.Notes.Data.Stored.Instruction
     Facts.Notes.Data.Stored.Stopgap
 
   build-depends:
+    , aeson
     , containers
     , kategory:shared
     , text
@@ -431,9 +393,11 @@ library facts-planning
   import:          shared-properties
   hs-source-dirs:  features/facts/planning
   exposed-modules:
+    Facts.Planning.Api
     Facts.Planning.Data.Stored.Step.Gather
     Facts.Planning.Data.Stored.Step.Plan
     Facts.Planning.Data.Stored.Step.Ticket
+    Facts.Planning.Logic.Evolve
 
   build-depends:
     , aeson
@@ -453,9 +417,11 @@ library facts-questions
     Facts.Questions.Data.Stored.Event
     Facts.Questions.Data.Stored.Need
     Facts.Questions.Data.Stored.Question
+    Facts.Questions.View.Proof
     Facts.Questions.View.Table
 
   build-depends:
+    , aeson
     , containers
     , kategory:engine
     , kategory:shared
@@ -466,10 +432,12 @@ library facts-requirements
   hs-source-dirs:  features/facts/requirements
   exposed-modules:
     Facts.Requirements.Api
+    Facts.Requirements.Data.Stored.Codec
     Facts.Requirements.Data.Stored.Event
     Facts.Requirements.Data.Stored.Requirement
 
   build-depends:
+    , aeson
     , containers
     , kategory:shared
     , text
@@ -481,6 +449,7 @@ library facts-review
     Facts.Review.Api
     Facts.Review.Data.Stored.BodyKind
     Facts.Review.Data.Stored.Cause
+    Facts.Review.Data.Stored.Codec
     Facts.Review.Data.Stored.Conversation
     Facts.Review.Data.Stored.Event
     Facts.Review.Data.Stored.Finding
@@ -536,6 +505,8 @@ library facts-usage
   import:          shared-properties
   hs-source-dirs:  features/facts/usage
   exposed-modules:
+    Facts.Usage.Api
+    Facts.Usage.Data.Stored.Codec
     Facts.Usage.Data.Stored.Usage
     Facts.Usage.View.Row
 
@@ -553,6 +524,9 @@ library facts-workgraph
   hs-source-dirs:  features/facts/workgraph
   exposed-modules:
     Facts.Workgraph.Api
+    Facts.Workgraph.Data.Derived.Epic
+    Facts.Workgraph.Data.Derived.SliceWork
+    Facts.Workgraph.Data.Derived.TaskWork
     Facts.Workgraph.Data.Stored.Codec
     Facts.Workgraph.Data.Stored.EpicMove
     Facts.Workgraph.Data.Stored.Event
@@ -561,11 +535,13 @@ library facts-workgraph
     Facts.Workgraph.Data.Stored.Step.Fan
     Facts.Workgraph.Data.Stored.TaskState
     Facts.Workgraph.Logic.Epic
+    Facts.Workgraph.Logic.Evolve
     Facts.Workgraph.Logic.Slice
     Facts.Workgraph.Logic.Task
     Facts.Workgraph.View.Table
 
   build-depends:
+    , aeson
     , containers
     , kategory:engine
     , kategory:shared
@@ -574,7 +550,10 @@ library facts-workgraph
 library flows-architect
   import:          shared-properties
   hs-source-dirs:  features/flows/architect
-  exposed-modules: Flows.Architect.Logic.Flow
+  exposed-modules:
+    Flows.Architect.Api
+    Flows.Architect.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:facts-planning
@@ -585,7 +564,10 @@ library flows-architect
 library flows-blocks
   import:          shared-properties
   hs-source-dirs:  features/flows/blocks
-  exposed-modules: Flows.Blocks.Logic.Block
+  exposed-modules:
+    Flows.Blocks.Api
+    Flows.Blocks.Logic.Block
+
   build-depends:
     , kategory:engine
     , kategory:facts-delivery
@@ -597,7 +579,10 @@ library flows-blocks
 library flows-chief
   import:          shared-properties
   hs-source-dirs:  features/flows/chief
-  exposed-modules: Flows.Chief.Logic.Flow
+  exposed-modules:
+    Flows.Chief.Api
+    Flows.Chief.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:facts-planning
@@ -606,15 +591,35 @@ library flows-chief
 library flows-engineer
   import:          shared-properties
   hs-source-dirs:  features/flows/engineer
-  exposed-modules: Flows.Engineer.Logic.Flow
+  exposed-modules:
+    Flows.Engineer.Api
+    Flows.Engineer.Logic.Flow
+
   build-depends:
     , kategory:engine
+    , kategory:flows-blocks
+
+library flows-review
+  import:          shared-properties
+  hs-source-dirs:  features/flows/review
+  exposed-modules:
+    Flows.Review.Api
+    Flows.Review.Logic.Flow
+
+  build-depends:
+    , kategory:engine
+    , kategory:facts-planning
+    , kategory:facts-review
+    , kategory:facts-workgraph
     , kategory:flows-blocks
 
 library flows-tenx
   import:          shared-properties
   hs-source-dirs:  features/flows/tenx
-  exposed-modules: Flows.Tenx.Logic.Flow
+  exposed-modules:
+    Flows.Tenx.Api
+    Flows.Tenx.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:facts-delivery
@@ -627,6 +632,7 @@ library flows-upgrader
   import:          shared-properties
   hs-source-dirs:  features/flows/upgrader
   exposed-modules:
+    Flows.Upgrader.Api
     Flows.Upgrader.Logic.Adr
     Flows.Upgrader.Logic.Detect
     Flows.Upgrader.Logic.Detect.Item
@@ -634,7 +640,9 @@ library flows-upgrader
     Flows.Upgrader.Logic.Detect.Stack
     Flows.Upgrader.Logic.Flow
     Flows.Upgrader.Logic.Scrub
-    Flows.Upgrader.Logic.Scrub.Gitleaks
+    Flows.Upgrader.View.Adr
+    Flows.Upgrader.View.Detect
+    Flows.Upgrader.View.Scrub
 
   build-depends:
     , aeson
@@ -644,14 +652,79 @@ library flows-upgrader
     , kategory:engine
     , kategory:facts-planning
     , kategory:flows-blocks
+    , kategory:shared
     , network-uri
     , text
+
+library processes-chief
+  import:          shared-properties
+  hs-source-dirs:  features/processes/chief
+  exposed-modules:
+    Processes.Chief.Effects.Impl.Sessions
+    Processes.Chief.Effects.Sessions
+    Processes.Chief.Logic.Acts
+    Processes.Chief.Logic.ChiefAdmin
+    Processes.Chief.Logic.ChiefArchive
+    Processes.Chief.Logic.ChiefMerge
+    Processes.Chief.Logic.ChiefStart
+    Processes.Chief.Logic.CloseIssue
+    Processes.Chief.Logic.DeadRuns
+    Processes.Chief.Logic.Inbox
+    Processes.Chief.Logic.Lineage
+    Processes.Chief.Logic.LiveSessions
+    Processes.Chief.Logic.Open
+    Processes.Chief.Logic.ProvenAnswer
+    Processes.Chief.Logic.Pull
+    Processes.Chief.Logic.Pull.OpenPrs
+    Processes.Chief.Logic.Pull.Query
+    Processes.Chief.Logic.Pull.Reads
+    Processes.Chief.Logic.RelayedAnswer
+    Processes.Chief.Logic.Snapshot
+    Processes.Chief.Logic.Waiting
+    Processes.Chief.View.Acts
+    Processes.Chief.View.Inbox
+    Processes.Chief.View.Open
+    Processes.Chief.View.PullState
+    Processes.Chief.View.RenderActs
+    Processes.Chief.View.Waiting
+    Processes.Chief.Workflows.ProvenAnswer
+    Processes.Chief.Workflows.RelayedAnswer
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , filepath
+    , kategory:engine
+    , kategory:facts-feedback
+    , kategory:facts-gaps
+    , kategory:facts-notes
+    , kategory:facts-planning
+    , kategory:facts-questions
+    , kategory:facts-requirements
+    , kategory:facts-review
+    , kategory:facts-workgraph
+    , kategory:processes-chief-stored
+    , kategory:processes-handbacks
+    , kategory:processes-handover
+    , kategory:processes-hooks
+    , kategory:processes-hooks-stored
+    , kategory:run
+    , kategory:shared
+    , process
+    , text
+    , time
 
 library processes-chief-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/chief/stored
-  exposed-modules: Processes.Chief.Data.Stored.Event
+  exposed-modules:
+    Processes.Chief.Data.Stored.Codec
+    Processes.Chief.Data.Stored.Event
+
   build-depends:
+    , aeson
     , kategory:shared
     , text
     , time
@@ -681,23 +754,94 @@ library processes-handbacks
 library processes-handbacks-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handbacks/stored
-  exposed-modules: Processes.Handbacks.Data.Stored.Refusal
+  exposed-modules:
+    Processes.Handbacks.Data.Stored.Codec
+    Processes.Handbacks.Data.Stored.Refusal
+
   build-depends:
+    , aeson
     , kategory:shared
     , text
+
+library processes-handover
+  import:          shared-properties
+  hs-source-dirs:  features/processes/handover
+  exposed-modules:
+    Processes.Handover.Api
+    Processes.Handover.Logic.Relay
+    Processes.Handover.View.Leaving
+    Processes.Handover.View.Load
+    Processes.Handover.View.Packet
+    Processes.Handover.View.Page
+    Processes.Handover.View.Section
+
+  build-depends:
+    , aeson
+    , containers
+    , filepath
+    , kategory:engine
+    , kategory:facts-notes
+    , kategory:facts-workgraph
+    , kategory:processes-handover-stored
+    , kategory:processes-hooks-stored
+    , kategory:run
+    , kategory:shared
+    , text
+    , time
 
 library processes-handover-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handover/stored
   exposed-modules:
+    Processes.Handover.Data.Stored.Codec
     Processes.Handover.Data.Stored.Handout
     Processes.Handover.Data.Stored.Handover
     Processes.Handover.Data.Stored.SelfResume
 
   build-depends:
+    , aeson
     , kategory:engine
     , kategory:shared
     , text
+
+library processes-hooks
+  import:          shared-properties
+  hs-source-dirs:  features/processes/hooks
+  exposed-modules:
+    Processes.Hooks.Api
+    Processes.Hooks.Effects.Impl.Listener
+    Processes.Hooks.Effects.Listener
+    Processes.Hooks.Logic.Binding
+    Processes.Hooks.Logic.Hook
+    Processes.Hooks.Workflows.Listener
+
+  build-depends:
+    , aeson
+    , async
+    , bytestring
+    , containers
+    , effectful
+    , filepath
+    , http-types
+    , kategory:engine
+    , kategory:facts-delivery
+    , kategory:facts-planning
+    , kategory:facts-review
+    , kategory:facts-usage
+    , kategory:facts-workgraph
+    , kategory:processes-chief-stored
+    , kategory:processes-handbacks
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handover
+    , kategory:processes-hooks-stored
+    , kategory:run
+    , kategory:shared
+    , network
+    , text
+    , time
+    , wai
+    , warp
+    , zlib
 
 library processes-hooks-stored
   import:          shared-properties
@@ -713,6 +857,26 @@ library processes-hooks-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:shared
+    , text
+    , time
+
+library processes-poster
+  import:          shared-properties
+  hs-source-dirs:  features/processes/poster
+  exposed-modules:
+    Processes.Poster.Logic.Ledger
+    Processes.Poster.Logic.Wait
+    Processes.Poster.View.Command
+    Processes.Poster.Workflows.GitHub
+    Processes.Poster.Workflows.Step
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , kategory:facts-review
+    , kategory:shared
+    , optparse-applicative
     , text
     , time
 
@@ -812,6 +976,7 @@ library run-testlib
     , effectful
     , filepath
     , hedgehog
+    , kategory:app
     , kategory:engine
     , kategory:engine-testlib
     , kategory:facts-delivery
@@ -834,9 +999,9 @@ library run-testlib
     , kategory:flows-blocks-testlib
     , kategory:flows-chief
     , kategory:flows-engineer
+    , kategory:flows-review
     , kategory:flows-tenx
     , kategory:flows-upgrader
-    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
@@ -857,7 +1022,6 @@ library app-testlib
     App.Testlib.ChiefWorld
     App.Testlib.Continues
     App.Testlib.Doubles.Log
-    App.Testlib.HelpColumns
     App.Testlib.Printed
     App.Testlib.PrintedPr
     App.Testlib.ReviewReport.Fixtures
@@ -873,14 +1037,16 @@ library app-testlib
     , filepath
     , hedgehog
     , hspec
+    , kategory:app
     , kategory:engine
     , kategory:engine-testlib
+    , kategory:facts-delivery
     , kategory:facts-gaps
     , kategory:facts-questions
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-app
+    , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:processes-hooks-stored
@@ -960,12 +1126,16 @@ library facts-review-testlib
 library facts-usage-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/usage/testlib
-  exposed-modules: Facts.Usage.Testlib.UsageGen
+  exposed-modules:
+    Facts.Usage.Testlib.Fixtures
+    Facts.Usage.Testlib.UsageGen
+
   build-depends:
     , hedgehog
     , kategory:facts-usage
     , kategory:shared-testlib
     , text
+    , time
 
 library facts-workgraph-testlib
   import:          shared-properties, test-code
@@ -973,10 +1143,12 @@ library facts-workgraph-testlib
   exposed-modules:
     Facts.Workgraph.Testlib.EpicGen
     Facts.Workgraph.Testlib.SliceGen
+    Facts.Workgraph.Testlib.TaskWorks
 
   build-depends:
     , containers
     , hedgehog
+    , kategory:engine
     , kategory:facts-workgraph
     , kategory:shared
     , kategory:shared-testlib
@@ -987,9 +1159,11 @@ library flows-blocks-testlib
   hs-source-dirs:  features/flows/blocks/testlib
   exposed-modules:
     Flows.Blocks.Testlib.Collect
+    Flows.Blocks.Testlib.Skips
     Flows.Blocks.Testlib.Triage
 
   build-depends:
+    , containers
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-workgraph
@@ -1020,6 +1194,7 @@ library processes-chief-testlib
   exposed-modules:
     Processes.Chief.Testlib.Doubles.Sessions
     Processes.Chief.Testlib.GithubPulls
+    Processes.Chief.Testlib.HelpColumns
     Processes.Chief.Testlib.InboxGen
     Processes.Chief.Testlib.LineageGen
     Processes.Chief.Testlib.OpenPrsReply
@@ -1037,7 +1212,7 @@ library processes-chief-testlib
     , kategory:facts-notes
     , kategory:facts-questions
     , kategory:facts-workgraph
-    , kategory:joined-app
+    , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-hooks-stored
     , kategory:run
@@ -1053,7 +1228,7 @@ library processes-hooks-testlib
   exposed-modules: Processes.Hooks.Testlib.Doubles.Listener
   build-depends:
     , effectful
-    , kategory:joined-app
+    , kategory:processes-hooks
 
 library processes-poster-testlib
   import:          shared-properties, test-code
@@ -1070,7 +1245,7 @@ library processes-poster-testlib
     , hedgehog
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-app
+    , kategory:processes-poster
     , kategory:shared
     , text
     , time
@@ -1093,6 +1268,7 @@ library shared-tests
     Shared.Stored.ArtifactSpec
     Shared.Stored.FieldSpec
     Shared.Stored.FuelSpec
+    Shared.Stored.IdSpec
     Shared.Stored.IJsonSpec
     Shared.Stored.LineCountsSpec
     Shared.Stored.StepArtifactSpec
@@ -1129,6 +1305,8 @@ library engine-tests
     Engine.Graph.GraphSpec
     Engine.Graph.PathSpec
     Engine.Plan.WorkSpec
+    Engine.Run.DeadlineSpec
+    Engine.Run.Stored.EventSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
     Engine.Store.PathSpec
@@ -1146,6 +1324,7 @@ library engine-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:app
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-feedback
@@ -1164,7 +1343,6 @@ library engine-tests
     , kategory:flows-blocks-testlib
     , kategory:flows-engineer
     , kategory:flows-tenx
-    , kategory:joined-app
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1183,11 +1361,11 @@ library run-tests
   other-modules:
     Run.CallerSpec
     Run.CodecSpec
-    Run.EventSpec
     Run.FoldSpec
     Run.InlineSpec
     Run.JobSpec
     Run.LifecycleSpec
+    Run.OrderSpec
     Run.PlaceSpec
     Run.RoleSpec
     Run.SnapshotSpec
@@ -1197,6 +1375,7 @@ library run-tests
     Run.TiersSpec
     Run.TitleSpec
     Run.WakeSpec
+    Run.WorkgraphSpec
 
   build-depends:
     , aeson
@@ -1206,6 +1385,7 @@ library run-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:app
     , kategory:engine
     , kategory:engine-testlib
     , kategory:facts-delivery
@@ -1226,9 +1406,9 @@ library run-tests
     , kategory:flows-blocks-testlib
     , kategory:flows-chief
     , kategory:flows-engineer
+    , kategory:flows-review
     , kategory:flows-tenx
     , kategory:flows-upgrader
-    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
@@ -1260,7 +1440,9 @@ library app-tests
     App.Render.MermaidSpec
     App.RenderSpec
     App.ReplaySpec
+    App.ResumeSpec
     App.ReviewReportSpec
+    App.RouteSpec
     App.RulesCheck.AliveSpec
     App.RulesCheck.BookSpec
     App.RulesCheck.FaultsSpec
@@ -1286,6 +1468,7 @@ library app-tests
     App.Shell.OfferSpec
     App.Shell.OpenSpec
     App.Shell.OwnerAtWorkSpec
+    App.Shell.PosterSpec
     App.Shell.ProvenAnswerSpec
     App.Shell.RecordGapSpec
     App.Shell.RelayedAnswerSpec
@@ -1301,18 +1484,24 @@ library app-tests
     App.Shell.WakeSpec
     App.Shell.WatchSpec
     App.ShellSpec
+    App.Show.RelayedAnswerSpec
     App.ShowSpec
+    App.Store.ChiefQueriesSpec
     App.Store.LogSpec
+    App.Store.UsageSpec
+    App.Upgrader.ToolsSpec
 
   build-depends:
     , aeson
     , bytestring
     , containers
+    , directory
     , effectful
     , filepath
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:app
     , kategory:app-testlib
     , kategory:engine
     , kategory:engine-testlib
@@ -1324,9 +1513,11 @@ library app-tests
     , kategory:facts-notes-testlib
     , kategory:facts-planning
     , kategory:facts-questions
+    , kategory:facts-questions-testlib
     , kategory:facts-requirements
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-usage
     , kategory:facts-usage-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
@@ -1335,15 +1526,21 @@ library app-tests
     , kategory:flows-blocks-testlib
     , kategory:flows-chief
     , kategory:flows-engineer
+    , kategory:flows-review
     , kategory:flows-tenx
     , kategory:flows-upgrader
-    , kategory:joined-app
+    , kategory:flows-upgrader-testlib
+    , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
+    , kategory:processes-handover
     , kategory:processes-handover-stored
+    , kategory:processes-hooks
     , kategory:processes-hooks-stored
+    , kategory:processes-poster
+    , kategory:processes-poster-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1404,6 +1601,17 @@ library facts-notes-tests
     , kategory:shared
     , kategory:shared-testlib
     , text
+
+library facts-planning-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/planning/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsPlanningSpecs
+  other-modules:      Facts.Planning.Logic.EvolveSpec
+  build-depends:
+    , hspec
+    , kategory:facts-planning
+    , kategory:shared
 
 library facts-questions-tests
   import:             shared-properties, test-code
@@ -1504,28 +1712,18 @@ library facts-usage-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsUsageSpecs
   other-modules:
+    Facts.Usage.Data.Stored.CodecSpec
     Facts.Usage.Data.Stored.UsageSpec
-    Facts.Usage.View.TableSpec
 
   build-depends:
     , aeson
     , bytestring
-    , containers
-    , effectful
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:app-testlib
-    , kategory:engine
-    , kategory:engine-testlib
     , kategory:facts-usage
     , kategory:facts-usage-testlib
-    , kategory:joined-app
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
-    , kategory:shared-testlib
-    , temporary
     , text
     , time
 
@@ -1537,24 +1735,20 @@ library facts-workgraph-tests
   other-modules:
     Facts.Workgraph.Data.Stored.CodecSpec
     Facts.Workgraph.Logic.EpicSpec
+    Facts.Workgraph.Logic.EvolveSpec
     Facts.Workgraph.Logic.SliceSpec
     Facts.Workgraph.Logic.TaskSpec
     Facts.Workgraph.View.TableSpec
 
   build-depends:
-    , aeson
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
     , kategory:engine
     , kategory:engine-testlib
-    , kategory:facts-questions
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
-    , kategory:processes-handbacks
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
     , text
@@ -1583,8 +1777,8 @@ library flows-engineer-tests
   build-depends:
     , hspec
     , kategory:engine
+    , kategory:flows-blocks-testlib
     , kategory:flows-engineer
-    , kategory:run-testlib
 
 library flows-tenx-tests
   import:             shared-properties, test-code
@@ -1597,9 +1791,9 @@ library flows-tenx-tests
     , hspec
     , kategory:engine
     , kategory:facts-workgraph
+    , kategory:flows-blocks-testlib
     , kategory:flows-tenx
     , kategory:run
-    , kategory:run-testlib
     , kategory:shared
 
 library flows-upgrader-tests
@@ -1613,12 +1807,11 @@ library flows-upgrader-tests
     Flows.Upgrader.Logic.Detect.StackFilesSpec
     Flows.Upgrader.Logic.Detect.StackSpec
     Flows.Upgrader.Logic.DetectSpec
-    Flows.Upgrader.Logic.Scrub.GitleaksSpec
     Flows.Upgrader.Logic.ScrubSpec
+    Flows.Upgrader.View.DetectSpec
+    Flows.Upgrader.View.ScrubSpec
 
   build-depends:
-    , aeson
-    , bytestring
     , containers
     , directory
     , filepath
@@ -1651,11 +1844,9 @@ library processes-chief-tests
     Processes.Chief.Logic.PullSpec
     Processes.Chief.Logic.RelayedAnswerSpec
     Processes.Chief.Logic.WaitingSpec
-    Processes.Chief.QueriesSpec
     Processes.Chief.View.ActsSpec
     Processes.Chief.View.InboxSpec
     Processes.Chief.View.OpenSpec
-    Processes.Chief.View.RelayedAnswerSpec
     Processes.Chief.View.RenderActsSpec
     Processes.Chief.View.WaitingSpec
     Processes.Chief.Workflows.RelayedAnswerSpec
@@ -1664,13 +1855,9 @@ library processes-chief-tests
     , aeson
     , bytestring
     , containers
-    , directory
-    , effectful
-    , filepath
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:app-testlib
     , kategory:engine
     , kategory:engine-testlib
     , kategory:facts-delivery
@@ -1681,18 +1868,17 @@ library processes-chief-tests
     , kategory:facts-questions-testlib
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
-    , kategory:facts-workgraph-testlib
-    , kategory:joined-app
+    , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
-    , kategory:processes-handover-stored
+    , kategory:processes-handover
+    , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
     , kategory:testlib
-    , temporary
     , text
     , time
 
@@ -1704,6 +1890,7 @@ library processes-handbacks-tests
   other-modules:
     Processes.Handbacks.Logic.AttemptSpec
     Processes.Handbacks.Logic.HandbackSpec
+    Processes.Handbacks.Logic.ImportantSpec
 
   build-depends:
     , containers
@@ -1740,27 +1927,25 @@ library processes-handover-tests
     Processes.Handover.View.LeavingSpec
     Processes.Handover.View.LoadSpec
     Processes.Handover.View.PacketSpec
-    Processes.Handover.View.ResumeSpec
+    Processes.Handover.View.PageSpec
+    Processes.Handover.View.SectionSpec
 
   build-depends:
-    , bytestring
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:app-testlib
     , kategory:engine
     , kategory:engine-testlib
     , kategory:facts-notes
     , kategory:facts-workgraph
-    , kategory:joined-app
+    , kategory:processes-handover
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
-    , kategory:testlib
     , text
     , time
 
@@ -1773,7 +1958,6 @@ library processes-hooks-tests
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
     Processes.Hooks.Logic.HookSpec
-    Processes.Hooks.Logic.RouteSpec
     Processes.Hooks.Workflows.ListenerSpec
 
   build-depends:
@@ -1787,14 +1971,15 @@ library processes-hooks-tests
     , http-types
     , kategory:engine
     , kategory:engine-testlib
+    , kategory:facts-delivery
     , kategory:facts-review
     , kategory:facts-usage
     , kategory:facts-workgraph
-    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
-    , kategory:processes-handover-stored
+    , kategory:processes-handover
+    , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
@@ -1817,7 +2002,6 @@ library processes-poster-tests
     Processes.Poster.PostPySpec
     Processes.Poster.Testlib.GithubFakeSpec
     Processes.Poster.Workflows.GitHubSpec
-    Processes.Poster.Workflows.ShellSpec
     Processes.Poster.Workflows.StepSpec
 
   build-depends:
@@ -1830,7 +2014,7 @@ library processes-poster-tests
     , hspec-hedgehog
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-app
+    , kategory:processes-poster
     , kategory:processes-poster-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1880,6 +2064,13 @@ test-suite facts-notes-test
   hs-source-dirs: test/facts-notes-test
   main-is:        Main.hs
   build-depends:  kategory:facts-notes-tests
+
+test-suite facts-planning-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-planning-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-planning-tests
 
 test-suite facts-questions-test
   import:         shared-properties, test-properties
@@ -1991,6 +2182,7 @@ test-suite unit-test
     , kategory:engine-tests
     , kategory:facts-gaps-tests
     , kategory:facts-notes-tests
+    , kategory:facts-planning-tests
     , kategory:facts-questions-tests
     , kategory:facts-requirements-tests
     , kategory:facts-review-tests
@@ -2013,44 +2205,44 @@ executable adr-check
   import:         shared-properties
   hs-source-dirs: app/mains/adr-check
   main-is:        Main.hs
-  build-depends:  kategory:joined-app
+  build-depends:  kategory:app
 
 -- Check-only: `just architecture` runs it; no profile installs it.
 executable rules-check
   import:         shared-properties
   hs-source-dirs: app/mains/rules-check
   main-is:        Main.hs
-  build-depends:  kategory:joined-app
+  build-depends:  kategory:app
 
 executable state
   import:         shared-properties
   hs-source-dirs: app/mains/state
   main-is:        Main.hs
-  build-depends:  kategory:joined-app
+  build-depends:  kategory:app
 
 executable state-hook
   import:         shared-properties
   hs-source-dirs: app/mains/state-hook
   main-is:        Main.hs
-  build-depends:  kategory:joined-app
+  build-depends:  kategory:app
 
 executable poster
   import:         shared-properties
   hs-source-dirs: app/mains/poster
   main-is:        Main.hs
-  build-depends:  kategory:joined-app
+  build-depends:  kategory:app
 
 executable upgrader-detect
   import:         shared-properties
   hs-source-dirs: app/mains/upgrader-detect
   main-is:        Main.hs
-  build-depends:  kategory:joined-app
+  build-depends:  kategory:app
 
 executable upgrader-scrub
   import:         shared-properties
   hs-source-dirs: app/mains/upgrader-scrub
   main-is:        Main.hs
-  build-depends:  kategory:joined-app
+  build-depends:  kategory:app
 
 -- The specs that run the built binaries, git or ctx: process-bound, slower.
 test-suite state-e2e
@@ -2099,6 +2291,7 @@ test-suite state-e2e
     , filepath
     , hedgehog
     , hspec-hedgehog
+    , kategory:app
     , kategory:app-testlib
     , kategory:engine
     , kategory:facts-review
@@ -2106,7 +2299,7 @@ test-suite state-e2e
     , kategory:facts-workgraph
     , kategory:flows-upgrader
     , kategory:flows-upgrader-testlib
-    , kategory:joined-app
+    , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:run

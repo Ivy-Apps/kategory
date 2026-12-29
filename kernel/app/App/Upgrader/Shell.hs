@@ -15,6 +15,7 @@ Prints one line per problem; exit 0 with none, 1 with any.
 module App.Upgrader.Shell (runDetect, runScrub, runAdrCheck) where
 
 import App.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
+import App.Upgrader.Tools (ghAnswer, gitleaksArgs, gitleaksSpans)
 import Control.Exception (
     IOException,
     SomeAsyncException,
@@ -42,34 +43,33 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', decodeUtf8Lenient, encodeUtf8)
 import Data.Text.IO qualified as TextIO
-import Flows.Upgrader.Logic.Adr (checkAdrs, renderProblem)
-import Flows.Upgrader.Logic.Detect (detect, render, wantsContent)
-import Flows.Upgrader.Logic.Detect.Item (adrDirs)
-import Flows.Upgrader.Logic.Detect.Marker (
-    RepoPath,
-    Tree,
-    repoPath,
-    toFilePath,
-    treeFrom,
- )
-import Flows.Upgrader.Logic.Scrub (
+import Flows.Upgrader.Api (
     Context (..),
     DenyWord,
     HostName (..),
     RepoName,
+    RepoPath,
     Scrubbed (..),
     Span,
+    Tree,
     UserName (..),
     Visibility,
-    ghAnswer,
+    adrDirs,
+    checkAdrs,
+    detect,
     parseDenyFile,
     parseRepoName,
+    render,
     renderHit,
+    renderProblem,
     repoCandidates,
     repoNameText,
+    repoPath,
     scrub,
+    toFilePath,
+    treeFrom,
+    wantsContent,
  )
-import Flows.Upgrader.Logic.Scrub.Gitleaks (gitleaksArgs, gitleaksSpans)
 import System.Directory (doesDirectoryExist, listDirectory, pathIsSymbolicLink)
 import System.Environment (getArgs, getEnvironment)
 import System.Exit (ExitCode (..), exitWith)

@@ -28,7 +28,7 @@ spec = describe "kernel architecture" $ do
 
         -- Catches a feature dir the scan never finds a module in.
         it "gives every feature a module" $ do
-            found <- traverse (\feature -> (feature.dir,) <$> modulesOf feature) features
+            found <- traverse ((\dir -> (dir,) <$> modulesOf dir) . featureDir) libraries
             [dir | (dir, []) <- found] `shouldBe` []
 
         -- Cabal lets a library import only the libraries it lists, so these
@@ -36,10 +36,10 @@ spec = describe "kernel architecture" $ do
         -- dirs: a library no feature names would escape every rule here.
         it "names two libraries per feature, its code and its specs, and no other" $ do
             stanzas' <- featureStanzas
-            helped <- filterM (holds "testlib") features
-            tested <- filterM (holds "tests") features
+            helped <- filterM (holds "testlib") libraries
+            tested <- filterM (holds "tests") libraries
             ( sort (map (.name) stanzas')
-                , [feature.dir | feature <- features, feature `notElem` tested]
+                , [featureDir library | library <- libraries, library `notElem` tested]
                 )
                 `shouldBe` ( sort . map libraryName $
                                 map Code libraries <> map Testlib helped <> map Specs tested
@@ -77,11 +77,11 @@ spec = describe "kernel architecture" $ do
 
         it "runs every feature's specs in a suite of its own and in unit-test" $ do
             found <- cabalStanzas
-            tested <- filterM (holds "tests") features
+            tested <- filterM (holds "tests") libraries
             let suites = Map.fromList [(suite.name, suite) | suite <- found, suite.kind == TestSuite]
-            ( [ feature.dir
-                | feature <- tested
-                , Map.notMember (folderName feature <> "-test") suites
+            ( [ featureDir library
+                | library <- tested
+                , Map.notMember (folderName library <> "-test") suites
                 ]
                 , [ library
                   | library <- map (libraryName . Specs) tested
@@ -240,9 +240,8 @@ spec = describe "kernel architecture" $ do
                 (inLayers (/= Store) kernel (Map.keys kernel))
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
-{- | The libraries of the kernel's code. Most hold one feature. Features in a
-loop share one, until the last import that closes the loop goes. Each imports
-only those named before it.
+{- | The libraries of the kernel's code, one per feature. Each imports only
+those named before it.
 -}
 data Library
     = Shared
@@ -261,6 +260,7 @@ data Library
     | Blocks
     | ChiefFlow
     | Engineer
+    | ReviewFlow
     | Tenx
     | UpgraderFlow
     | ChiefStored
@@ -268,49 +268,50 @@ data Library
     | HandoverStored
     | HooksStored
     | Run
+    | Handover
     | Handbacks
+    | Hooks
+    | Chief
+    | Poster
     | App
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 libraries :: [Library]
 libraries = [minBound .. maxBound]
 
-{- | The source dirs a library builds from, from the package root: a feature
-each. A feature never joins a library that holds several: it moves out of one.
--}
-featureDirs :: Library -> [FilePath]
-featureDirs = \case
-    Shared -> ["shared"]
-    Engine -> ["engine"]
-    Delivery -> ["features/facts/delivery"]
-    Feedback -> ["features/facts/feedback"]
-    Gaps -> ["features/facts/gaps"]
-    Notes -> ["features/facts/notes"]
-    Planning -> ["features/facts/planning"]
-    Questions -> ["features/facts/questions"]
-    Requirements -> ["features/facts/requirements"]
-    ReviewFacts -> ["features/facts/review"]
-    Usage -> ["features/facts/usage"]
-    Workgraph -> ["features/facts/workgraph"]
-    Architect -> ["features/flows/architect"]
-    Blocks -> ["features/flows/blocks"]
-    ChiefFlow -> ["features/flows/chief"]
-    Engineer -> ["features/flows/engineer"]
-    Tenx -> ["features/flows/tenx"]
-    UpgraderFlow -> ["features/flows/upgrader"]
-    ChiefStored -> ["features/processes/chief/stored"]
-    HandbacksStored -> ["features/processes/handbacks/stored"]
-    HandoverStored -> ["features/processes/handover/stored"]
-    HooksStored -> ["features/processes/hooks/stored"]
-    Run -> ["run"]
-    Handbacks -> ["features/processes/handbacks"]
-    App ->
-        [ "app"
-        , "features/processes/chief"
-        , "features/processes/handover"
-        , "features/processes/hooks"
-        , "features/processes/poster"
-        ]
+-- | The source dir a library builds from, from the package root: its feature's.
+featureDir :: Library -> FilePath
+featureDir = \case
+    Shared -> "shared"
+    Engine -> "engine"
+    Delivery -> "features/facts/delivery"
+    Feedback -> "features/facts/feedback"
+    Gaps -> "features/facts/gaps"
+    Notes -> "features/facts/notes"
+    Planning -> "features/facts/planning"
+    Questions -> "features/facts/questions"
+    Requirements -> "features/facts/requirements"
+    ReviewFacts -> "features/facts/review"
+    Usage -> "features/facts/usage"
+    Workgraph -> "features/facts/workgraph"
+    Architect -> "features/flows/architect"
+    Blocks -> "features/flows/blocks"
+    ChiefFlow -> "features/flows/chief"
+    Engineer -> "features/flows/engineer"
+    ReviewFlow -> "features/flows/review"
+    Tenx -> "features/flows/tenx"
+    UpgraderFlow -> "features/flows/upgrader"
+    ChiefStored -> "features/processes/chief/stored"
+    HandbacksStored -> "features/processes/handbacks/stored"
+    HandoverStored -> "features/processes/handover/stored"
+    HooksStored -> "features/processes/hooks/stored"
+    Run -> "run"
+    Handover -> "features/processes/handover"
+    Handbacks -> "features/processes/handbacks"
+    Hooks -> "features/processes/hooks"
+    Chief -> "features/processes/chief"
+    Poster -> "features/processes/poster"
+    App -> "app"
 
 {- | The libraries a library may import: every one below it, so the table is
 transitively closed and the libraries form a DAG.
@@ -333,6 +334,7 @@ allowed =
         Blocks -> inBlocks
         ChiefFlow -> inFlow
         Engineer -> inFlow
+        ReviewFlow -> inFlow
         UpgraderFlow -> inFlow
         Architect -> Engineer : inFlow
         Tenx -> Engineer : inFlow
@@ -341,20 +343,17 @@ allowed =
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
         Run -> before Run
-        Handbacks -> before Handbacks
+        Handover -> before Handover
+        Handbacks -> before Handover
+        Hooks -> before Hooks
+        Chief -> before Chief
+        Poster -> before Handover
         App -> before App
   where
     before library = takeWhile (/= library) libraries
     core = [Shared, Engine]
     inBlocks = [Delivery, Planning, ReviewFacts, Workgraph] <> core
     inFlow = Blocks : inBlocks
-
--- | One source dir of the kernel's code, and the library that builds it.
-data Feature = Feature {dir :: FilePath, library :: Library}
-    deriving stock (Eq, Show)
-
-features :: [Feature]
-features = [Feature {dir, library} | library <- libraries, dir <- featureDirs library]
 
 {- | The features with no specs of their own. Specs of other features cover
 them: a flow's and a step's those of @engine@ and @run@, a stored type's those
@@ -364,9 +363,9 @@ untested :: [FilePath]
 untested =
     [ "features/facts/delivery"
     , "features/facts/feedback"
-    , "features/facts/planning"
     , "features/flows/architect"
     , "features/flows/chief"
+    , "features/flows/review"
     , "features/processes/chief/stored"
     , "features/processes/handbacks/stored"
     , "features/processes/handover/stored"
@@ -383,7 +382,8 @@ liftedSpecs =
 
         ( "engine-tests"
         ,
-            [ "facts-delivery"
+            [ "app"
+            , "facts-delivery"
             , "facts-feedback"
             , "facts-gaps"
             , "facts-gaps-testlib"
@@ -400,7 +400,6 @@ liftedSpecs =
             , "flows-blocks-testlib"
             , "flows-engineer"
             , "flows-tenx"
-            , "joined-app"
             , "run"
             , "run-testlib"
             ]
@@ -416,41 +415,31 @@ liftedSpecs =
         )
     , -- The review's fold is tried on logged runs.
       ("facts-review-tests", ["run", "run-testlib"])
-    , -- The usage view is read back through the log.
-      ("facts-usage-tests", ["app-testlib", "joined-app", "run", "run-testlib"])
-    , -- Tasks and slices are read off a folded run.
-
-        ( "facts-workgraph-tests"
-        , ["facts-questions", "processes-handbacks", "run", "run-testlib"]
-        )
     , -- The blocks are tried in the engineer's flow and the step table.
       ("flows-blocks-tests", ["flows-engineer", "run"])
-    , -- The flow is walked with the events' generator.
-      ("flows-engineer-tests", ["run-testlib"])
-    , -- The flow is walked on logged runs.
-      ("flows-tenx-tests", ["run", "run-testlib"])
+    , -- The flow is held against the registry's engineer.
+      ("flows-tenx-tests", ["run"])
     , -- Logged runs are stored and projected by the app.
-      ("run-testlib", ["joined-app"])
+      ("run-testlib", ["app"])
     , -- A run is read back through the store, and led through the app's advice.
-      ("run-tests", ["joined-app"])
+      ("run-tests", ["app"])
     ]
 
 -- | What a library of the package holds: code, a feature's test helpers or its specs.
-data Part = Code Library | Testlib Feature | Specs Feature
+data Part = Code Library | Testlib Library | Specs Library
 
 -- | A part's library name.
 libraryName :: Part -> String
 libraryName = \case
-    Code library -> case [folderName feature | feature <- features, feature.library == library] of
-        [alone] -> alone
-        several -> foldMap ("joined-" <>) (listToMaybe several)
-    Testlib feature -> folderName feature <> "-testlib"
-    Specs feature -> folderName feature <> "-tests"
+    Code library -> folderName library
+    Testlib library -> folderName library <> "-testlib"
+    Specs library -> folderName library <> "-tests"
 
 -- | A feature's dir as the cabal file's names spell it: @facts-gaps@.
-folderName :: Feature -> String
-folderName feature = map dash (fromMaybe feature.dir (stripPrefix "features/" feature.dir))
+folderName :: Library -> String
+folderName library = map dash (fromMaybe dir (stripPrefix "features/" dir))
   where
+    dir = featureDir library
     dash = \case
         '/' -> '-'
         c -> c
@@ -458,24 +447,25 @@ folderName feature = map dash (fromMaybe feature.dir (stripPrefix "features/" fe
 -- | A part's source dirs, from the package root.
 sourceDirsOf :: Part -> [FilePath]
 sourceDirsOf = \case
-    Code library -> featureDirs library
-    Testlib feature -> [feature.dir <> "/testlib"]
-    Specs feature -> [feature.dir <> "/tests"]
+    Code library -> [featureDir library]
+    Testlib library -> [featureDir library <> "/testlib"]
+    Specs library -> [featureDir library <> "/tests"]
 
 -- | Whether a feature's dir has files in a folder of its own, such as @tests@.
-holds :: FilePath -> Feature -> IO Bool
-holds folder feature =
-    any ((feature.dir <> "/" <> folder <> "/") `isPrefixOf`)
-        <$> packageFiles feature.dir
+holds :: FilePath -> Library -> IO Bool
+holds folder library =
+    any ((dir <> "/" <> folder <> "/") `isPrefixOf`)
+        <$> packageFiles dir
+  where
+    dir = featureDir library
 
 -- | The part a library name names: the inverse of 'libraryName'.
 partNamed :: Map String Part
 partNamed =
     Map.fromList
         [ (libraryName part, part)
-        | part <-
-            map Code libraries
-                <> foldMap (\feature -> [Testlib feature, Specs feature]) features
+        | library <- libraries
+        , part <- [Code library, Testlib library, Specs library]
         ]
 
 {- | Whether a part's library may list a library: code the code 'allowed'
@@ -489,12 +479,12 @@ mayDepend part library = case (part, Map.lookup library partNamed) of
     (Code own, Just (Code other)) -> Set.member other (allowed own)
     (Code _, Just (Testlib _)) -> False
     (Code _, Nothing) -> False
-    (Testlib own, other) -> testsMay own.library other
-    (Specs own, other) -> testsMay own.library other
+    (Testlib own, other) -> testsMay own other
+    (Specs own, other) -> testsMay own other
   where
     testsMay own = \case
         Just (Code other) -> own == other || Set.member other (allowed own)
-        Just (Testlib other) -> own == other.library || Set.member other.library (allowed own)
+        Just (Testlib other) -> own == other || Set.member other (allowed own)
         Just (Specs _) -> False
         Nothing -> library == testlib
 
@@ -647,15 +637,15 @@ blocks = \case
 
 -- | Every kernel library module with its source file, duplicates kept.
 scan :: IO [(String, FilePath)]
-scan = concat <$> traverse modulesOf features
+scan = concat <$> traverse (modulesOf . featureDir) libraries
 
 {- | The modules of a feature's dir with their files. Its lower-case folders,
 such as @tests@ and @stored@, are source dirs of their own.
 -}
-modulesOf :: Feature -> IO [(String, FilePath)]
-modulesOf feature =
-    mapMaybe (\file -> (,file) <$> moduleOf feature.dir file)
-        <$> packageFiles feature.dir
+modulesOf :: FilePath -> IO [(String, FilePath)]
+modulesOf dir =
+    mapMaybe (\file -> (,file) <$> moduleOf dir file)
+        <$> packageFiles dir
 
 -- | A kernel module: its source file, from the package root, and its layer.
 data Module = Module {file :: FilePath, layer :: Layer}
@@ -745,7 +735,7 @@ data Layer
       CommandEffects
     | -- | the command line
       Commands
-    | -- | the upgrader and rules-check, which read a repository, not a run, and share nothing with the rest
+    | -- | the commands of the upgrader and rules-check, which read a repository: they may reach flow terms, and reach no run
       Upgrader
     deriving stock (Eq, Show, Enum, Bounded)
 
@@ -775,7 +765,7 @@ mayReach = \case
     Effects -> flows
     CommandEffects -> allButUpgrader
     Commands -> allButUpgrader
-    Upgrader -> []
+    Upgrader -> [Words, Core, Steps, FlowTerms]
   where
     flows = [Words, Core, Steps, FlowTerms, RunId]
     run = Review : RunLog : flows
@@ -883,6 +873,8 @@ inLayer = \case
         ]
     Steps ->
         [ "Engine.Graph.Stored."
+        , "Facts.Delivery.Api"
+        , "Facts.Delivery.Data.Derived.Readiness"
         , "Facts.Delivery.Data.Stored.Step.Ship"
         , "Facts.Planning."
         , "Facts.Requirements.Data.Stored.Requirement"
@@ -907,12 +899,7 @@ inLayer = \case
         [ "Engine.Graph.Combinator"
         , "Engine.Run.Rung"
         , "Facts.Review.Logic.Roles"
-        , "Flows.Architect.Logic.Flow"
-        , "Flows.Blocks.Logic.Block"
-        , "Flows.Chief.Logic.Flow"
-        , "Flows.Engineer.Logic.Flow"
-        , "Flows.Tenx.Logic.Flow"
-        , "Flows.Upgrader.Logic.Flow"
+        , "Flows."
         , "Run.Role"
         , "Run.Table"
         ]
@@ -962,6 +949,7 @@ inLayer = \case
         , "Engine.Run.Stored.Span"
         , "Engine.Run.Stored.Weight"
         , "Facts.Feedback.Api"
+        , "Facts.Feedback.Data.Stored.Codec"
         , "Facts.Feedback.Data.Stored.Event"
         , "Facts.Feedback.Data.Stored.Feedback"
         , "Facts.Gaps.Api"
@@ -970,6 +958,7 @@ inLayer = \case
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
         , "Facts.Notes.Api"
+        , "Facts.Notes.Data.Stored.Codec"
         , "Facts.Notes.Data.Stored.Event"
         , "Facts.Notes.Data.Stored.Instruction"
         , "Facts.Notes.Data.Stored.Stopgap"
@@ -981,27 +970,35 @@ inLayer = \case
         , "Facts.Questions.Data.Stored.Event"
         , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
+        , "Facts.Questions.View.Proof"
         , "Facts.Requirements.Api"
+        , "Facts.Requirements.Data.Stored.Codec"
         , "Facts.Requirements.Data.Stored.Event"
         , "Facts.Review.Api"
+        , "Facts.Review.Data.Stored.Codec"
         , "Facts.Review.Data.Stored.Event"
         , "Facts.Review.Data.Stored.ReviewerMove"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
         , "Facts.Workgraph.Api"
+        , "Facts.Workgraph.Data.Derived."
         , "Facts.Workgraph.Data.Stored.Codec"
         , "Facts.Workgraph.Data.Stored.EpicMove"
         , "Facts.Workgraph.Data.Stored.Event"
         , "Facts.Workgraph.Data.Stored.Slice"
         , "Facts.Workgraph.Logic."
+        , "Processes.Chief.Data.Stored.Codec"
         , "Processes.Chief.Data.Stored.Event"
+        , "Processes.Handbacks.Data.Stored.Codec"
         , "Processes.Handbacks.Data.Stored.Refusal"
-        , "Processes.Handover.Api"
+        , "Processes.Handover.Data.Stored.Codec"
         , "Processes.Handover.Data.Stored.Handout"
         , "Processes.Handover.Data.Stored.Handover"
         , "Processes.Handover.Data.Stored.SelfResume"
         , "Processes.Handover.View.Leaving"
         , "Processes.Handover.View.Load"
+        , "Processes.Handover.View.Page"
+        , "Processes.Handover.View.Section"
         , "Processes.Hooks.Data.Stored.Codec"
         , "Processes.Hooks.Data.Stored.Observation"
         , "Run.Claim"
@@ -1078,11 +1075,16 @@ inLayer = \case
         , "App.Ready"
         , "App.Record"
         , "App.Recorded"
+        , "Facts.Usage.Api"
+        , "Facts.Usage.Data.Stored.Codec"
         , "Facts.Usage.Data.Stored.Usage"
         , "Processes.Chief.Logic."
         , "Processes.Chief.View.Acts"
         , "Processes.Handbacks.Logic."
+        , "Processes.Handover.Api"
         , "Processes.Handover.Logic.Relay"
+        , "Processes.Handover.View.Packet"
+        , "Processes.Hooks.Api"
         , "Processes.Hooks.Logic.Binding"
         , "Processes.Hooks.Logic.Hook"
         , "Run.Caller"
@@ -1118,6 +1120,8 @@ inLayer = \case
         , "App.LineText"
         , "App.Render"
         , "App.Render.Mermaid"
+        , "App.Resume"
+        , "App.Route"
         , "App.Shell"
         , "App.Show"
         , "App.SqlHelp"
@@ -1127,22 +1131,16 @@ inLayer = \case
         , "Processes.Chief.View.RenderActs"
         , "Processes.Chief.View.Waiting"
         , "Processes.Chief.Workflows."
-        , "Processes.Handover.View.Packet"
-        , "Processes.Handover.View.Resume"
-        , "Processes.Hooks.Logic.Route"
         , "Processes.Hooks.Workflows.Listener"
         , "Processes.Poster."
+        , "Shared.Console"
         , "Shared.Github.Rest"
         ]
     Upgrader ->
         [ "App.Cli"
         , "App.RulesCheck."
         , "App.Upgrader.Shell"
-        , "Flows.Upgrader.Logic.Adr"
-        , "Flows.Upgrader.Logic.Detect"
-        , "Flows.Upgrader.Logic.Detect."
-        , "Flows.Upgrader.Logic.Scrub"
-        , "Flows.Upgrader.Logic.Scrub.Gitleaks"
+        , "App.Upgrader.Tools"
         ]
 
 -- | A kernel module and every kernel module it imports, directly or not.

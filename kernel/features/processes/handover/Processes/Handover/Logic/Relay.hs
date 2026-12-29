@@ -14,9 +14,10 @@ lies far beyond (@hooks/context.json@), and is no dead stop either. A lead
 that reaches it is told again to hand over and run the launcher.
 
 A drain lasts from a @drain_started@ to the next handover. Handover mode
-('Mode') belongs to the session that drained and lasts until it ends: its
-successor, or a session resumed by hand after a drain with no handover, is a
-new session and leads until its own warn limit. While it drains, it still
+('Mode') belongs to the session that drained and lasts until it ends or a
+successor binds the run in that same session, as a subagent does: its
+successor, or a session resumed by hand after a drain with no handover, leads
+until its own warn limit. While it drains, it still
 spawns the agent of each task it recorded @spawning@ before ('owing'): the
 drain waits on that task. Chief's drain holds no work back: it is told how
 to drain, and only its handover waits for the agents at work ('DrainPace').
@@ -114,6 +115,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     Tokens (..),
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (WakeArmed))
+import Run.Claim (Claim (..), claims, linesAfter)
 import Run.Commands (failedCommand, failedHandback, goneCommand)
 import Run.Event (
     Envelope (..),
@@ -344,8 +346,9 @@ endWaitName = \case
 answer is no answer for this one.
 
 * 'Bound': a @session_started@ by @state init@. Only another session logs
-one ("Processes.Hooks.Logic.Hook"), and a session revived by hand logs its
-harness's start instead.
+one, or another agent of the same session after a handover
+("Processes.Hooks.Logic.Hook"), never the predecessor itself. A session
+revived by hand logs its harness's start instead.
 * 'Idle': a @wake_armed@ by the session that launched the successor. Its
 lead's every turn end logs one, while the run is live.
 -}
@@ -423,8 +426,9 @@ sinceHandover = takeWhile (/= Handed)
 {- | Where the caller's session stands in a self-resume: it leads, it drains
 for its handover, or it handed the run over and has yet to end. The last two
 are handover mode: the session that crossed its warn limit stays in it
-until it ends, so it starts no big work after its handover either. Any
-other session leads.
+until it ends, so it starts no big work after its handover either. A
+successor that binds the run in that same session leads, as does any other
+session.
 -}
 data Mode = Leads | HandsOver Handing
     deriving stock (Eq, Show)
@@ -434,7 +438,8 @@ data Handing = Drains | HandedOn
     deriving stock (Eq, Show)
 
 {- | The caller session's 'Mode', from the run's log (oldest first): once
-it logged a @drain_started@ itself, draining until a handover follows its
+it logged a @drain_started@ itself since its latest bind ('sinceOwnClaim'),
+draining until a handover follows its
 newest one, then handed over. A caller with no session cannot be told from the one that
 drained, so it knows only the run's drain.
 -}
@@ -443,13 +448,23 @@ modeOf session logged = case session of
     Nothing
         | draining (map (.event) logged) -> HandsOver Drains
         | otherwise -> Leads
-    Just own -> case break (drainedBy (Just own)) (reverse logged) of
+    Just own -> case break (drainedBy (Just own)) (reverse (sinceOwnClaim session logged)) of
         (_, []) -> Leads
         (since, _ : _)
             | any (handedOver . (.event)) since -> HandsOver HandedOn
             | otherwise -> HandsOver Drains
   where
     handedOver event = not (null [() | HandedOver _ <- [event]])
+
+{- | The lines since the session's own newest bind: an earlier lead of the
+same session drained and crossed its limits for itself. All lines with no
+session, or none it bound.
+-}
+sinceOwnClaim :: Maybe SessionId -> [Envelope] -> [Envelope]
+sinceOwnClaim session logged =
+    case lastMaybe [claim | claim <- claims logged, Just claim.session == session] of
+        Just claim -> linesAfter claim logged
+        Nothing -> logged
 
 -- | The envelope is a @drain_started@ of this session; with none, of any.
 drainedBy :: Maybe SessionId -> Envelope -> Bool
@@ -723,10 +738,10 @@ reached limits tokens =
     [WarnCrossed | tokens >= limits.warn] <> [StopCrossed | tokens >= limits.stop]
 
 {- | The limits a session's context is at or past whose crossing it has not
-logged yet, from the run's log: each logged once per session. Level, not
-edge, triggered: a call the hook read stale or never saw (a failed tool
+logged yet, from the run's log: each logged once per session and bind of it
+('sinceOwnClaim'). Level, not edge, triggered: a call the hook read stale or never saw (a failed tool
 runs no after-tool hook) leaves the crossing to the next call past it.
-A successor session logs its own.
+A successor logs its own.
 -}
 crossings :: Limits -> Tokens -> Maybe SessionId -> [Envelope] -> [Crossing]
 crossings limits tokens session logged =
@@ -734,7 +749,7 @@ crossings limits tokens session logged =
   where
     loggedBefore =
         [ crossing
-        | envelope <- logged
+        | envelope <- sinceOwnClaim session logged
         , envelope.session == session
         , SelfResumed step <- [envelope.event]
         , Just crossing <- [crossingOf step]

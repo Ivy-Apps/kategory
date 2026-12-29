@@ -3,7 +3,15 @@ module App.LineTextSpec (spec) where
 import App.LineText
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
+import Engine.Run.Stored.Span (
+    SpanEnding (..),
+    SpanOrigin (..),
+    TokenWord (..),
+    Told (..),
+    unreported,
+ )
 import Facts.Notes.Api (
     About (..),
     Instruction (..),
@@ -18,7 +26,7 @@ import Run.Event
 import Run.Testlib.EventGen (told)
 import Run.Testlib.LogLines (line, noted, started)
 import Run.Testlib.SpanLines (agentBegan)
-import Shared.Stored.Id (EventRef (..))
+import Shared.Stored.Id (EventRef (..), SpanId (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Testlib.Spelled (runId, verbatim)

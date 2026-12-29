@@ -5,14 +5,17 @@ module App.E2E.ResumeSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.Testlib.World (nextIn, ownWorktreeNamed)
+import App.Testlib.World (nextIn, nextPage, ownWorktreeNamed)
 import Data.Aeson (Value (Null))
+import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (sort)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Shared.Show (utf8Bytes)
 import Shared.Stored.StepArtifact (Task (worktree), shellPath)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Concurrently (bothAtOnce)
 import Shared.Testlib.TaskFixtures (plainTask)
 import System.Directory (
@@ -75,6 +78,32 @@ spec = stateSpec $ \bin hookBin -> do
                            , ["  1. go on"]
                            , ["v1"]
                            )
+
+    it
+        "prints a long packet in pages: each names the command of the next one, up to the last, and joined they hold it all"
+        $ \repo -> do
+            _ <- goalRun bin repo
+            let steps = ["step-" <> Text.replicate 1000 (tshow n) | n <- [1 .. 9 :: Int]]
+                note n =
+                    [ "note"
+                    , "--tier"
+                    , "core"
+                    , "--topic"
+                    , "t" <> show n
+                    , Text.unpack (Text.unwords steps)
+                    ]
+            for_ [1 .. 5 :: Int] (called bin repo . note)
+
+            printed <- pagesFrom bin repo ["resume"]
+
+            map ((<= 25000) . utf8Bytes . Text.unlines) printed
+                `shouldBe` (True <$ printed)
+            [n | (n, page) <- zip [1 ..] printed, "this is the last page" `elem` page]
+                `shouldBe` [length printed]
+            length printed `shouldSatisfy` (> 1)
+            -- Two lines are around a page's body: its number, and the next command or that it is the last.
+            let joined = Text.concat (foldMap (init . drop 1) printed)
+            map (`Text.count` joined) steps `shouldBe` (5 <$ steps)
 
     it "resumes a moved run at its new worktree" $ \repo -> do
         _ <- startedRun bin repo
@@ -473,6 +502,14 @@ spec = stateSpec $ \bin hookBin -> do
                                    ]
                                )
                            ]
+
+-- | What this call prints, then what each command under a page prints, up to the last page.
+pagesFrom :: FilePath -> Repo -> [String] -> IO [[Text]]
+pagesFrom bin repo argv = do
+    page <- called bin repo argv
+    (page :) <$> case nextPage page of
+        [] -> pure []
+        next -> pagesFrom bin repo (map Text.unpack next)
 
 -- | The registration of this file as useful notes.
 notesArtifact :: FilePath -> [String]
