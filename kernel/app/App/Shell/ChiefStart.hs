@@ -6,6 +6,8 @@ module App.Shell.ChiefStart (
     chiefStartsRound,
     chiefStartsRevive,
     chiefStartsAdmin,
+    roundBranches,
+    roundPlacing,
 ) where
 
 import App.Resume (keptOf)
@@ -27,11 +29,11 @@ import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell)
 import App.Shell.Reading (storedArtifact)
 import App.Shell.Replay (
-    firstEventsOf,
     heldAt,
     lineageOf,
     liveAt,
     memberOf,
+    ownRunOf,
     replayed,
     wholeLog,
  )
@@ -57,6 +59,7 @@ import Engine.Run.Stored.Child qualified as Event (StopCause (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Processes.Chief.Api (
     NamedRepo (..),
+    StartOn (..),
     adminRefused,
     branchUnnamed,
     commitUnnamed,
@@ -118,6 +121,7 @@ import Shared.Effects.Git qualified as Git
 import Shared.Effects.Random (Random)
 import Shared.FixLine (commented)
 import Shared.FixLine qualified as FixLine
+import Shared.Github.PullRequest (PrBranches (..))
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (AbsPath, absPathText, pathText)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
@@ -128,6 +132,7 @@ import Shared.Stored.StepArtifact (
     Repo,
     nonBlankText,
     runFlowName,
+    urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 
@@ -164,7 +169,7 @@ reviveFixOf root item = do
             first' <-
                 maybe
                     (pure Caller.NoOwnRun)
-                    (\session -> Caller.ownRun session <$> firstEventsOf session)
+                    ownRunOf
                     (NonEmpty.head root.logged).session
             pure $ case ProvenAnswer.launchedBy agents (const first') root of
                 Right () -> command
@@ -204,7 +209,8 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         ChiefStart.CutsBranch ->
             Git.worktreePlace byChief at (Git.NewBranch Git.Cut {branch, base})
         ChiefStart.ReusesLeftover -> Git.worktreeLock byChief at
-    pure (launchText session ask.title repo path prompt earlier branch Nothing)
+    pure
+        (launchText session ask.title repo path prompt earlier branch Nothing Nothing)
   where
     ask = agent.ask
     asking = "chief start new --help"
@@ -242,14 +248,9 @@ chiefStartsRound asked = runErrorNoCallStack $ do
     item <- traverse (orStop <=< itemOfPr asked.pr) asked.item
     _ <- orStop =<< storedArtifact ask.brief
     (mainCheckout, repo) <- orStop =<< repositoryAt roundHelp ask.dir
-    branches <- roundBranches asked.pr repo
+    branches <- roundBranches onPr asked.pr repo
     let branch = branches.head
-    path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
-    found <- inRepo (branchFound mainCheckout branch)
-    there <- inRepo (atPath path)
-    working <- workingAt found
-    placing <-
-        roundAllowed asked.pr (ChiefStart.placeRound path there found working)
+    (path, placing) <- roundPlacing onPr ask.dir mainCheckout branch
     earlier <- launchedOn repo branch
     session <- newSession
     prompt <-
@@ -267,26 +268,50 @@ chiefStartsRound asked = runErrorNoCallStack $ do
                 )
             )
     worktree <- inRepo (roundPlaced path branch placing)
-    pure (launchText session ask.title repo worktree prompt earlier branch item)
+    pure
+        (launchText session ask.title repo worktree prompt earlier branch item Nothing)
   where
     ask = asked.ask
+    onPr =
+        StartOn
+            { asking = roundHelp
+            , subject = "--pr " <> urlText (Artifact.prUrl asked.pr)
+            }
     inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
     inRepo = FileSystem.inDirectory (absPathText ask.dir)
 
 -- | The branches of the PR, once GitHub shows it can take a round and no run at work holds it.
 roundBranches ::
     (Error Failure :> es, Shell es) =>
-    PrAddress -> Repo -> Eff es ChiefStart.RoundBranches
-roundBranches pr repo = do
-    roundAllowed pr (ChiefStart.ofRepository repo pr)
+    StartOn -> PrAddress -> Repo -> Eff es PrBranches
+roundBranches on pr repo = do
+    roundAllowed on (ChiefStart.ofRepository repo pr)
     branches <-
-        roundAllowed pr . ChiefStart.takesRound repo =<< orStop =<< prShown pr
+        roundAllowed on . ChiefStart.takesRound repo
+            =<< orStop
+            =<< prShown on.subject pr
     -- An active root alone can hold the PR, and only its log says so: to replay every root takes seconds.
     members <- traverse memberOf =<< Log.activeRoots
     roundAllowed
-        pr
+        on
         (ChiefStart.notHeld pr branches.head [root | Read root <- members])
     pure branches
+
+-- | Where the worktree of the PR's head goes, in the repository of this directory, and how it gets there.
+roundPlacing ::
+    (Error Failure :> es, Shell es) =>
+    StartOn ->
+    AbsPath ->
+    FilePath ->
+    Branch ->
+    Eff es (AbsPath, ChiefStart.RoundPlacing)
+roundPlacing on dir mainCheckout branch = do
+    path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
+    (found, there) <-
+        FileSystem.inDirectory (absPathText dir) $
+            (,) <$> branchFound mainCheckout branch <*> atPath path
+    working <- workingAt found
+    (path,) <$> roundAllowed on (ChiefStart.placeRound path there found working)
 
 {- | The root of the live run at the worktree that has the PR's branch: a run may
 have it checked out before it logs the PR.
@@ -565,4 +590,10 @@ chiefStartsAdmin ask = runErrorNoCallStack $ do
         run <- stillChief stamp loaded
         Bifunctor.first
             adminRefused
-            (ChiefAdmin.admitted session run loaded.state.instructions ask)
+            ( ChiefAdmin.admitted
+                session
+                run
+                loaded.state.roadmap
+                loaded.state.instructions
+                ask
+            )

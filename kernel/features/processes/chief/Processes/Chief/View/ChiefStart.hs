@@ -101,8 +101,9 @@ launchText ::
     [ChiefStart.Launched] ->
     Branch ->
     Maybe ItemKey ->
+    Maybe Building ->
     Text
-launchText session title repo worktree prompt earlier branch item =
+launchText session title repo worktree prompt earlier branch item building =
     startText
         ChiefStart.Starting
             { session
@@ -111,7 +112,7 @@ launchText session title repo worktree prompt earlier branch item =
             , prompt
             , dead = ChiefStart.maybeLive earlier
             , item
-            , kind = ChiefStart.Launch repo branch
+            , kind = ChiefStart.Launch repo branch building
             }
 
 -- | The start as the one JSON line its launcher reads.

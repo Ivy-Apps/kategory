@@ -13,6 +13,7 @@ module Processes.Chief.Logic.ChiefStart (
     NewAgent (..),
     Round (..),
     ItemStart (..),
+    StartOn (..),
     Role (..),
     roleName,
     Lead,
@@ -131,6 +132,9 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Text (Verbatim, knownVerbatim, verbatimText)
+
+-- | What a start on an open PR is of, as its refusals name it, and the help they point to.
+data StartOn = StartOn {asking :: Text, subject :: Text}
 
 -- | A session the launcher may start, its worktree placed and locked.
 data Starting = Starting
