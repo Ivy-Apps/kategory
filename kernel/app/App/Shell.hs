@@ -159,6 +159,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight, isRight, partitionEithers, rights)
 import Data.Foldable (for_, toList, traverse_)
+import Data.Function (applyWhen)
 import Data.Functor (($>), (<&>))
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
@@ -337,7 +338,14 @@ import GHC.Records (HasField)
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
 import Processes.Autonomous.Api qualified as Autonomous
-import Processes.Chief.Api (parseItemPulls, parseOpenPrs, parsePulls)
+import Processes.Chief.Api (
+    PullsReply (PullsRead),
+    changesWait,
+    parseItemPulls,
+    parseOpenPrs,
+    parsePulls,
+    pullsQueries,
+ )
 import Processes.Chief.Api qualified as ChiefAdmin (deploySentence, startJson)
 import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
 import Processes.Chief.Api qualified as ChiefStart (
@@ -345,6 +353,7 @@ import Processes.Chief.Api qualified as ChiefStart (
     startingJson,
  )
 import Processes.Chief.Api qualified as CloseIssue (parseCloseReply, parseIssue)
+import Processes.Chief.Api qualified as PullAnswer (PullAnswer (Told))
 import Processes.Chief.Api qualified as Reads (unreadRoot)
 import Processes.Chief.Data.Stored.Event (
     Act (..),
@@ -3670,9 +3679,8 @@ startSessions roadmap = sequenceA (Map.fromSet known sessions)
   where
     sessions =
         Set.fromList (foldMap (itemSessions roadmap . (.id)) (Roadmap.items roadmap))
-    known session = do
-        opened <- firstEventsOf session
-        case Caller.ownRun session opened of
+    known session =
+        ownRunOf session >>= \case
             Caller.OwnRun run ->
                 fromRight Roadmap.OwnRunGoesOn . (overOrOn run =<<) <$> wholeLog run
             Caller.OwnRunUnread -> pure Roadmap.OwnRunGoesOn
@@ -6384,7 +6392,7 @@ reviveFixOf root item = do
             first' <-
                 maybe
                     (pure Caller.NoOwnRun)
-                    (\session -> Caller.ownRun session <$> firstEventsOf session)
+                    ownRunOf
                     (NonEmpty.head root.logged).session
             pure $ case ProvenAnswer.launchedBy agents (const first') root of
                 Right () -> command
@@ -7338,7 +7346,7 @@ itemStarted asked run item = do
     let allowed ::
             (Error Failure :> es') => Either RoadmapStart.StartRefusal a -> Eff es' a
         allowed = orStop . Bifunctor.first (startRefusal item atWork)
-    planned <-
+    startable <-
         maybe
             (throwError (itemRefused run (Work.Unknown item.id)))
             (allowed . RoadmapStart.mayStart item.pr)
@@ -7352,9 +7360,9 @@ itemStarted asked run item = do
     let onItem =
             StartOn
                 { asking = itemHelp
-                , subject = subject <> ", its PR " <> urlText (Artifact.prUrl planned.pr)
+                , subject = subject <> ", its PR " <> urlText (Artifact.prUrl startable.pr)
                 }
-    branches <- roundBranches onItem planned.pr repo
+    branches <- roundBranches onItem startable.pr repo
     shown <-
         orStop . Bifunctor.first (prUnread onItem)
             =<< gitHubTells (RoadmapStart.shownQuery repo branches.head) RoadmapStart.parseShown
@@ -7366,6 +7374,8 @@ itemStarted asked run item = do
                 item.role
     (path, placing) <- roundPlacing onItem asked.dir mainCheckout branches.head
     earlier <- launchedOn repo branches.head
+    provenDead onItem (ChiefStart.maybeLive earlier)
+    planned <- withChangesAsked onItem startable
     session <- newSession
     let building =
             ChiefStart.Building
@@ -7448,6 +7458,48 @@ itemStarted asked run item = do
 itemHelp :: Text
 itemHelp = "chief start item --help"
 
+{- | Refused unless each of these sessions is proven dead, as its launcher asks
+again before the start: a merge would change the branch under a live agent.
+-}
+provenDead ::
+    (Error Failure :> es, Sessions :> es) => StartOn -> [SessionId] -> Eff es ()
+provenDead on = traverse_ $ \session ->
+    let named = "session " <> sessionText session
+        refused why = throwError . Failure BadInput on.subject why . pure
+        stillWorks =
+            refused
+                (named <> " still works on this")
+                "message that session, or end it first"
+     in sessionState session >>= \case
+            Dead -> pure ()
+            Idle -> stillWorks
+            AtWork _ -> stillWorks
+            CannotTell why ->
+                refused
+                    ("cannot tell whether " <> named <> " still works on this: " <> why)
+                    "run the same command again"
+
+-- | The start, for the approver's changes if they wait behind the conflict the watch saw.
+withChangesAsked ::
+    (Environment :> es, Error Failure :> es, Gh :> es, RoFileSystem :> es) =>
+    StartOn -> RoadmapStart.Planned -> Eff es RoadmapStart.Planned
+withChangesAsked on start
+    | start.cause /= RoadmapStart.Obstructed Roadmap.Conflicting = pure start
+    | otherwise = do
+        named <- approverNamed
+        reply <-
+            orStop . Bifunctor.first (prUnread on)
+                =<< gitHubTells query.request (parsePulls query.numbers)
+        case [ changesWait named facts pull
+             | PullsRead facts answers <- [reply]
+             , (_, PullAnswer.Told pull) <- answers
+             ] of
+            [] -> throwError (roundRefused on ChiefStart.NoSuchPr)
+            waits : _ -> pure (applyWhen waits RoadmapStart.forChanges start)
+  where
+    query =
+        NonEmpty.head (pullsQueries start.pr.repo (NonEmpty.singleton start.pr.number))
+
 -- | The item's lead at this Fuel, or the one Fuel its role takes.
 itemLead :: Roadmap.Role -> Fuel -> Either Fuel ChiefStart.Lead
 itemLead role fuel = case ChiefStart.leadOf starts (Just fuel) of
@@ -7472,7 +7524,7 @@ runAtWork ended = \case
             (map (.session) (Roadmap.allStarts underway.starts)) of
             Nothing -> pure Nothing
             Just session ->
-                firstEventsOf session <&> \opened -> case Caller.ownRun session opened of
+                ownRunOf session <&> \case
                     Caller.OwnRun run -> Just run
                     Caller.OwnRunUnread -> Nothing
                     Caller.NoOwnRun -> Nothing
@@ -8111,9 +8163,11 @@ launchedOn repo branch =
         =<< fleetLaunches
 
 withOwnRun :: (Log :> es) => AgentLaunch -> Eff es ChiefStart.Launched
-withOwnRun launch =
-    ChiefStart.Launched launch . Caller.ownRun launch.session
-        <$> firstEventsOf launch.session
+withOwnRun launch = ChiefStart.Launched launch <$> ownRunOf launch.session
+
+-- | The run this launched session started for itself, as its log tells.
+ownRunOf :: (Log :> es) => SessionId -> Eff es Caller.OwnRun
+ownRunOf session = Caller.ownRun session <$> firstEventsOf session
 
 -- | The first event of each run the session started or bound, oldest first, as 'Caller.ownRun' takes them.
 firstEventsOf ::

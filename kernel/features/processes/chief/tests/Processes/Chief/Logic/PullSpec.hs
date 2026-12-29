@@ -216,6 +216,20 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
             [open approvable {saidSince = Just (at time)} | time <- [100, 101]]
                 `shouldBe` [open approvable, Commented (at 101)]
 
+    describe "changes the approver wants" $
+        it "wait for an answer just the same behind a conflict" . hedgehog $ do
+            (facts, green) <- forAll genApprovable
+            opinions <- forAll (Gen.element [green.opinions, [wantsChanges]])
+            let asked = green {opinions, checks = []}
+                waiting = seenAs (settledBy facts asked) == wantingChanges
+            cover 10 "waiting" waiting
+            cover 10 "answered" (opinions == [wantsChanges] && not waiting)
+            changesWait
+                (Approver approver)
+                facts
+                (pull (UpForMerge asked {mergeability = Conflicted}))
+                === waiting
+
     describe "the sighting of the roadmap" $ do
         for_ sightings $ \(state, seen) ->
             it ("of " <> show state) $
@@ -285,6 +299,11 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
 -- | Where a PR up for merge stands in this repository, with nobody at work on it.
 settledBy :: RepoFacts -> OpenFacts -> PullState
 settledBy facts = settled NobodyAtWork (Approver approver) facts . pull . UpForMerge
+
+wantingChanges :: Roadmap.Seen
+wantingChanges =
+    Roadmap.SeenUnmerged
+        (Roadmap.Cannot (Roadmap.HasObstacle Roadmap.ChangesRequested))
 
 -- | Each state, and how the roadmap keeps it.
 sightings :: [(PullState, Roadmap.Seen)]
@@ -378,9 +397,6 @@ weakened =
   where
     onPull change facts green = atStage (UpForMerge (change green)) facts green
     atStage stage facts _ = (NobodyAtWork, Approver approver, facts, stage)
-
-wantsChanges :: Opinion
-wantsChanges = approval {verdict = WantsChanges}
 
 -- | An approval that names no commit, so it counts for none.
 ofNoCommit :: Opinion

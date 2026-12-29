@@ -10,16 +10,18 @@ import Control.Monad ((<=<), (>=>))
 import Data.Aeson (object, (.:), (.=))
 import Data.Aeson.Types (parseMaybe)
 import Data.Foldable (for_)
-import Data.IORef (IORef)
+import Data.IORef (IORef, modifyIORef')
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Api (Obstacle (NotApproved), RoadmapEvent (PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
 import Facts.Roadmap.Testlib.Fixtures (lower)
+import Processes.Chief.Effects.Sessions (SessionState (Dead))
 import Processes.RoadmapStart.Testlib.DraftReads (acme)
 import Shared.Effects.Git (HeadAt (..), LockReason (..))
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
+import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     Sha (..),
@@ -167,6 +169,16 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
             `shouldBe` [ pullsFirst "roadmap-lower"
                        , "You take over: an earlier agent ended before the PR was finished. Go on from what the branch holds."
                        ]
+
+    it "names an earlier session that opened no run, to prove it dead again" $ \world -> do
+        drafted world "lower" "engineer" lowerBranch
+        succeeds world (starting "lower")
+        agentLaunched world "s2" lowerTop "lower" []
+        modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Dead)]}
+
+        ran <- state world (starting "lower")
+
+        printed "dead" ran `shouldBe` Just ["s2" :: Text]
 
     it "has a 10x lead the epic of the item's branch, on its draft PR" $ \world -> do
         drafted world "log" "10x-engineer" (Branch "epic-log")

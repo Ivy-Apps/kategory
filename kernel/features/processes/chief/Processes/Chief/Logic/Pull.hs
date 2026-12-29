@@ -40,6 +40,7 @@ module Processes.Chief.Logic.Pull (
     Gated (..),
     Approvable (branch),
     gates,
+    changesWait,
     OwnerAtWork (..),
     Hold (..),
     settle,
@@ -323,11 +324,26 @@ gates named repo pull = case pull.stage of
     ClosedUnmerged -> Settled Closed
     BasedOn _ there -> Settled (OtherBase there)
     InDraft -> Settled Draft
-    UpForMerge open -> openGates repo.viewer repo.required approver open
-  where
-    approver = case independentOf repo.viewer named of
-        NoApprover _ -> Nothing
-        Approver login -> Just login
+    UpForMerge open ->
+        openGates repo.viewer repo.required (approverHere repo.viewer named) open
+
+-- | The login of the approver, if one counts where this account, the agents', asks.
+approverHere :: Login -> Approver -> Maybe Login
+approverHere viewer named = case independentOf viewer named of
+    NoApprover _ -> Nothing
+    Approver login -> Just login
+
+{- | Whether changes the approver wants on an open PR wait for an answer. 'gates'
+names one state alone, so a conflict hides them there.
+-}
+changesWait :: Approver -> RepoFacts -> PullFacts -> Bool
+changesWait named repo pull = case pull.stage of
+    MergedAt _ -> False
+    ClosedUnmerged -> False
+    BasedOn _ _ -> False
+    InDraft -> False
+    UpForMerge open ->
+        isJust (unansweredChanges repo.viewer (approverHere repo.viewer named) open)
 
 {- | An approved PR may be merged exactly when GitHub merges it, so a check it
 does not require holds nothing up. Else, the first gate that does not hold.

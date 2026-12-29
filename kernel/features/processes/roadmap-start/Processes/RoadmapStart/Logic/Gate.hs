@@ -5,6 +5,7 @@ module Processes.RoadmapStart.Logic.Gate (
     mayStart,
     Planned (..),
     Cause (..),
+    forChanges,
     mayBringNothing,
     leadOn,
     Lead (..),
@@ -110,6 +111,12 @@ mayStart pr = \case
     -- A held item can lack a pull request, so its standing alone does not tell.
     planned cause lowers =
         maybe (Left HasNoPr) (\own -> Right (Planned own lowers cause)) pr
+
+{- | The start for the changes a review asks for. The watch sights a pull request
+that conflicts too as conflicting alone.
+-}
+forChanges :: Planned -> Planned
+forChanges start = start {cause = Obstructed ChangesRequested}
 
 {- | Whether the start goes on though GitHub answered that the branch held every
 head already. It does not where the conflict with main is its only cause and an
