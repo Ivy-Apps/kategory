@@ -115,9 +115,12 @@ runWrFileSystemInMemory = interpret $ \_ -> \case
             False -> True <$ modify @Disk (\d -> d {files = Map.insert file bytes d.files})
     RemoveFile path ->
         absolute path >>= \file -> modify @Disk (\d -> d {files = Map.delete file d.files})
-    CreateDirectory path ->
-        absolute path >>= \dir -> modify @Disk (\d -> d {dirs = d.dirs <> Set.fromList (ancestors dir)})
+    CreateDirectory path -> made path
+    -- The double keeps no file modes.
+    CreatePrivateDirectory path -> made path
   where
+    made path =
+        absolute path >>= \dir -> modify @Disk (\d -> d {dirs = d.dirs <> Set.fromList (ancestors dir)})
     written path text = do
         file <- absolute path
         existingDirectory file

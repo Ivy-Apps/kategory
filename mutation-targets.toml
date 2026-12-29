@@ -17,6 +17,7 @@ tests = [
   "frontend/hooks/guards/shared/bash_corpus.py",
   "frontend/hooks/guards/shared/guard_harness.py",
   "backends/opencode/hooks/plugin_envelopes.py",
+  "kernel/golden/schema-open.sql",
 ]
 
 # Optional: without it no Stryker runs. The rest of `root` is Playwright

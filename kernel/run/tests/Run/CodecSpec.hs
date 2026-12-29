@@ -2540,6 +2540,7 @@ eventGoldens =
         :| [ SelfResumed (SpawnRefused Nothing AtCap)
            , SelfResumed (SpawnRefused (Just (AgentRole "reviewer")) SpawnerOnly)
            , SelfResumed (SpawnRefused (Just (AgentRole "researcher")) NotReady)
+           , SelfResumed (SpawnRefused (Just (AgentRole "verifier")) OffBrief)
            ]
     , SelfResumed DrainFinished :| []
     , SelfResumed

@@ -5,7 +5,7 @@ remembering to (#360's hooks contract): the neutral hook event in
 @
 resume    sessionStart          records session_started, and restarted for a fresh or resumed session; context: show and next
 spawn     beforeTool delegate   records span_started, and a slice's worker sent when its brief names the slice; to the lead, context: next, and a warning off the advice
-                                denies, in a spawner's run, a spawn its ready list does not admit, recording spawn_refused
+                                denies, in a spawner's run, a spawn its ready list does not admit, and in any run a verifier off its brief, recording spawn_refused
 handback  beforeTool handback   records span_ended and a worker's hand-back, an implementer's for the slice its span's brief names; context: what it recorded
 bind      afterTool shell       binds the agent to the run its @state init@ started or resumed; records session_started when another session bound it last
           afterTool delegate    links a subagent to its span, binds a worker to its spawner's run; records a hand-back or stop it made first
@@ -24,17 +24,22 @@ stop      agentStop             records span_ended with no hand-back, and a chil
           sessionEnded          records session_ended in the runs the session is bound to
 sent      afterTool continueAgent  records chief_acted for a message chief sent to a session that no command logged; tells nothing
 context   afterTool             records drain_started and hard_stop_crossed as a lead's context crosses its limits
+denied    toolDenied            records tool_denied for a call a guard or the harness's reviewer blocked; tells nothing
 @
 
 Each finds the caller's run through its binding ("Processes.Hooks.Logic.Binding"),
 and its reply names the run it acted on; @begin@ reads no run, and @stop@
 says nothing at an agent's stop, as any context there keeps the agent going.
+@denied@ alone falls back to the run the session's lead is bound to, takes a
+run that is over too, and skips a denial the kernel's own hook logged
+("Processes.Hooks.Logic.Denied").
 
 @route@ denies a @state@ call at another run than the one the agent is
 bound to, a lead's write before its run exists, and a lead's spawn its run
 holds ("Processes.Handover.Logic.Relay"). @spawn@ denies, in a run whose spawner starts
 its spawns, a lead's spawn the ready list does not admit
-("App.Ready"'s @admit@): it decides and logs that in one write, so
+("App.Ready"'s @admit@), and in any run a verifier whose prompt is not its
+brief: it decides and logs that in one write, so
 two starts of one slot never both pass. None rewrites a call:
 what a hook says is context, a refusal or an error too (fail open and tell);
 auto mode denies a call a hook rewrote. Only the lead steers: a subagent's
@@ -77,6 +82,7 @@ module Processes.Hooks.Logic.Hook (
     resumePrompt,
     Gate (..),
     wants,
+    isLead,
     keyOf,
     spawnedBegin,
     Delivery (..),
@@ -230,6 +236,7 @@ import Processes.Handover.Data.Stored.SelfResume (
 import Processes.Handover.Logic.Relay (AtWork (..), Drain (..), childLeadTasks)
 import Processes.Hooks.Data.Stored.Codec (watchdogWaitOf)
 import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
     DeniedCall (..),
     Denier (..),
     GuardName (..),
@@ -300,6 +307,7 @@ data HookName
     | StopHook
     | SentHook
     | ContextHook
+    | DeniedHook
     deriving stock (Eq, Show, Enum, Bounded)
 
 -- | As @kernel/hooks.nix@ names them on the command line.
@@ -314,6 +322,7 @@ hookName = \case
     StopHook -> "stop"
     SentHook -> "sent"
     ContextHook -> "context"
+    DeniedHook -> "denied"
 
 -- | What the hook does, as @state-hook --help@ lists it.
 hookPurpose :: HookName -> Text
@@ -328,6 +337,7 @@ hookPurpose = \case
     SentHook -> "After a send to a session: records it in chief's run"
     ContextHook ->
         "After a tool: shows a lead its context under a state call, records it past its limits"
+    DeniedHook -> "At a blocked call: records what was blocked, by whom"
 
 {- | One event of the neutral contract. @history@ and @context@ are required,
 never read. A tool's call carries the harness's id of it, when it gives one; a
@@ -775,7 +785,8 @@ toolName = \case
     Other -> "other"
 
 {- | What a hook does: ask the caller's run, bind an agent to its run, route
-a call to the agent's run, tell how work begins, end an agent, or record a send.
+a call to the agent's run, tell how work begins, end an agent, or record a
+send or a blocked call.
 -}
 data Job
     = Asks Want
@@ -784,6 +795,7 @@ data Job
     | Begins Begin
     | Ends End
     | Sends Send
+    | Records Denial
     deriving stock (Eq, Show)
 
 {- | A call @route@ weighs: a shell command (its text), or a write no run may
@@ -909,6 +921,7 @@ wants steps hook event = first told $ case hook of
     StopHook -> stopWants event
     SentHook -> sentWants event
     ContextHook -> contextWants steps event
+    DeniedHook -> deniedWants event
   where
     told Undeclared =
         "state-hook " <> hookName hook <> " does not run at " <> eventName event
@@ -1072,6 +1085,19 @@ contextWants steps = \case
     AgentError {} -> Left Undeclared
     SessionEnded {} -> Left Undeclared
     ToolDenied {} -> Left Undeclared
+
+deniedWants :: HookEvent -> Either Undeclared (Maybe Job)
+deniedWants = \case
+    ToolDenied call toolCall denied denier reason ->
+        Right . Just . Records $ Denial (keyOf call.agent) toolCall denied denier reason
+    SessionStart {} -> Left Undeclared
+    BeforeTool {} -> Left Undeclared
+    AfterTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnded {} -> Left Undeclared
 
 -- | What only a lead asks of the run: a subagent asks nothing ('isLead').
 askedByLead :: Steps -> Maybe Agent -> Want -> Maybe Job
@@ -1848,6 +1874,8 @@ toldOf job said = case job of
     Ends (EndsSession {}) -> Quiet
     -- A record chief never asked for: it is best effort, and its failure is no news.
     Sends _ -> Quiet
+    -- The harness drops what a hook says at a blocked call.
+    Records _ -> Quiet
 
 -- | @agent_hook.py@'s @emit_result@: nothing when there is nothing to say.
 encodeReply :: Reply -> Maybe LBS.ByteString

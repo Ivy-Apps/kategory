@@ -405,6 +405,7 @@ spawn_refused	1	{"reason":"at_cap"}
 spawn_refused	1	{"role":"engineer","reason":"draining"}
 spawn_refused	1	{"role":"researcher","reason":"not_ready"}
 spawn_refused	1	{"role":"reviewer","reason":"spawner_only"}
+spawn_refused	1	{"role":"verifier","reason":"off_brief"}
 spawned	1	{"kind":"tasked","child":"c1","worktree":"/wt/t1","task":"t1","breakdown":9}
 spawned	1	{"kind":"untasked","child":"c1","worktree":"/wt/c1"}
 spawning	1	{"task":"t1","breakdown":9}

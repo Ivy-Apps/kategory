@@ -2,8 +2,9 @@
 checks.probe-agents-hooks is Claude Code's. default.nix runs
 opencode-kategory-review, the real binary, offline against the scripted model
 (scripted-model.py) on `script`'s turns: the lead spawns a reviewer, which runs
-a shell call and hands back, and a second one, whose first request fails; then
-the lead prints its final text. `check` then asserts:
+a shell call, makes one the wait guard denies and hands back, and a second one,
+whose first request fails; then the lead prints its final text. `check` then
+asserts:
 
 - every event of the hook vocabulary reaches the kernel, but those it cannot
   see here (UNSUPPORTED), and none of those does;
@@ -36,10 +37,9 @@ type Payload = dict[str, Json]
 # A request's or a session's tokens, one count per KINDS field, in its order.
 type Tokens = tuple[int, ...]
 
-# The events the kernel never sees here. OpenCode 2.5.1 has no source for the
-# first two, as the plugin's known gaps say. No kernel hook listens to
-# toolDenied, and `script` has no denied call.
-UNSUPPORTED = ["promptExpansion", "sessionEnded", "toolDenied"]
+# The events the kernel never sees here: OpenCode 2.5.1 has no source for
+# them, as the plugin's known gaps say.
+UNSUPPORTED = ["promptExpansion", "sessionEnded"]
 
 # A usage row's token fields, in the order of session_v2's columns below.
 KINDS = (
@@ -87,6 +87,14 @@ def script(lead: str, worker: str) -> Json:
                         "args": {
                             "command": "echo probe",
                             "description": "the scripted command",
+                        },
+                    },
+                    # Denied by wait-guard, so the kernel sees a toolDenied.
+                    {
+                        "tool": "shell",
+                        "args": {
+                            "command": "sleep 60",
+                            "description": "the denied wait",
                         },
                     },
                     {"text": "The scripted command ran."},

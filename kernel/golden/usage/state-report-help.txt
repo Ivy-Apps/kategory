@@ -11,9 +11,9 @@ Available commands:
                            unattributed
   steps                    Each step visit: its length and the agent time in it
                            (v_steps)
-  signals                  Each refusal, refused hand-back or spawn, agent
-                           error, stop, override, void, extension and stuck
-                           question (v_signals)
+  signals                  Each refusal, refused hand-back or spawn, blocked
+                           call, agent error, stop, override, void, extension
+                           and stuck question (v_signals)
   feedback                 Each recorded feedback: its sentiment, words, and
                            where the run stood
   waits                    Per run and step: visits, time, agent time and time

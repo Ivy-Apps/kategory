@@ -70,6 +70,7 @@ library shared
     Shared.Effects.Impl.FileSystem
     Shared.Effects.Impl.Git
     Shared.Effects.Impl.Github
+    Shared.Effects.Impl.PrivateDirectory
     Shared.Effects.Impl.Random
     Shared.Effects.Random
     Shared.Github.GraphQl
@@ -179,7 +180,6 @@ library engine
     , bytestring
     , containers
     , direct-sqlite
-    , directory
     , effectful
     , filepath
     , kategory:shared
@@ -346,6 +346,7 @@ library joined-app
     , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
+    , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:shared
@@ -732,6 +733,19 @@ library processes-handover-stored
     , kategory:shared
     , text
 
+-- The hooks code outside the loop. Its folder is not
+-- `features/processes/hooks`, as `joined-app` builds from that one.
+library processes-hooks
+  import:          shared-properties
+  hs-source-dirs:  features/processes-hooks
+  exposed-modules:
+    Processes.Hooks.Api
+    Processes.Hooks.Logic.Denied
+
+  build-depends:
+    , kategory:processes-hooks-stored
+    , kategory:shared
+
 library processes-hooks-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/hooks/stored
@@ -769,6 +783,7 @@ library testlib
     , kategory:shared
     , network
     , text
+    , unix
 
 library shared-testlib
   import:          shared-properties, test-code
@@ -1122,6 +1137,7 @@ library shared-tests
     Shared.Effects.FileSystemSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
+    Shared.Effects.Impl.PrivateDirectorySpec
     Shared.Effects.RandomSpec
     Shared.ShellCommandSpec
     Shared.ShowSpec
@@ -1169,6 +1185,7 @@ library engine-tests
     Engine.Run.DecidedLineSpec
     Engine.Run.Stored.DecisionSpec
     Engine.Run.Stored.EventSpec
+    Engine.Store.Effects.Impl.ConnectionSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
     Engine.Store.PathSpec
@@ -1313,6 +1330,7 @@ library app-tests
     App.Shell.ChildReviewSpec
     App.Shell.CloseIssueSpec
     App.Shell.ContextSpec
+    App.Shell.DeniedSpec
     App.Shell.FeedbackSpec
     App.Shell.FixSpec
     App.Shell.GapSameSpec
@@ -1805,6 +1823,7 @@ library processes-hooks-tests
     Processes.Hooks.Data.Stored.DenialSpec
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
+    Processes.Hooks.Logic.DeniedSpec
     Processes.Hooks.Logic.HookSpec
     Processes.Hooks.Logic.RouteSpec
     Processes.Hooks.Workflows.ListenerSpec
@@ -1829,6 +1848,7 @@ library processes-hooks-tests
     , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
+    , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
@@ -2146,11 +2166,11 @@ test-suite state-e2e
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , kategory:testlib
     , network
     , process
     , sqlite-simple
     , temporary
     , text
     , time
-    , unix
     , zlib
