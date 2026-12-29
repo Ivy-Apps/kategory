@@ -1317,17 +1317,18 @@ byOthersAgent :: IORef World -> [Text] -> IO [Text]
 byOthersAgent world argv =
     byOthersSession world "/other" (called world argv)
 
--- | These calls at this worktree in session @s2@; later calls run at @/work@ in @s1@ again.
+-- | These calls at this worktree in session @s2@; later calls run at @/work@ in the session exported before.
 byOthersSession :: IORef World -> FilePath -> IO a -> IO a
 byOthersSession world = bySession world "s2"
 
 -- | 'byOthersSession', in this session.
 bySession :: IORef World -> String -> FilePath -> IO a -> IO a
 bySession world session top calls = do
+    before' <- (Map.!? "STATE_SESSION") . (.env) <$> readIORef world
     atWorktree world top
     exported world "STATE_SESSION" session
     done <- calls
-    sessionExported world
+    modifyIORef' world $ \w -> w {env = Map.alter (const before') "STATE_SESSION" w.env}
     done <$ atWorktree world "/work"
 
 -- | The run of this worktree hands 'prUrl' over and finishes.

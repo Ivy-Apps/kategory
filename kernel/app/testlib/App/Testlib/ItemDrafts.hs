@@ -18,6 +18,8 @@ module App.Testlib.ItemDrafts (
     agentLaunched,
     agentAtWork,
     agentEnded,
+    runOpened,
+    agentNotes,
     lowerTop,
 
     -- * GitHub
@@ -160,9 +162,17 @@ a run in this worktree, which goes on: the run's id.
 agentAtWork :: IORef World -> Text -> FilePath -> Text -> [Text] -> IO Text
 agentAtWork world session top item bases = do
     agentLaunched world session top item bases
-    bySession world (Text.unpack session) top $ do
-        run <- startedIn world ["--notes", "/agent-notes-" <> session]
-        run <$ takenOverBy world session Null run
+    bySession world (Text.unpack session) top (runOpened world session [])
+
+-- | The run this session starts with these options where calls run now, its notes 'agentNotes': its id.
+runOpened :: IORef World -> Text -> [Text] -> IO Text
+runOpened world session options = do
+    run <- startedIn world (["--notes", Text.pack (agentNotes session)] <> options)
+    run <$ takenOverBy world session Null run
+
+-- | The notes of the run this session opened.
+agentNotes :: Text -> FilePath
+agentNotes session = "/agent-notes-" <> Text.unpack session
 
 -- | 'agentAtWork', and its run stopped with no finished PR.
 agentEnded :: IORef World -> Text -> FilePath -> Text -> [Text] -> IO ()

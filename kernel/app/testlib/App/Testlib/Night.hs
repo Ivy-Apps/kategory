@@ -1,0 +1,282 @@
+{- | A night of roadmap mode, played once, step after step, over the doubles:
+GitHub is one state every reader sees, and git holds the commits GitHub has.
+-}
+module App.Testlib.Night (
+    -- * The play
+    Night,
+    played,
+    worldAfter,
+
+    -- * What chief sees
+    readyItems,
+    sessionOf,
+
+    -- * The steps' commands
+    itemDrafted,
+    itemStarted,
+    watchedUntil,
+
+    -- * The world outside
+    pullStands,
+    synced,
+    sessionIs,
+) where
+
+import App.Testlib.ChiefWorld (approverSet, change, shownPr, watchedAWhile)
+import App.Testlib.ItemDrafts (drafting, runOpened, startWorld, starting)
+import App.Testlib.Starts (printed)
+import App.Testlib.World
+import Control.Exception (
+    SomeAsyncException,
+    SomeException,
+    displayException,
+    fromException,
+    tryJust,
+ )
+import Control.Monad ((<=<))
+import Data.Aeson ((.:))
+import Data.Aeson.Types (parseMaybe)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.List (find, partition)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Traversable (mapAccumM)
+import Facts.Roadmap.Api (ItemId, RoadmapEvent (ItemBuilding))
+import Numeric.Natural (Natural)
+import Processes.Chief.Data.Derived.LiveSessions (Listing (Whole))
+import Processes.Chief.Effects.Sessions (SessionState (..))
+import Processes.Chief.Logic.LiveSessions (Activity (Resting, Working))
+import Processes.Chief.Logic.Pull (
+    OpenFacts (..),
+    PullFacts (..),
+    RepoFacts (..),
+    Stage (..),
+ )
+import Processes.Chief.Testlib.GithubPulls (GitHub (..))
+import Processes.Chief.Testlib.LineageGen qualified as LineageGen
+import Processes.RoadmapStart.Testlib.DraftReads (acme)
+import Run.Event (Envelope (..), Event (Roadmap))
+import Shared.Github.PullRequest (PrState (..))
+import Shared.Stored.Id (SessionId (..))
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    PrAddress (..),
+    Sha,
+    repoText,
+    shaText,
+ )
+import Shared.Stored.Words (tshow)
+import Shared.Testlib.Doubles.Git (Trees (..))
+import Shared.Testlib.Doubles.Github (
+    Entry (..),
+    Tracker (..),
+    isWithin,
+ )
+import Shared.Testlib.Doubles.Github qualified as Github (Commit (..), Pull (..))
+
+-- | The world each step left, or why there is none: the first step that failed.
+type Night step = [(step, Either String World)]
+
+{- | Each step played on the world the step before it left, the first on chief's
+new run. None is played after one that failed.
+-}
+played :: (Show step) => (step -> IORef World -> IO ()) -> [step] -> IO (Night step)
+played play steps = do
+    start <- readIORef =<< nightWorld
+    snd <$> mapAccumM next (Right start) steps
+  where
+    next before' step = do
+        left <- either (pure . Left) (tried step) before'
+        pure (left, (step, left))
+    tried step start = do
+        world <- newIORef start
+        outcome <- tryJust failureOf (play step world)
+        either (pure . Left . failedAt step) (const (Right <$> readIORef world)) outcome
+    failedAt step why = "the night's step " <> show step <> " failed: " <> displayException why
+    -- Another thread's, such as a time limit, is no failure of the step.
+    failureOf :: SomeException -> Maybe SomeException
+    failureOf why = case fromException why of
+        Just (_ :: SomeAsyncException) -> Nothing
+        Nothing -> Just why
+
+-- | A copy of the world as this step left it.
+worldAfter :: (Eq step) => step -> Night step -> IO (IORef World)
+worldAfter step =
+    maybe (fail "the night has no such step") (either fail newIORef) . lookup step
+
+-- | Chief leads its run here, session @s1@, on a GitHub with one repository and no item.
+nightWorld :: IO (IORef World)
+nightWorld = do
+    world <- startWorld
+    approverSet world
+    change world (\hub -> hub {repo = acme})
+    _ <- chiefOf world
+    sessionIs world "s1" Idle
+    world <$ synced world
+
+-- | The items @state next@ calls ready, each with what it says the start builds on.
+readyItems :: IORef World -> IO [(Text, Text)]
+readyItems world = do
+    lines' <- called world ["next"]
+    pure
+        [ (item, Text.strip base)
+        | (line, base) <- zip lines' (drop 1 lines')
+        , Just item <- [Text.stripPrefix "  ready: " line]
+        ]
+
+-- | The session chief logged last as the one that builds this item.
+sessionOf :: IORef World -> ItemId -> IO Text
+sessionOf world item = do
+    log' <- logged world
+    case [session | Envelope {event = Roadmap (ItemBuilding of' (SessionId session) _)} <- log', of' == item] of
+        [] -> fail ("no session builds " <> show item)
+        sessions -> pure (last sessions)
+
+-- | Chief opens the draft PR of this item.
+itemDrafted :: IORef World -> Text -> IO ()
+itemDrafted world item = succeeds world (drafting item) *> synced world
+
+{- | Chief starts this item and logs the launch as the @chief@ wrapper does, from
+the JSON the start printed. The agent opens its run with these options, and works.
+-}
+itemStarted :: IORef World -> [Text] -> Text -> IO ()
+itemStarted world options item = do
+    ran <- state world (starting item)
+    shouldSucceedCleanly ran
+    synced world
+    (session, top, launch) <- maybe (fail "the start printed no launch") pure (launchIn ran)
+    succeeds world launch
+    sessionIs world session (AtWork "busy")
+    _ <- bySession world (Text.unpack session) (Text.unpack top) (runOpened world session options)
+    pure ()
+
+-- | The session of a printed start, its worktree, and the command that logs its launch.
+launchIn :: Ran -> Maybe (Text, Text, [Text])
+launchIn ran = do
+    session <- printed "session" ran
+    title <- printed "title" ran
+    top <- printed "worktree" ran
+    launch <- printed "case" ran
+    (repo, branch, item, bases) <- flip parseMaybe launch $ \fields -> do
+        roadmap <- fields .: "roadmap"
+        (,,,)
+            <$> fields .: "repo"
+            <*> fields .: "branch"
+            <*> roadmap .: "item"
+            <*> roadmap .: "bases"
+    pure
+        ( session
+        , top
+        , ["chief", "launched", "--repo", repo, "--worktree", top, "--branch", branch]
+            <> ["--title", title, "--session", session, "--roadmap-item=" <> item]
+            <> map ("--base=" <>) bases
+        )
+
+{- | Chief watches again until its log holds this sighting: a watch ends at its
+first print, which can come before it asks GitHub.
+-}
+watchedUntil :: IORef World -> (RoadmapEvent -> Bool) -> IO ()
+watchedUntil world wanted = go (5 :: Int) []
+  where
+    go left said = do
+        log' <- logged world
+        case (or [wanted seen | Envelope {event = Roadmap seen} <- log'], left) of
+            (True, _) -> pure ()
+            (False, 0) -> fail ("no watch logged the sighting: " <> show said)
+            (False, _) -> go (left - 1) . (.out) =<< watchedAWhile world
+
+-- | The PR of this number is at this stage now, to every reader of GitHub.
+pullStands :: IORef World -> Natural -> Stage -> IO ()
+pullStands world number stage = do
+    change world $ \hub -> hub {pulls = Map.adjust (\pr -> pr {stage}) number hub.pulls}
+    synced world
+
+{- | Every reader of GitHub and git sees one state. The tracker holds the
+branches, the commits and which PRs there are, a new one a draft; 'pulls' holds
+each PR's stage. The rest is computed. Run it after a command that writes to
+GitHub and after a push. A merge moves no @main@ here: push its commit too.
+-}
+synced :: IORef World -> IO ()
+synced world = modifyIORef' world $ \w ->
+    let tracker = w.tracker
+        pulls =
+            Map.mapMaybe id . Map.mapWithKey (pullOf w.github tracker) $ tracker.entries
+        entries = Map.mapWithKey (standing pulls) tracker.entries
+     in w
+            { tracker = tracker {entries}
+            , github = w.github {pulls, facts = factsOf tracker w.github.facts}
+            , graphql =
+                [ shownPr (PrAddress acme number) pull.head (stateText pull.state) (repoText acme)
+                | (number, APullRequest pull) <- Map.toList entries
+                ]
+            , originShas = map fst tracker.commits
+            , originBranches = uncurry (<>) (partition (== tracker.defaultBranch) (map fst tracker.refs))
+            , originTips = tracker.refs
+            , mergeBases = mergeBasesOf tracker
+            , trees = w.trees {ofCommits = [(sha, commit.tree) | (sha, commit) <- tracker.commits]}
+            }
+  where
+    pullOf hub tracker number = \case
+        AnIssue _ -> Nothing
+        APullRequest pull -> do
+            tip <- lookup pull.head tracker.refs
+            let stage = maybe InDraft (.stage) (Map.lookup number hub.pulls)
+            pure (PullFacts tip (onBranch pull.head stage))
+    onBranch branch = \case
+        UpForMerge open -> UpForMerge open {branch}
+        other -> other
+    standing pulls number = \case
+        APullRequest pull
+            | Just shown <- Map.lookup number pulls ->
+                APullRequest pull {Github.state = stateOf shown.stage, Github.draft = isDraft shown.stage}
+        entry -> entry
+    factsOf tracker facts =
+        maybe facts (\mainHead -> facts {mainHead}) (lookup tracker.defaultBranch tracker.refs)
+    isDraft = \case
+        InDraft -> True
+        _ -> False
+    stateOf = \case
+        MergedAt _ -> MergedPr
+        ClosedUnmerged -> ClosedPr
+        BasedOn _ _ -> OpenPr
+        InDraft -> OpenPr
+        UpForMerge _ -> OpenPr
+    stateText = \case
+        OpenPr -> "OPEN"
+        ClosedPr -> "CLOSED"
+        MergedPr -> "MERGED"
+
+{- | The merge base of each commit with each other and with each branch, a commit
+named by its sha: the newest commit both hold, as each comes after its parents.
+-}
+mergeBasesOf :: Tracker -> [((Sha, Branch), Sha)]
+mergeBasesOf tracker =
+    [ ((sha, name), base)
+    | sha <- shas
+    , (name, at) <- tracker.refs <> [(Branch (shaText other), other) | other <- shas]
+    , Just base <- [find (\commit -> all (\tip -> isWithin commit tip tracker) [sha, at]) shas]
+    ]
+  where
+    shas = map fst tracker.commits
+
+-- | This session is in this state now, to a merge, a start and a watch.
+sessionIs :: IORef World -> Text -> SessionState -> IO ()
+sessionIs world session now = modifyIORef' world $ \w ->
+    let sessions =
+            (SessionId session, now) : filter ((/= SessionId session) . fst) w.sessions
+     in w
+            { sessions
+            , live =
+                Whole . LineageGen.running "/home/u/.claude" $
+                    [ LineageGen.live name activity
+                    | (SessionId name, its) <- sessions
+                    , Just activity <- [activityOf its]
+                    ]
+            }
+  where
+    activityOf = \case
+        Idle -> Just Resting
+        AtWork kind -> Just (Working kind)
+        Dead -> Nothing
+        CannotTell _ -> Nothing
