@@ -56,13 +56,13 @@ import Facts.Gaps.Api (
     isOpen,
  )
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Questions.Api (QuestionEvent (Answered, Forwarded, RuledOn))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Decider (ProofSource (InstructedLine))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Questions.Api (
     Above (TheUser),
+    Asker (Itself),
     Kind (Design, Security),
+    ProofSource (InstructedLine),
     Proposal (..),
+    QuestionEvent (Answered, Forwarded, RuledOn),
  )
 import Hedgehog (evalIO, forAll, (===))
 import Run.Event (
