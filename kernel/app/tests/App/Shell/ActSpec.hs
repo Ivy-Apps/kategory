@@ -29,7 +29,13 @@ import Processes.Chief.Api (
     Shown (..),
     Stage (InDraft),
  )
-import Processes.Chief.Api qualified as ChiefEvent (Deed (Merged))
+import Processes.Chief.Api qualified as ChiefEvent (
+    Deed (Merged),
+    MergeFacts (Recorded),
+    MergeMode (WithUser),
+    MergeRecord (..),
+    MergedAs (OutsideRoadmap),
+ )
 import Processes.Chief.Effects.Sessions (SessionState (CannotTell, Dead, Idle))
 import Processes.Chief.Testlib.LineageGen (live)
 import Processes.Chief.Testlib.PullGen (approvedSha, blocked, check)
@@ -432,7 +438,15 @@ spec = before newWorld . describe "chief's acts" $ do
                 ( "merge"
                 , \world -> do
                     _ <- printed world
-                    pure (["merge", prUrl], ChiefEvent.Merged (Url prUrl) approvedSha)
+                    pure
+                        ( ["merge", prUrl]
+                        , ChiefEvent.Merged (Url prUrl) approvedSha . ChiefEvent.Recorded $
+                            ChiefEvent.MergeRecord
+                                { approved = approvedSha
+                                , mergedAs = ChiefEvent.OutsideRoadmap
+                                , mode = ChiefEvent.WithUser
+                                }
+                        )
                 )
             ,
                 ( "revived"

@@ -108,6 +108,18 @@ spec = describe "Processes.Chief.Logic.Open" $ do
             ]
                 `shouldBe` [(SessionId "a", NoRun)]
 
+        it "leave out the starter of a run that does not read, until one takes it over" $
+            [ [ agent.session
+              | agent <-
+                    agentsOf
+                        [Unread (runId "u1")]
+                        [unreadStartedBy "a" takenOver]
+                        [live "a" Resting, live "b" Resting]
+              ]
+            | takenOver <- [[], ["b"]]
+            ]
+                `shouldBe` [[SessionId "b"], [SessionId "a"]]
+
         it "show the run that goes on, or is newer, beside one that does not read" $
             [ map runName (agentsOf members [unreadBy ["a"]] [live "a" Resting])
             | members <-
@@ -302,12 +314,19 @@ kinds = map $ \case
 
 -- | The log of run @u1@, which does not read: these sessions took it over in turn.
 unreadBy :: [Text] -> UnreadRoot
-unreadBy sessions =
-    unreadRoot
-        (runId "u1")
-        [ "{\"type\":\"session_started\",\"session_id\":\"" <> name <> "\"}"
-        | name <- sessions
-        ]
+unreadBy = unreadRoot (runId "u1") . map (rowOf "session_started")
+
+-- | 'unreadBy', this session having started the run.
+unreadStartedBy :: Text -> [Text] -> UnreadRoot
+unreadStartedBy starter =
+    unreadRoot (runId "u1")
+        . (rowOf "started" starter :)
+        . map (rowOf "session_started")
+
+-- | A stored row of this type, of this session.
+rowOf :: Text -> Text -> Text
+rowOf kind session =
+    "{\"type\":\"" <> kind <> "\",\"session_id\":\"" <> session <> "\"}"
 
 asked :: [Event]
 asked = [asksWhich qid Pick Itself, OfQuestion (Forwarded qid TheUser)]

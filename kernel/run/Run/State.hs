@@ -42,6 +42,8 @@ module Run.State (
     currentGoal,
     isCurrentGoal,
     movableAt,
+    autonomousNow,
+    besidesMode,
 ) where
 
 import Control.Applicative ((<|>))
@@ -78,6 +80,7 @@ import Facts.Notes.Api (
     Stopgap (..),
     StopgapAt,
  )
+import Facts.Notes.Api qualified as Note
 import Facts.Planning.Api (Correction)
 import Facts.Questions.Api (
     Above,
@@ -106,6 +109,8 @@ import Facts.Review.Api (
  )
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Reviewer
+import Facts.Roadmap.Api (Roadmap)
+import Facts.Roadmap.Api qualified as Roadmap (Refusal)
 import Facts.Workgraph.Api (Epic, SliceWork, TaskWork, fanOf)
 import Facts.Workgraph.Api qualified as Epic
 import Facts.Workgraph.Api qualified as Task
@@ -268,6 +273,8 @@ data RunState = RunState
     -}
     , agreed :: Agreed
     -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
+    , roadmap :: Roadmap
+    -- ^ The items chief builds, in order, and how far each came: none before the first is added.
     }
     deriving stock (Eq, Show)
 
@@ -417,8 +424,9 @@ data Refusal
       SpanNotOpen SpanId
     | EpicRefused Epic.EpicRefusal
     | {- | A @replaces@ naming a seq that logged no instruction in force: none,
-      or one replaced already. The seq, the new instruction's kind, and the
-      seqs of those in force.
+      one replaced already, or the autonomous mode's, which only a rule or a
+      newer mode line replaces. The seq, the new instruction's kind, and the
+      seqs of those in force but the mode's: a mistyped seq must not end it.
       -}
       NoActiveInstruction Natural InstructionKind [Natural]
     | {- | A need's @done@ naming a seq that logged no open need: none, or one
@@ -432,6 +440,13 @@ data Refusal
       UnknownItem RunId Natural [Natural]
     | -- | A @retiered@ of the line at this seq to a tier 'Facts.Notes.Logic.Tiers.tiersFor' does not let it take.
       TierRefused Natural Bound Tier
+    | RoadmapRefused Roadmap.Refusal
+    | -- | The autonomous mode's line, or chief's own fact about a roadmap item, in a run that is not chief's.
+      NotChiefsRun
+    | {- | A void of this seq puts the autonomous mode's line at the second seq
+      back in force: only the user's own words turn the mode on.
+      -}
+      RevivesMode Natural Natural
     deriving stock (Eq, Show)
 
 -- | Why a log less a voided line does not replay.
@@ -596,6 +611,14 @@ goalsOf state =
     | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
     ]
 
+-- | 'Note.autonomousNow' of the run.
+autonomousNow :: RunState -> Maybe Natural
+autonomousNow state = Note.autonomousNow state.instructions
+
+-- | 'Note.besidesMode' of the run.
+besidesMode :: RunState -> Map Natural Instruction
+besidesMode state = Note.besidesMode state.instructions
+
 {- | The goal the run works towards: its newest in force that is not
 archived, word for word, by its seq, if any.
 -}
@@ -620,6 +643,8 @@ movableAt state n = case Map.lookup n state.instructions of
         ScopeInstruction -> Bound Rule
         RuleInstruction -> Bound Rule
         PermissionInstruction -> Bound Rule
+        -- The mode stays on in either tier: 'autonomousNow' reads no tier.
+        AutonomousInstruction -> Bound Rule
     aGoal = case (state.start.flow == Leads Fleet, isCurrentGoal state n) of
         (True, True) -> Bound CurrentFleetGoal
         (True, False) -> Free

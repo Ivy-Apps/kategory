@@ -3,7 +3,7 @@ module Processes.Chief.Workflows.ReadNow (
     prStateOf,
     approverNamed,
     planNow,
-    readPulls,
+    readPull,
 ) where
 
 import Data.Bifunctor qualified as Bifunctor
@@ -16,12 +16,11 @@ import Effectful.Error.Static (runErrorNoCallStack)
 import Effectful.Exception (try)
 import Processes.Chief.Effects.Sessions (Sessions)
 import Processes.Chief.Logic.ChiefArchive qualified as ChiefArchive
-import Processes.Chief.Logic.Inbox (PullNow (..))
-import Processes.Chief.Logic.Lineage (HeldPr (..), Lineage (..))
 import Processes.Chief.Logic.Pull (Approver, parseApprover)
 import Processes.Chief.Logic.Pull.Query (PullsQuery (..))
 import Processes.Chief.Logic.Pull.Reads qualified as Reads
-import Processes.Chief.Logic.PullNow (settledBy)
+import Processes.Chief.Logic.PullNow (HandedPr (..), foundBy)
+import Processes.Chief.Logic.Snapshot (Found)
 import Processes.Chief.View.ChiefArchive qualified as ChiefArchive (
     parsePrState,
  )
@@ -68,16 +67,17 @@ prStateOf url = case prAddress url of
             Left (Gh.GhOutage why) -> ChiefArchive.PrUnknown (Text.strip why)
             Right reply -> ChiefArchive.parsePrState reply
 
--- | Where these PRs stand now, or which repository GitHub did not answer for and why.
-readPulls ::
+-- | Where this PR stands now, or why GitHub did not answer for its repository.
+readPull ::
     (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
-    Runs -> [(Lineage, HeldPr)] -> Eff es (Either Text (Reads.Replied PullNow))
-readPulls runs prs = do
+    Runs -> HandedPr -> Eff es (Either Text (Reads.Replied Found))
+readPull runs handed = do
     named <- approverNamed
     replies <- runErrorNoCallStack (traverse (uncurry asked) (Reads.pullsAsked prs))
     for (Reads.replied named prs <$> replies) $ \told ->
-        (<$> told) . settledBy <$> ownersAtWork runs told.pulls
+        (<$> told) . foundBy <$> ownersAtWork runs told.pulls
   where
+    prs = [(handed.by, handed)]
     asked repo query =
         fmap (repo,)
             . orStop

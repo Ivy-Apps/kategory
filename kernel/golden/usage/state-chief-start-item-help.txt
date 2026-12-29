@@ -1,0 +1,10 @@
+Usage: state chief start item <item> --repo <dir> --fuel low|balanced|max
+
+  An agent on an item of the roadmap, on its draft PR: what the item builds on
+  is merged into the PR's branch first
+
+Available options:
+  --repo <dir>             a directory of the repository it works in, absolute
+  --fuel low|balanced|max  its run's Fuel: a 10x-engineer's is fixed, so name
+                           that
+  -h,--help                Show this help text

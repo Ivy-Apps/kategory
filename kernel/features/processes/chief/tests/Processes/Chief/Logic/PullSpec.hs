@@ -1,9 +1,10 @@
 -- | Where a PR stands: one state per row of the table, and nothing unknown is approved.
 module Processes.Chief.Logic.PullSpec (spec) where
 
-import Data.Foldable (for_)
+import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
+import Facts.Roadmap.Api qualified as Roadmap
 import Hedgehog (Gen, annotate, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -22,7 +23,8 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
         it "is closed when closed unmerged" $
             stateOf (pull ClosedUnmerged) `shouldBe` Closed
         it "is another base's when it does not go to the default branch" $
-            stateOf (pull (BasedOn (Branch "epic/x"))) `shouldBe` OtherBase
+            [stateOf (pull (BasedOn (Branch "epic/x") there)) | there <- [minBound ..]]
+                `shouldBe` map OtherBase [OpenThere, DraftThere, OverThere]
         it "is a draft" $
             stateOf (pull InDraft) `shouldBe` Draft
         it "is conflicting before anything else of an open PR" $
@@ -215,6 +217,36 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
             [open approvable {saidSince = Just (at time)} | time <- [100, 101]]
                 `shouldBe` [open approvable, Commented (at 101)]
 
+    describe "a PR with its conflict taken off" $
+        it "is where it would stand without the conflict" . hedgehog $ do
+            (facts, green) <- forAll genApprovable
+            opinions <- forAll (Gen.element [green.opinions, [wantsChanges], []])
+            late <- forAll (Gen.subsequence [says approver 400])
+            ci <- forAll (Gen.maybe Gen.enumBounded)
+            let others = filter ((/= "ci-ok") . (.name)) green.checks
+                -- GitHub refuses a merge while a required check has not passed.
+                barred = not (null facts.required) && ci /= Just Passed
+                free =
+                    green
+                        { opinions
+                        , said = late <> green.said
+                        , checks = map (check "ci-ok") (toList ci) <> others
+                        , mergeability = if barred then Barred ByRule else Mergeable
+                        }
+                judged gate = gate (Approver approver) facts . pull . UpForMerge
+                kind = kindOf (settledBy facts free)
+            cover 5 "changes" (kind == "changes")
+            cover 5 "words" (kind == "words")
+            cover 5 "red" (kind == "red")
+            cover 5 "neither" (kind == "neither")
+            judged gatesBehindConflict free {mergeability = Conflicted}
+                === judged gates free
+
+    describe "the sighting of the roadmap" $ do
+        for_ sightings $ \(state, seen) ->
+            it ("of " <> show state) $
+                seenAs state `shouldBe` seen
+
     describe "approved" $ do
         it "needs every gate: weaken any one and it is gone" . hedgehog $ do
             (facts, green) <- forAll genApprovable
@@ -276,9 +308,54 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
                 with [says approver later] === Commented (at later)
                 assert (isApproved (with [says approver later, says agent (later + 1)]))
 
+-- | What such a state asks of an agent, if anything.
+kindOf :: PullState -> String
+kindOf = \case
+    ChangesRequested _ -> "changes"
+    Commented _ -> "words"
+    Red _ -> "red"
+    Merged _ -> "neither"
+    Closed -> "neither"
+    OtherBase _ -> "neither"
+    Draft -> "neither"
+    Conflicting -> "neither"
+    ChecksRunning -> "neither"
+    CheckMissing _ -> "neither"
+    Ready -> "neither"
+    Blocked _ -> "neither"
+    Held _ -> "neither"
+    Approved _ _ -> "neither"
+
 -- | Where a PR up for merge stands in this repository, with nobody at work on it.
 settledBy :: RepoFacts -> OpenFacts -> PullState
 settledBy facts = settled NobodyAtWork (Approver approver) facts . pull . UpForMerge
+
+-- | Each state, and how the roadmap keeps it.
+sightings :: [(PullState, Roadmap.Seen)]
+sightings =
+    [ (Merged (at 9), Roadmap.Merged)
+    , (Closed, Roadmap.SeenUnmerged Roadmap.Closed)
+    , (OtherBase OverThere, Roadmap.SeenUnmerged Roadmap.Closed)
+    , (OtherBase DraftThere, unfinished Roadmap.NeedsWork)
+    , (OtherBase OpenThere, obstacle Roadmap.OtherBase)
+    , (Draft, unfinished Roadmap.NeedsWork)
+    , (Red ("ci-ok" :| []), unfinished Roadmap.NeedsWork)
+    , (ChecksRunning, unfinished Roadmap.ChecksRunning)
+    , (CheckMissing ("ci-ok" :| []), unfinished Roadmap.ChecksRunning)
+    , (Conflicting, obstacle Roadmap.Conflicting)
+    , (ChangesRequested (at 9), obstacle Roadmap.ChangesRequested)
+    , (Commented (at 9), obstacle Roadmap.Commented)
+    , (Ready, obstacle Roadmap.NotApproved)
+    ,
+        ( Approved (Approval approvedSha (at 9)) []
+        , Roadmap.SeenUnmerged Roadmap.CanMerge
+        )
+    ]
+        <> [(Blocked block, obstacle Roadmap.Blocked) | block <- [minBound ..]]
+        <> [(Held hold, obstacle Roadmap.AgentAtWork) | hold <- [minBound ..]]
+  where
+    unfinished = Roadmap.SeenUnmerged . Roadmap.Unfinished
+    obstacle = Roadmap.SeenUnmerged . Roadmap.Cannot . Roadmap.HasObstacle
 
 genMergeability :: Gen Mergeability
 genMergeability =
@@ -323,7 +400,7 @@ weakened =
         )
     , ("merged", atStage (MergedAt (at 0)))
     , ("closed", atStage ClosedUnmerged)
-    , ("other base", atStage (BasedOn (Branch "epic/x")))
+    , ("other base", atStage (BasedOn (Branch "epic/x") OpenThere))
     , ("draft", atStage InDraft)
     , ("behind main", onPull (\green -> green {mergeability = Barred BehindMain}))
     , ("a rule", onPull (\green -> green {mergeability = Barred ByRule}))
@@ -346,9 +423,6 @@ weakened =
     onPull change facts green = atStage (UpForMerge (change green)) facts green
     atStage stage facts _ = (NobodyAtWork, Approver approver, facts, stage)
 
-wantsChanges :: Opinion
-wantsChanges = approval {verdict = WantsChanges}
-
 -- | An approval that names no commit, so it counts for none.
 ofNoCommit :: Opinion
 ofNoCommit = Opinion (Just approver) Approves (at 100) Nothing
@@ -367,7 +441,7 @@ isApproved = \case
     Approved _ _ -> True
     Merged _ -> False
     Closed -> False
-    OtherBase -> False
+    OtherBase _ -> False
     Draft -> False
     Conflicting -> False
     Red _ -> False

@@ -23,7 +23,7 @@ spec = describe "Shared.Testlib.Doubles.Github" $ do
         readAt (pull "2") (PrViewTimedOut 10) `shouldBe` PrViewTimedOut 10
   where
     readAt url view =
-        runPureEff . evalState noTracker . runGhScripted Nothing view [] $
+        runPureEff . evalState noTracker . runGhScripted Nothing view (\_ _ -> Nothing) $
             prView (PrAt url)
     printed = PrViewPrinted "{\"url\": \"https://github.com/o/r/pull/1\"}"
 

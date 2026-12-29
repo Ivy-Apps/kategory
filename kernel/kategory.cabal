@@ -78,13 +78,16 @@ library shared
     Shared.Effects.Impl.Random
     Shared.Effects.Random
     Shared.FixLine
+    Shared.Github.Answer
     Shared.Github.GraphQl
     Shared.Github.PrView
+    Shared.Github.PullRequest
     Shared.Github.Rest
     Shared.Id
     Shared.Json
     Shared.Layout
     Shared.List
+    Shared.Repaired
     Shared.ShellCommand
     Shared.Show
     Shared.Stored.Artifact
@@ -96,6 +99,7 @@ library shared
     Shared.Stored.GitTree
     Shared.Stored.HttpStatus
     Shared.Stored.Id
+    Shared.Stored.ItemId
     Shared.Stored.LineCounts
     Shared.Stored.Login
     Shared.Stored.MergedTree
@@ -239,6 +243,7 @@ library run
     , kategory:facts-questions
     , kategory:facts-requirements
     , kategory:facts-review
+    , kategory:facts-roadmap
     , kategory:facts-workgraph
     , kategory:flows-architect
     , kategory:flows-blocks
@@ -289,6 +294,7 @@ library app
     App.Search
     App.Shell
     App.Shell.Artifacts
+    App.Shell.Autonomous
     App.Shell.ChiefArchive
     App.Shell.ChiefGitHub
     App.Shell.ChiefInbox
@@ -311,6 +317,10 @@ library app
     App.Shell.Reading
     App.Shell.Reads
     App.Shell.Replay
+    App.Shell.Roadmap
+    App.Shell.RoadmapMerge
+    App.Shell.RoadmapStart
+    App.Shell.RoadmapWatch
     App.Shell.Settled
     App.Shell.Takeover
     App.Show
@@ -343,15 +353,20 @@ library app
     , kategory:facts-questions
     , kategory:facts-requirements
     , kategory:facts-review
+    , kategory:facts-roadmap
     , kategory:facts-usage
     , kategory:facts-workgraph
     , kategory:flows-blocks
     , kategory:flows-upgrader
+    , kategory:processes-autonomous
     , kategory:processes-chief
     , kategory:processes-handbacks
     , kategory:processes-handover
     , kategory:processes-hooks
     , kategory:processes-poster
+    , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-start
+    , kategory:processes-roadmap-watch
     , kategory:processes-steps
     , kategory:run
     , kategory:shared
@@ -443,6 +458,7 @@ library facts-notes
     Facts.Notes.Data.Stored.Stopgap
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
+    Facts.Notes.Logic.Mode
     Facts.Notes.Logic.Tiers
     Facts.Notes.View.Command
     Facts.Notes.View.Lines
@@ -611,6 +627,34 @@ library facts-review
     , text
     , time
 
+library facts-roadmap
+  import:          shared-properties
+  hs-source-dirs:  features/facts/roadmap
+  exposed-modules:
+    Facts.Roadmap.Api
+    Facts.Roadmap.Data.Derived.Roadmap
+    Facts.Roadmap.Data.Derived.Standing
+    Facts.Roadmap.Data.Stored.Codec
+    Facts.Roadmap.Data.Stored.Event
+    Facts.Roadmap.Data.Stored.Item
+    Facts.Roadmap.Logic.Decide
+    Facts.Roadmap.Logic.Evolve
+    Facts.Roadmap.Logic.Merge
+    Facts.Roadmap.Logic.Standing
+    Facts.Roadmap.Logic.Take
+    Facts.Roadmap.Logic.Writer
+    Facts.Roadmap.View.MergeGuard
+    Facts.Roadmap.Workflows.MergeGuard
+
+  build-depends:
+    , aeson
+    , containers
+    , effectful
+    , kategory:engine
+    , kategory:shared
+    , text
+    , transformers
+
 library facts-usage
   import:          shared-properties
   hs-source-dirs:  features/facts/usage
@@ -774,6 +818,20 @@ library flows-upgrader
     , network-uri
     , text
 
+library processes-autonomous
+  import:          shared-properties
+  hs-source-dirs:  features/processes/autonomous
+  exposed-modules:
+    Processes.Autonomous.Api
+    Processes.Autonomous.Logic.Switch
+    Processes.Autonomous.View.Switch
+
+  build-depends:
+    , aeson
+    , containers
+    , kategory:shared
+    , text
+
 library processes-chief
   import:          shared-properties
   hs-source-dirs:  features/processes/chief
@@ -848,18 +906,23 @@ library processes-chief
     , kategory:facts-questions
     , kategory:facts-requirements
     , kategory:facts-review
+    , kategory:facts-roadmap
     , kategory:facts-workgraph
+    , kategory:processes-autonomous
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
     , kategory:processes-handover
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-watch
     , kategory:run
     , kategory:shared
     , optparse-applicative
     , process
     , text
     , time
+    , transformers
 
 library processes-chief-stored
   import:          shared-properties
@@ -1111,6 +1174,67 @@ library processes-steps
     , kategory:shared
     , text
 
+library processes-roadmap-commands
+  import:          shared-properties
+  hs-source-dirs:  features/processes/roadmap-commands
+  exposed-modules:
+    Processes.RoadmapCommands.Api
+    Processes.RoadmapCommands.Logic.Edit
+    Processes.RoadmapCommands.Logic.Ended
+    Processes.RoadmapCommands.Logic.Input
+    Processes.RoadmapCommands.Logic.Typed
+    Processes.RoadmapCommands.View.Command
+    Processes.RoadmapCommands.View.Forms
+    Processes.RoadmapCommands.View.Refusal
+    Processes.RoadmapCommands.View.Standing
+    Processes.RoadmapCommands.View.Taken
+
+  build-depends:
+    , containers
+    , kategory:engine
+    , kategory:facts-roadmap
+    , kategory:shared
+    , optparse-applicative
+    , text
+    , time
+    , transformers
+
+library processes-roadmap-start
+  import:          shared-properties
+  hs-source-dirs:  features/processes/roadmap-start
+  exposed-modules:
+    Processes.RoadmapStart.Api
+    Processes.RoadmapStart.Logic.Base
+    Processes.RoadmapStart.Logic.Draft
+    Processes.RoadmapStart.Logic.Gate
+    Processes.RoadmapStart.View.Github
+    Processes.RoadmapStart.View.Words
+    Processes.RoadmapStart.Workflows.Merging
+
+  build-depends:
+    , aeson
+    , containers
+    , kategory:facts-roadmap
+    , kategory:shared
+    , text
+    , time
+
+library processes-roadmap-watch
+  import:          shared-properties
+  hs-source-dirs:  features/processes/roadmap-watch
+  exposed-modules:
+    Processes.RoadmapWatch.Api
+    Processes.RoadmapWatch.Data.Derived.Wake
+    Processes.RoadmapWatch.Logic.Sightings
+    Processes.RoadmapWatch.Logic.Wake
+
+  build-depends:
+    , containers
+    , kategory:facts-roadmap
+    , kategory:shared
+    , text
+    , time
+
 -- Test helpers other parts reuse: one library per folder's `testlib/`, and
 -- `testlib` for those of every part.
 library testlib
@@ -1148,6 +1272,7 @@ library shared-testlib
     Shared.Testlib.Doubles.Github
     Shared.Testlib.Doubles.Random
     Shared.Testlib.FuelGen
+    Shared.Testlib.GraphQlSelection
     Shared.Testlib.IdGen
     Shared.Testlib.JsonGen
     Shared.Testlib.Merge
@@ -1224,6 +1349,7 @@ library run-testlib
     , kategory:facts-requirements-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:flows-architect
@@ -1253,12 +1379,15 @@ library app-testlib
     App.Testlib.ChiefWorld
     App.Testlib.Continues
     App.Testlib.Doubles.Log
+    App.Testlib.ItemDrafts
+    App.Testlib.Night
     App.Testlib.Printed
     App.Testlib.PrintedPr
     App.Testlib.Projected
     App.Testlib.ReviewReport.Fixtures
     App.Testlib.SimilarGaps
     App.Testlib.SlotFill
+    App.Testlib.Starts
     App.Testlib.Store
     App.Testlib.World
 
@@ -1275,14 +1404,18 @@ library app-testlib
     , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-gaps
+    , kategory:facts-notes
     , kategory:facts-questions
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:processes-chief
     , kategory:processes-chief-testlib
     , kategory:processes-hooks
     , kategory:processes-hooks-testlib
+    , kategory:processes-roadmap-start-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1375,6 +1508,21 @@ library facts-review-testlib
     , text
     , time
 
+library facts-roadmap-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/roadmap/testlib
+  exposed-modules:
+    Facts.Roadmap.Testlib.Fixtures
+    Facts.Roadmap.Testlib.RoadmapGen
+
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:facts-roadmap
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 library facts-usage-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/usage/testlib
@@ -1440,6 +1588,17 @@ library flows-upgrader-testlib
     , kategory:flows-upgrader
     , text
 
+library processes-autonomous-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/autonomous/testlib
+  exposed-modules: Processes.Autonomous.Testlib.Model
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:processes-autonomous
+    , kategory:shared
+    , kategory:shared-testlib
+
 library processes-chief-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/chief/testlib
@@ -1463,10 +1622,13 @@ library processes-chief-testlib
     , kategory:facts-delivery
     , kategory:facts-notes
     , kategory:facts-questions
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-watch
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1545,6 +1707,27 @@ library processes-poster-testlib
     , text
     , time
 
+library processes-roadmap-commands-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/roadmap-commands/testlib
+  exposed-modules: Processes.RoadmapCommands.Testlib.StartSessionGen
+  build-depends:
+    , hedgehog
+    , kategory:processes-roadmap-commands
+    , time
+
+library processes-roadmap-start-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/roadmap-start/testlib
+  exposed-modules: Processes.RoadmapStart.Testlib.DraftReads
+  build-depends:
+    , aeson
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-start
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 -- A folder's unit specs. Its gate, `<Rank><Feature>Specs`, runs them all.
 library shared-tests
   import:             shared-properties, test-code
@@ -1556,11 +1739,14 @@ library shared-tests
     Shared.Effects.ClockSpec
     Shared.Effects.ConsoleSpec
     Shared.Effects.FileSystemSpec
+    Shared.Effects.GithubPostSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
     Shared.Effects.Impl.PrivateDirectorySpec
     Shared.Effects.RandomSpec
+    Shared.Github.AnswerSpec
     Shared.LayoutSpec
+    Shared.RepairedSpec
     Shared.ShellCommandSpec
     Shared.ShowSpec
     Shared.Stored.ArtifactSpec
@@ -1677,6 +1863,8 @@ library run-tests
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:flows-architect
@@ -1735,6 +1923,7 @@ library app-tests
     App.Shell.ActSpec
     App.Shell.ActsSpec
     App.Shell.ArchiveSpec
+    App.Shell.AutonomousSpec
     App.Shell.ChiefAdminSpec
     App.Shell.ChiefHoldSpec
     App.Shell.ChiefMergeSpec
@@ -1761,6 +1950,11 @@ library app-tests
     App.Shell.RequirementSpec
     App.Shell.ReviewerSpec
     App.Shell.ReviewRunSpec
+    App.Shell.RoadmapDraftSpec
+    App.Shell.RoadmapNightSpec
+    App.Shell.RoadmapSpec
+    App.Shell.RoadmapStartRefusalSpec
+    App.Shell.RoadmapStartSpec
     App.Shell.SelfResumeSpec
     App.Shell.ShowRunSpec
     App.Shell.SizesSpec
@@ -1810,6 +2004,8 @@ library app-tests
     , kategory:facts-requirements
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-usage
     , kategory:facts-usage-testlib
     , kategory:facts-workgraph
@@ -1823,6 +2019,8 @@ library app-tests
     , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:flows-upgrader-testlib
+    , kategory:processes-autonomous
+    , kategory:processes-autonomous-testlib
     , kategory:processes-chief
     , kategory:processes-chief-testlib
     , kategory:processes-handbacks
@@ -1830,6 +2028,8 @@ library app-tests
     , kategory:processes-hooks
     , kategory:processes-poster
     , kategory:processes-poster-testlib
+    , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-start-testlib
     , kategory:processes-steps
     , kategory:run
     , kategory:run-testlib
@@ -2031,6 +2231,36 @@ library facts-review-tests
     , text
     , time
 
+library facts-roadmap-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/roadmap/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsRoadmapSpecs
+  other-modules:
+    Facts.Roadmap.Data.Stored.CodecSpec
+    Facts.Roadmap.Data.Stored.ItemSpec
+    Facts.Roadmap.Logic.DecideSpec
+    Facts.Roadmap.Logic.EvolveSpec
+    Facts.Roadmap.Logic.MergeSpec
+    Facts.Roadmap.Logic.StandingSpec
+    Facts.Roadmap.Logic.TakeSpec
+    Facts.Roadmap.Logic.WriterSpec
+    Facts.Roadmap.Workflows.MergeGuardSpec
+
+  build-depends:
+    , aeson
+    , containers
+    , effectful
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 library facts-usage-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/facts/usage/tests
@@ -2149,6 +2379,25 @@ library flows-upgrader-tests
     , kategory:flows-upgrader-testlib
     , text
 
+library processes-autonomous-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/autonomous/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesAutonomousSpecs
+  other-modules:
+    Processes.Autonomous.Logic.SwitchSpec
+    Processes.Autonomous.View.SwitchSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:processes-autonomous
+    , kategory:processes-autonomous-testlib
+    , kategory:shared-testlib
+    , text
+
 library processes-chief-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/chief/tests
@@ -2199,6 +2448,8 @@ library processes-chief-tests
     , kategory:facts-questions
     , kategory:facts-questions-testlib
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:processes-chief
     , kategory:processes-chief-stored
@@ -2379,6 +2630,86 @@ library processes-poster-tests
     , text
     , time
 
+library processes-roadmap-commands-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/roadmap-commands/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesRoadmapCommandsSpecs
+  other-modules:
+    Processes.RoadmapCommands.Logic.EditSpec
+    Processes.RoadmapCommands.Logic.EndedSpec
+    Processes.RoadmapCommands.Logic.InputSpec
+    Processes.RoadmapCommands.Logic.TypedSpec
+    Processes.RoadmapCommands.View.CommandSpec
+    Processes.RoadmapCommands.View.RefusalSpec
+    Processes.RoadmapCommands.View.StandingSpec
+    Processes.RoadmapCommands.View.TakenSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-commands-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
+library processes-roadmap-start-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/roadmap-start/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesRoadmapStartSpecs
+  other-modules:
+    Processes.RoadmapStart.Logic.BaseSpec
+    Processes.RoadmapStart.Logic.DraftSpec
+    Processes.RoadmapStart.Logic.GateSpec
+    Processes.RoadmapStart.View.GithubSpec
+    Processes.RoadmapStart.View.WordsSpec
+    Processes.RoadmapStart.Workflows.MergingSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-start
+    , kategory:processes-roadmap-start-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+    , time
+
+library processes-roadmap-watch-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/roadmap-watch/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesRoadmapWatchSpecs
+  other-modules:
+    Processes.RoadmapWatch.Logic.SightingsSpec
+    Processes.RoadmapWatch.Logic.WakeSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-watch
+    , kategory:shared
+    , text
+    , time
+
 library processes-steps-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/steps/tests
@@ -2487,6 +2818,13 @@ test-suite facts-review-test
   main-is:        Main.hs
   build-depends:  kategory:facts-review-tests
 
+test-suite facts-roadmap-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-roadmap-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-roadmap-tests
+
 test-suite facts-usage-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -2529,6 +2867,13 @@ test-suite flows-upgrader-test
   main-is:        Main.hs
   build-depends:  kategory:flows-upgrader-tests
 
+test-suite processes-autonomous-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-autonomous-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-autonomous-tests
+
 test-suite processes-chief-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -2564,6 +2909,27 @@ test-suite processes-poster-test
   main-is:        Main.hs
   build-depends:  kategory:processes-poster-tests
 
+test-suite processes-roadmap-commands-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-roadmap-commands-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-roadmap-commands-tests
+
+test-suite processes-roadmap-start-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-roadmap-start-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-roadmap-start-tests
+
+test-suite processes-roadmap-watch-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-roadmap-watch-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-roadmap-watch-tests
+
 test-suite processes-steps-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -2588,17 +2954,22 @@ test-suite unit-test
     , kategory:facts-questions-tests
     , kategory:facts-requirements-tests
     , kategory:facts-review-tests
+    , kategory:facts-roadmap-tests
     , kategory:facts-usage-tests
     , kategory:facts-workgraph-tests
     , kategory:flows-blocks-tests
     , kategory:flows-engineer-tests
     , kategory:flows-tenx-tests
     , kategory:flows-upgrader-tests
+    , kategory:processes-autonomous-tests
     , kategory:processes-chief-tests
     , kategory:processes-handbacks-tests
     , kategory:processes-handover-tests
     , kategory:processes-hooks-tests
     , kategory:processes-poster-tests
+    , kategory:processes-roadmap-commands-tests
+    , kategory:processes-roadmap-start-tests
+    , kategory:processes-roadmap-watch-tests
     , kategory:processes-steps-tests
     , kategory:run-tests
     , kategory:shared-tests
@@ -2676,6 +3047,8 @@ test-suite state-e2e
     App.E2E.RelayedAnswerSpec
     App.E2E.ResumeSpec
     App.E2E.ReviewerResumeSpec
+    App.E2E.RoadmapHubSpec
+    App.E2E.RoadmapSpec
     App.E2E.RulesCheckSpec
     App.E2E.SearchSpec
     App.E2E.ShowRunSpec

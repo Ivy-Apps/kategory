@@ -5,6 +5,7 @@ it, from this one table.
 module App.Record (
     Recording (..),
     Recordable (..),
+    Misuse (..),
     Flag (..),
     Arity (..),
     recordables,
@@ -31,7 +32,7 @@ module App.Record (
 
 import Control.Monad qualified as Monad
 import Data.Bifunctor qualified as Bifunctor
-import Data.Either (partitionEithers)
+import Data.Either (partitionEithers, rights)
 import Data.Foldable (find, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -75,6 +76,7 @@ import Facts.Gaps.Api (
 import Facts.Gaps.Api qualified as Gap
 import Facts.Notes.Api (
     Instruction (..),
+    InstructionKind (..),
     NoteEvent (..),
     StopgapAt (..),
     ijsonRefusalText,
@@ -419,11 +421,53 @@ stopOption word =
         ("state stop rounds " <> word WhySlot)
         "stops the run: the budget is used up"
 
+{- | An instruction of the user, word for word. The autonomous mode is one too,
+but only chief's own command switches it.
+-}
+instructed :: Recordable
+instructed =
+    atRoot
+        $ Recordable
+            "instructed"
+            ("<" <> recordedKindChoices <> "> <verbatim>")
+            []
+            [Flag "replaces" (slotName SeqSlot) Optional]
+        $ \a -> case a.positional of
+            raw : words' -> do
+                kind <-
+                    maybe (Left (noKind raw)) recordedKind (parseByName instructionKindText raw)
+                Bifunctor.first Misshaped $ do
+                    text <-
+                        maybe
+                            (Left "the user's words")
+                            Right
+                            (parseVerbatim (Text.unwords words'))
+                    replaces <- traverse seqOf (option "replaces" a)
+                    Right (Plain (OfNote (Instructed (Instruction kind text Nothing) replaces)))
+            [] -> Left (Misshaped "the instruction's kind, then the user's words")
+  where
+    noKind raw =
+        Misshaped ("no instruction kind " <> raw <> ": one of " <> recordedKindChoices)
+
+-- | This kind, where @state record instructed@ takes it, else the command that logs it.
+recordedKind :: InstructionKind -> Either Misuse InstructionKind
+recordedKind kind = case kind of
+    GoalInstruction -> Right kind
+    ScopeInstruction -> Right kind
+    RuleInstruction -> Right kind
+    PermissionInstruction -> Right kind
+    AutonomousInstruction ->
+        Left
+            ( LoggedBy
+                "only chief's own command switches the autonomous mode"
+                "chief autonomous on '<the user's words>'"
+            )
+
 -- | The user's yes to one more interview round, and why.
 extend :: Recordable
 extend =
     atRoot
-        ( Recordable
+        ( recordable
             "extend"
             "<why>"
             [WhySlot]
@@ -440,7 +484,7 @@ atRoot r =
         { parse = \a ->
             if a.scope == mempty
                 then r.parse a
-                else Left "only a step's outcome is named inside a scope"
+                else Left (Misshaped "only a step's outcome is named inside a scope")
         }
 
 {- | An event @state record@ takes: its name, its positionals' usage, the
@@ -453,8 +497,32 @@ data Recordable = Recordable
     , positional :: Text
     , fills :: [Slot]
     , flags :: [Flag]
-    , parse :: Args -> Either Text Recording
+    , parse :: Args -> Either Misuse Recording
     }
+
+-- | Why an event refuses its arguments, and so what to type instead.
+data Misuse
+    = -- | They do not fit the event's usage, which is the fix.
+      Misshaped Text
+    | -- | Another command logs this: why, and that command.
+      LoggedBy Text Text
+
+-- | An event whose every refusal is fixed by its own usage.
+recordable ::
+    Text ->
+    Text ->
+    [Slot] ->
+    [Flag] ->
+    (Args -> Either Text Recording) ->
+    Recordable
+recordable name positional fills flags parse =
+    Recordable
+        { name
+        , positional
+        , fills
+        , flags
+        , parse = Bifunctor.first Misshaped . parse
+        }
 
 -- | A flag an event takes, its value's usage, and how often it is given.
 data Flag = Flag {name :: Text, value :: Text, arity :: Arity}
@@ -483,7 +551,7 @@ step's outcome but 'Run.Catalog.unrecordedEvents'.
 recordables :: [Recordable]
 recordables =
     [ atRoot
-        $ Recordable
+        $ recordable
             "gap"
             "<text>"
             []
@@ -496,35 +564,9 @@ recordables =
         $ \a -> case a.positional of
             [] -> Left "the gap"
             gap -> Filing <$> draftOf (Text.unwords gap) a
+    , instructed
     , atRoot
-        $ Recordable
-            "instructed"
-            ("<" <> choices instructionKindText <> "> <verbatim>")
-            []
-            [Flag "replaces" (slotName SeqSlot) Optional]
-        $ \a -> case a.positional of
-            raw : words'@(_ : _) -> do
-                kind <-
-                    maybe
-                        ( Left
-                            ( "no instruction kind "
-                                <> raw
-                                <> ": one of "
-                                <> choices instructionKindText
-                            )
-                        )
-                        Right
-                        (parseByName instructionKindText raw)
-                text <-
-                    maybe
-                        (Left "the user's words")
-                        Right
-                        (parseVerbatim (Text.unwords words'))
-                replaces <- traverse seqOf (option "replaces" a)
-                Right (Plain (OfNote (Instructed (Instruction kind text Nothing) replaces)))
-            _ -> Left "the instruction's kind, then the user's words"
-    , atRoot
-        $ Recordable
+        $ recordable
             "decision"
             "'<words>'"
             []
@@ -539,7 +581,7 @@ recordables =
                 )
                 (parseVerbatim (Text.unwords a.positional))
     , atRoot
-        $ Recordable
+        $ recordable
             "user_needed"
             "<text> | <run:seq>"
             []
@@ -550,7 +592,7 @@ recordables =
             ]
         $ \a -> if switched "done" a then needDone a else needed a
     , atRoot
-        . Recordable "title" "<words>" [] []
+        . recordable "title" "<words>" [] []
         $ \a ->
             Plain . OfEngine . Titled
                 <$> asOneLine "the run's title" (Text.unwords a.positional)
@@ -661,7 +703,7 @@ recordables =
            ]
         <> [breakdown fan | fan <- fanOuts]
         <> [ atRoot
-                $ Recordable
+                $ recordable
                     "task"
                     ( "<id> <"
                         <> prStateNames
@@ -727,10 +769,10 @@ recordables =
     breakdown fan = outcome (builtEvent (Breakdown fan) (BreakdownDone fan)) "" [] [] $ \a -> case a.positional of
         [] -> Right (Plain (tookIn a.scope (BreakdownDone fan TasksAdded)))
         _ -> Left "no arguments: state task add records each task first"
-    named name usageText build = atRoot (Recordable name usageText [] [] (build . (.positional)))
+    named name usageText build = atRoot (recordable name usageText [] [] (build . (.positional)))
     moving task = MovesTask (TaskId task)
     prStateNames = Text.intercalate "|" (map fst prStates)
-    outcome event = Recordable (eventText event)
+    outcome event = recordable (eventText event)
     nothing done = outcome (Catalog.outcomeEvent (Catalog.outcome done)) "" [] [] $ \a -> case a.positional of
         [] -> Right (Plain (tookIn a.scope done))
         _ -> Left "no arguments"
@@ -837,6 +879,12 @@ draftOf words' a = do
         (Nothing, Just uri) -> Right (OfUrl uri)
         (Nothing, Nothing) -> Left (raw <> " is no <run>:<seq>, nor " <> uriRule)
 
+-- | The kinds @state record instructed@ takes ('recordedKind'), as its usage offers them.
+recordedKindChoices :: Text
+recordedKindChoices =
+    Text.intercalate "|" . map instructionKindText . rights . map recordedKind $
+        [minBound ..]
+
 {- | @user_needed "<text>"@: what the user must do by hand, the tasks it
 holds up, a repeat counted once, and where to do it.
 -}
@@ -877,7 +925,7 @@ The key and the value are parsed before anything is written.
 stopgap :: Recordable
 stopgap =
     atRoot
-        $ Recordable
+        $ recordable
             "stopgap"
             "<key> <json> | <key>"
             []

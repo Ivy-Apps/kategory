@@ -1,0 +1,17 @@
+Usage: state chief start COMMAND
+
+  Place and lock the worktree of an agent's session and print the start as one
+  JSON object: the chief program starts it
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  new                      A new agent, on a new branch in a worktree of its own
+  round                    An engineer's round on an open PR, in the worktree of
+                           its head branch
+  item                     An agent on an item of the roadmap, on its draft PR:
+                           what the item builds on is merged into the PR's
+                           branch first
+  revive                   A new session for a run whose own is dead, in the
+                           run's worktree

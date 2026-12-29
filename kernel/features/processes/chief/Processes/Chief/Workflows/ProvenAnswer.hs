@@ -58,7 +58,10 @@ refused qid held claim = \case
                 <> Text.intercalate ", " (map runIdText (NonEmpty.toList runs))
                 <> " below its run, which may hold it as another kind"
             )
-    NotWaiting InTriage -> why "its agent has yet to rule on it or forward it to the user"
+    NotWaiting InTriage ->
+        notForUser "its agent has yet to rule on it or forward it to the user"
+    AgentsOwn ->
+        notForUser "its own agent answers a question of its kind, and never sends it up"
     NotWaiting Parked -> why "it is parked: no answer yet, on purpose"
     NotWaiting Closed ->
         why
@@ -87,6 +90,13 @@ refused qid held claim = \case
             )
   where
     why = no qid
+    -- The user's words are refused on it too, so asking them is no fix.
+    notForUser reason =
+        Failure
+            BadInput
+            ("question " <> qidText qid)
+            reason
+            (pure ("chief open" `commented` "the questions the user may answer"))
 
 noRepo :: QId -> Failure
 noRepo qid = no qid "its run names no repo, so no file can prove it"

@@ -17,17 +17,22 @@ import FactsPlanningSpecs qualified
 import FactsQuestionsSpecs qualified
 import FactsRequirementsSpecs qualified
 import FactsReviewSpecs qualified
+import FactsRoadmapSpecs qualified
 import FactsUsageSpecs qualified
 import FactsWorkgraphSpecs qualified
 import FlowsBlocksSpecs qualified
 import FlowsEngineerSpecs qualified
 import FlowsTenxSpecs qualified
 import FlowsUpgraderSpecs qualified
+import ProcessesAutonomousSpecs qualified
 import ProcessesChiefSpecs qualified
 import ProcessesHandbacksSpecs qualified
 import ProcessesHandoverSpecs qualified
 import ProcessesHooksSpecs qualified
 import ProcessesPosterSpecs qualified
+import ProcessesRoadmapCommandsSpecs qualified
+import ProcessesRoadmapStartSpecs qualified
+import ProcessesRoadmapWatchSpecs qualified
 import ProcessesStepsSpecs qualified
 import RunSpecs qualified
 import Shared.Testlib.TestHook (unitHook)
@@ -50,16 +55,21 @@ spec =
         FactsQuestionsSpecs.spec
         FactsRequirementsSpecs.spec
         FactsReviewSpecs.spec
+        FactsRoadmapSpecs.spec
         FactsUsageSpecs.spec
         FactsWorkgraphSpecs.spec
         FlowsBlocksSpecs.spec
         FlowsEngineerSpecs.spec
         FlowsTenxSpecs.spec
+        ProcessesAutonomousSpecs.spec
         ProcessesChiefSpecs.spec
         ProcessesHandbacksSpecs.spec
         ProcessesHandoverSpecs.spec
         ProcessesHooksSpecs.spec
         ProcessesPosterSpecs.spec
+        ProcessesRoadmapCommandsSpecs.spec
+        ProcessesRoadmapStartSpecs.spec
+        ProcessesRoadmapWatchSpecs.spec
         RunSpecs.spec
         SharedSpecs.spec
         FlowsUpgraderSpecs.spec

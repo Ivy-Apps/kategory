@@ -4,7 +4,7 @@ Read this before each launch or round, and before you give a running agent new
 work.
 
 Contents: Check the running agents, Before you launch, The agent, The brief,
-Start it, Traps.
+Start it, A roadmap item, Traps.
 
 ## Check the running agents
 
@@ -166,6 +166,33 @@ chief start revive <run>
 
 Your text to the user is then one line: the title and the repo. Leave out what
 comes next and what you told them before.
+
+## A roadmap item
+
+An item of `state roadmap` has its brief already: the prompt stored with it.
+Write none. Start it on its draft PR:
+
+```bash
+chief start item <item> --repo ~/repos/<repo> --fuel <f>
+```
+
+- `--repo` is the clone's folder, not `<owner>/<name>`. Give the full path, or
+  leave the `~` out of quotes.
+- Always pass `--fuel`: the level the item's prompt names, `max` for a
+  `10x-engineer`.
+- The command adds your Rules lines to the start prompt, the one that lets you
+  confirm the plan too. It also adds "mark the PR ready and stop there, chief
+  merges it". Never write these by hand.
+- `state next` says it starts on the branches of `<items>`: tell its agent once,
+  with `chief tell`, to name in its PR text the PRs to merge first, with links.
+- Its session is dead and its run is still open: `chief start revive <run>`.
+- Its run is over, or its session never opened one: run the same command again.
+  It starts a fresh agent on the same branch.
+- Its agent is stuck but still runs: it must stop itself first (`agents.md`).
+- Change the prompt only to add facts. Register the new file, then run
+  `state roadmap change <item> --brief <run>:<seq>`.
+- Never use `new` for an item. Use `round` only once its PR is ready for review:
+  a round never marks a draft ready.
 
 ## Traps
 

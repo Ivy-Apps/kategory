@@ -19,7 +19,9 @@ data Notes = Notes
     { tiers :: Map Natural Tier
     -- ^ The tier of each live note, artifact and instruction in force, by its line's seq.
     , instructions :: Map Natural Instruction
-    -- ^ The user's instructions in force, by the seq that logged each: one replaced is gone.
+    {- ^ The user's instructions in force, by the seq that logged each: one replaced is gone.
+    At most one is the autonomous mode's.
+    -}
     , stopgaps :: Map StopgapAt Stopgap
     -- ^ Each stopgap in force, its newest value.
     }
@@ -50,8 +52,10 @@ data Bound
 
 -- | Why a note's event is refused.
 data Refusal
-    = {- | A @replaces@ naming a seq with no instruction in force: the seq, the
-      new instruction's kind, and the seqs of those in force.
+    = {- | A @replaces@ naming a seq with no instruction in force, or the
+      autonomous mode's, which only a rule or a newer mode line replaces. The
+      seq, the new instruction's kind, and the seqs of those in force but the
+      mode's: a mistyped seq must not end it.
       -}
       NoActiveInstruction Natural InstructionKind [Natural]
     | {- | A @retiered@ naming a seq that logged no live note or artifact and no

@@ -128,6 +128,7 @@ lineText line = case line.event of
     HandedOut {} -> AsRow
     OfEngine Titled {} -> AsRow
     Chief {} -> AsRow
+    Roadmap {} -> AsRow
 
 {- | The user's words, then the question and reply they are about, if any: a
 yes means nothing without what it answered.

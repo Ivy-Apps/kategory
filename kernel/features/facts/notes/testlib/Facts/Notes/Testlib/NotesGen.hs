@@ -4,6 +4,7 @@ module Facts.Notes.Testlib.NotesGen (
     genMovables,
     genNoteEvent,
     genRetierOf,
+    genSeq,
 ) where
 
 import Data.List.NonEmpty (nonEmpty)
@@ -11,7 +12,10 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Facts.Notes.Data.Derived.State (Movable (..), Notes (..), Stopgap (..))
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (Instruction (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (AutonomousInstruction),
+ )
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Hedgehog (Gen)
@@ -22,13 +26,20 @@ import Shared.Testlib.JsonGen (genIJson)
 import Shared.Testlib.PathGen (genArtifact)
 import Shared.Testlib.TextGen (genNonBlank, genVerbatim)
 
--- | Each line's seq is one of 'genSeq', each stopgap's place one of two.
+{- | Each line's seq is one of 'genSeq', each stopgap's place one of two.
+At most one instruction is the autonomous mode's, as in a log.
+-}
 genNotes :: Gen Notes
 genNotes =
     Notes
         <$> few genSeq Gen.enumBounded
-        <*> few genSeq genInstruction
+        <*> (oneMode <$> few genSeq genInstruction)
         <*> few genAt (Stopgap <$> genSeq <*> genIJson <*> genNonBlank)
+  where
+    oneMode instructions =
+        let (modes, others) = Map.partition isMode instructions
+         in others <> Map.take 1 modes
+    isMode instruction = instruction.kind == AutonomousInstruction
 
 -- | What some of the seqs of 'genNotes' are to a retier.
 genMovables :: Gen (Map Natural Movable)

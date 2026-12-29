@@ -8,6 +8,9 @@ module App.Shell.Reading (
     showSummary,
     showPart,
     storedArtifact,
+    StoredArtifact (..),
+    NoneStored (..),
+    artifactOf,
     tasks,
     dump,
     decisionsBlock,
@@ -39,11 +42,15 @@ import App.Shell.PlanOf (untaken)
 import App.Shell.Program (Shell)
 import App.Shell.Reads (Stored (..), storedLine)
 import App.Shell.Replay (
+    isFleet,
     logUntil,
     noSuchRun,
     noSuchRunAnd,
     replayed,
+    replayedRun,
     runAt,
+    runHere,
+    startSessions,
     startedAs,
     unreadRefusal,
     withinLog,
@@ -81,6 +88,10 @@ import Processes.Handover.Api (
     resumeCommand,
  )
 import Processes.Hooks.Workflows.Slot (slotBinding, slotFor)
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    StartSession,
+    hubLines,
+ )
 import Run.Commands (resumeInit)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.Fold qualified as Fold
@@ -111,6 +122,7 @@ import Shared.Stored.Id (
     EventRef (..),
     Key (..),
     RunId,
+    SessionId,
     eventRefText,
     runIdText,
  )
@@ -126,6 +138,7 @@ stepHere ::
 stepHere steps shown format = do
     -- Read before the lock: GitHub may take its whole timeout.
     (facts, told) <- readFacts
+    starts <- startsHere
     top <- either (const Nothing) Just <$> Git.toplevel
     tools <- harnessTools
     -- Next reads no registered file: what it decides comes from the fold.
@@ -134,7 +147,15 @@ stepHere steps shown format = do
         let shownAfter stamp written after = case format of
                 NextLines ->
                     let (new, advice, out) =
-                            adviceOf steps shown facts (told <> gatherTold) top tools stamp after
+                            adviceOf
+                                steps
+                                shown
+                                facts
+                                (told <> gatherTold <> chiefsHub starts after.state)
+                                top
+                                tools
+                                stamp
+                                after
                      in ( new
                         , Right
                             ( printed (recordedLines written)
@@ -151,6 +172,26 @@ stepHere steps shown format = do
                 (logged, Left failure) -> (eventsOnly logged, Left failure)
                 (logged, Right (written, after)) ->
                     Bifunctor.first (eventsOnly . (logged <>)) (shownAfter stamp written after)
+
+{- | The sessions of the starts in the roadmap of chief's run here, read without
+the lock. Any other run has no hub to show them, so its log is not replayed. A
+log that does not replay has none: the locked read tells it.
+-}
+startsHere :: (Shell es) => Eff es (Map SessionId Roadmap.StartSession)
+startsHere = runHere >>= maybe (pure mempty) startsOf
+  where
+    startsOf run =
+        isFleet run >>= \case
+            True ->
+                either (const (pure mempty)) (startSessions . (.roadmap)) =<< replayedRun run
+            False -> pure mempty
+
+-- | Where chief's roadmap stands and what each item needs next, in chief's own run alone.
+chiefsHub :: Map SessionId Roadmap.StartSession -> RunState -> [Text]
+chiefsHub starts state
+    | Fold.leadsFleet state =
+        Roadmap.hubLines state.roadmap starts (State.autonomousNow state)
+    | otherwise = []
 
 {- | The longest one @state await@ blocks: under a typical agent shell's
 foreground timeout, so the call returns in the foreground and the lead
@@ -218,7 +259,7 @@ showLine ref cursor = runExceptT $ do
         Right NoSuchLine -> row
         Right (StoredLine line) -> case lineText line of
             AnArtifact artifact ->
-                ExceptT (artifactBytes artifact) >>= \case
+                ExceptT (Bifunctor.first bytesUnstored <$> artifactBytes artifact) >>= \case
                     StoredUrl uri -> paged (uriText uri <> "\n")
                     StoredFile (Blob bytes) -> do
                         except (traverse_ (Left . pagedFile) cursor)
@@ -278,13 +319,30 @@ data StoredArtifact = StoredUrl Uri | StoredFile Blob
 
 {- | The artifact a line names, read from the store: any run's, from any
 worktree. A line that is no artifact is refused, exit 4, and a file as
-'artifactBytes' says.
+'bytesUnstored' says.
 -}
 storedArtifact ::
     (Shell es) => EventRef -> Eff es (Either Failure StoredArtifact)
-storedArtifact ref = runExceptT $ do
-    stored <- ExceptT (Bifunctor.first (unreadRefusal ref.run) <$> storedLine ref)
-    artifact <- except . Bifunctor.first noArtifact $ case stored of
+storedArtifact ref = Bifunctor.first refused <$> artifactOf ref
+  where
+    refused = \case
+        LogUnread unread -> unreadRefusal ref.run unread
+        NoArtifact why -> notThatLine ("artifact " <> eventRefText ref) why
+        BytesUnstored file -> bytesUnstored file
+
+-- | Why a line gives no artifact to read.
+data NoneStored
+    = LogUnread Log.Unread
+    | -- | The line is no artifact, or there is none, and why.
+      NoArtifact Text
+    | -- | The file was logged by its path and digest alone.
+      BytesUnstored FileRef
+
+artifactOf ::
+    (Shell es) => EventRef -> Eff es (Either NoneStored StoredArtifact)
+artifactOf ref = runExceptT $ do
+    stored <- ExceptT (Bifunctor.first LogUnread <$> storedLine ref)
+    artifact <- except . Bifunctor.first NoArtifact $ case stored of
         NoSuchRun -> Left "no such run in the run store"
         NoSuchLine -> Left "the run has no such line"
         StoredLine line ->
@@ -294,27 +352,27 @@ storedArtifact ref = runExceptT $ do
                 ( listToMaybe
                     [artifact | OfNote (ArtifactLogged artifact _ _ _ _) <- [line.event]]
                 )
-    ExceptT (artifactBytes artifact)
-  where
-    noArtifact = notThatLine ("artifact " <> eventRefText ref)
+    ExceptT (Bifunctor.first BytesUnstored <$> artifactBytes artifact)
 
--- | An artifact's URL or stored bytes: a file whose bytes were not stored exits 3.
+-- | An artifact's URL or stored bytes, or the file whose bytes were not stored.
 artifactBytes ::
-    (Log :> es) => Artifact -> Eff es (Either Failure StoredArtifact)
+    (Log :> es) => Artifact -> Eff es (Either FileRef StoredArtifact)
 artifactBytes = \case
     Url _ uri -> pure (Right (StoredUrl uri))
     File file ->
-        maybe (Left (notStored file.ref)) (Right . StoredFile)
+        maybe (Left file.ref) (Right . StoredFile)
             <$> Log.blob file.ref.sha256
-  where
-    notStored file =
-        Failure
-            NotStored
-            (pathText file.path)
-            ( digestText file.sha256
-                <> ", its bytes not stored: a transcript, or over the cap"
-            )
-            (pure ("read the file at " <> pathText file.path))
+
+-- | A file whose bytes were not stored: exit 3.
+bytesUnstored :: FileRef -> Failure
+bytesUnstored file =
+    Failure
+        NotStored
+        (pathText file.path)
+        ( digestText file.sha256
+            <> ", its bytes not stored: a transcript, or over the cap"
+        )
+        (pure ("read the file at " <> pathText file.path))
 
 {- | @state tasks@: the worktree's run's reviewers, then a line per child
 run in the store, with how long ago it last logged an event. Only a child

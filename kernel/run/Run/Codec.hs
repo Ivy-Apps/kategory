@@ -66,6 +66,7 @@ import Facts.Review.Api (
     reviewEventReaders,
     threadOwner,
  )
+import Facts.Roadmap.Api (roadmapEventData, roadmapEventDecoders)
 import Facts.Workgraph.Api (workgraphEventData, workgraphEventReaders)
 import Processes.Chief.Data.Stored.Codec (chiefEventData, chiefEventReaders)
 import Processes.Handover.Data.Stored.Codec (
@@ -234,6 +235,7 @@ eventData = \case
     SelfResumed step -> selfResumeData step
     HandedOut handout -> handoutData handout
     Chief event -> chiefEventData event
+    Roadmap event -> roadmapEventData event
 
 eventOf :: Text -> Object -> Parser Event
 eventOf kind obj =
@@ -275,6 +277,7 @@ eventReaders =
         , owned SelfResumed selfResumeReaders
         , owned HandedOut handoutReaders
         , owned Chief chiefEventReaders
+        , owned Roadmap roadmapEventDecoders
         ]
 
 -- | An owner's readers, each reading the joined event.

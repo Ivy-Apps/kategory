@@ -14,31 +14,40 @@ import App.Shell.ChiefLog (
 import App.Shell.Commit (Loaded (..), keptEvents, loggedOnRun)
 import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell)
+import App.Shell.Replay (replayed)
+import App.Shell.RoadmapMerge (handedOverByItem, notHeldByRoadmap)
 import Data.Bifunctor qualified as Bifunctor
+import Data.Foldable (for_)
 import Data.Functor (($>))
 import Data.List (find)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Engine.Run.Stored.Event (Start (..))
 import Facts.Notes.Api (Instruction (..), NoteEvent (..))
+import Facts.Roadmap.Api qualified as Roadmap
+import Numeric.Natural (Natural)
 import Processes.Chief.Api (
     Change (..),
     Commits (..),
+    Found,
+    HandedBy (..),
+    HandedPr (..),
     HeldPr (..),
     ItemKey,
     Judged (..),
-    Lineage (..),
     Mergeable (..),
     PrClaim (..),
-    PullNow (..),
+    PullRead (..),
     foundIn,
     mergeFailed,
     mergeRefused,
     mergeRefusedText,
     mergeUnexplained,
     mergedLine,
+    notHandedOver,
     prKey,
     repoNotNamed,
     wordsText,
@@ -52,10 +61,11 @@ import Processes.Chief.Api qualified as Waiting
 import Processes.Chief.Workflows.ChiefMerge (changeSince)
 import Processes.Chief.Workflows.CloseIssue (closeOnGitHub, issueAt, postReason)
 import Processes.Chief.Workflows.Failing (orStop)
-import Processes.Chief.Workflows.ReadNow (readPulls)
+import Processes.Chief.Workflows.ReadNow (readPull)
 import Processes.Chief.Workflows.Runs (Runs (..), membersOf)
-import Run.Event (Event (..))
+import Run.Event (Envelope (..), Event (..))
 import Run.State (RunState (..))
+import Run.State qualified as State
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Github qualified as Gh
@@ -70,40 +80,71 @@ import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads
-as approved then ('ChiefMerge.verdict'). A change since the approval is
-written to a file first, for chief to judge.
+as approved then ('ChiefMerge.verdict') and the roadmap does not hold it. A run
+of the user's handed it over, or an item of chief's roadmap where no run holds
+it. A change since the approval is written to a file first, for chief to judge.
 -}
 chiefMerge ::
     (Shell es) => PrAddress -> Maybe Judged -> Eff es (Either Failure Text)
 chiefMerge pr judged = runErrorNoCallStack $ do
     runs <- orStop =<< foldedRuns Nothing
-    held <-
-        maybe (throwError notHandedOver) pure
-            . find ((== prKey url) . prKey . (.url) . snd)
-            . Waiting.usersPrs
-            . membersOf
-            $ runs
-    case (snd held).claim of
-        PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs held
-        PrReady -> mergeBy (ChiefMerge.verdict judged) runs held
-        PrWorking -> throwError notHandedOver
-        PrSetAside -> throwError notHandedOver
+    let held =
+            find ((== prKey url) . prKey . (.url) . snd)
+                . Waiting.usersPrs
+                . membersOf
+                $ runs
+    case held of
+        Just (root, byRun) ->
+            let handed = HandedPr (ByRun root) byRun.url
+             in case byRun.claim of
+                    PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs handed
+                    PrReady -> mergeBy (ChiefMerge.verdict judged) runs handed
+                    PrWorking -> throwError (notHandedOver url)
+                    PrSetAside -> throwError (notHandedOver url)
+        Nothing -> mergeBy (ChiefMerge.verdict judged) runs =<< handedOverByItem pr runs
   where
     url = Artifact.prUrl pr
-    notHandedOver = mergeRefused url "no run holds it handed over"
-    mergeBy verdict runs held = do
-        now' <- heldPullNow url runs held
+    mergeBy verdict runs handed = do
+        now' <- handedPullNow url runs handed
         case verdict (foundIn now') of
             ChiefMerge.Refuse why -> throwError . mergeRefused url . mergeRefusedText $ why
             ChiefMerge.AlreadyMerged head' -> pure (mergedLine url head')
             ChiefMerge.MayMerge mergeable -> do
+                -- Without the lock: a log that cannot be written stops no merge.
+                (_, chief) <-
+                    orStop (replayed (NonEmpty.head runs.chiefLog).run runs.chiefLog)
+                let item = Roadmap.itemOfPr pr chief.roadmap
+                for_ item $
+                    notHeldByRoadmap pr (membersOf runs) mergeable.commits.head chief.roadmap
                 change <-
                     orStop
                         . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
                         =<< changeSince pr.repo (membersOf runs) now'.mainHeads mergeable.commits
                 changeJudged pr judged mergeable change
                 -- The keys as the watch showed them: once merged, GitHub tells another state.
-                mergeNow url runs held mergeable (foldMap (Inbox.pullKeys . (.read)) now'.pulls)
+                mergeNow
+                    url
+                    runs
+                    handed
+                    mergeable
+                    (mergeRecord mergeable.commits.approved item (State.autonomousNow chief))
+                    (itemsShowing handed (foundIn now'))
+
+-- | The watch's items of the PR. The roadmap's own events settle those of an item.
+itemsShowing :: HandedPr -> Found -> [ItemKey]
+itemsShowing handed found = case handed.by of
+    ByRun root -> Inbox.pullKeys (PullRead root handed.url found)
+    ByItem -> []
+
+-- | Why the merge is right: the head approved, the PR's item if it has one, and the mode's line if it is on.
+mergeRecord ::
+    Artifact.Sha -> Maybe Roadmap.ItemId -> Maybe Natural -> ChiefEvent.MergeRecord
+mergeRecord approved item mode =
+    ChiefEvent.MergeRecord
+        { approved
+        , mergedAs = maybe ChiefEvent.OutsideRoadmap ChiefEvent.AsItem item
+        , mode = maybe ChiefEvent.WithUser ChiefEvent.Autonomous mode
+        }
 
 {- | Chief's judgement of the change since the approval, noted if there is one: a
 change it did not judge ends the merge.
@@ -123,17 +164,18 @@ mergeNow ::
     (Error Failure :> es, Shell es) =>
     Artifact.Url ->
     Runs ->
-    (Lineage, HeldPr) ->
+    HandedPr ->
     Mergeable ->
+    ChiefEvent.MergeRecord ->
     [ItemKey] ->
     Eff es Text
-mergeNow url runs held mergeable approved = do
-    gh <- Gh.prMerge (snd held).url head'
-    after' <- heldPullNow url runs held
+mergeNow url runs handed mergeable why approved = do
+    gh <- Gh.prMerge handed.url head'
+    after' <- handedPullNow url runs handed
     case ChiefMerge.landed head' (foundIn after') of
         ChiefMerge.Landed ->
             (wordsText mergeable.words <> mergedLine url head')
-                <$ noteActed (ChiefEvent.Merged url head') approved
+                <$ noteActed (ChiefEvent.Merged url head' (ChiefEvent.Recorded why)) approved
         ChiefMerge.LandedOther other ->
             throwError . mergeFailed url $
                 "it merged at another head, " <> Artifact.shaText other
@@ -147,14 +189,14 @@ mergeNow url runs held mergeable approved = do
   where
     head' = mergeable.commits.head
 
--- | Where the held PR stands on GitHub now, or the failure that it did not tell.
-heldPullNow ::
+-- | Where the PR handed over stands on GitHub now, or the failure that it did not tell.
+handedPullNow ::
     (Error Failure :> es, Shell es) =>
-    Artifact.Url -> Runs -> (Lineage, HeldPr) -> Eff es (Reads.Replied PullNow)
-heldPullNow url runs held =
+    Artifact.Url -> Runs -> HandedPr -> Eff es (Reads.Replied Found)
+handedPullNow url runs handed =
     orStop
         . Bifunctor.first (mergeFailed url . ("GitHub did not tell where it stands: " <>))
-        =<< readPulls runs [held]
+        =<< readPull runs handed
 
 {- | The change in a file of chief's notes dir, and the call that merges once it
 is judged: @chief@'s, as @state@ alone cannot ask whether a session is idle.
@@ -246,6 +288,6 @@ chiefCloseIssue closing = runErrorNoCallStack $ do
     mayClose loaded
         | any
             ((`CloseIssue.namedIn` repo) . verbatimText . (.text))
-            loaded.state.instructions =
+            (State.besidesMode loaded.state) =
             Right ()
         | otherwise = Left (repoNotNamed loaded.state.run repo)

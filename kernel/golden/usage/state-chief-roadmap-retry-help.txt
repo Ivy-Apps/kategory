@@ -1,0 +1,8 @@
+Usage: state chief roadmap retry <item> (--user-did <words> | --changed <what>)
+
+  A parked item goes on
+
+Available options:
+  --user-did <words>       the user's own words that their step is done
+  --changed <what>         what changed since it failed
+  -h,--help                Show this help text

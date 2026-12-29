@@ -63,6 +63,7 @@ module Shared.Stored.StepArtifact (
     shortSha,
     urlText,
     branchText,
+    headRef,
     branchSlug,
     repoText,
     sameRepo,
@@ -144,7 +145,7 @@ data Judgement = Met | NotMet | Unverified
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 newtype Sha = Sha Text
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Ord, Show)
 
 -- | The text, when it is lowercase hex of one of these lengths: how the log spells a digest.
 lowerHex :: [Int] -> Text -> Maybe Text
@@ -566,6 +567,10 @@ urlText (Url url) = url
 
 branchText :: Branch -> Text
 branchText (Branch branch) = branch
+
+-- | The branch's full ref name, which no tag of the same name shares.
+headRef :: Branch -> Text
+headRef branch = "refs/heads/" <> branchText branch
 
 taskIdText :: TaskId -> Text
 taskIdText (TaskId task) = task

@@ -1,0 +1,4 @@
+[
+{"item":"upper","issues":["https://github.com/acme/widgets/issues/272"],"brief":"20261228-000000-aaaa:0","role":"10x-engineer","after":["lower","other"],"until":"live","pr_url":"https://github.com/acme/widgets/pull/1","source":{"kind":"taken_from","line":"a1:9"}},
+{"item":"lower","issues":[],"brief":"20261228-000000-aaaa:0","role":"engineer","after":[],"until":"merged","source":{"kind":"added_here"}}
+]

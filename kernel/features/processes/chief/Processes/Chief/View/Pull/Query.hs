@@ -3,6 +3,7 @@
 -}
 module Processes.Chief.View.Pull.Query (
     parsePulls,
+    parseItemPulls,
     ReplyParser,
 
     -- * Shared with the reply about open PRs
@@ -23,7 +24,12 @@ import Data.Time (UTCTime)
 import Data.Traversable (for)
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Pull
-import Processes.Chief.Logic.Pull.Query (PullsReply (..), alias)
+import Processes.Chief.Logic.Pull.Query (
+    ItemAnswer (..),
+    PullAnswer (..),
+    PullsReply (..),
+    alias,
+ )
 import Shared.Github.GraphQl (
     ErrorType (..),
     OptionalError (..),
@@ -38,9 +44,21 @@ import Shared.Stored.StepArtifact (Branch (..), Sha, parseSha)
 -- | How a view reads GitHub's reply to its query, or why it does not read.
 type ReplyParser answer = Value -> Either String answer
 
--- | The reply to the query for these PRs.
-parsePulls :: NonEmpty Natural -> ReplyParser PullsReply
-parsePulls numbers value = do
+-- | The reply to the query for these PRs: one 'NotToldYet' fails it whole.
+parsePulls :: NonEmpty Natural -> ReplyParser (PullsReply PullAnswer)
+parsePulls = parseWith $ \case
+    NotToldYet -> fail "GitHub has not computed yet whether the PR merges"
+    Known answer -> pure answer
+
+-- | The same reply, where a PR 'NotToldYet' leaves the others told.
+parseItemPulls :: NonEmpty Natural -> ReplyParser (PullsReply ItemAnswer)
+parseItemPulls = parseWith pure
+
+parseWith ::
+    (ItemAnswer -> Parser answer) ->
+    NonEmpty Natural ->
+    ReplyParser (PullsReply answer)
+parseWith accepted numbers value = do
     missing <- traverse notFound =<< optionalErrors [["repository"]] value
     flip parseEither value . withObject "reply" $ \reply ->
         if [String "repository"] `elem` missing
@@ -50,7 +68,9 @@ parsePulls numbers value = do
                 repo <- objectAt ["data", "repository"] reply
                 facts <- repoFacts (Login login) repo
                 PullsRead facts
-                    <$> for (toList numbers) (\number -> (number,) <$> pullAt missing facts repo number)
+                    <$> for
+                        (toList numbers)
+                        (\number -> (number,) <$> (accepted =<< pullAt missing facts repo number))
   where
     notFound failed
         | failed.kind == Just (ErrorType "NOT_FOUND") && failed.path `elem` sources =
@@ -60,9 +80,9 @@ parsePulls numbers value = do
     sources = [String "repository"] : map aliasPath (toList numbers)
     aliasPath number = [String "repository", String (alias number)]
     pullAt missing facts repo number
-        | aliasPath number `elem` missing = pure Nothing
+        | aliasPath number `elem` missing = pure (Known NotShown)
         | otherwise =
-            Just <$> (objectAt [alias number] repo >>= pullFacts facts.defaultBranch)
+            objectAt [alias number] repo >>= pullAnswer facts.defaultBranch
 
 repoFacts :: Login -> Object -> Parser RepoFacts
 repoFacts viewer repo = do
@@ -87,28 +107,46 @@ repoFacts viewer repo = do
 
 {- | A PR's facts, as far as its stage asks: a merged PR's merge state always
 reads @UNKNOWN@, and its long list of checks is nobody's concern. On another
-base nothing else is: a merge into an epic's branch is not one into main.
+base nothing else is: a merge into an epic's branch is not one into main. One
+up for merge whose merge state GitHub has not computed is 'NotToldYet'.
 -}
-pullFacts :: Branch -> Object -> Parser PullFacts
-pullFacts main pull = do
+pullAnswer :: Branch -> Object -> Parser ItemAnswer
+pullAnswer main pull = do
     head' <- shaAt "headRefOid" pull
     base <- Branch <$> pull .: "baseRefName"
-    PullFacts head'
-        <$> if base == main then pull .: "state" >>= stage else pure (BasedOn base)
-  where
-    stage = \case
-        "MERGED" -> MergedAt <$> pull .: "mergedAt"
-        "CLOSED" -> pure ClosedUnmerged
+    let told = Known . Told . PullFacts head'
+        onMainOr there onMain
+            | base == main = onMain
+            | otherwise = pure . told $ BasedOn base there
+    pull .: "state" >>= \case
+        "MERGED" -> onMainOr OverThere $ told . MergedAt <$> pull .: "mergedAt"
+        "CLOSED" -> onMainOr OverThere . pure $ told ClosedUnmerged
         "OPEN" ->
             pull .: "isDraft" >>= \case
-                True -> pure InDraft
-                False -> UpForMerge <$> openFacts pull
+                True -> onMainOr DraftThere . pure $ told InDraft
+                False ->
+                    onMainOr OpenThere $
+                        pull .: "mergeStateStatus" >>= \case
+                            "UNKNOWN" -> pure NotToldYet
+                            state ->
+                                told . UpForMerge
+                                    <$> (openFacts pull =<< mergeabilityOf state)
         other -> unknownCase "PR state" other
 
-openFacts :: Object -> Parser OpenFacts
-openFacts pull = do
+-- | GitHub's word on whether an open PR merges, once it has computed it.
+mergeabilityOf :: Text -> Parser Mergeability
+mergeabilityOf = \case
+    "CLEAN" -> pure Mergeable
+    "UNSTABLE" -> pure Mergeable
+    "HAS_HOOKS" -> pure Mergeable
+    "DIRTY" -> pure Conflicted
+    "BEHIND" -> pure (Barred BehindMain)
+    "BLOCKED" -> pure (Barred ByRule)
+    other -> unknownCase "merge state" other
+
+openFacts :: Object -> Mergeability -> Parser OpenFacts
+openFacts pull mergeability = do
     branch <- Branch <$> pull .: "headRefName"
-    mergeability <- pull .: "mergeStateStatus" >>= mergeabilityOf
     checks <- rollup pull
     opinions <-
         catMaybes <$> (pull .: "latestOpinionatedReviews" >>= wholePage opinion)
@@ -132,15 +170,6 @@ openFacts pull = do
             , baseChanged = maximum <$> NonEmpty.nonEmpty changes
             }
   where
-    mergeabilityOf = \case
-        "CLEAN" -> pure Mergeable
-        "UNSTABLE" -> pure Mergeable
-        "HAS_HOOKS" -> pure Mergeable
-        "DIRTY" -> pure Conflicted
-        "BEHIND" -> pure (Barred BehindMain)
-        "BLOCKED" -> pure (Barred ByRule)
-        "UNKNOWN" -> fail "GitHub has not computed yet whether the PR merges"
-        other -> unknownCase "merge state" other
     suitesOf commit = commit .:? "checkSuites" >>= maybe (pure []) (nodesOf push)
     push suite = do
         at <- suite .: "createdAt"

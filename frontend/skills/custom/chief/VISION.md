@@ -23,6 +23,7 @@ For the user, chief is the one point of contact.
 - It brings only what needs the user: questions, reviews and acts by hand. Short and easy to scan.
 - It acts alone on small things, within the user's words. When unsure, it asks.
 - On a permission of the user, it decides what the words cover, a plan of any size included.
+- In autonomous mode it does not ask: it decides and builds the roadmap the user designed. Work never waits a night for an answer.
 
 For the agents, chief is their supervisor and guardian. Its job is to make their work easy.
 - It sees all the work at once, so it knows nearly what the user knows. It shares what each agent needs.
@@ -35,3 +36,4 @@ How it works.
 - The kernel is its memory: every act is an event that can be seen, replayed and resumed.
 - Two budgets decide each choice: chief's context and the user's attention.
 - The user approves every pull request, and chief never widens its own powers.
+- One exception: in autonomous mode it merges an approved roadmap PR that widens them. The user approves the designed issue, not the code. Its report names such changes first.

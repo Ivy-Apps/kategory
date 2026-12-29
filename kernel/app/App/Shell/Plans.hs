@@ -58,12 +58,11 @@ import Facts.Questions.Api (
     Asker (..),
     Asking (..),
     Decider (..),
-    Pending (asking, waits),
+    Pending (asking),
     Proposal (..),
     Question (..),
     QuestionEvent (..),
     Raise (..),
-    Waits (..),
     answeredBy,
     kindName,
  )
@@ -86,6 +85,7 @@ import Facts.Review.Api qualified as ReviewLog
 import Facts.Review.Api qualified as Reviewer
 import Facts.Workgraph.Api (taskStateArgs)
 import Facts.Workgraph.Api qualified as Slice
+import Processes.Chief.Api (forwardDue)
 import Processes.Handbacks.Api qualified as Attempt
 import Processes.Steps.Api qualified as Steps
 import Run.Event (Envelope (..), Event (..))
@@ -454,13 +454,9 @@ refuses the forward ('Ask.passOn'), and so does a confirmed run one bound
 for the user ('forwardable').
 -}
 forwardedFirst :: RunState -> QId -> Either Unplanned [Event]
-forwardedFirst state qid = case (.waits) <$> State.pendingAt state qid of
-    Just ForTriage ->
-        [OfQuestion (Forwarded qid (Ask.deliver state.start.principal))]
-            <$ forwardable state qid
-    Just ForAnswer -> Right []
-    Just (ForLater _) -> Right []
-    Nothing -> Right []
+forwardedFirst state qid = case forwardDue state qid of
+    [] -> Right []
+    forward -> forward <$ forwardable state qid
 
 {- | The shell's refusal of a forward the fold would replay: once the run's
 plan is confirmed, the run rules on a question bound for the user.

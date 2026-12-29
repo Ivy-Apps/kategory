@@ -37,7 +37,10 @@ import Engine.Store.Query (SqlRefusal (..))
 import Engine.Store.Relation (Relation (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
-import Facts.Notes.Api (Bound (..), InstructionKind (GoalInstruction))
+import Facts.Notes.Api (
+    Bound (..),
+    InstructionKind (AutonomousInstruction, GoalInstruction),
+ )
 import Facts.Questions.Api (Above (..), Kind (..))
 import Facts.Questions.Api qualified as Ask
 import Facts.Requirements.Api qualified as Requirement
@@ -59,12 +62,32 @@ import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)
+import Facts.Roadmap.Api qualified as Roadmap (
+    Refusal (..),
+    TakeRefusal (..),
+ )
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
+    buildBroke,
+    loggingIn,
+    lower,
+    onePr,
+    other,
+    upper,
+ )
 import Facts.Workgraph.Api qualified as Epic
 import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    BriefFault (..),
+    BriefTaker (..),
+    EditRefusal (..),
+    Input (AfterFlag, ItemName, RoleFlag),
+    InputRefusal (..),
+    TakeStop (..),
+ )
 import Processes.Steps.Api qualified as Steps
 import Run.Commands (ownersDone, reviewPlanDone)
 import Run.Event (Event (OfReview))
@@ -249,8 +272,8 @@ hatchesIn steps at refusal =
     ]
 
 {- | Whether a strict review run can meet this refusal: not one only a hatch
-meets, which the run refuses first (an override's, a void's), nor a slice's
-or a task's, which a review run has none of.
+meets, which the run refuses first (an override's, a void's), nor a slice's,
+a task's or a roadmap's, which a review run has none of.
 -}
 reachableWhenStrict :: CommandRefusal -> Bool
 reachableWhenStrict = \case
@@ -272,6 +295,9 @@ reachableWhenStrict = \case
     StepRefused (Steps.ResearchSpent {}) -> True
     StepRefused (Steps.TriageRefused {}) -> True
     LinkRefused {} -> True
+    RoadmapInputRefused {} -> False
+    RoadmapEditRefused {} -> False
+    RoadmapTakeRefused {} -> False
 
 -- | 'reachableWhenStrict' of the fold's refusal.
 foldReachableWhenStrict :: Refusal -> Bool
@@ -282,6 +308,9 @@ foldReachableWhenStrict = \case
     VoidBreaks {} -> False
     SliceRefused {} -> False
     FanRefused {} -> False
+    RoadmapRefused {} -> False
+    NotChiefsRun -> False
+    RevivesMode {} -> False
     NotStarted -> True
     StartedTwice -> True
     OtherRun {} -> True
@@ -476,6 +505,7 @@ samplesWith given =
         <> noneOpen given
         <> hatchVariants
         <> ownersVariants
+        <> roadmapVariants given
 
 -- | The refusals that share a code with a constructor sample: a pr-review's @owners.done@ with a cause unowned.
 ownersVariants :: [CommandRefusal]
@@ -483,6 +513,24 @@ ownersVariants =
     [ StepRefused $
         Steps.UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| []) []
     ]
+
+{- | The refusals that share a code with a constructor sample: a roadmap's of
+another shape, and those of a take, whose fixes name the run it takes from.
+-}
+roadmapVariants :: Ids -> [CommandRefusal]
+roadmapVariants given =
+    map
+        (StepRefused . Steps.ByFold . RoadmapRefused)
+        [ Roadmap.ItemGraph (Work.Cycle (pure Roadmap.lower))
+        , Roadmap.NoUserStep Roadmap.lower Nothing
+        ]
+        <> map
+            (RoadmapTakeRefused given.run . Roadmap.NotTaken . Roadmap.NotAdded)
+            [ Roadmap.ItemGraph (Work.Exists Roadmap.lower)
+            , Roadmap.ItemGraph (Work.Dropped Roadmap.lower)
+            , Roadmap.PrOfAnother Roadmap.upper Roadmap.onePr Roadmap.lower
+            ]
+        <> [RoadmapTakeRefused given.run Roadmap.BringsPark]
 
 -- | The refusals that share a code with a constructor sample: every other hatch a strict run refuses.
 hatchVariants :: [CommandRefusal]
@@ -593,9 +641,29 @@ constructorSamples given =
            , linkRefused $
                 GapCluster.ClosedRoot (EventRef (runId "a1b2") 2) (Gap.Fixed (uri pull7))
            , linkRefused GapCluster.Cycle
+           , RoadmapInputRefused (Roadmap.UnknownItem Roadmap.ItemName "nope")
+           , RoadmapInputRefused $
+                Roadmap.SeveralItems
+                    Roadmap.AfterFlag
+                    "LOWER"
+                    (Roadmap.lower :| [Roadmap.upper])
+           , RoadmapInputRefused (Roadmap.BadNewItem "a b" "it holds a space")
+           , RoadmapInputRefused (Roadmap.NotAForm Roadmap.RoleFlag "boss")
+           , RoadmapInputRefused Roadmap.BlankWhy
+           , briefNotStored Roadmap.AtUrl
+           , briefNotStored Roadmap.BytesNotKept
+           , briefNotStored (Roadmap.NotAnArtifact "it is a started line")
+           , RoadmapEditRefused (Roadmap.NothingToChange Roadmap.lower)
+           , RoadmapEditRefused (Roadmap.NotFailed Roadmap.lower)
+           , RoadmapEditRefused (Roadmap.NothingToLeaveOpen Roadmap.lower)
+           , RoadmapTakeRefused run . Roadmap.NotTaken $
+                Roadmap.StartedThere (Roadmap.lower :| [Roadmap.upper])
+           , RoadmapTakeRefused run Roadmap.OwnRoadmap
            ]
   where
     unsliced groups = StepRefused . Steps.FixSliceRefused . Steps.Unsliced groups
+    briefNotStored =
+        RoadmapInputRefused . Roadmap.BriefNotStored Roadmap.AddedItem (EventRef run 4)
     linkRefused = LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3)
     task = given.task
     slice = given.slice
@@ -741,7 +809,36 @@ constructorSamples given =
         , NoOpenNeed 8 [EventRef run 2]
         , UnknownItem given.run 9 [3, 6]
         , TierRefused 9 CurrentGoal Useful
+        , NotChiefsRun
+        , RevivesMode 6 4
         ]
+            <> map RoadmapRefused roadmaps
+    roadmaps =
+        map
+            Roadmap.ItemGraph
+            [ Work.Unknown Roadmap.lower
+            , Work.Exists Roadmap.lower
+            , Work.Dropped Roadmap.lower
+            , Work.Cycle (Roadmap.lower :| [Roadmap.upper])
+            , Work.Needed Roadmap.lower (Roadmap.upper :| [Roadmap.other])
+            ]
+            <> [ Roadmap.AlreadyMerged Roadmap.lower
+               , Roadmap.BaseNotNeeded Roadmap.upper (pure Roadmap.lower)
+               , Roadmap.BaseTakenOut Roadmap.upper (pure Roadmap.lower)
+               , Roadmap.CodeInBranch Roadmap.upper (Roadmap.lower :| [Roadmap.other])
+               , Roadmap.BaseMerged Roadmap.upper (pure Roadmap.lower)
+               , Roadmap.NotABase Roadmap.upper Roadmap.lower
+               , Roadmap.PrOfAnother Roadmap.upper Roadmap.onePr Roadmap.lower
+               , Roadmap.PrClosed Roadmap.lower Roadmap.onePr
+               , Roadmap.AlreadyStarted Roadmap.lower Roadmap.onePr
+               , Roadmap.AlreadyDone Roadmap.lower
+               , Roadmap.UserStepOpen Roadmap.lower Roadmap.loggingIn
+               , Roadmap.FailureOpen Roadmap.lower Roadmap.buildBroke
+               , Roadmap.NoPr Roadmap.lower
+               , Roadmap.NoUserStep Roadmap.lower (Just Roadmap.buildBroke)
+               , Roadmap.NotMerged Roadmap.lower
+               , Roadmap.EndsAtMerge Roadmap.lower
+               ]
     live = [requirement, requirementId 2]
     cap = case Map.elems g.caps of
         first : _ -> first
@@ -770,6 +867,8 @@ noneOpen given =
     [ StepRefused . Steps.ByFold $
         UnknownGap 5 (Gap.Moves . Gap.Propose $ uri pull7) []
     , StepRefused . Steps.ByFold $ NoActiveInstruction 7 GoalInstruction []
+    , StepRefused . Steps.ByFold $
+        NoActiveInstruction 7 AutonomousInstruction [3]
     , StepRefused . Steps.ByFold $ NoOpenNeed 8 []
     , OutsideRunTree (EventRef given.run 10) (runId "a1b2") []
     , StepRefused . Steps.ByFold $
