@@ -962,11 +962,13 @@ library app-testlib
     App.Testlib.Continues
     App.Testlib.Doubles.Log
     App.Testlib.HelpColumns
+    App.Testlib.ItemDrafts
     App.Testlib.Printed
     App.Testlib.PrintedPr
     App.Testlib.ReviewReport.Fixtures
     App.Testlib.SimilarGaps
     App.Testlib.SlotFill
+    App.Testlib.Starts
     App.Testlib.World
 
   build-depends:
@@ -1429,6 +1431,7 @@ library app-tests
     App.Shell.ReviewRunSpec
     App.Shell.RoadmapDraftSpec
     App.Shell.RoadmapSpec
+    App.Shell.RoadmapStartSpec
     App.Shell.SelfResumeSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
