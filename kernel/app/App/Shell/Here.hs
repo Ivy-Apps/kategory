@@ -27,7 +27,7 @@ module App.Shell.Here (
 ) where
 
 import App.Command (pathWord)
-import App.Next (HarnessTool (..), ToolName (..), Tools)
+import App.Next (HarnessTool (..), Tools)
 import App.Shell.Program (Shell)
 import Control.Exception (IOException)
 import Control.Monad qualified as Monad
@@ -54,6 +54,7 @@ import Engine.Run.Stored.Principal qualified as Ask (Op (..))
 import Engine.Run.Stored.Span (Checkout (..))
 import Engine.Store.Path (stateHome)
 import Processes.Handover.Api (ContextLimits)
+import Processes.Hooks.Api (ToolName (..))
 import Run.Place qualified as Place
 import Run.Table (Steps, parseRoles, parseSteps)
 import Shared.Console (Exit (..), Failure (..))

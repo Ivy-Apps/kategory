@@ -50,8 +50,6 @@ import Processes.Handbacks.Data.Derived.Handback (
     UnloggedLine (..),
  )
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
-import Processes.Handbacks.Logic.Step (
- )
 import Processes.Handbacks.Logic.TokenLine (
     asOneLine,
     handoverWord,

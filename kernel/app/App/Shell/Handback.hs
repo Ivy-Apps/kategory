@@ -193,12 +193,11 @@ reviewerTold stamp run role reviewer by ahead message =
         by
         (sectionsAhead ahead) of
         Nothing -> ([], Event.Told (handbackWord (tokenOf message)))
-        Just ctx -> case Attempt.settleAttempt ctx here role refusal message of
-            (gaps, Attempt.Accepted added word concern) ->
-                (added <> gaps, maybe (Event.Told word) (Event.Concerned word) concern)
-            (gaps, Attempt.Refused why) -> (gaps, Event.Rejected why)
+        Just ctx -> case Attempt.settleAttempt ctx role refusal message of
+            Attempt.Accepted added word concern ->
+                (added, maybe (Event.Told word) (Event.Concerned word) concern)
+            Attempt.Refused why -> ([], Event.Rejected why)
   where
-    here = Handback.stepArea (askedAt run.state)
     refusal added = case commit stamp run (map (Cli,) added) of
         Right _ -> Nothing
         Left refused' ->

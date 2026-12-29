@@ -19,7 +19,7 @@ import Data.Char (isAlphaNum, isAscii, toLower)
 import Data.Function (on)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Logic.Post (bodyBytes, bodyLimit, prefixWithin)
+import Facts.Review.Data.Derived.PostPlan (bodyBytes, bodyLimit, prefixWithin)
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText, parseNonBlank)
 import Shared.Stored.Text (Verbatim, oneLineText, plainLine, verbatimText)
 import Shared.Stored.Words (tshow)

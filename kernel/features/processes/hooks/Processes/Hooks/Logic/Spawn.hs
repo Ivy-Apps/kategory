@@ -45,8 +45,8 @@ import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api qualified as Build
 import Facts.Workgraph.Api qualified as Fan
-import Processes.Hooks.Data.Derived.Call (ToolCallId)
 import Processes.Hooks.Data.Derived.Job (Spawn (..), Want (..))
+import Processes.Hooks.Data.Stored.Denial (ToolCallId)
 import Processes.Hooks.Logic.Binding (SpanLink (..))
 import Processes.Hooks.Logic.Role (atStep, inFlows, spawnedBeside)
 import Processes.Hooks.Logic.Source (spanStartedSource)

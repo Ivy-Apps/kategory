@@ -8,7 +8,6 @@ import Control.Applicative ((<|>))
 import Data.List (find)
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Facts.Gaps.Api (recordGapCommand)
 import Facts.Gaps.Api qualified as Gap

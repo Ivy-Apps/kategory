@@ -126,7 +126,7 @@ import Run.State (
  )
 import Run.Table (Steps)
 import Shared.Artifact (Blob (..))
-import Shared.Layout (block, section)
+import Shared.Layout (block, capped, section)
 import Shared.List (lastMaybe)
 import Shared.Show (cut, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
