@@ -45,7 +45,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Tier (Tier (Useful))
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, titled)
+import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, titled, uri)
 import Shared.Testlib.TaskFixtures (refTo)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldContain, shouldNotContain)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -54,7 +54,7 @@ spec :: Spec
 spec = describe "App.Summary" $ do
     describe "summary" $ do
         it "fits one page, whatever the log holds" . hedgehog $ do
-            events <- forAll (Gen.nonEmpty (Range.linear 1 40) genHeavy)
+            events <- forAll (Gen.nonEmpty (Range.constant 1 40) genHeavy)
             let shown = summary (logOf (started :| foldMap pure events))
             annotate (Text.unpack shown)
             cover 20 "a list that says how many more" (" more: " `Text.isInfixOf` shown)
@@ -65,16 +65,17 @@ spec = describe "App.Summary" $ do
                 [ OfEngine (Titled (oneLine "One page"))
                 , goalTold "Add a summary\nof any run"
                 , asked "Which base?"
+                , OfQuestion (Forwarded question TheUser)
                 , userAnswered question (Chose "the epic")
                 , noted "Escape before you cut"
                 , filed "/work/plan.md"
-                , moved (InCi (Url "https://github.com/o/r/pull/9"))
+                , registered (Artifact.Url Artifact.Doc (uri "https://example.com/doc"))
                 ]
                 `shouldBe` [ "run r7f2  engineer  active"
-                           , "started 2025-11-21T00:00:00.000Z, last line 2025-11-21T00:00:07.000Z"
+                           , "started 2025-11-21T00:00:00.000Z, last line 2025-11-21T00:00:08.000Z"
                            , "title: One page"
                            , "links:"
-                           , "  https://github.com/o/r/pull/9"
+                           , "  https://example.com/doc"
                            , "goal (state show r7f2:2): Add a summary of any run"
                            , "decisions (1): state show r7f2 decisions"
                            , "  r7f2:1 Which base? -> the epic"
@@ -82,7 +83,7 @@ spec = describe "App.Summary" $ do
                            , "  topic: Escape before you cut"
                            , "files (1): state show r7f2 files"
                            , "  plan.md"
-                           , "events (8): state show r7f2 events"
+                           , "events (9): state show r7f2 events"
                            ]
 
         it "shows a run whose log no longer replays, its status unknown" $ do
@@ -181,7 +182,7 @@ moved :: TaskState -> Event
 moved = OfWorkgraph . TaskMoved (refTo "t1")
 
 filed :: FilePath -> Event
-filed path = OfNote (ArtifactLogged (Artifact.File file) Nothing Nothing mempty Useful)
+filed path = registered (Artifact.File file)
   where
     file =
         Artifact.FileArtifact
@@ -191,6 +192,9 @@ filed path = OfNote (ArtifactLogged (Artifact.File file) Nothing Nothing mempty 
                 (Artifact.sha256Of "")
                 (Artifact.sizeOf "")
             )
+
+registered :: Artifact.Artifact -> Event
+registered artifact = OfNote (ArtifactLogged artifact Nothing Nothing mempty Useful)
 
 -- | Any event, or one that holds a text up to well over a page, of characters that print long.
 genHeavy :: Gen Event
@@ -208,5 +212,5 @@ genHeavy =
   where
     heavy =
         Text.replicate
-            <$> Gen.int (Range.exponential 1 9_000)
+            <$> Gen.int (Range.constant 1 9_000)
             <*> Gen.element ["x", "\ESC", "\x9b", "\\", "\128512", "word "]
