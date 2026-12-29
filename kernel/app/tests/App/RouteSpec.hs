@@ -583,9 +583,7 @@ deniedWithStart start = any (start `Text.isPrefixOf`)
 deniedWithEnd :: Text -> Maybe Text -> Bool
 deniedWithEnd end = any (end `Text.isSuffixOf`)
 
-{- | A new or resumed init line.
-| A run id as the kernel makes one, so a shell line can name it.
--}
+-- | A run id as the kernel makes one, so a shell line can name it.
 genHexRunId :: Gen RunId
 genHexRunId = runId <$> Gen.text (Range.singleton 8) Gen.hexit
 
@@ -601,6 +599,7 @@ genChildInit parent = do
             ]
     pure (before <> "state init --notes /n --parent " <> runIdText parent <> shape)
 
+-- | A new or resumed init line.
 genInit :: Gen Text
 genInit =
     Gen.element
