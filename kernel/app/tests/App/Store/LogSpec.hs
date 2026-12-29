@@ -22,7 +22,7 @@ import App.Store.Log qualified as Log
 import App.Testlib.Doubles.Log (runLogInMemory)
 import Control.Exception (IOException)
 import Control.Exception qualified as Exception
-import Control.Monad (replicateM_)
+import Control.Monad (replicateM_, void)
 import Data.ByteString (ByteString)
 import Data.Either (fromRight, isLeft)
 import Data.Foldable (for_, traverse_)
@@ -64,7 +64,13 @@ import Engine.Store.EventRow (EventRow)
 import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Testlib.Doubles.Log (noRuns, written)
-import Engine.Store.Upcast (Upcasts, shipped, versionOf)
+import Engine.Store.Upcast (
+    Cause (..),
+    DropReason (..),
+    Upcasts,
+    shipped,
+    versionOf,
+ )
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Raise qualified as ReviewLog (
@@ -81,7 +87,7 @@ import Run.Fold (Append (..), append, replay)
 import Run.State qualified as State
 import Run.Testlib.EventGen (genEnvelope)
 import Run.Testlib.LogLines (inSession)
-import Run.Testlib.Payload.Fixtures (retiring)
+import Run.Testlib.Payload.Fixtures (dropping, retiring)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genStart, sessionBegun)
 import Run.Testlib.Store.Fixtures (atStore, atStoreWith, record)
@@ -610,7 +616,19 @@ contract on = do
                     Right logged -> ([followed top (fromIntegral logged.rows + 1)], Right ())
 
         refused
-            `shouldBe` Left (Unread 2 "no_such_event" 1)
+            `shouldBe` Left (Unread 2 "no_such_event" 1 NotReadable)
+
+    it "gives a decision the reason a row's version was dropped, appending nothing" $ do
+        (refused, stored) <-
+            on dropping [started top] [appended unknownRow] $
+                (,)
+                    <$> locked top (\logged -> (fst (appendOne logged), void logged))
+                    <*> Log.rows top
+
+        refused
+            `shouldBe` Left
+                (Unread 2 "no_such_event" 1 (DroppedFor (DropReason "its shape held no owner")))
+        length stored `shouldBe` 2
 
     it "appends after a retired row at the next seq, the row skipped" $ do
         logged <- on retiring [started top] [appended (retiredRow Nothing)] $ do

@@ -16,7 +16,7 @@ The intended differences a first payload cannot show:
 * no comment is dropped up front for missing from GitHub's patch;
 * a large review posts in parts, each its own review with its own marker.
 -}
-module Processes.Poster.PostPySpec (spec) where
+module Processes.Poster.Workflows.PostPySpec (spec) where
 
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as Aeson
@@ -25,11 +25,16 @@ import Data.ByteString qualified as ByteString
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Api (PostPlan (..), decodePostPlan, partMarkers)
-import Facts.Review.Data.Stored.Finding (Marker, renderMarker)
+import Facts.Review.Api (
+    Marker,
+    PostPlan (..),
+    decodePostPlan,
+    partMarkers,
+    renderMarker,
+ )
 import Processes.Poster.Logic.Ledger (Observed (..), capPlan)
 import Processes.Poster.Testlib.Fixtures (deadline, midnight, number, repo)
-import Processes.Poster.Workflows.GitHub (request, reviewsPath)
+import Processes.Poster.View.GitHub (request, reviewsPath)
 import Processes.Poster.Workflows.Step (Action (..), post)
 import Shared.Backoff (fraction)
 import Shared.Github.Rest (ApiPath)

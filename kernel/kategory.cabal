@@ -690,6 +690,8 @@ library processes-chief
   import:          shared-properties
   hs-source-dirs:  features/processes/chief
   exposed-modules:
+    Processes.Chief.Api
+    Processes.Chief.Data.Derived.LiveSessions
     Processes.Chief.Effects.Impl.Sessions
     Processes.Chief.Effects.Sessions
     Processes.Chief.Logic.Acts
@@ -712,8 +714,15 @@ library processes-chief
     Processes.Chief.Logic.Snapshot
     Processes.Chief.Logic.Waiting
     Processes.Chief.View.Acts
+    Processes.Chief.View.ChiefAdmin
+    Processes.Chief.View.ChiefArchive
+    Processes.Chief.View.ChiefStart
+    Processes.Chief.View.CloseIssue
     Processes.Chief.View.Inbox
     Processes.Chief.View.Open
+    Processes.Chief.View.Pull.OpenPrs
+    Processes.Chief.View.Pull.Query
+    Processes.Chief.View.Pull.Reads
     Processes.Chief.View.PullState
     Processes.Chief.View.RenderActs
     Processes.Chief.View.Waiting
@@ -925,9 +934,11 @@ library processes-poster
   import:          shared-properties
   hs-source-dirs:  features/processes/poster
   exposed-modules:
+    Processes.Poster.Api
     Processes.Poster.Logic.Ledger
     Processes.Poster.Logic.Wait
     Processes.Poster.View.Command
+    Processes.Poster.View.GitHub
     Processes.Poster.Workflows.GitHub
     Processes.Poster.Workflows.Step
 
@@ -1431,8 +1442,10 @@ library engine-tests
     Engine.Store.ReadSpec
     Engine.Store.ReportSpec
     Engine.Store.TsvSpec
+    Engine.Store.UpcastSpec
 
   build-depends:
+    , aeson
     , bytestring
     , containers
     , effectful
@@ -1991,8 +2004,13 @@ library processes-chief-tests
     Processes.Chief.Logic.RelayedAnswerSpec
     Processes.Chief.Logic.WaitingSpec
     Processes.Chief.View.ActsSpec
+    Processes.Chief.View.ChiefArchiveSpec
+    Processes.Chief.View.ChiefStartSpec
+    Processes.Chief.View.CloseIssueSpec
     Processes.Chief.View.InboxSpec
     Processes.Chief.View.OpenSpec
+    Processes.Chief.View.Pull.OpenPrsSpec
+    Processes.Chief.View.Pull.QuerySpec
     Processes.Chief.View.RenderActsSpec
     Processes.Chief.View.WaitingSpec
     Processes.Chief.Workflows.RelayedAnswerSpec
@@ -2162,9 +2180,9 @@ library processes-poster-tests
   other-modules:
     Processes.Poster.Logic.LedgerSpec
     Processes.Poster.Logic.WaitSpec
-    Processes.Poster.PostPySpec
     Processes.Poster.Testlib.GithubFakeSpec
-    Processes.Poster.Workflows.GitHubSpec
+    Processes.Poster.View.GitHubSpec
+    Processes.Poster.Workflows.PostPySpec
     Processes.Poster.Workflows.StepSpec
 
   build-depends:
