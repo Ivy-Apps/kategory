@@ -5100,9 +5100,9 @@ itemsShowing handed found = case handed.by of
 
 {- | The PR as its live item on chief's roadmap hands it over. Refused when any
 run holds it, whoever started that one, has its branch open as an epic, or may
-hold it unread, while a run of the item may be at work, and while the item is
-parked, by chief or by what its log tells. Merged already, no park of its deploy
-matters.
+hold it unread, while a run of the item goes on whose leader is not proven dead,
+and while the item is parked, by chief or by what its log tells. Merged already,
+no park of its deploy matters.
 -}
 handedOverByItem ::
     (Error Failure :> es, Shell es) => PrAddress -> Runs -> Eff es HandedPr
@@ -5130,27 +5130,27 @@ handedOverByItem pr runs = do
                 <> " is parked ("
                 <> Roadmap.stoppedText stopped
                 <> ")"
-    atWork <- itemRunsAtWork started runs item
-    for_ atWork $ \busy ->
+    goingOn <- itemRunsGoingOn runs item
+    for_ goingOn $ \ongoing ->
         throwError
             . mergeRefusedWith
                 ( ("chief merge " <> Artifact.urlText url)
-                    `commented` ( "once session "
-                                    <> sessionText busy.leader
-                                    <> " is idle or run "
-                                    <> runIdText busy.run
-                                    <> " is over"
+                    `commented` ( "once run "
+                                    <> runIdText ongoing.run
+                                    <> " is over or session "
+                                    <> sessionText ongoing.leader
+                                    <> " has ended"
                                 )
                 )
                 url
             $ "run "
-                <> runIdText busy.run
+                <> runIdText ongoing.run
                 <> " of its roadmap item "
                 <> Roadmap.itemIdText item
                 <> " goes on, and session "
-                <> sessionText busy.leader
+                <> sessionText ongoing.leader
                 <> " leads it and "
-                <> busy.how
+                <> ongoing.how
     shown <-
         orStop
             . Bifunctor.first (mergeFailed url . ("GitHub did not tell its branch: " <>))
@@ -5184,36 +5184,31 @@ unreadHolders pr runs =
     mayHave root =
         (Reads.namesPr pr root ||) . any (/= Dead) <$> traverse sessionState root.leads
 
--- | A run that goes on, the session that leads it, and how that one may be at work.
-data MaybeAtWork = MaybeAtWork {run :: RunId, leader :: SessionId, how :: Text}
+-- | A run that goes on, the session that leads it, and how that one stands.
+data GoingOn = GoingOn {run :: RunId, leader :: SessionId, how :: Text}
 
-{- | The runs that the starts of this item opened, still going on, whose leader is
-at work or cannot be told of. One may be about to log the item's PR.
+{- | The runs that the sessions of this item's starts opened, still going on, whose
+leader is not proven dead. One may be about to log the item's PR.
 -}
-itemRunsAtWork ::
-    (Sessions :> es) =>
-    Map SessionId Roadmap.StartSession ->
-    Runs ->
-    Roadmap.ItemId ->
-    Eff es [MaybeAtWork]
-itemRunsAtWork started runs item =
+itemRunsGoingOn ::
+    (Sessions :> es) => Runs -> Roadmap.ItemId -> Eff es [GoingOn]
+itemRunsGoingOn runs item =
     catMaybes
         <$> traverse
-            (\(run, leader) -> fmap (MaybeAtWork run leader) . atWork <$> sessionState leader)
+            (\(run, leader) -> fmap (GoingOn run leader) . unlessDead <$> sessionState leader)
             goingOn
   where
     goingOn =
         [ (root.state.run, leader)
         | session <- itemSessions runs.roadmap item
-        , Map.lookup session started == Just Roadmap.OwnRunGoesOn
         , Read root <- membersOf runs
         , (NonEmpty.head root.logged).session == Just session
         , not (State.over root.state)
         , leader <- toList (Lineage.leaderOf root.logged)
         ]
-    atWork = \case
+    unlessDead = \case
         Dead -> Nothing
-        Idle -> Nothing
+        Idle -> Just "is idle"
         AtWork _ -> Just "is at work"
         CannotTell why -> Just ("may be at work: " <> why)
 

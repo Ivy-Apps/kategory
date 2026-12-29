@@ -423,6 +423,13 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             sessionsAre world [("s2", Dead), ("s3", AtWork "busy")]
             refusedAsUnread world run
 
+        it "is refused while its item's run does not read, its starter at work" $ \world -> do
+            unheld world ofLowerStarted
+            run <- bySession world "s2" $ inRunAt world "/other" otherNotes pure
+            editLogIn world otherNotes appendUnread
+            sessionsAre world [("s2", AtWork "busy")]
+            refusedAsUnread world run
+
         it "is refused while a run that does not read has its branch open as an epic" $ \world -> do
             unheld world ofLower
             run <-
@@ -441,6 +448,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
         for_
             [ ("at work", AtWork "busy", "is at work")
             , ("nobody can tell of", CannotTell "gone", "may be at work: gone")
+            , ("that is idle", Idle, "is idle")
             ]
             $ \(name, leading, why) ->
                 it ("is refused while its item's run goes on, led by a session " <> name) $ \world -> do
@@ -452,13 +460,27 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                         [ "run " <> run <> " of its roadmap item lower goes on"
                         , "session s3 leads it and " <> why
                         , "fix: chief merge " <> prUrl
-                        , "once session s3 is idle or run " <> run <> " is over"
+                        , "once run " <> run <> " is over or session s3 has ended"
                         ]
 
-        it "merges while its item's run goes on, the session that leads it idle" $ \world -> do
+        it "is refused while its item's session is at work on a second run" $ \world -> do
+            unheld world ofLowerStarted
+            second <- bySession world "s2" $ do
+                inRunAt world "/first" "/first-notes" . const $
+                    succeeds world ["stop", "failed", "no access"]
+                inRunAt world "/other" otherNotes pure
+            sessionsAre world [("s2", AtWork "busy")]
+            refusedFor
+                world
+                [ "run " <> second <> " of its roadmap item lower goes on"
+                , "session s2 leads it and is at work"
+                , "once run " <> second <> " is over or session s2 has ended"
+                ]
+
+        it "merges while its item's run goes on, the session that leads it dead" $ \world -> do
             unheld world ofLowerStarted
             _ <- itemRunRevived world
-            sessionsAre world [("s3", Idle)]
+            sessionsAre world [("s3", Dead)]
             mergeOutcome world [] `shouldReturn` (0, True)
 
         it "merges while its engineer's session is idle and opened no run" $ \world -> do
@@ -674,7 +696,7 @@ prOfLower = ItemPrSet lower (inRepo 1)
 -- | A root run that session @s2@, now idle, leads and that did this, its log not read any more: its id.
 unreadRunOfS2 :: IORef World -> IO () -> IO Text
 unreadRunOfS2 world calls = do
-    run <- inRunAt world "/other" otherNotes $ \run ->
+    run <- bySession world "s2" . inRunAt world "/other" otherNotes $ \run ->
         run <$ (takenOverBy world "s2" Null run *> calls)
     editLogIn world otherNotes appendUnread
     modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
@@ -682,11 +704,14 @@ unreadRunOfS2 world calls = do
 
 -- | The run session @s2@ started for the item, which session @s3@ leads now: its id.
 itemRunRevived :: IORef World -> IO Text
-itemRunRevived world = do
-    exported world "STATE_SESSION" "s2"
-    run <- inRunAt world "/other" otherNotes $ \run ->
+itemRunRevived world =
+    bySession world "s2" . inRunAt world "/other" otherNotes $ \run ->
         run <$ takenOverBy world "s3" Null run
-    run <$ sessionExported world
+
+-- | These calls in this session, later ones in chief's again.
+bySession :: IORef World -> String -> IO a -> IO a
+bySession world session calls =
+    exported world "STATE_SESSION" session *> calls <* sessionExported world
 
 sessionsAre :: IORef World -> [(Text, SessionState)] -> IO ()
 sessionsAre world states =
