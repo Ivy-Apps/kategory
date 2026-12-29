@@ -157,14 +157,15 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         it "takes no child over that its parent refuses" $ \world -> do
             parent <- tenXAtFanOut world
             _ <- spawnedChildOf world parent
-            succeeds world userHandover
             atWorktree world "/work"
             succeeds world ["stop", "failed", "the", "plan", "is", "wrong"]
-            -- As when the parent's log failed at the first init: the retry tells it again.
+            -- As when the first init failed to write the parent's log: a retry writes it.
             editLog world (filter (\row -> row.eventType /= ("spawned" :: Text)))
             atWorktree world childWorktree
+            succeeds world userHandover
             refused <- state world (childInit parent)
             (refused.code, refused.out) `shouldBe` (2, [])
+            refused `complainsOf` "stopped"
             events <- loggedEventsIn world "/child"
             events `shouldSatisfy` notElem "taken_over"
 
