@@ -3,6 +3,7 @@ module Engine.Run.Stored.Principal (
     Principal (..),
     principalShape,
     principalPlan,
+    parentRun,
     Parent (..),
     Link (..),
     ChildTask (..),
@@ -34,6 +35,13 @@ principalPlan = \case
     ByUser _ -> ChildConfirms
     ByRole _ _ plan -> plan
     ByCaller _ -> ChildConfirms
+
+-- | The run that started the run, if a run did.
+parentRun :: Principal -> Maybe RunId
+parentRun = \case
+    ByRole parent _ _ -> Just parent.run
+    ByUser _ -> Nothing
+    ByCaller _ -> Nothing
 
 -- | The parent run, and how it gave this run its work.
 data Parent = Parent {run :: RunId, link :: Link}

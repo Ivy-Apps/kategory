@@ -16,6 +16,7 @@ module Shared.Stored.Artifact (
     absPath,
     absPathText,
     pathText,
+    fileName,
     pathComponent,
     Uri,
     parseUri,
@@ -45,7 +46,7 @@ import Network.URI (parseAbsoluteURI)
 import Numeric.Natural (Natural)
 import Shared.Stored.StepArtifact (Repo, lowerHex, parseRepo)
 import Shared.Stored.Words (hexText)
-import System.FilePath (isAbsolute, normalise)
+import System.FilePath (isAbsolute, normalise, takeFileName)
 
 -- | What a run registered: a file, or a URL, each with a kind of its own.
 data Artifact = File FileArtifact | Url UrlKind Uri
@@ -125,6 +126,10 @@ absPathText (AbsPath path) = path
 -- | 'absPathText' for a message.
 pathText :: AbsPath -> Text
 pathText = Text.pack . absPathText
+
+-- | A file's name alone, without its folders.
+fileName :: FileArtifact -> Text
+fileName file = Text.pack (takeFileName (absPathText file.ref.path))
 
 {- | The text as one path component, 'Nothing' when it would name another
 directory: empty, @.@, @..@, or holding a @/@ or NUL. A path built from it

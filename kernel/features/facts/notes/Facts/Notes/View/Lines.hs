@@ -2,6 +2,7 @@
 module Facts.Notes.View.Lines (
     instructions,
     instructionLine,
+    aboutText,
     stopgaps,
     artifactLine,
 ) where
@@ -19,7 +20,7 @@ import Facts.Notes.Data.Stored.Instruction (
  )
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyText)
 import Numeric.Natural (Natural)
-import Shared.Layout (section)
+import Shared.Layout (Section, titled)
 import Shared.Show (jsonText, quoted)
 import Shared.Stored.Artifact (
     Artifact (..),
@@ -48,19 +49,13 @@ instructions ::
     -- | A reply's words alone.
     (Reply -> Text) ->
     [(Natural, Instruction)] ->
-    [Text]
+    [Section]
 instructions replyWords active =
-    section
+    titled
         ("instructions (" <> tshow (length active) <> ", newest first):")
         [ Text.unwords
             ( [instructionLine n instruction.kind instruction.text]
-                <> [ "(the reply to "
-                        <> qidText about.question
-                        <> ": "
-                        <> quoted (replyWords about.reply)
-                        <> ")"
-                   | Just about <- [instruction.about]
-                   ]
+                <> foldMap (pure . aboutText replyWords) instruction.about
             )
         | (n, instruction) <- active
         ]
@@ -70,13 +65,26 @@ instructionLine :: Natural -> InstructionKind -> Verbatim -> Text
 instructionLine n kind text =
     Text.unwords [tshow n, instructionKindText kind, quoted (verbatimText text)]
 
+-- | What the user's words are about: the question, and the reply they gave it.
+aboutText ::
+    -- | A reply's words alone.
+    (Reply -> Text) ->
+    About ->
+    Text
+aboutText replyWords about =
+    "(the reply to "
+        <> qidText about.question
+        <> ": "
+        <> quoted (replyWords about.reply)
+        <> ")"
+
 {- | Each stopgap in force, its line, scope, key, value and reason inline:
 what an agent recorded when no typed command fit, and when and why, so a
 stale one shows. Nothing the kernel decides reads them.
 -}
-stopgaps :: RunId -> Map StopgapAt Stopgap -> [Text]
+stopgaps :: RunId -> Map StopgapAt Stopgap -> [Section]
 stopgaps run inForce =
-    section
+    titled
         ( "stopgaps ("
             <> tshow (Map.size inForce)
             <> ", never read by the kernel):"

@@ -20,9 +20,10 @@ spec = stateSpec $ \bin hookBin -> do
         transcript <- drive bin repo balancedPath
         transcript `shouldBe` balancedTranscript
         done <- called bin repo ["next"]
-        take 5 done
+        take 6 done
             `shouldBe` [ "DONE " <> prUrl
                        , "  at the end: the flow is done"
+                       , "  title the run: state record title \"<words>\""
                        , "  fuel: balanced"
                        , "  changed lines: 1"
                        , "  PR: " <> prUrl <> " (draft)"
@@ -485,11 +486,18 @@ spec = stateSpec $ \bin hookBin -> do
                        , False
                        )
 
-    it "exits a clean review on to describe, and runs on to its end" $ \repo -> do
-        transcript <- drive bin repo cleanPath
-        transcript `shouldBe` cleanTranscript
-        done <- called bin repo ["next"]
-        take 1 done `shouldBe` ["DONE " <> prUrl]
+    it
+        "exits a clean review on to describe, runs on to its end, and takes a title there"
+        $ \repo -> do
+            transcript <- drive bin repo cleanPath
+            transcript `shouldBe` cleanTranscript
+            done <- called bin repo ["next"]
+            take 1 done `shouldBe` ["DONE " <> prUrl]
+            done `shouldContain` ["  title the run: state record title \"<words>\""]
+            _ <- called bin repo ["record", "title", "Add the title event"]
+            rows <- dumped bin repo
+            filter ("Add the title event" `Text.isInfixOf`) rows
+                `shouldSatisfy` any ("titled" `Text.isInfixOf`)
 
     it
         "runs the engineer flow at Low from init to its end with one researcher, the kernel recording each skip: derisk, refine, refactor and polish"
@@ -553,7 +561,7 @@ spec = stateSpec $ \bin hookBin -> do
             ( refused.code
                 , map
                     ( Text.isPrefixOf
-                        "state record: no event bogus - the events are gap, instructed, user_needed, research.spawned, "
+                        "state record: no event bogus - the events are gap, instructed, user_needed, title, research.spawned, "
                     )
                     (take 1 refused.err)
                 , drop 1 refused.err

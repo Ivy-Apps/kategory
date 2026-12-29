@@ -36,7 +36,7 @@ import Facts.Workgraph.Data.Stored.TaskState (TaskState (Parked))
 import Facts.Workgraph.Logic.Epic (epicBranch, epicPr, epicRepo, stageName)
 import Facts.Workgraph.Logic.Task (childTaskId, pullRequest)
 import Facts.Workgraph.Logic.Task qualified as Task
-import Shared.Layout (capped, section, table)
+import Shared.Layout (Section, capped, table, titled)
 import Shared.List (lastMaybe)
 import Shared.Stored.Id (RunId, numberedText, runIdText)
 import Shared.Stored.StepArtifact (
@@ -66,9 +66,9 @@ owedMerges byName =
     ]
 
 -- | The run's epics by name, each at its stage.
-epics :: Map EpicName Epic -> [Text]
+epics :: Map EpicName Epic -> [Section]
 epics byName =
-    section "epics:" [epicRow name epic | (name, epic) <- Map.toList byName]
+    titled "epics:" [epicRow name epic | (name, epic) <- Map.toList byName]
 
 {- | An epic as a row: its name, repo, branch, stage and its final PR once
 it has one, as the resume packet's @epics@ section lists it.
@@ -88,17 +88,16 @@ epicRow name epic =
 the fold knows: first those of each breakdown a later one replaced, as
 they stood then.
 -}
-tasks :: RunId -> [TaskWork] -> [Text]
+tasks :: RunId -> [TaskWork] -> [Section]
 tasks run fans =
     concat
-        [ title listed.seq
-            : map
-                ("  " <>)
-                ( table
-                    ( ["id", "status", "at_work", "base", "pr", "head", "child run"]
-                        : map (taskRow fan) (Work.nodesOf Task.kind fan)
-                    )
+        [ titled
+            (title listed.seq)
+            ( table
+                ( ["id", "status", "at_work", "base", "pr", "head", "child run"]
+                    : map (taskRow fan) (Work.nodesOf Task.kind fan)
                 )
+            )
         | current <- fans
         , (title, fan) <-
             map ((replacedTitle,) . asWork) current.replaced <> [(currentTitle, current)]
@@ -137,9 +136,9 @@ taskRow fan task =
         (Nothing, False) -> ("running", [])
 
 -- | The CI wakes held for tasks, newest first.
-heldWakes :: RunId -> [TaskWork] -> [Text]
+heldWakes :: RunId -> [TaskWork] -> [Section]
 heldWakes run fans =
-    section
+    titled
         ("held wakes (" <> tshow (length held) <> "):")
         (capped ("state dump " <> runIdText run) (reverse held))
   where
@@ -150,9 +149,14 @@ heldWakes run fans =
         ]
 
 -- | Every child run of the run's fan-outs, with its notes dir and the command that resumes it.
-childRuns :: Map RunId FilePath -> [TaskWork] -> [Text]
-childRuns notesDirs fans =
-    section
+childRuns ::
+    -- | The command that resumes a run.
+    (RunId -> Text) ->
+    Map RunId FilePath ->
+    [TaskWork] ->
+    [Section]
+childRuns resume notesDirs fans =
+    titled
         "child runs:"
         ( concat
             [ [ Text.unwords
@@ -165,7 +169,7 @@ childRuns notesDirs fans =
                     , "notes dir"
                     , maybe "-" Text.pack (Map.lookup childRun.child.run notesDirs)
                     ]
-              , "  load: state resume " <> runIdText childRun.child.run
+              , "  load: " <> resume childRun.child.run
               ]
             | fan <- fans
             , childRun <- fan.children

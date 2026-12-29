@@ -16,7 +16,7 @@ import App.Shell.Commit (Loaded (..))
 import App.Shell.Here (relayLauncher)
 import App.Shell.OnRun (Ran (..), onLog, onRun)
 import App.Shell.Program (Shell)
-import App.Shell.Replay (parentLog, parentRun, replayedRun, runHere, startedAs)
+import App.Shell.Replay (parentLog, replayedRun, runHere, startedAs)
 import Control.Exception (Exception, IOException)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Bifunctor qualified as Bifunctor
@@ -36,7 +36,7 @@ import Engine.Graph.Step (stepName)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (Start (..))
-import Engine.Run.Stored.Principal (Principal (..))
+import Engine.Run.Stored.Principal (Principal (..), parentRun)
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Api qualified as Adr
 import Facts.Review.Api qualified as Gather

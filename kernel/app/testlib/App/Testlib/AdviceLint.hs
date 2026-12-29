@@ -124,6 +124,7 @@ agentSupplied =
         , "text"
         , "question"
         , "title"
+        , "words"
         , "id"
         , "sha"
         , "head sha"

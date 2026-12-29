@@ -1,0 +1,8 @@
+Usage: state retier <seq> [--tier core|useful|archive]
+
+  Move a note, an artifact or an instruction, by its seq, to another tier
+
+Available options:
+  --tier core|useful|archive
+                           how much it matters to a fresh agent resuming the run
+  -h,--help                Show this help text

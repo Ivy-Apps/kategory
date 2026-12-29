@@ -469,9 +469,10 @@ them.
   `<notes>/notes.md`: the run ends naming it.
 - **Context budget.** At the context guard, do as its notice says: notes
   with `--tier core|useful|archive`, then `state handover`; refused, run
-  each `fix:` line. Then run the whole `RUN` line the handover ends with in
-  Bash, as written: it launches the successor. With no launch line, tell
-  the user `/architect resume <run>`.
+  each `fix:` line. Once handed over, run the whole `RUN` line it ends with
+  in Bash, as written: it launches the successor. Only when the handover
+  itself, not the list before it, ends with no launch line, tell the user
+  `/architect resume <run>`.
 - **Facts.** Record `user_needed`, `instructed` and `stopgap` as
   `state record --help` says.
 - **Fuel** is in your instructions: a `Fuel:` line you are given is
