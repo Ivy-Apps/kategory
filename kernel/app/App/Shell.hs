@@ -15,8 +15,6 @@ module App.Shell (
     gatherAt,
     gatherSources,
     childJudgement,
-    checkVerdicts,
-    VerdictsUnread (..),
 ) where
 
 import App.Command (
@@ -263,24 +261,18 @@ import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     ConcernId,
     PostPlan (..),
-    Quoted (..),
     ReviewEvent (..),
     ReviewerMove (..),
-    Ruling (..),
     Shard (..),
     Tiered (..),
-    VerdictBlock (..),
     concernIdText,
     concernRaiseCommand,
     decodePostPlan,
     exampleBlock,
     findingBlocks,
-    foundVerdict,
     lockedNames,
     lockedReviewers,
-    quoteRefusalIn,
     renderBlock,
-    rulingOf,
     slotText,
  )
 import Facts.Review.Api qualified as Adr
@@ -456,6 +448,7 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handbacks.Workflows.Verdicts (verdictsChecked)
 import Processes.Handover.Api (
     ContextLimits,
     GoneUp (..),
@@ -3328,55 +3321,6 @@ linesAtHeadHere pointed = runHere >>= maybe (pure (Right [])) linesAt
     lineAt sha (target, path, line) =
         ReviewLog.LineAtHead target path line <$> Git.fileAt sha path
 
-{- | Each verifier's verdict, by its finding, passed or refused: refused when
-triage did not keep the finding or a Proven Major or Blocker has no reach
-('Verification.verdictRefusal'), else when its evidence's quote is not on
-its line. The file is read at the reviewed head, or, when the logged diff
-deleted it, at the merge base of the head and the diff's base: refused when
-that base is unknown or shares no history with the head. The head is
-fetched first, as only a verdict with evidence needs it; a fetch that fails
-throws 'VerdictsUnread', and any other git failure throws as 'Git.fileAt'
-does. Run before the lock; the append must take only a verdict this passed.
--}
-checkVerdicts ::
-    (Git :> es) =>
-    Sha ->
-    Maybe Event.Branch ->
-    [ReviewLog.DiffFile] ->
-    Map Finding.FindingId Finding.Decision ->
-    [(Finding.FindingId, Verification.Verification)] ->
-    Eff
-        es
-        [(Finding.FindingId, Either Verification.VerifyRefusal Verification.Verification)]
-checkVerdicts head' base files decisions verdicts = do
-    Monad.unless (null [() | (_, ToQuote _ _) <- ruled]) $
-        Git.fetchCommit head' Git.ShaOnOrigin >>= either (throwIO . VerdictsUnread) pure
-    traverse
-        ( \(findingId, ruling) ->
-            (findingId,) <$> case ruling of
-                Ruled result -> pure result
-                ToQuote evidence verdict ->
-                    maybe (Right verdict) Left . quoteRefusalIn evidence <$> quotedIn evidence
-        )
-        ruled
-  where
-    ruled =
-        [ (findingId, rulingOf (Map.lookup findingId decisions) verdict)
-        | (findingId, verdict) <- verdicts
-        ]
-    deleted = [file.path | file <- files, file.change == ReviewLog.Deleted]
-    quotedIn evidence
-        | evidence.path `elem` deleted =
-            maybe (pure Nothing) (Git.mergeBase head') base
-                >>= maybe (pure NoBaseCommit) (fmap ReadAt . (`Git.fileAt` evidence.path))
-        | otherwise = ReadAt <$> Git.fileAt head' evidence.path
-
--- | Why the verdicts' check read nothing: the head did not fetch.
-newtype VerdictsUnread = VerdictsUnread Text
-    deriving stock (Show)
-
-instance Exception VerdictsUnread
-
 {- | What this hand-back needs read, for the node the run names, the run
 read without the lock as 'reviewingHere' reads. None for no node, or a
 group the run never planted.
@@ -3430,34 +3374,6 @@ sectionsCited review message = case ReviewLog.diffOf review of
                     | (path, Finding.Present fileLines) <- lengths
                     ]
         pure . fromRight mempty $ DiffLines.sectionsOf counted diff.folder
-
-{- | A verifier's hand-back on a group of these findings, its verdicts
-checked as 'checkVerdicts' checks them, against the decisions on the
-group's findings alone: a verdict on any other is refused as not kept.
-A head that does not fetch, or a
-review that logged none, checks nothing ('Attempt.Unread'): the attempt fails.
--}
-verdictsChecked ::
-    (Git :> es) =>
-    ReviewLog.ReviewLog ->
-    NonEmpty Finding.FindingId ->
-    Text ->
-    Eff es Attempt.Checked
-verdictsChecked review findings message = case ReviewLog.diffOf review of
-    Just ReviewLog.Diff {base, headSha = Just head', files} ->
-        either (\(VerdictsUnread why) -> Attempt.Unread why) Attempt.Checked
-            <$> try
-                ( checkVerdicts
-                    head'
-                    base
-                    files
-                    ( Map.restrictKeys
-                        (ReviewLog.triagedDecisions review)
-                        (Set.fromList (toList findings))
-                    )
-                    (Map.toList (foundVerdict <$> (Attempt.verdictsOf findings message).verdicts))
-                )
-    _ -> pure (Attempt.Unread "the review logged no reviewed head")
 
 {- | How a verifier's hand-back of this group settles, with the verdicts
 checked before the lock ('readAhead'): its passed verdicts, then the

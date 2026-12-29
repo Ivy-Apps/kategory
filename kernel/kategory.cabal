@@ -838,9 +838,11 @@ library processes-handbacks
     Processes.Handbacks.View.Command
     Processes.Handbacks.View.Lines
     Processes.Handbacks.View.Refusal
+    Processes.Handbacks.Workflows.Verdicts
 
   build-depends:
     , containers
+    , effectful
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-gaps

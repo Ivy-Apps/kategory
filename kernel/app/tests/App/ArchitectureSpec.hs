@@ -174,6 +174,7 @@ spec = describe "kernel architecture" $ do
                 , "Processes.Chief.Workflows.AtWork"
                 , "Processes.Chief.Workflows.ReadNow"
                 , "Processes.Chief.Workflows.Runs"
+                , "Processes.Handbacks.Workflows.Verdicts"
                 , "Processes.Hooks.Workflows.Slot"
                 , "Processes.Poster.Workflows.Posting"
                 ]
@@ -1196,6 +1197,7 @@ inLayer = \case
         , "Processes.Chief.View.RenderActs"
         , "Processes.Chief.View.Waiting"
         , "Processes.Chief.Workflows."
+        , "Processes.Handbacks.Workflows."
         , "Processes.Hooks.Workflows."
         , "Processes.Poster."
         , "Shared.Github.Rest"
