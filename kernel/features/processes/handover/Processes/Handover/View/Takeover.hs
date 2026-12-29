@@ -28,7 +28,7 @@ import Processes.Handover.View.Page (
     placeOf,
     widest,
  )
-import Processes.Handover.View.Section (Section)
+import Shared.Layout (Section)
 import Shared.Show (utf8Bytes)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.Words (tshow)

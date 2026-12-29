@@ -31,7 +31,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural, minusNaturalMaybe)
-import Processes.Handover.View.Section (Section (..), sectionText)
+import Shared.Layout (Section (..), sectionText)
 import Shared.Show (clippedLine, prefixWithin, utf8Bytes)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.Words (parsePositive, tshow)

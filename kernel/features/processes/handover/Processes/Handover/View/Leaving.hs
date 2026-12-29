@@ -8,11 +8,9 @@ module Processes.Handover.View.Leaving (
     LastCommand (..),
     leavingList,
     newestOnes,
-    table,
 ) where
 
 import Data.Foldable (find)
-import Data.List (transpose)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -20,6 +18,7 @@ import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens)
 import Processes.Handover.View.Context (tokensText)
 import Processes.Handover.View.Page (Bytes (..), pageLimit)
+import Shared.Layout (table)
 import Shared.Show (counted, utf8Bytes)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.Text (OneLine, oneLineText)
@@ -130,20 +129,6 @@ earlierOnes :: Text -> Int -> [Text]
 earlierOnes load = \case
     0 -> []
     n -> ["... " <> tshow n <> " earlier: " <> load]
-
-{- | Columns padded to their widest cell, two spaces apart; a row's cells
-past the header's columns trail it unpadded.
--}
-table :: [[Text]] -> [Text]
-table rows =
-    [ Text.stripEnd
-        (Text.intercalate "  " (zipWith pad widths row <> drop (length widths) row))
-    | row <- rows
-    ]
-  where
-    header' = concat (take 1 rows)
-    widths = take (length header') (map (maximum . map Text.length) (transpose rows))
-    pad width = Text.justifyLeft width ' '
 
 fitsPage :: [Text] -> Bool
 fitsPage = (< pageLimit.count) . utf8Bytes . Text.unlines

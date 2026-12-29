@@ -89,6 +89,14 @@ module Processes.Handover.Api (
     index,
     coreTokens,
     digestLabel,
+    coreItems,
+    usefulTier,
+    archiveTier,
+    loadingRule,
+    handover,
+    itemName,
+    shortName,
+    costText,
 
     -- * The list before a handover
     Leaving (..),
@@ -96,7 +104,6 @@ module Processes.Handover.Api (
     LastCommand (..),
     leavingList,
     newestOnes,
-    table,
 
     -- * What loads an item
     ItemRef (..),
@@ -106,13 +113,6 @@ module Processes.Handover.Api (
     itemLoad,
     fileLoad,
     storedLoad,
-
-    -- * Titled sections
-    Section (..),
-    sectionLines,
-    sectionText,
-    titled,
-    blocked,
 
     -- * Pages
     Page (..),
@@ -249,9 +249,18 @@ import Processes.Handover.View.Leaving (
     LeavingRow (..),
     leavingList,
     newestOnes,
-    table,
  )
 import Processes.Handover.View.Load (fileLoad, itemLoad, storedLoad)
+import Processes.Handover.View.Packet (
+    archiveTier,
+    coreItems,
+    costText,
+    handover,
+    itemName,
+    loadingRule,
+    shortName,
+    usefulTier,
+ )
 import Processes.Handover.View.Page (
     Bytes (..),
     Cursor (..),
@@ -273,13 +282,6 @@ import Processes.Handover.View.Page (
     widest,
  )
 import Processes.Handover.View.Relay (endingCommand, launchLine)
-import Processes.Handover.View.Section (
-    Section (..),
-    blocked,
-    sectionLines,
-    sectionText,
-    titled,
- )
 import Processes.Handover.View.Takeover (
     Around (..),
     handoutOf,
