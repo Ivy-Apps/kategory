@@ -291,7 +291,6 @@ import Shared.Arguments (
     paragraph,
     parsedOr,
     repoOf,
-    requirementIdOf,
     rerunWith,
     runId,
     sentence,
@@ -923,14 +922,12 @@ commandInfo steps scope argv =
             , Optparse.command "shard" (fmap reviewCommand <$> Review.shardInfo)
             , Optparse.command "concern" (fmap ConcernRaise <$> Review.concernInfo)
             , Optparse.command "cause" (fmap reviewCommand <$> Review.causeInfo)
-            , sub
+            , Optparse.command
                 "requirement"
-                "Add, change or drop a requirement, by its id R<number>"
-                (Optparse.hsubparser (requirementAdd <> requirementChange <> requirementDrop))
-            , sub
+                (fmap requirementCommand <$> Requirement.requirementInfo)
+            , Optparse.command
                 "requirements"
-                "Print the run's requirements (a review child: its parent's)"
-                (pure (Right (OnRun ListRequirements)))
+                (fmap (OnRun ListRequirements <$) Requirement.requirementsInfo)
             , freeText
                 "feedback"
                 "Log the user's feedback, its sentiment and words: the run reads it nowhere"
@@ -1296,41 +1293,6 @@ commandInfo steps scope argv =
                 )
             <*> labelsOption
             <*> tierOption
-    requirementAdd =
-        freeText
-            "add"
-            "Add a requirement at any step, under the next id the run never used"
-            $ ( \source text ->
-                    OnRun . Record . AddsRequirement
-                        <$> ( Requirement.Requirement
-                                <$> parsedOr
-                                    ("--source " <> source)
-                                    ("a source is " <> choices Requirement.sourceText)
-                                    (parseByName Requirement.sourceText source)
-                                <*> requirementTextOf text
-                            )
-              )
-                <$> textOption
-                    "source"
-                    (choices Requirement.sourceText)
-                    "where it comes from: the plan, a decision, a security topic, or the reviewed PR's body or linked issue"
-                <*> sentence "<text>"
-    requirementChange =
-        freeText "change" "Change a live requirement's text: its next version" $
-            ( \raw text ->
-                OnRun . Record . Plain . OfRequirement
-                    <$> ( RequirementChanged
-                            <$> requirementIdOf raw
-                            <*> requirementTextOf text
-                        )
-            )
-                <$> textArgument "<id>"
-                <*> sentence "<text>"
-    requirementDrop =
-        sub "drop" "Drop a live requirement: its id is never used again" $
-            fmap (OnRun . Record . Plain . OfRequirement . RequirementDropped)
-                . requirementIdOf
-                <$> textArgument "<id>"
     relaySuccessor =
         sub
             "successor"
@@ -1399,11 +1361,6 @@ commandInfo steps scope argv =
                                 <> raw
                             )
                         )
-    requirementTextOf raw =
-        parsedOr
-            ("text " <> raw)
-            "a requirement is one line, not blank"
-            (parseNonBlank raw)
     portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
     secondsOf raw =
         parsedOr
@@ -1540,6 +1497,13 @@ sliceCommand = \case
 
 retryCommand :: Task.Retrial -> Command
 retryCommand (Task.Retrial task retrying why) = OnRun (Retry task retrying why)
+
+requirementCommand :: Requirement.RequirementEdit -> Command
+requirementCommand =
+    OnRun . Record . \case
+        Requirement.AddRequirement requirement -> AddsRequirement requirement
+        Requirement.ChangeRequirement rid text -> Plain (OfRequirement (RequirementChanged rid text))
+        Requirement.DropRequirement rid -> Plain (OfRequirement (RequirementDropped rid))
 
 reviewCommand :: ReviewEvent -> Command
 reviewCommand = OnRun . Record . Plain . OfReview
@@ -1851,10 +1815,6 @@ blockName = \case
     ReviewHandback -> "review-handback"
     SeverityCaps -> "severity-caps"
 
--- | A fix line adding a requirement the plan states.
-requirementAddFix :: Text
-requirementAddFix = "state requirement add --source plan " <> slot TextSlot
-
 -- | A log whose first line starts no run: it has no flow to explain against.
 notStarted :: Failure
 notStarted =
@@ -2135,7 +2095,7 @@ explainRefusal g strict fuel at = \case
   where
     fixes =
         Steps.FixLines
-            { addRequirement = requirementAddFix
+            { addRequirement = Requirement.requirementAddFix
             , planAgain = atStep g at reviewPlanDone (recordPlan [])
             , stopRun = (stopOption slot).command
             , triageAgain = triageAgain at
@@ -2342,27 +2302,7 @@ explain g strict fuel at = \case
     FanRefused refusal -> Task.explainTask fuel (fanState <$> State.fanAt at) refusal
     SliceRefused refusal -> Task.explainSlice refusal
     NoSlice -> Task.noSlice
-    RequirementRefused refusal -> case refusal of
-        Requirement.Unknown rid ->
-            refused
-                (Requirement.requirementIdText rid)
-                "the run has no requirement of this id"
-                ( requirementAddFix
-                    `commented` ( "only if "
-                                    <> Requirement.requirementIdText rid
-                                    <> " was meant as a new requirement"
-                                )
-                )
-        Requirement.Dropped rid ->
-            refused
-                (Requirement.requirementIdText rid)
-                "it was dropped: a dropped requirement takes no change and no verdict"
-                (requirementAddFix `commented` "a new requirement in its place")
-        Requirement.Taken rid ->
-            refused
-                (Requirement.requirementIdText rid)
-                "a requirement of the run has this id already, live or dropped: an id is taken once"
-                (requirementAddFix `commented` "it takes the next free id")
+    RequirementRefused refusal -> Requirement.explainRequirement refusal
     ReviewerRefused refusal -> Review.explainReviewer (byHand strict spawnedOutcome) refusal
     VerifierUnbriefed group ->
         refused
@@ -2370,49 +2310,8 @@ explain g strict fuel at = \case
             "its prompt is not its brief: spawn it again with the whole output of this line as its prompt, as printed"
             (briefCommand Roles.verifier (OfVerifier group))
     ReviewRefused refusal -> Review.explainReview settleFixes refusal
-    -- The command that judges them varies by step: the requirements file names each to judge.
-    Unjudged event missing ->
-        refused
-            "the verdicts recorded"
-            ( "live requirements lack a verdict at their version now: "
-                <> Text.unwords (map Requirement.requirementIdText (toList missing))
-            )
-            ( Text.unwords
-                ( "state record"
-                    : eventText event
-                    : [ "--verdict " <> Requirement.requirementIdText rid <> "=" <> slot VerdictSlot
-                      | rid <- toList missing
-                      ]
-                )
-                `commented` "with the other flags it had"
-            )
-    Ungroupable live refusal -> case refusal of
-        Requirement.NotLive ids ->
-            refused
-                "the requirement groups"
-                ("no live requirement has " <> requirementIds ids <> ": unknown or dropped")
-                (regroupFix live)
-        Requirement.Overlapping ids ->
-            refused
-                "the requirement groups"
-                (requirementIds ids <> " sit in more than one group: each sits in exactly one")
-                (regroupFix live)
-        Requirement.Ungrouped ids ->
-            refused
-                "the requirement groups"
-                (requirementIds ids <> " sit in no group: each live requirement sits in one")
-                (regroupFix live)
-        Requirement.TooManyGroups count cap ->
-            refused
-                "the requirement groups"
-                ( tshow count
-                    <> " groups, past the cap of "
-                    <> tshow cap
-                    <> " for "
-                    <> tshow (length live)
-                    <> " live requirements at the run's Fuel"
-                )
-                (regroupFix live)
+    Unjudged event missing -> Requirement.explainUnjudged (eventText event) missing
+    Ungroupable live refusal -> Requirement.explainGrouping (regroupFix live) (length live) refusal
     NotAtFan ->
         refused
             "the child's or task's event"
@@ -2541,7 +2440,6 @@ explain g strict fuel at = \case
     -- A state's own name, or its name in a scope.
     namesState name state = state == name || ("/" <> name) `Text.isSuffixOf` state
     fanState scoped = stateNameText (qualify scoped.scope (namedState scoped.fan))
-    requirementIds = Text.unwords . map Requirement.requirementIdText . toList
     {- One group of every live requirement is a partition within any cap: the
     plan step records it, so a run elsewhere is moved there first. -}
     regroupFix live =

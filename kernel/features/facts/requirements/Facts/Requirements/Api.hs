@@ -34,8 +34,17 @@ module Facts.Requirements.Api (
     verdictKey,
 
     -- * Commands
+    RequirementEdit (..),
     requirementGroup,
+    requirementInfo,
     requirementVerdict,
+    requirementsInfo,
+
+    -- * Refusals
+    explainGrouping,
+    explainRequirement,
+    explainUnjudged,
+    requirementAddFix,
 ) where
 
 import Facts.Requirements.Data.Derived.Judged (Judged (rows, verdicts))
@@ -69,5 +78,17 @@ import Facts.Requirements.Logic.Grouping (
     requirementGroups,
  )
 import Facts.Requirements.Logic.Judge (judgedAgainst, totality, verdictKey)
-import Facts.Requirements.View.Command (requirementGroup, requirementVerdict)
+import Facts.Requirements.View.Command (
+    RequirementEdit (..),
+    requirementGroup,
+    requirementInfo,
+    requirementVerdict,
+    requirementsInfo,
+ )
 import Facts.Requirements.View.Lines (markdown, statusLine)
+import Facts.Requirements.View.Refusal (
+    explainGrouping,
+    explainRequirement,
+    explainUnjudged,
+    requirementAddFix,
+ )

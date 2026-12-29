@@ -1001,6 +1001,7 @@ inLayer = \case
         , "Facts.Requirements.Logic."
         , "Facts.Requirements.View.Command"
         , "Facts.Requirements.View.Lines"
+        , "Facts.Requirements.View.Refusal"
         , "Facts.Review.Api"
         , "Facts.Review.Data.Derived.Work"
         , "Facts.Review.Data.Stored.Codec"

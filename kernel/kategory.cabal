@@ -468,11 +468,13 @@ library facts-requirements
     Facts.Requirements.Logic.Judge
     Facts.Requirements.View.Command
     Facts.Requirements.View.Lines
+    Facts.Requirements.View.Refusal
 
   build-depends:
     , aeson
     , containers
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-review
