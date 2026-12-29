@@ -35,12 +35,17 @@ import Facts.Questions.Api (
 import Numeric.Natural (Natural, minusNaturalMaybe)
 import Processes.Handover.Api (
     fileLoad,
-    storedLoad,
  )
 import Run.Event
 import Run.Fold (unvoided)
 import Shared.Layout (Section (..), blocked)
-import Shared.Show (controlsEscaped, onOneLine, prefixWithin, utf8Bytes)
+import Shared.Show (
+    controlsEscaped,
+    onOneLine,
+    prefixWithin,
+    storedLoad,
+    utf8Bytes,
+ )
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileRef (..),

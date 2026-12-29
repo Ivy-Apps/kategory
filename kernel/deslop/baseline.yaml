@@ -40,7 +40,11 @@
 - kernel#a-feature-has-one-door#lib/app/App/Render
 - kernel#a-feature-has-one-door#lib/app/App/Reports
 - kernel#a-feature-has-one-door#lib/app/App/ReviewReport
-- kernel#a-feature-has-one-door#lib/app/App/Shell
+- kernel#a-feature-has-one-door#lib/app/App/Shell/ChiefArchive
+- kernel#a-feature-has-one-door#lib/app/App/Shell/ChiefGitHub
+- kernel#a-feature-has-one-door#lib/app/App/Shell/ChiefInbox
+- kernel#a-feature-has-one-door#lib/app/App/Shell/ChiefStart
+- kernel#a-feature-has-one-door#lib/app/App/Shell/Replay
 - kernel#a-feature-has-one-door#lib/app/App/Store/Log
 - kernel#a-feature-has-one-door#lib/engine-tests/Engine/Graph/FlowSpec
 - kernel#a-feature-has-one-door#lib/engine-tests/Engine/Graph/GraphSpec

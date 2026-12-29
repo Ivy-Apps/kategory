@@ -9,7 +9,6 @@ module App.ShowTarget (
     parseCursorOr,
 ) where
 
-import App.Argument (runId)
 import App.RunPart (Part, partCommand, partName, summaryCommand)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -18,9 +17,10 @@ import Processes.Handover.Api (
     LogPoint (..),
     atCursor,
     parseCursor,
-    storedLoad,
  )
-import Shared.Console (Exit (BadInput), Failure (..))
+import Shared.Arguments (runId)
+import Shared.Console (Failure, refused)
+import Shared.Show (storedLoad)
 import Shared.Stored.Fuel (choices, parseByNameAnyCase)
 import Shared.Stored.Id (EventRef (..), RunId, parseEventRef)
 import Shared.Stored.Words (tshow)
@@ -96,6 +96,3 @@ parseCursorOr command raw = maybe (Left notCursor) Right (parseCursor raw)
             ("--page " <> raw)
             "a page is <n>@<seq>: its number and a line's number in the log, both from 1"
             (command Nothing)
-
-refused :: Text -> Text -> Text -> Failure
-refused what why fix = Failure BadInput what why (pure fix)

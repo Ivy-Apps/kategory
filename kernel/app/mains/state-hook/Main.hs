@@ -2,6 +2,7 @@
 module Main (main) where
 
 import App.Shell qualified as Shell
+import App.Shell.Program qualified as Program
 
 main :: IO ()
-main = Shell.runArgvIO Shell.hook
+main = Program.runArgvIO Shell.hook

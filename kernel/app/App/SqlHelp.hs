@@ -4,7 +4,7 @@ module App.SqlHelp (relationLines, relationFix) where
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Store.Relation (Relation (..))
-import Run.Commands (commented)
+import Shared.FixLine (commented)
 
 -- | One line per relation: its name, then its columns.
 relationLines :: [Relation] -> Text

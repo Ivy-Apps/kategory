@@ -10,6 +10,7 @@ module Processes.Handover.View.Drain (
 ) where
 
 import Data.Text (Text)
+import Facts.Workgraph.Api (goneCommand)
 import Processes.Handover.Data.Derived.Drain (
     DrainPace (..),
     Handing (..),
@@ -20,7 +21,7 @@ import Processes.Handover.Data.Stored.SelfResume (SpawnRefusal (..))
 import Processes.Handover.Logic.Context (Crossing (..))
 import Processes.Handover.Logic.Spawn (maxChildLeads)
 import Processes.Handover.View.Relay (endingCommand)
-import Run.Commands (failedCommand, failedHandback, goneCommand)
+import Run.Commands (failedCommand, failedHandback)
 import Run.Strictness (Strictness)
 import Shared.Stored.Tier (tierChoice)
 import Shared.Stored.Words (tshow)

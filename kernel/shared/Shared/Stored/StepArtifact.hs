@@ -15,6 +15,7 @@ module Shared.Stored.StepArtifact (
     shaRule,
     Url (..),
     Branch (..),
+    mainBranch,
     Label (..),
     Check (..),
     TaskId (..),
@@ -229,6 +230,10 @@ newtype Url = Url Text
 
 newtype Branch = Branch Text
     deriving stock (Eq, Show)
+
+-- | The branch of origin a relay's own worktree starts at, and chief's proof quotes.
+mainBranch :: Branch
+mainBranch = Branch "main"
 
 newtype Label = Label Text
     deriving stock (Eq, Ord, Show)

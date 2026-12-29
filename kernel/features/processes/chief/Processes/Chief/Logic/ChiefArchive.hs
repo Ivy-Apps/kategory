@@ -100,7 +100,10 @@ import Facts.Questions.Api (
     Pending (..),
     Question (..),
     Waits (..),
+    answerCommand,
+    forwardCommand,
  )
+import Facts.Workgraph.Api (goneCommand)
 import Facts.Workgraph.Api qualified as Task
 import Processes.Chief.Logic.Lineage (
     AtWork (..),
@@ -125,14 +128,8 @@ import Processes.Handover.Api (
  )
 import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (
-    Slot (WhySlot),
-    answerCommand,
-    commented,
-    forwardCommand,
-    goneCommand,
     reopenInit,
     resumeInit,
-    slot,
     tellToStop,
     voidCommand,
  )
@@ -141,6 +138,7 @@ import Run.Fold (ChildId (..), Open (..))
 import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..))
 import Run.State qualified as State
+import Shared.FixLine (Slot (WhySlot), commented, slot)
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
 import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)

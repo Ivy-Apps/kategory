@@ -2,12 +2,12 @@
 module Processes.Handover.View.Load (
     itemLoad,
     fileLoad,
-    storedLoad,
 ) where
 
 import Data.Text (Text)
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Packet (ItemRef (..), Span (..))
+import Shared.Show (storedLoad)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileRef (..),
@@ -15,7 +15,7 @@ import Shared.Stored.Artifact (
     snapshotted,
     uriText,
  )
-import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), eventRefText)
+import Shared.Stored.Id (EventRef (..), RunId, SpanId (..))
 import Shared.Stored.StepArtifact (pathWord)
 
 {- | The command that loads an item: a file whose bytes the run never stored
@@ -35,7 +35,3 @@ fileLoad runId n file
     | snapshotted file.kind file.ref.size =
         storedLoad (EventRef runId n)
     | otherwise = "read " <> pathWord (absPathText file.ref.path)
-
--- | The command that prints a stored line or file in full: the one place that spells it.
-storedLoad :: EventRef -> Text
-storedLoad ref = "state show " <> eventRefText ref

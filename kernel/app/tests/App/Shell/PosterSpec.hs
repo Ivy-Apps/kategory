@@ -3,7 +3,7 @@ in-memory disk holding the plan.
 -}
 module App.Shell.PosterSpec (spec) where
 
-import App.Shell (poster)
+import App.Shell.Poster (poster)
 import Data.Aeson qualified as Aeson
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS

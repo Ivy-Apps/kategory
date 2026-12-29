@@ -3,9 +3,9 @@ it took over, and how one is refused until then.
 -}
 module App.ChiefHold (waitsForPages, pageFirst) where
 
-import App.Command (ChiefStep (..))
 import Data.Maybe (isNothing)
 import Data.Text (Text)
+import Processes.Chief.Api (ChiefStep (..))
 import Processes.Handover.Api (PageDue (..))
 import Shared.Console (Exit (BadInput), Failure (..))
 import Shared.Stored.Id (RunId, runIdText)

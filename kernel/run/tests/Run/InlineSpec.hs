@@ -13,7 +13,7 @@ import App.Next (
     nothingRead,
  )
 import App.Record (Option (..))
-import App.Shell (recordedEvent)
+import App.Shell.PlanOf (recordedEvent)
 import Control.Monad (foldM, (<=<))
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))

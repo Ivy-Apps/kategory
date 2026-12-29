@@ -272,6 +272,17 @@ module Processes.Chief.Api (
     readyPrs,
     usersRoots,
 
+    -- * Command
+    ChiefStep (..),
+    chiefInfo,
+
+    -- * Command: an answer
+    Relayed (..),
+    AnswerMode (..),
+    relayedAnswers,
+    provenAnswer,
+    provenUsage,
+
     -- * Text of the acts shown
     actsDone,
 
@@ -290,6 +301,61 @@ module Processes.Chief.Api (
 
     -- * Text of a PR
     pullStateText,
+
+    -- * Where a PR stands now, given who may be at work on it
+    foundIn,
+    settledBy,
+
+    -- * Chief merge: a change since the approval
+    Change (..),
+
+    -- * Chief start: a named repository, and the launches logged
+    NamedRepo (..),
+    launchesIn,
+
+    -- * What a merge prints, and why it is refused
+    mergedLine,
+    wordsText,
+    mergeRefusedText,
+    mergeRefused,
+    mergeFailed,
+    mergeUnexplained,
+
+    -- * Why git placed no worktree, and the command that does by hand
+    branchUnnamed,
+    commitUnnamed,
+    worktreeFailed,
+    gitFailed,
+
+    -- * Why chief starts, revives or logs no agent
+    startRefused,
+    adminRefused,
+    newRefused,
+    roundRefused,
+    promptTooLong,
+    launchedItself,
+    launchedOtherwise,
+    roundHelp,
+    reviveHelp,
+    reviveOnceDead,
+    revivedText,
+
+    -- * Text of a start
+    launchText,
+    startText,
+
+    -- * Why a session is not chief, and how it can be
+    notChief,
+
+    -- * Text of an archive refused
+    archiveRefused,
+
+    -- * Text of an issue refused
+    repoNotNamed,
+
+    -- * Text of an item and a message
+    itemNamed,
+    messageText,
 ) where
 
 import Processes.Chief.Data.Derived.LiveSessions (
@@ -337,6 +403,7 @@ import Processes.Chief.Logic.ChiefArchive (
     worded,
  )
 import Processes.Chief.Logic.ChiefMerge (
+    Change (..),
     Commits (..),
     Going (..),
     Judged (..),
@@ -357,6 +424,7 @@ import Processes.Chief.Logic.ChiefStart (
     BranchFound (..),
     Case (..),
     Launched (..),
+    NamedRepo (..),
     NewAgent (..),
     NewRefusal (..),
     Placing (..),
@@ -375,6 +443,7 @@ import Processes.Chief.Logic.ChiefStart (
     chiefWorktree,
     dropsHolder,
     launchedTo,
+    launchesIn,
     leadOf,
     leftoverAt,
     maxPromptBytes,
@@ -513,6 +582,7 @@ import Processes.Chief.Logic.Pull.Reads (
     replied,
     unloggedOn,
  )
+import Processes.Chief.Logic.PullNow (foundIn, settledBy)
 import Processes.Chief.Logic.RelayedAnswer (
     Decided (..),
     askerBelow,
@@ -543,20 +613,43 @@ import Processes.Chief.View.ChiefAdmin (
     startJson,
  )
 import Processes.Chief.View.ChiefArchive (
+    archiveRefused,
     parsePrState,
     passJson,
  )
 import Processes.Chief.View.ChiefStart (
+    launchText,
     parsePullRequest,
+    startText,
     startingJson,
  )
 import Processes.Chief.View.CloseIssue (
     parseCloseReply,
     parseIssue,
+    repoNotNamed,
+ )
+import Processes.Chief.View.Command (
+    ChiefStep (..),
+    chiefInfo,
+ )
+import Processes.Chief.View.Command.Answer (
+    AnswerMode (..),
+    Relayed (..),
+    provenAnswer,
+    provenUsage,
+    relayedAnswers,
+ )
+import Processes.Chief.View.GitRefusal (
+    branchUnnamed,
+    commitUnnamed,
+    gitFailed,
+    worktreeFailed,
  )
 import Processes.Chief.View.Inbox (
     answerMessage,
     handleText,
+    itemNamed,
+    messageText,
     wake,
  )
 import Processes.Chief.View.LaterWords (
@@ -564,6 +657,15 @@ import Processes.Chief.View.LaterWords (
     laterWords,
     replacedNote,
  )
+import Processes.Chief.View.MergeText (
+    mergeFailed,
+    mergeRefused,
+    mergeRefusedText,
+    mergeUnexplained,
+    mergedLine,
+    wordsText,
+ )
+import Processes.Chief.View.NotChief (notChief)
 import Processes.Chief.View.Open (
     fixes,
  )
@@ -578,4 +680,17 @@ import Processes.Chief.View.Pull.Reads (
  )
 import Processes.Chief.View.PullState (
     pullStateText,
+ )
+import Processes.Chief.View.StartRefusal (
+    adminRefused,
+    launchedItself,
+    launchedOtherwise,
+    newRefused,
+    promptTooLong,
+    reviveHelp,
+    reviveOnceDead,
+    revivedText,
+    roundHelp,
+    roundRefused,
+    startRefused,
  )

@@ -25,14 +25,17 @@ module Processes.Hooks.Logic.Source (
     spanOfCall,
     spanContinuedSource,
     loggedAlready,
+    plannedSource,
 ) where
 
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Numeric.Natural (Natural)
 import Processes.Handover.Api (SelfResume, selfResumeType)
 import Processes.Hooks.Data.Derived.Call (Agent (..), ToolCallId (..))
@@ -42,7 +45,7 @@ import Processes.Hooks.Data.Stored.Observation (
     observationType,
  )
 import Processes.Hooks.Logic.Binding (SpanLink (..))
-import Run.Event (Envelope (..), Source (..))
+import Run.Event (Envelope (..), Event (..), Source (..))
 import Shared.Stored.Id (
     AgentId (..),
     RunId,
@@ -246,3 +249,15 @@ loggedAlready :: NonEmpty Envelope -> [Source] -> Bool
 loggedAlready envelopes = \case
     source : _ -> any ((== source) . (.source)) envelopes
     [] -> False
+
+{- | Who writes an event a command planned: the CLI, but a span's end is
+keyed on its span as the hook keys it ('spanEndedSource'), so the store
+logs it once, whoever ends the span first. A command ends only an open span
+('Fold.returnOf'), never one a hand-back replaces.
+-}
+plannedSource :: RunId -> Event -> Source
+plannedSource run event =
+    maybe
+        Cli
+        (spanEndedSource run)
+        (listToMaybe [ended | OfEngine (SpanEnded ended _ _ _) <- [event]])

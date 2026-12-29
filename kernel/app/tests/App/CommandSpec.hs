@@ -3,10 +3,7 @@ module App.CommandSpec (spec) where
 import App.Command (
     Command (..),
     InitArgs (..),
-    Location (..),
     Origin (..),
-    Relayed (..),
-    Review (..),
     RunCommand (..),
     anyEvent,
     argvText,
@@ -26,7 +23,7 @@ import App.Testlib.World (saysAll)
 import Control.Monad ((>=>))
 import Data.Bifunctor (first)
 import Data.Either (fromLeft, fromRight)
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -58,7 +55,7 @@ import Engine.Store.Query (
 import Engine.Store.Search qualified as Search
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
-import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Api (Location (..), NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (..),
@@ -97,13 +94,15 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
+import Processes.Chief.Api (Relayed (..))
+import Processes.Chief.Api qualified as Command (ChiefStep (ListActs))
 import Processes.Chief.Logic.ProvenAnswer (
     Claim (..),
     ClaimedSource (..),
     pickedText,
  )
 import Processes.Chief.Logic.Waiting (typedText)
-import Processes.Handover.Api (cursorText)
+import Processes.Handover.Api (Review (..), cursorText)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Catalog (
     AnyStep (..),
@@ -1876,44 +1875,17 @@ spec = describe "App.Command" $ do
 
         -- The text a reader sees, pinned whole.
         it "of state" $ golden "usage/state.txt" (help steps)
-        it "of state record" $
-            golden "usage/state-record-help.txt" (helpOf ["record", "--help"])
         it "of an unknown command" $
             golden "usage/state-nope.txt" (usageError "state" (parseCommand steps ["nope"]))
-        it "of state rule" $
-            golden "usage/state-rule-help.txt" (helpOf ["rule", "--help"])
-        it "of state handover" $
-            golden "usage/state-handover-help.txt" (helpOf ["handover", "--help"])
-        it "of state retier" $
-            golden "usage/state-retier-help.txt" (helpOf ["retier", "--help"])
-        it "of state report usage" $
-            golden
-                "usage/state-report-usage-help.txt"
-                (helpOf ["report", "usage", "--help"])
-        it "of state brief" $
-            golden "usage/state-brief-help.txt" (helpOf ["brief", "--help"])
-        it "of state task" $
-            golden "usage/state-task-help.txt" (helpOf ["task", "--help"])
-        it "of state task add" $
-            golden "usage/state-task-add-help.txt" (helpOf ["task", "add", "--help"])
-        it "of state task change" $
-            golden "usage/state-task-change-help.txt" (helpOf ["task", "change", "--help"])
-        it "of state slice" $
-            golden "usage/state-slice-help.txt" (helpOf ["slice", "--help"])
-        it "of state slice add" $
-            golden "usage/state-slice-add-help.txt" (helpOf ["slice", "add", "--help"])
-        it "of state slice change" $
-            golden
-                "usage/state-slice-change-help.txt"
-                (helpOf ["slice", "change", "--help"])
-        it "of state requirement" $
-            golden "usage/state-requirement-help.txt" (helpOf ["requirement", "--help"])
-        it "of state requirement add" $
-            golden
-                "usage/state-requirement-add-help.txt"
-                (helpOf ["requirement", "add", "--help"])
-        it "of state reviewers" $
-            golden "usage/state-reviewers-help.txt" (helpOf ["reviewers", "--help"])
+        for_ helpGoldens $ \path ->
+            it ("of " <> Text.unpack (Text.unwords ("state" : path))) $
+                golden
+                    ("usage/" <> Text.unpack (Text.intercalate "-" ("state" : path)) <> "-help.txt")
+                    (helpOf (path <> ["--help"]))
+        -- @chief@ is hidden from the help above it, so it is named here.
+        it "of every other command, at every depth" $
+            golden "usage/state-every-help.txt" . foldMap (helpBelow helpOf) $
+                [[], ["chief"]]
         it "of an unknown hook" $
             golden "usage/state-hook-bad.txt" (usageError "state-hook" (parseHook ["bad"]))
   where
@@ -1944,6 +1916,47 @@ spec = describe "App.Command" $ do
     capOf meter = case [cap | cap <- Map.elems g.caps, someMeterName cap.meter == meter] of
         [cap] -> cap
         caps -> error ("no single cap of " <> show meter <> ": " <> show caps)
+    -- The commands whose help has its own golden.
+    helpGoldens :: [[Text]]
+    helpGoldens =
+        [ ["record"]
+        , ["rule"]
+        , ["handover"]
+        , ["retier"]
+        , ["report", "usage"]
+        , ["brief"]
+        , ["task"]
+        , ["task", "add"]
+        , ["task", "change"]
+        , ["slice"]
+        , ["slice", "add"]
+        , ["slice", "change"]
+        , ["requirement"]
+        , ["requirement", "add"]
+        , ["reviewers"]
+        ]
+    -- The help of this command, then of each one below it, each under the line that asks for it. One with its own golden is left out.
+    helpBelow :: ([Text] -> Text) -> [Text] -> Text
+    helpBelow helpOf path =
+        own
+            <> foldMap (helpBelow helpOf . (path <>) . pure) (commandsIn text)
+      where
+        own
+            | path `elem` [] : helpGoldens = ""
+            | otherwise = "$ " <> Text.unwords ("state" : asked) <> "\n" <> text <> "\n"
+        asked = path <> ["--help"]
+        text = helpOf asked
+    -- The names under a help's @Available commands:@: indented by two, a wrapped description further.
+    commandsIn :: Text -> [Text]
+    commandsIn help' =
+        [ name
+        | line <-
+            takeWhile (/= "") . drop 1 . dropWhile (/= "Available commands:") . Text.lines $
+                help'
+        , Just rest <- [Text.stripPrefix "  " line]
+        , not (" " `Text.isPrefixOf` rest)
+        , name <- take 1 (Text.words rest)
+        ]
     -- optparse's text: help asked for on the right, a usage error on the left.
     usage :: String -> Usage -> Either Text Text
     usage program (Usage failure) = case Optparse.renderFailure failure program of

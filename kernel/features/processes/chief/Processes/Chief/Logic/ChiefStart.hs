@@ -51,6 +51,8 @@ module Processes.Chief.Logic.ChiefStart (
     newPrompt,
     roundPrompt,
     revivePrompt,
+    NamedRepo (..),
+    launchesIn,
 ) where
 
 import Data.ByteString qualified as ByteString
@@ -76,18 +78,19 @@ import Processes.Chief.Logic.Lineage (
  )
 import Processes.Chief.Logic.Lineage qualified as Lineage (unread)
 import Processes.Chief.Logic.Waiting (repoOf)
-import Processes.Handover.Api (Title, engineerDir, storedLoad)
+import Processes.Handover.Api (Title, engineerDir)
 import Processes.Handover.Api qualified as SelfResume
 import Processes.Hooks.Api (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Event (Envelope (..), Event (SelfResumed), placeOf)
+import Run.Event (Envelope (..), Event (SelfResumed), launches, placeOf)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Place (claudeWorktreeIn)
 import Run.State (RunState (..), standingOf)
 import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
+import Shared.Show (storedLoad)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import Shared.Stored.Fuel (Fuel, fuelName)
@@ -665,3 +668,13 @@ bounded body
   where
     size = ByteString.length (encodeUtf8 text)
     text = Text.intercalate "\n" (NonEmpty.toList body)
+
+-- | The repository a revive names, by a directory in it.
+data NamedRepo = NamedRepo
+    { dir :: AbsPath
+    , mainCheckout :: FilePath
+    , repo :: Repo
+    }
+
+launchesIn :: [Envelope] -> [AgentLaunch]
+launchesIn = launches . map (.event) . fst . Fold.unvoided
