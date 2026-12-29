@@ -32,14 +32,7 @@ import App.Command (
  )
 import App.Render (fuelBlock)
 import App.Route qualified as Route
-import App.Show (
-    LaterWords (..),
-    answerLine,
-    labelled,
-    laterWords,
-    pendingLines,
-    replacedNote,
- )
+import App.Show (answerLine, labelled, pendingLines)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.List (find)
@@ -86,6 +79,7 @@ import Facts.Workgraph.Api (
     tasks,
  )
 import Numeric.Natural (Natural)
+import Processes.Chief.Api (LaterWords (..), laterWords, replacedNote)
 import Processes.Handover.Api (
     Cost (..),
     Item (..),

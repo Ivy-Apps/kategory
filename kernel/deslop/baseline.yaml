@@ -41,7 +41,6 @@
 - kernel#a-feature-has-one-door#lib/app/App/Reports
 - kernel#a-feature-has-one-door#lib/app/App/ReviewReport
 - kernel#a-feature-has-one-door#lib/app/App/Shell
-- kernel#a-feature-has-one-door#lib/app/App/Show
 - kernel#a-feature-has-one-door#lib/app/App/Store/Log
 - kernel#a-feature-has-one-door#lib/engine-tests/Engine/Graph/FlowSpec
 - kernel#a-feature-has-one-door#lib/engine-tests/Engine/Graph/GraphSpec

@@ -515,6 +515,7 @@ library facts-review
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
+    Facts.Review.View.Brief
     Facts.Review.View.Github
     Facts.Review.View.Packet
     Facts.Review.View.Plan
@@ -729,6 +730,7 @@ library processes-chief
     Processes.Chief.View.ChiefStart
     Processes.Chief.View.CloseIssue
     Processes.Chief.View.Inbox
+    Processes.Chief.View.LaterWords
     Processes.Chief.View.Open
     Processes.Chief.View.Pull.OpenPrs
     Processes.Chief.View.Pull.Query
@@ -893,6 +895,7 @@ library processes-hooks
     Processes.Hooks.Logic.Spawn
     Processes.Hooks.View.Event
     Processes.Hooks.View.Listener
+    Processes.Hooks.View.Recorded
     Processes.Hooks.View.Reply
     Processes.Hooks.Workflows.Listener
 

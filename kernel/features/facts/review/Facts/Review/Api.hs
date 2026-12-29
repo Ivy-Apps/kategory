@@ -456,6 +456,10 @@ module Facts.Review.Api (
     verifierBriefPrefix,
     verifierKind,
 
+    -- * Brief
+    reviewerHead,
+    verifierHead,
+
     -- * Packet
     fencedCauses,
     gatheredText,
@@ -924,6 +928,7 @@ import Facts.Review.Logic.Verifiers (
     verifierBriefPrefix,
     verifierKind,
  )
+import Facts.Review.View.Brief (reviewerHead, verifierHead)
 import Facts.Review.View.Github (
     Earlier (finding, posted),
     FromPr (..),
