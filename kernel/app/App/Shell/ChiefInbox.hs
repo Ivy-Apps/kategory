@@ -35,6 +35,12 @@ import App.Shell.Commit (
 import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell, Told (..), outageAware, refusalAware)
 import App.Shell.Replay (firstEventsOf, lineageOf, memberOf, wholeLog)
+import App.Shell.RoadmapWatch (
+    GitHubKnown,
+    gitHubAsked,
+    itemsJudged,
+    roadmapNow,
+ )
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
 import Control.Monad ((<=<))
@@ -64,7 +70,6 @@ import Facts.Questions.Api qualified as Event (Proof (..))
 import Processes.Chief.Api (
     Decided (..),
     Evidence (..),
-    Pace,
     Relayed (..),
     actsDone,
     askerBelow,
@@ -104,12 +109,13 @@ import Processes.Chief.View.Open qualified as OpenText (fixes, row)
 import Processes.Chief.View.RenderActs qualified as ActsText (row)
 import Processes.Chief.Workflows.AtWork (leadReach, ownersAtWork)
 import Processes.Chief.Workflows.Failing (orStop)
-import Processes.Chief.Workflows.GitHub (gitHubAsked, openPulls)
+import Processes.Chief.Workflows.GitHub (openPulls)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.ReadNow (approverNamed, planNow)
 import Processes.Chief.Workflows.RelayedAnswer qualified as RelayedAnswer
 import Processes.Chief.Workflows.Runs (Runs (..), membersOf, unreadRootsOf)
 import Processes.Hooks.Api qualified as Hook
+import Processes.RoadmapWatch.Api qualified as RoadmapWatch
 import Run.Caller qualified as Caller
 import Run.Commands qualified as Commands
 import Run.Event (Envelope (..), Source (..))
@@ -119,6 +125,7 @@ import Run.State qualified as State
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
+import Shared.Effects.Console (Console)
 import Shared.Effects.Environment (Environment)
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.Git (Git)
@@ -135,11 +142,13 @@ import Shared.Stored.Text qualified as Ask (knownVerbatim)
 {- | @state chief watch@: wait until something is open for chief to act on
 ('Inbox.openAt'), and print it. Each tick reads the store and the sessions, and
 makes at most one call to GitHub after it, so a slow GitHub delays no question
-by more than one call. Only a store that fails, or a session that is chief no
-more, ends it with nothing to print.
+by more than one call. What that call told of an item's PR is logged at once, so
+the next tick wakes chief for it. Only a store that fails, or a session that is
+chief no more, ends it with nothing to print.
 -}
 chiefWatch ::
     ( Clock :> es
+    , Console :> es
     , Environment :> es
     , Error OpenRefusal :> es
     , Gh :> es
@@ -149,29 +158,33 @@ chiefWatch ::
     , Sessions :> es
     ) =>
     Eff es Told
-chiefWatch = ticking Nothing Nothing Reads.freshPace
+chiefWatch = ticking Nothing Nothing Reads.freshPaces
   where
-    ticking before blind pace =
-        outageAware (refusalAware (Right <$> tick before blind pace)) >>= \case
+    ticking before blind known =
+        outageAware (refusalAware (Right <$> tick before blind known)) >>= \case
             -- Exit 2 says that this session is not chief, so a store or a disk that fails exits 1.
             Left failure ->
                 pure (Unwatched (failureText "chief" failure <> "watch: error\n"))
             Right (Left ended) -> pure ended
-            Right (Right (runs, blind', pace')) ->
-                Clock.sleep 10 *> ticking (Just runs) blind' pace'
+            Right (Right (runs, blind', known')) ->
+                Clock.sleep 10 *> ticking (Just runs) blind' known'
     notChiefNow failure = Woken (failureText "chief" failure <> "watch: not chief\n")
     -- What ends the watch, or what the next tick starts from.
-    tick before blind pace =
+    tick before blind known =
         foldedRuns before >>= \case
             Left failure -> pure (Left (notChiefNow failure))
             Right runs -> do
                 listing <- liveSessions
                 at <- Clock.now
+                judged <- itemsJudged runs known
                 let sessions = sessionsTold at blind listing
                     prs = Waiting.readyPrs (membersOf runs)
-                found <- openNow at runs sessions prs pace
+                    sighted = judged runs.roadmap
+                found <- openNow at runs sessions prs sighted known
                 case nonEmpty found of
-                    Nothing -> Right . (runs,blindSince sessions,) <$> gitHubAsked at prs pace
+                    Nothing ->
+                        Bifunctor.bimap notChiefNow (runs,blindSince sessions,)
+                            <$> gitHubAsked at runs prs (Map.toList sighted.toRead) known
                     -- Logged first: it settles no item, so one killed before the print shows it again.
                     Just showings ->
                         Left
@@ -191,25 +204,34 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
         onChiefInbox . ItemsShown $
             sconcat (fmap (fmap (Inbox.shownAs . snd) . (.items)) showings)
 
--- | What is open for chief now, by the runs, the sessions and GitHub's last good replies.
+{- | What is open for chief now, by the runs, the sessions, GitHub's last good
+replies and what those come to on the roadmap.
+-}
 openNow ::
-    (Environment :> es, RoFileSystem :> es, Sessions :> es) =>
+    (Environment :> es, Log :> es, RoFileSystem :> es, Sessions :> es) =>
     UTCTime ->
     Runs ->
     Inbox.Sessions ->
     [(Lineage, HeldPr)] ->
-    Pace ->
+    RoadmapWatch.Sightings ->
+    GitHubKnown ->
     Eff es [Inbox.Showing]
-openNow at runs listing prs pace = do
+openNow at runs listing prs sighted known = do
     named <- approverNamed
-    let (latest, before) = Reads.nowAndBefore named prs pace
+    let (latest, before) = Reads.nowAndBefore named prs (Reads.ofRuns known)
     atWork <- ownersAtWork runs latest.pulls
+    roadmap <- roadmapNow at named runs sighted.settled known
     let gitHub told =
             Inbox.GitHub
                 { approver = told.approver
                 , redMains = told.redMains
                 , pulls = map (settledBy atWork) told.pulls
-                , failing = Reads.failingSince prs pace
+                , failing =
+                    Reads.failingSince
+                        prs
+                        (RoadmapWatch.openPrs runs.roadmap)
+                        (Map.keys sighted.toRead)
+                        known
                 }
         facts =
             Inbox.Facts
@@ -221,6 +243,7 @@ openNow at runs listing prs pace = do
                 , unreadRoots = unreadRootsOf runs
                 , listing
                 , github = gitHub latest
+                , roadmap
                 }
     pure . Inbox.openAt at runs.chief (keptOf runs.chiefLog) $
         Inbox.itemsToldTwice at facts (gitHub before)
@@ -305,13 +328,16 @@ answersRelayed ::
 answersRelayed relayed = runExceptT $ do
     chief <- ExceptT chiefRunHere
     members <- lift (traverse memberOf =<< Log.roots)
-    let resolved = except . RelayedAnswer.resolve members
+    let resolved reach = except . RelayedAnswer.resolve reach members
     case relayed of
         InTheirWords said answers -> do
-            relays <- resolved answers
+            relays <- resolved RelayedAnswer.SentUp answers
             lift (toList <$> traverse (written (UserSaid said) "") relays)
         OnProof claim to picked -> do
-            relay :| _ <- resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked)))
+            relay :| _ <-
+                resolved
+                    RelayedAnswer.InTriageToo
+                    (pure (to, Ask.Chose (ProvenAnswer.pickedText picked)))
             (proof, line) <- ExceptT (outageAware (provenFor chief claim picked relay))
             lift (pure <$> written (ByProof proof) (Proven.evidenceLine proof line) relay)
   where
@@ -355,7 +381,11 @@ writtenAtRoot decider relay stamp run = case landed of
   where
     qid = relay.question.qid
     landed =
-        RelayedAnswer.takesUsers run.state run.logged qid
+        RelayedAnswer.takesUsers
+            (RelayedAnswer.reachOf decider)
+            run.state
+            run.logged
+            qid
             *> relayedInto decider relay stamp run
 
 -- | What was recorded, then this, and why each other answer was not.
