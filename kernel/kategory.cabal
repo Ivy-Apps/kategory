@@ -368,8 +368,10 @@ library facts-gaps
     Facts.Gaps.Logic.Report
     Facts.Gaps.Logic.Similar
     Facts.Gaps.Logic.Status
+    Facts.Gaps.View.Command
     Facts.Gaps.View.FixLines
     Facts.Gaps.View.Lines
+    Facts.Gaps.View.Refusal
     Facts.Gaps.View.Report
     Facts.Gaps.View.Table
 
@@ -378,6 +380,7 @@ library facts-gaps
     , containers
     , kategory:engine
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-notes

@@ -38,7 +38,6 @@ module App.Command (
     explainRefusal,
     outsideRunTree,
     sqlRefused,
-    gapSameLine,
     refusalCode,
     explain,
     unknownEvent,
@@ -145,8 +144,6 @@ import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Feedback.Api qualified as Feedback
 import Facts.Gaps.Api (
     GapChange,
-    GapMove,
-    gapSourceUsage,
  )
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
@@ -313,7 +310,6 @@ import Shared.FixLine (
     Slot (..),
     commented,
     goOn,
-    orNext,
     override,
     quotedWord,
     slot,
@@ -323,9 +319,6 @@ import Shared.Show (sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     AbsPath,
     absPathText,
-    parseUri,
-    uriRule,
-    uriText,
  )
 import Shared.Stored.FlowName (
     FlowName (..),
@@ -348,7 +341,6 @@ import Shared.Stored.Id (
     SliceId,
     SpanId (..),
     eventRefText,
-    parseEventRef,
     runIdText,
     sliceIdText,
  )
@@ -386,7 +378,6 @@ import Shared.Stored.Text (
     Verbatim,
     parseVerbatim,
  )
-import Shared.Stored.Text qualified as Ask (oneLineText)
 import Shared.Stored.Tier (Tier, tierChoice)
 import Shared.Stored.Words (tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
@@ -961,39 +952,7 @@ commandInfo steps scope argv =
                             "<seq>"
                             "the packet as it was after the line of this seq"
                         )
-            , Optparse.command
-                "gap"
-                ( Optparse.info
-                    ( Optparse.hsubparser
-                        ( sub "proposed" "A gap's fix is proposed in a PR" (byPr Gap.Propose)
-                            <> sub "fixed" "A gap is fixed by a PR" (byPr (Gap.Close . Gap.Fixed))
-                            <> freeText
-                                "wontfix"
-                                "A gap is left as it is, saying why"
-                                ( (\raw why -> moved <$> gapAt raw <*> (Gap.Close . Gap.WontFix <$> oneLine why))
-                                    <$> textArgument "<run:seq>"
-                                    <*> sentence "<reason>"
-                                )
-                            <> sub
-                                "source"
-                                "Who owns a gap's fix: the newest source wins"
-                                ( (\raw source -> ChangeGap <$> gapAt raw <*> (Gap.Sources <$> gapSourceOf source))
-                                    <$> textArgument "<run:seq>"
-                                    <*> textArgument gapSourceUsage
-                                )
-                            <> sub
-                                "same"
-                                "A gap duplicates another, maybe of another run: that gap's fix is its fix"
-                                ( (\dup root -> ChangeGap <$> gapAt dup <*> (Gap.SameAs <$> gapAt root))
-                                    <$> textArgument "<run:seq>"
-                                    <*> textArgument "<root run:seq>"
-                                )
-                        )
-                    )
-                    ( Optparse.progDesc
-                        "Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or link it to the gap it duplicates"
-                    )
-                )
+            , Optparse.command "gap" (fmap gapCommand <$> Gap.gapInfo)
             , Optparse.command "retier" (fmap retierCommand <$> Notes.retierInfo argv)
             , Optparse.command
                 "report"
@@ -1194,22 +1153,6 @@ commandInfo steps scope argv =
             Right
             (parseBound raw)
     reviewedPr raw = parsedOr ("--pr " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
-    moved ref move = ChangeGap ref (Gap.Moves move)
-    byPr move =
-        (\raw pr -> moved <$> gapAt raw <*> (move <$> prUri pr))
-            <$> textArgument "<run:seq>"
-            <*> textOption "pr" "<url>" "the PR"
-    gapAt raw =
-        parsedOr
-            ("gap " <> raw)
-            "a gap is named <run:seq>, as state resume prints it"
-            (parseEventRef raw)
-    prUri raw = parsedOr ("--pr " <> raw) uriRule (parseUri raw)
-    gapSourceOf raw =
-        parsedOr
-            ("gap source " <> raw)
-            ("a gap's source is one of " <> choices Gap.gapSourceText)
-            (parseByName Gap.gapSourceText raw)
     relaySuccessor =
         sub
             "successor"
@@ -1435,6 +1378,9 @@ artifactCommand :: Notes.ArtifactAsk -> Command
 artifactCommand = \case
     Notes.ShowStored ref -> ShowArtifact ref
     Notes.RegisterAt location from by labels tier -> Register location from by labels tier
+
+gapCommand :: Gap.GapEdit -> Command
+gapCommand (Gap.GapEdit gap change) = ChangeGap gap change
 
 reviewersCommand :: Review.ReviewersAsk -> Command
 reviewersCommand (Review.ReviewersAsk fuel tiered groups) = Reviewers fuel tiered groups
@@ -1974,7 +1920,7 @@ explainRefusal g strict fuel at = \case
             (pure ("state dump " <> runIdText ref.run `commented` "name a line it prints"))
     OutsideRunTree ref caller open -> outsideRunTree ref caller open
     SqlRefused refusal -> sqlRefused refusal
-    LinkRefused dup root refusal -> linkRefused dup root refusal
+    LinkRefused dup root refusal -> Gap.linkRefused dup root refusal
     StepRefused refusal -> Steps.explain fixes (explain g strict fuel at) refusal
   where
     fixes =
@@ -2036,42 +1982,6 @@ outsideRunTree ref caller open =
         )
         ("no run of run " <> runIdText caller <> "'s tree has such a line")
         (Ask.needCloses open)
-
--- | Why the runs refuse a link of gap @dup@ to the gap @root@ names, with the fix.
-linkRefused :: EventRef -> EventRef -> GapCluster.LinkRefusal -> Failure
-linkRefused dup root = \case
-    GapCluster.UnknownRoot ->
-        unlinked
-            ("no run in the store has a gap at " <> eventRefText root)
-            ("state report gaps" `commented` "link it to a gap this lists, named run:seq")
-    GapCluster.ClosedRoot resolved closure ->
-        unlinked
-            ( "its cluster's root, gap "
-                <> eventRefText resolved
-                <> ", closed already, "
-                <> closureText closure
-                <> ": only a gap not closed takes a duplicate"
-            )
-            (gapMoveLine dup (Gap.Close closure) `commented` "if that close holds for it too")
-    GapCluster.Cycle ->
-        unlinked
-            ( "gap "
-                <> eventRefText root
-                <> " is gap "
-                <> eventRefText dup
-                <> " or links to it: the link would close a cycle"
-            )
-            ( "state report gaps"
-                `commented` "link it to a gap of another cluster, named run:seq"
-            )
-  where
-    unlinked why fix = Failure BadInput ("the link of gap " <> eventRefText dup) why (pure fix)
-
--- | How a gap closed, as a refusal tells it.
-closureText :: Gap.Closure -> Text
-closureText = \case
-    Gap.Fixed pr -> "fixed by " <> uriText pr
-    Gap.WontFix why -> "won't fix: " <> Ask.oneLineText why
 
 -- | A @state sql@ statement not run, told with its code.
 sqlRefused :: SqlRefusal -> Failure
@@ -2227,33 +2137,10 @@ explain g strict fuel at = \case
                         <> " && "
                         <> voidCommand (tshow n) `commented` "the later line that needs it first"
                     )
-    UnknownGap n change open ->
-        choose
-            ("gap " <> tshow n)
-            "the run logged no gap at this seq"
-            (orNext "the run has no open gap" (map (`gapChangeLine` change) open))
-    GapClosed ref source closure ->
-        refused
-            ("gap " <> eventRefText ref)
-            ("it closed already, " <> closureText closure)
-            ( "state record gap "
-                <> slot TextSlot
-                <> " --source "
-                <> Gap.gapSourceText source
-                <> " --evidence "
-                <> eventRefText ref
-                    `commented` "only if it came back"
-            )
-    GapLinked ref root change ->
-        refused
-            ("gap " <> eventRefText ref)
-            ("it is linked to gap " <> eventRefText root <> ", whose fix is its fix")
-            (gapChangeLine root (Gap.statusGapChange change))
-    GapPending ref pr ->
-        refused
-            ("the link of gap " <> eventRefText ref)
-            ("a fix is proposed already in " <> uriText pr <> ": only an open gap links")
-            (gapMoveLine ref (Gap.Close (Gap.Fixed pr)) `commented` "once that PR merged")
+    UnknownGap n change open -> Gap.explainUnknownGap n change open
+    GapClosed ref source closure -> Gap.explainClosedGap ref source closure
+    GapLinked ref root change -> Gap.explainLinkedGap ref root change
+    GapPending ref pr -> Gap.explainPendingGap ref pr
     SpanNotOpen (SpanId n) ->
         refused
             ("the end of span " <> tshow n)
@@ -2402,33 +2289,6 @@ decideFlag = \case
 recordPlan :: [Text] -> EventName -> Text
 recordPlan groups event =
     Text.unwords (["state record", eventText event, slot TierSlot] <> groups)
-
--- | The gap command that changes the gap of this @run:seq@ so.
-gapChangeLine :: EventRef -> GapChange -> Text
-gapChangeLine ref = \case
-    Gap.Moves move -> gapMoveLine ref move
-    Gap.Sources source ->
-        Text.unwords ["state gap source", eventRefText ref, Gap.gapSourceText source]
-    Gap.SameAs root -> gapSameLine ref root
-
--- | The gap command that links the gap of this @run:seq@ to the root it duplicates.
-gapSameLine :: EventRef -> EventRef -> Text
-gapSameLine ref root = Text.unwords ["state gap same", eventRefText ref, eventRefText root]
-
--- | The gap command that moves the gap of this @run:seq@ so.
-gapMoveLine :: EventRef -> GapMove -> Text
-gapMoveLine ref = \case
-    Gap.Propose pr -> byPr "proposed" pr
-    Gap.Close (Gap.Fixed pr) -> byPr "fixed" pr
-    Gap.Close (Gap.WontFix why) ->
-        "state gap wontfix "
-            <> eventRefText ref
-            <> " "
-            <> quotedWord (Ask.oneLineText why)
-  where
-    byPr move pr =
-        Text.unwords
-            ["state gap", move, eventRefText ref, "--pr", quotedWord (uriText pr)]
 
 {- | The code of a refusal, by its constructor (#552's Appendix B, Signals).
 A wrapper gives its inner refusal's code; a void that breaks the log is

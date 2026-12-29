@@ -39,7 +39,6 @@ import App.Command (
     explain,
     explainRefusal,
     failureText,
-    gapSameLine,
     hatchOf,
     help,
     initFix,
@@ -243,6 +242,7 @@ import Facts.Gaps.Api (
     GapEvent (..),
     OpenRoot (..),
     Scored (..),
+    gapSameLine,
     recordGapCommand,
  )
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
