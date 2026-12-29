@@ -13,7 +13,6 @@ module App.Command (
     RunCommand (..),
     BriefPart (..),
     briefCommand,
-    Worked (..),
     InitArgs (..),
     Origin (..),
     defaultFlow,
@@ -178,7 +177,6 @@ import Facts.Review.Api (
     ReviewerMove (..),
     Tiered (..),
     Undecided (..),
-    VerifierGroup,
     concernDropFlag,
     concernIdText,
     concernRaiseCommand,
@@ -219,7 +217,8 @@ import Processes.Chief.Api (
     relayedAnswers,
  )
 import Processes.Chief.Api qualified as Chief (chiefInfo)
-import Processes.Handbacks.Api (failedPipe)
+import Processes.Handbacks.Api (Worked, failedPipe)
+import Processes.Handbacks.Api qualified as Handbacks
 import Processes.Handover.Api (EndWait, LaunchSite, Review)
 import Processes.Handover.Api qualified as Handover
 import Processes.Handover.Data.Stored.Handover (Handover)
@@ -520,13 +519,6 @@ data RunCommand
 data NextFormat = NextLines | ReadyList
     deriving stock (Eq, Show)
 
--- | The plan's node a worker's hand-back ends: a slice worker's slice, a reviewer's reviewer, or a verifier's group.
-data Worked
-    = WorkedSlice SliceId
-    | WorkedReviewer Review.Slot
-    | WorkedVerifier VerifierGroup
-    deriving stock (Eq, Show)
-
 {- | A child's flow, when not named, is its parent's fan-out's; a top run's
 is 'defaultFlow'.
 -}
@@ -753,34 +745,9 @@ commandInfo steps scope argv =
                         <> Optparse.footerDoc (Just (vsep (map paragraph recordFooter)))
                     )
                 )
-            , sub "handback" "Record a role's hand-back, read from stdin" $
-                ( \role child worked ->
-                    knownRole steps anyRole role >>= \known ->
-                        HandbackOf known
-                            <$> traverse runId child
-                            <*> traverse ($ known) worked
-                )
-                    <$> textArgument "<role>"
-                    <*> optional
-                        ( textOption
-                            "child"
-                            "<run>"
-                            "the child run handing back, when the hand-back names none"
-                        )
-                    <*> optional
-                        ( (\raw _ -> WorkedSlice <$> sliceIdOf raw)
-                            <$> textOption "slice" "<id>" "the slice its worker worked"
-                            <|> flip reviewerWorked
-                                <$> textOption
-                                    "reviewer"
-                                    "<id>"
-                                    "the reviewer a reviewer worked, when its hand-back hook missed it"
-                            <|> (\raw _ -> WorkedVerifier <$> groupOf raw)
-                                <$> textOption
-                                    "verifier"
-                                    "<group>"
-                                    "the group a verifier checked, when its hand-back hook missed it"
-                        )
+            , Optparse.command
+                "handback"
+                (fmap handbackCommand <$> Handbacks.handbackInfo (knownRole steps anyRole))
             , sub
                 "next"
                 "Print the next action, its facts and the step's task"
@@ -1115,21 +1082,6 @@ commandInfo steps scope argv =
     relayedOnly = \case
         RelayAnswers relayed -> Just relayed
         _ -> Nothing
-    -- Only the role a reviewer runs as works it; a slice's job's role is checked as its hand-back records.
-    reviewerWorked role raw =
-        slotOf raw >>= \reviewer -> case Reviewer.roleOf reviewer.reviewer of
-            worker
-                | worker == role -> Right (WorkedReviewer reviewer)
-                | otherwise ->
-                    Left
-                        ( usage
-                            ("--reviewer " <> raw)
-                            ( "only the role a reviewer runs as ends it: state handback "
-                                <> roleText worker
-                                <> " --reviewer "
-                                <> raw
-                            )
-                        )
     portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
     footer =
         [ "kinds: " <> choices kindName
@@ -1284,6 +1236,9 @@ relayCommand = \case
     Handover.SuccessorAt site -> RelaySuccessor site
     Handover.PredecessorGone run -> RelayEnded run
     Handover.AwaitFor wait seconds -> RelayAwait wait seconds
+
+handbackCommand :: Handbacks.HandedBack -> Command
+handbackCommand (Handbacks.HandedBack role child worked) = HandbackOf role child worked
 
 reviewersCommand :: Review.ReviewersAsk -> Command
 reviewersCommand (Review.ReviewersAsk fuel tiered groups) = Reviewers fuel tiered groups

@@ -29,7 +29,6 @@ import App.Command (
     RunCommand (..),
     Until (..),
     WakeStep (..),
-    Worked (..),
     answeredQid,
     anyEvent,
     argvText,
@@ -417,7 +416,7 @@ import Processes.Chief.View.PullState (pullStateText)
 import Processes.Chief.View.RenderActs qualified as ActsText (row)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.RelayedAnswer qualified as RelayedAnswer
-import Processes.Handbacks.Api (failedPipe)
+import Processes.Handbacks.Api (Worked (..), failedPipe)
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..), refusalCase)
 import Processes.Handbacks.Logic.Attempt qualified as Attempt
 import Processes.Handbacks.Logic.Handback (

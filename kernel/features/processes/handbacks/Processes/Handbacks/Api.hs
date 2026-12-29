@@ -57,6 +57,9 @@ module Processes.Handbacks.Api (
     cover,
 
     -- * Commands
+    HandedBack (..),
+    Worked (..),
+    handbackInfo,
     failedPipe,
 ) where
 
@@ -112,4 +115,9 @@ import Processes.Handbacks.Logic.TokenLine (
     tokenLine,
  )
 import Processes.Handbacks.Logic.Typing (typeHandback)
+import Processes.Handbacks.View.Command (
+    HandedBack (..),
+    Worked (..),
+    handbackInfo,
+ )
 import Processes.Handbacks.View.Lines (failedPipe)

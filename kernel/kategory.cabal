@@ -826,6 +826,7 @@ library processes-handbacks
     Processes.Handbacks.Logic.Step
     Processes.Handbacks.Logic.TokenLine
     Processes.Handbacks.Logic.Typing
+    Processes.Handbacks.View.Command
     Processes.Handbacks.View.Lines
 
   build-depends:
@@ -841,6 +842,7 @@ library processes-handbacks
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:shared
+    , optparse-applicative
     , text
 
 library processes-handbacks-stored
