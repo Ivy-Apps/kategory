@@ -41,9 +41,13 @@ A module imports its own rank and the ranks below it, highest first here:
   state. `run` reads only what they save, so a process's saved types are a
   library of their own, `processes-<name>-stored`. This keeps the libraries
   free of a loop.
-- **A process may use another by its `Api`, never in a loop.**
+- **A process may use another by its `Api`, never in a loop.** It may also
+  read another process's `Data/Stored`, as going through the `Api` there would
+  close a loop.
 - **A feature has one door, its `Api`.** It only re-exports pure things of its
   own feature. `app` may also import a feature's `Workflows` and `Effects`.
+  Outside a fact, only a process's `Data/Stored` may import the fact's
+  `Data/Stored`, as a saved type is built from saved types only.
 
 ### Layers in a feature
 
@@ -52,18 +56,20 @@ A feature has only the layers it needs. Highest first:
 | Layer | Is for | May import, in its feature |
 |---|---|---|
 | `Api` | the door for other features | any layer, pure things only |
-| `Workflows` | use cases with side effects, such as posting a review | every layer below |
+| `Workflows` | use cases with side effects, such as posting a review | `Effects`, the interfaces only, and the pure layers |
 | `Effects` | an effect's interface | the pure layers |
 | `Effects/Impl` | the effect's real code, the only raw IO outside `app` | its interface and the pure layers |
 | `View` | text, tables and JSON for a reader | `Logic`, `Data` |
 | `Logic` | decisions and folds over plain values | `Data` |
-| `Data/Derived` | types computed from the log, never saved | `Data` |
+| `Data/Derived` | types never saved: computed from the log, or plain values no log gives | `Data` |
 | `Data/Stored` | types in the log, and their codec | stored types only |
 
 - **Saved is visible.** A type under `Stored` is in old logs, so a change to
-  its shape must still read them. A type elsewhere is free to change.
-  `engine` and `shared` mark their saved types the same way:
-  `Engine.Run.Stored.Span`, `Shared.Stored.Id`.
+  its shape must still read them. In a feature, a type elsewhere is free to
+  change. `engine` and `shared` mark saved types the same way:
+  `Engine.Run.Stored.Span`, `Shared.Stored.Id`. But `engine` also saves types
+  with no such mark: `EventRow` in `Engine/Store/`, and `StateName`,
+  `AgentRole` and `Waiting` in `Engine.Graph`.
 - **Effects stay at the edge.** Only `Workflows`, `Effects` and `app` know an
   effect. Only `app` picks an `Impl`, so everything else runs in a test
   without the world.
@@ -93,7 +99,7 @@ Each rule is held by the tool that can see it:
 | hlint, `.hlint.yaml` | Prelude's IO, which needs no import |
 | `App.ArchitectureSpec` | the libraries each library may depend on, and laws over all a module reaches, such as no flow reaching `Principal` |
 
-How Deslop runs, its planted faults and its baseline are
+How Deslop runs and its planted faults are in
 [ADR 0008](0008-deslop-enforces-the-architecture.md).
 
 ## Consequences
@@ -106,10 +112,8 @@ How Deslop runs, its planted faults and its baseline are
   names and not folders, so the rank must be in the name.
 - `kategory.cabal` has many small libraries. A new feature adds its own, and
   a row to `App.ArchitectureSpec`.
-- Some modules still break a Deslop rule, most by importing a feature's inner
-  module and not its `Api`. `kernel/deslop/baseline.yaml` lists them, and
-  `liftedSpecs` in `App.ArchitectureSpec` lists the test libraries that
-  depend on a rank above their own. Both only shrink.
+- Some test libraries depend on a rank above their own. `liftedSpecs` in
+  `App.ArchitectureSpec` lists them and only shrinks.
 - No rule limits the size of `app` or of a process. A review must watch it.
 
 ## Considered options

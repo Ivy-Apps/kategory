@@ -58,10 +58,9 @@ flowchart BT
 The kernel is `state` and its hook entry point `state-hook`
 (`kernel/`). Each box is a rank. The arrows show the design: a module imports
 only its own rank or a lower one, and a fact never imports another fact.
-Deslop holds the ranks and layers ([`kernel.yaml`][kernelrules]), but for the
-known breaks in its baseline. Inside a feature, the
-code is split again into layers, such as `Data/Stored/`, `Logic/` and
-`Workflows/`. A module's name gives its folder:
+Deslop holds the ranks and layers ([`kernel.yaml`][kernelrules]). Inside a
+feature, the code is split again into layers, such as `Data/Stored/`, `Logic/`
+and `Workflows/`. A module's name gives its folder:
 
 - `App/`, `Run/`, `Engine/` and `Shared/` are under the folder of that name,
   such as `kernel/run/Run/Fold.hs`.

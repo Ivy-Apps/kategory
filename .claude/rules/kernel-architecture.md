@@ -28,8 +28,11 @@ A module imports its own rank and the ranks below it, highest first here:
 - A fact never imports another fact, not even its `Api`.
 - `run` may import a process's `Data/Stored`, nothing else of it.
 - A process may use another by its `Api`, never in a loop: handover and
-  handbacks, then hooks, then chief.
-- A feature is entered only by its `Api.hs`, which only re-exports pure
+  handbacks, then hooks, then chief. It may also read another process's
+  `Data/Stored`.
+- Outside a fact, only a process's `Data/Stored` may import the fact's
+  `Data/Stored`.
+- Else a feature is entered only by its `Api.hs`, which only re-exports pure
   things. Every feature has one. `app` may also import its `Workflows` and
   `Effects`.
 
@@ -73,10 +76,8 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 ### What is not there yet
 
-Copy the target above, not these:
+Copy the target above, not this:
 
-- Some callers import a feature's inner module and not its `Api`, as when two
-  modules of a feature export the same name.
 - Some specs and test helpers import a rank above their own, such as
   `Run.Testlib.Projected`.
 
@@ -85,8 +86,7 @@ Copy the target above, not these:
 - **Cabal**: a library's `build-depends`, and no loop between libraries.
 - **Deslop**, `deslop check kernel` in `just architecture`: ranks, layers,
   doors and effects, in `kernel/deslop/rules/`. Each rule has a planted fault
-  in `faults.yaml`. `baseline.yaml` lists the known breaks and only shrinks:
-  fix the import, never add a row.
+  in `faults.yaml`. No break is excused: fix the import.
 - **hlint**: Prelude's IO, such as `putStrLn` and `readFile`, stays out of
   pure code.
 - **`App.ArchitectureSpec`**: the laws the others cannot hold, such as no flow
