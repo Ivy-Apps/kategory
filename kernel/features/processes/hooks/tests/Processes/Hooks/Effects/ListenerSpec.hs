@@ -25,9 +25,9 @@ import Network.Socket (
  )
 import Network.Socket qualified as Socket
 import Network.Socket.ByteString (recv, sendAll)
+import Processes.Hooks.Data.Derived.Port (Port, parsePort)
 import Processes.Hooks.Effects.Impl.Listener (bound, runListenerIO)
 import Processes.Hooks.Effects.Listener (Ended (..), listen)
-import Processes.Hooks.Workflows.Listener (Port, parsePort)
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Testlib.FreePort qualified as FreePort
 import Test.Hspec (

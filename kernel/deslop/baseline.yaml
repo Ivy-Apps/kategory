@@ -132,7 +132,6 @@
 - kernel#flows-know-no-run#lib/flows-tenx-tests/Flows/Tenx/Logic/FlowSpec
 - kernel#flows-know-no-run#lib/flows-tenx/Flows/Tenx/Logic/Flow
 - kernel#flows-know-no-run#lib/flows-upgrader/Flows/Upgrader/Logic/Flow
-- kernel#io-lives-in-effects-impl#lib/processes-hooks/Processes/Hooks/Workflows/Listener
 - kernel#json-in-codec-and-view#lib/facts-review/Facts/Review/Logic/Gather
 - kernel#json-in-codec-and-view#lib/facts-review/Facts/Review/Logic/Post
 - kernel#json-in-codec-and-view#lib/processes-chief/Processes/Chief/Logic/ChiefAdmin
@@ -144,7 +143,6 @@
 - kernel#json-in-codec-and-view#lib/processes-chief/Processes/Chief/Logic/Pull/Reads
 - kernel#json-in-codec-and-view#lib/processes-hooks/Processes/Hooks/Logic/Binding
 - kernel#json-in-codec-and-view#lib/processes-hooks/Processes/Hooks/Logic/Hook
-- kernel#json-in-codec-and-view#lib/processes-hooks/Processes/Hooks/Workflows/Listener
 - kernel#json-in-codec-and-view#lib/processes-poster/Processes/Poster/Workflows/GitHub
 - kernel#known-place#lib/processes-poster-tests/Processes/Poster/PostPySpec
 - kernel#logic-is-above-data-only#lib/facts-review/Facts/Review/Logic/DiffLines
@@ -178,7 +176,6 @@
 - kernel#processes-use-doors#lib/processes-hooks-stored/Processes/Hooks/Data/Stored/Codec
 - kernel#processes-use-doors#lib/processes-hooks-stored/Processes/Hooks/Data/Stored/Observation
 - kernel#processes-use-doors#lib/processes-hooks-tests/Processes/Hooks/Logic/HookSpec
-- kernel#processes-use-doors#lib/processes-hooks-tests/Processes/Hooks/Workflows/ListenerSpec
 - kernel#processes-use-doors#lib/processes-hooks/Processes/Hooks/Logic/Hook
 - kernel#processes-use-doors#lib/processes-poster-testlib/Processes/Poster/Testlib/Fixtures
 - kernel#processes-use-doors#lib/processes-poster-tests/Processes/Poster/Logic/LedgerSpec

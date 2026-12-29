@@ -1,31 +1,20 @@
-module Processes.Hooks.Workflows.ListenerSpec (spec) where
+module Processes.Hooks.Logic.ListenerSpec (spec) where
 
 import Codec.Compression.GZip qualified as GZip
-import Data.Aeson (Value, decode)
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Value (Object, String))
+import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS
+import Data.CaseInsensitive (CI)
 import Data.Foldable (for_)
-import Facts.Usage.Data.Stored.Usage (OtlpUsage (..))
+import Facts.Usage.Api (OtlpUsage (..))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
-import Network.HTTP.Types (Header, Status (statusCode))
-import Processes.Hooks.Workflows.Listener
+import Processes.Hooks.Data.Derived.Port (defaultPort)
+import Processes.Hooks.Logic.Listener
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = do
-    describe "parsePort" $ do
-        it "reads a port from 1 to 65535" $
-            map portNumber <$> traverse parsePort ["1", "4318", "65535"]
-                `shouldBe` Just [1, 4318, 65535]
-        it "refuses 0, past 65535 and a non-number" $
-            for_ ["0", "65536", "-1", "x", ""] $
-                \raw -> parsePort raw `shouldBe` Nothing
-        it "names the range it reads" $
-            portRangeText `shouldBe` "1 to 65535"
-
     describe "decide" $ do
         it "accepts a POST of JSON to /v1/logs naming this loopback port" $
             decide port exporting `shouldBe` Accept Identity
@@ -80,54 +69,15 @@ spec = do
         it "inflates a body of exactly 64 MiB" $
             batch Gzip (GZip.compress (LBS.replicate (64 * 1024 * 1024) 32))
                 `shouldBe` batch Identity (LBS.replicate (64 * 1024 * 1024) 32)
-
-    describe "reply" $ do
-        it "answers a stored batch 200 with OTLP's empty response" $
-            (statusOf (Stored 0), (reply (Stored 0)).body) `shouldBe` (200, "{}")
-        it "counts dropped records as OTLP's partial success, its int64 a string" $ do
-            statusOf (Stored 2) `shouldBe` 200
-            ( decode (reply (Stored 2)).body
-                    >>= field "partialSuccess"
-                    >>= field "rejectedLogRecords"
-                )
-                `shouldBe` Just (String "2")
-        it "answers each refusal its status, with an OTLP Status message" $
-            for_ refusals $ \(refusal, status) -> do
-                statusOf (Refused refusal) `shouldBe` status
-                (decode (reply (Refused refusal)).body >>= field "message") `shouldSatisfy` \case
-                    Just (String _) -> True
-                    _ -> False
-        it "names the method served on a 405 and the encoding on a 415" $ do
-            lookup "Allow" (reply (Refused (HeadRefused NotPost))).headers
-                `shouldBe` Just "POST"
-            lookup "Accept-Encoding" (reply (Refused (HeadRefused UnknownEncoding))).headers
-                `shouldBe` Just "gzip"
   where
     port = defaultPort
     local = "127.0.0.1:4318"
     exporting = headed exported
     exported = [host local, json]
     headed = Head "POST" ["v1", "logs"]
-    with :: [Header] -> Head
+    with :: [(CI ByteString, ByteString)] -> Head
     with extra = headed (extra <> [h | h@(name, _) <- exported, name `notElem` map fst extra])
     host = ("Host",)
     json = ("Content-Type", "application/json")
     empty = "{}"
     envelopeError = "{\"resourceLogs\":{}}"
-    statusOf = statusCode . (.status) . reply
-    field :: KeyMap.Key -> Value -> Maybe Value
-    field key = \case
-        Object o -> KeyMap.lookup key o
-        _ -> Nothing
-    refusals =
-        [ (HeadRefused NotFound, 404)
-        , (HeadRefused NotPost, 405)
-        , (HeadRefused FromBrowser, 403)
-        , (HeadRefused ForeignHost, 403)
-        , (HeadRefused NoSingleHost, 400)
-        , (HeadRefused NotJson, 415)
-        , (HeadRefused UnknownEncoding, 415)
-        , (BodyRefused TooLarge, 413)
-        , (BodyRefused CorruptGzip, 400)
-        , (StoreUnavailable, 503)
-        ]

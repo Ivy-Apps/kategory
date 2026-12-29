@@ -817,16 +817,20 @@ library processes-hooks
   hs-source-dirs:  features/processes/hooks
   exposed-modules:
     Processes.Hooks.Api
+    Processes.Hooks.Data.Derived.Port
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
     Processes.Hooks.Logic.Hook
+    Processes.Hooks.Logic.Listener
+    Processes.Hooks.View.Listener
     Processes.Hooks.Workflows.Listener
 
   build-depends:
     , aeson
     , async
     , bytestring
+    , case-insensitive
     , containers
     , effectful
     , filepath
@@ -2004,21 +2008,23 @@ library processes-hooks-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesHooksSpecs
   other-modules:
+    Processes.Hooks.Data.Derived.PortSpec
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
     Processes.Hooks.Logic.HookSpec
-    Processes.Hooks.Workflows.ListenerSpec
+    Processes.Hooks.Logic.ListenerSpec
+    Processes.Hooks.View.ListenerSpec
 
   build-depends:
     , aeson
     , async
     , bytestring
+    , case-insensitive
     , containers
     , effectful
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , http-types
     , kategory:engine
     , kategory:engine-testlib
     , kategory:facts-delivery
