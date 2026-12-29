@@ -29,7 +29,7 @@ import Processes.Chief.Testlib.LineageGen (
     sessionEnd,
     stopped,
  )
-import Processes.Handover.Data.Stored.SelfResume (SelfResume (Revived))
+import Processes.Handover.Api (SelfResume (Revived))
 import Run.Event (Event (OfEngine, SelfResumed))
 import Run.State (RunState (..))
 import Run.Testlib.LogLines (start)

@@ -1,7 +1,6 @@
 -- | Which run an answer goes to when chief names its question by a code.
 module Processes.Chief.Workflows.RelayedAnswerSpec (spec) where
 
-import App.Command (Failure)
 import Data.Either (isRight)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
@@ -20,6 +19,7 @@ import Processes.Chief.Workflows.RelayedAnswer (Reach (..), Relay (..), resolve)
 import Run.Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (start)
+import Shared.Console (Failure)
 import Shared.Stored.Id (RunId)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))

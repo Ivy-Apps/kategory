@@ -15,7 +15,7 @@ import Facts.Planning.Data.Stored.Step.Gather (
     GatherStep (Research),
     Sing (Research),
  )
-import Flows.Blocks.Logic.Block (ResearchLoopS, researchLoop)
+import Flows.Blocks.Api (ResearchLoopS, researchLoop)
 
 fleet :: Flow (HandleS PickE FleetS) 'Ctx 'Nothing 'Ctx
 fleet =

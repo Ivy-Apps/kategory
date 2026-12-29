@@ -17,14 +17,6 @@ module Processes.Chief.Workflows.RelayedAnswer (
     refusedBelow,
 ) where
 
-import App.Command (
-    Exit (BadInput),
-    Failure (..),
-    questionInRun,
-    relayForm,
-    relayOtherForm,
- )
-import App.Show (quoted)
 import Control.Applicative ((<|>))
 import Control.Monad (unless)
 import Data.Bifunctor (first)
@@ -57,6 +49,9 @@ import Processes.Chief.Logic.Waiting qualified as Waiting
 import Run.Commands (
     Slot (AnswerSlot, WhySlot),
     commented,
+    questionInRun,
+    relayForm,
+    relayOtherForm,
     reopenInit,
     reviveForm,
     slot,
@@ -67,6 +62,8 @@ import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..), pendingAt)
 import Run.State qualified as State
+import Shared.Console (Exit (BadInput), Failure (..))
+import Shared.Show (quoted)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (..))

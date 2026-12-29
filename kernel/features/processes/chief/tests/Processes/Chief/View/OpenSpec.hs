@@ -1,6 +1,5 @@
 module Processes.Chief.View.OpenSpec (spec) where
 
-import App.Testlib.HelpColumns (linesUnlikeHelp)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -20,6 +19,7 @@ import Processes.Chief.Logic.Waiting (
     Relayed (..),
     Root (..),
  )
+import Processes.Chief.Testlib.HelpColumns (linesUnlikeHelp)
 import Processes.Chief.Testlib.LineageGen (at, leadSession, openQuestion)
 import Processes.Chief.Testlib.PullGen (api)
 import Processes.Chief.View.Open
