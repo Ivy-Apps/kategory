@@ -8,11 +8,13 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..), Name (..), scopePath)
 import Engine.Graph.Graph (OpenGraph)
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (SpanEnding (..), unreported)
+import Facts.Planning.Api (Outcome (DeriskResearchSpawned))
 import Facts.Requirements.Api (RequirementEvent (..), Requirements)
 import Facts.Requirements.Testlib.Edits (Edit (Add), edited, plan)
 import Facts.Review.Api (
@@ -76,6 +78,7 @@ import Shared.Stored.FlowName (FlowName (PrReviewFlow), ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Problem (Problem (..))
+import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     Judgement (..),
@@ -84,9 +87,8 @@ import Shared.Stored.StepArtifact (
     ReviewTarget (..),
     RunFlow (..),
     VerdictKey (..),
-    Version (..),
  )
-import Shared.Testlib.Spelled (requirementId, sliceId, titled)
+import Shared.Testlib.Spelled (requirementId, shardId, sliceId, titled)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -112,7 +114,7 @@ spec = describe "a step's checks" $ do
             refusalOf Lenient atPlan OwnLog planDone `shouldBe` Just NoRequirement
         it "a plan whose reviewers are past the cap" $
             refusalOf Lenient manyShards noneAbove planDone
-                `shouldBe` Just (ReviewersPastCap (PastCap 0 0) 0)
+                `shouldBe` Just (ReviewersPastCap (PastCap 26 24) 9)
         it "a plan that leaves a cause with no owner" $
             refusalOf Lenient causeListed noneAbove planDone
                 `shouldBe` Just (UnownedCauses reviewPlanDone (NoOwner (causeId 1) :| []) [])
@@ -128,7 +130,7 @@ spec = describe "a step's checks" $ do
             outsidePlanStep
                 []
                 (stateOf judgedPick)
-                (OfReview (ShardDropped (planShard "api" ["a"]).id))
+                (OfReview (ShardDropped (shardId "api")))
                 `shouldBe` Just ShardOutsidePlan
         it "a cause's owner named away from the plan step" $
             outsidePlanStep
@@ -238,21 +240,22 @@ finalNotMet =
 
 atPlan, spent, manyShards, causeListed, atOwners :: Logged
 atPlan = reviewAt Review "review_plan" []
-spent = reviewAt Review "review_plan" (concatMap missedFrom [3, 6, 9, 12])
+spent = reviewAt Review "risk" (foldMap missedFrom [3, 7, 11, 15])
   where
-    -- A researcher spawned at this seq, its span the next, ended with no facts.
+    -- The pick to research at this seq, then a researcher that ended with no facts.
     missedFrom n =
-        [ tookIn (scopePath "risk") DeriskResearchSpawned
+        [ Took mempty (pickOf "risk" "research")
+        , tookIn (scopePath "risk") DeriskResearchSpawned
         , leadSpawn (AgentRole "researcher")
-        , OfEngine (SpanEnded (SpanId (n + 1)) (NoHandback Nothing) unreported Nothing)
+        , OfEngine (SpanEnded (SpanId (n + 2)) (NoHandback Nothing) unreported Nothing)
         ]
 manyShards =
     reviewAt
         Review
         "review_plan"
-        [OfReview (ShardPlanned (planShard s [s <> ".hs"])) | s <- manyNames]
-  where
-    manyNames = [a <> b | a <- ["a", "b", "c", "d", "e"], b <- ["1", "2", "3", "4", "5"]]
+        [ OfReview (ShardPlanned (planShard s [s <> ".hs"]))
+        | s <- "seams" : map Text.singleton ['a' .. 'i']
+        ]
 causeListed = reviewAt Review "review_plan" [oneCause]
 atOwners = reviewAt PrReview "owners" [oneCause]
 

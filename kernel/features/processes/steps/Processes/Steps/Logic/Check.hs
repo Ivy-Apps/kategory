@@ -141,7 +141,7 @@ checked g strict kept reviewing state n event = do
     traverse_ (Left . ResearchSpent) (Fold.spentResearch kept event)
     byFold (Fold.skipRefused g state n event)
     byFold (Fold.reviewerRefused state event)
-    -- The fold checks a run's own requirements as it appends; a parent's, the shell here.
+    -- The fold checks a run's own requirements as it appends; a parent's, this check.
     case reviewing of
         OwnLog -> Right ()
         ParentLog parent -> byFold (Fold.reviewHolds parent n event)

@@ -33,7 +33,7 @@ import Shared.Stored.StepArtifact (Judgement (..), Picks (..), VerdictKey (..))
 left: the engineer's "Not met always" sends each to @pick.loop@, which a
 fixer fixes and a @re_review@ checks. None for another event, once the
 Re-reviews are used up (the pr-describer fixes it), or once the stuck guard
-asked here, which ends the loop early. The shell refuses such a pick; the
+asked here, which ends the loop early. A command refuses such a pick; the
 fold takes it, so a log that recorded one still replays.
 -}
 unmetWithReReviewLeft :: OpenGraph -> RunState -> Event -> [RequirementId]
@@ -60,7 +60,7 @@ data FixSlicing
       FixSlicesLive (NonEmpty SliceId)
     deriving stock (Eq, Show)
 
-{- | Why the shell refuses this pick, by the fix slices live now: a
+{- | Why a command refuses this pick, by the fix slices live now: a
 @pick.loop@'s problems sit each in exactly one ('fixPartition'), and a
 @pick.final@ takes none. None for another event, and none for a
 @pick.loop@ once the Re-reviews are used up: the fold refuses that loop

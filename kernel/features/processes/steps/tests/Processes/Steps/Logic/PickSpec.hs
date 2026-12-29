@@ -12,12 +12,12 @@ import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (g, runAt, toPick)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Problem (Problem (..))
+import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
     Judgement (..),
     Label (..),
     Picks (..),
     VerdictKey (..),
-    Version (..),
  )
 import Shared.Testlib.Spelled (requirementId, sliceId, titled)
 import Test.Hspec (Spec, describe, it, shouldBe)

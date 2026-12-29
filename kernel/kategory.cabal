@@ -2253,6 +2253,7 @@ library processes-steps-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:facts-planning
     , kategory:facts-requirements
     , kategory:facts-requirements-testlib
     , kategory:facts-review
