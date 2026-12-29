@@ -36,7 +36,6 @@
 - kernel#a-feature-has-one-door#lib/app-tests/App/Store/ChiefQueriesSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Store/LogSpec
 - kernel#a-feature-has-one-door#lib/app/App/Command
-- kernel#a-feature-has-one-door#lib/app/App/Next
 - kernel#a-feature-has-one-door#lib/app/App/Projections
 - kernel#a-feature-has-one-door#lib/app/App/Render
 - kernel#a-feature-has-one-door#lib/app/App/Reports

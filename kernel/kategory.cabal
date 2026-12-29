@@ -578,6 +578,7 @@ library facts-workgraph
     Facts.Workgraph.View.Lines
     Facts.Workgraph.View.Slices
     Facts.Workgraph.View.Table
+    Facts.Workgraph.View.Tasks
 
   build-depends:
     , aeson
@@ -1913,6 +1914,7 @@ library facts-workgraph-tests
     Facts.Workgraph.View.LinesSpec
     Facts.Workgraph.View.SlicesSpec
     Facts.Workgraph.View.TableSpec
+    Facts.Workgraph.View.TasksSpec
 
   build-depends:
     , containers

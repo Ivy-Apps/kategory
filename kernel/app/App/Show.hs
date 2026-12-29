@@ -36,7 +36,6 @@ import App.Next (
     missedStepHook,
     nothingRead,
     requirementsPath,
-    taskLine,
  )
 import App.Render qualified as Render
 import Control.Applicative ((<|>))
@@ -118,6 +117,7 @@ import Facts.Workgraph.Api (
     TaskWork,
     briefWith,
     epicRow,
+    taskLine,
  )
 import Facts.Workgraph.Api qualified as Fan
 import Facts.Workgraph.Api qualified as Task
