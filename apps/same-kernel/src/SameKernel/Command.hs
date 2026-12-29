@@ -4,7 +4,6 @@ again. Hooks are in "SameKernel.Hook".
 module SameKernel.Command (
     Command (..),
     Named,
-    Part (..),
     Recording (..),
     Rerun (..),
     briefs,
@@ -72,7 +71,7 @@ data Recording = Recording
 rerun :: Recording -> Text -> Object -> Rerun
 rerun recording kind payload
     | event `Set.member` recording.plain =
-        Rerun (record event [])
+        Rerun (stateCommand ["record", event])
     | otherwise =
         maybe
             NoCommand
@@ -241,7 +240,7 @@ word :: Key -> Words
 word key payload = pure <$> payload .: key
 
 number :: Key -> Words
-number key payload = pure . Text.pack . show @Natural <$> payload .: key
+number key payload = pure . Text.show @Natural <$> payload .: key
 
 given :: Text -> Key -> Words
 given name key payload = (name :) <$> word key payload
@@ -320,9 +319,6 @@ owner payload =
         Just why -> pure ["--settled", "--why", why]
         Nothing -> ("--owner" :) <$> slot payload
 
-record :: Text -> [Text] -> Command
-record event = stateCommand . (["record", event] <>)
-
 stateCommand :: [Text] -> Command
 stateCommand arguments =
     Command {argv = "state" :| map Text.unpack arguments, stdin = ""}
@@ -355,17 +351,10 @@ reviewReports url =
 briefs :: [Text] -> [Named]
 briefs roles = [("brief-" <> role, stateCommand ["brief", role]) | role <- roles]
 
--- | What a role's brief can be cut to, by its id.
-data Part = SlicePart Text | ReviewerPart Text | TaskPart Text
-
-partBrief :: Part -> Named
-partBrief = \case
-    SlicePart slice -> cutTo "slice" "implementer" slice
-    ReviewerPart reviewer -> cutTo "reviewer" "reviewer" reviewer
-    TaskPart task -> cutTo "task" "engineer" task
-  where
-    cutTo part role name =
-        ("brief-by-" <> part, stateCommand ["brief", role, "--" <> part, name])
+-- | The brief of a role cut to one part, a @slice@ or the like, by its id.
+partBrief :: Text -> Text -> Text -> Named
+partBrief part role name =
+    ("brief-by-" <> part, stateCommand ["brief", role, "--" <> part, name])
 
 -- | From an empty home: a run of this flow starts and tells its first step.
 firstStep :: Text -> Named

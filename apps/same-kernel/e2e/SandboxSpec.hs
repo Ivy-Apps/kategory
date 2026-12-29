@@ -6,7 +6,6 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Harness (aCase, ran, theKernel, withFixture)
 import SameKernel.Sandbox
-import System.Directory (copyFile)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, around, describe, it, shouldBe, shouldSatisfy)
@@ -25,28 +24,6 @@ spec = describe "the case sandbox" . around withFixture $ do
         fmap fst two `shouldBe` fmap fst one
         -- As a Bool: a red run would print the whole file.
         (two == one) `shouldBe` True
-
-    it "starts a command from a store file" $ \fixture ->
-        withSystemTempDirectory "store" $ \work -> do
-            let database = work </> "store.db"
-                stored =
-                    Stored
-                        { database
-                        , worktree = "/repo"
-                        , session = "s"
-                        , bindings = Map.empty
-                        }
-                runsFrom start =
-                    ran
-                        fixture
-                        (aCase ("state" :| ["report", "runs"])) {start}
-                        (pure . (.stdout))
-            _ <- ran fixture init' $ \left -> copyFile (storeIn left.home) database
-
-            empty <- runsFrom EmptyHome
-            full <- runsFrom (StoreFile stored)
-
-            full `shouldSatisfy` (/= empty)
 
     it "gives a command its directory, bindings, clock, stdin and stubs" $
         \fixture -> withSystemTempDirectory "store" $ \work -> do

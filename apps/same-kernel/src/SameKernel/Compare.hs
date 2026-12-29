@@ -1,14 +1,22 @@
 {-# LANGUAGE DerivingVia #-}
 
 -- | Runs each case with both kernels.
-module SameKernel.Compare (Found (..), Asked (..), compareKernels) where
+module SameKernel.Compare (Found (..), compareKernels) where
 
 import Control.Applicative ((<|>))
-import Control.Concurrent (MVar, newMVar, withMVar)
-import Control.Concurrent.Async (replicateConcurrently)
+import Control.Concurrent (
+    MVar,
+    newMVar,
+    newQSem,
+    signalQSem,
+    waitQSem,
+    withMVar,
+ )
+import Control.Concurrent.Async (mapConcurrently)
 import Control.Exception (
     SomeAsyncException (..),
     SomeException (..),
+    bracket_,
     catch,
     displayException,
     evaluate,
@@ -24,7 +32,6 @@ import Data.ByteString.Char8 qualified as Char8
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (find, toList)
-import Data.IORef (atomicModifyIORef', newIORef)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
@@ -52,7 +59,7 @@ import SameKernel.Verdict
 import System.Directory (createDirectory, removeFile)
 import System.FilePath ((</>))
 import System.IO qualified as IO
-import System.IO.Temp (withTempDirectory)
+import System.IO.Temp (withSystemTempDirectory)
 
 data Found = Found
     { compared :: [Compared]
@@ -66,26 +73,21 @@ data Found = Found
     deriving stock (Generic)
     deriving (Semigroup, Monoid) via Generically Found
 
-data Asked = Asked
-    { arguments :: Arguments
-    , store :: FilePath
-    , limit :: NominalDiffTime
-    -- ^ For one command.
-    , memory :: FilePath
-    -- ^ The folder for every copy.
-    }
-
--- | Throws a 'Trouble', and nothing else but an asynchronous exception.
-compareKernels :: Tools -> Asked -> IO Found
-compareKernels tools asked =
-    during "the comparison" . withTempDirectory asked.memory "same-kernel" $ \folder -> do
+{- | Compares on the store at this path, with a time limit for one command.
+Every copy goes to the temporary folder: 'inPrivateMemory' makes that memory.
+Throws a 'Trouble', and nothing else but an asynchronous exception.
+-}
+compareKernels ::
+    Tools -> NominalDiffTime -> FilePath -> Arguments -> IO Found
+compareKernels tools limit store arguments =
+    during "the comparison" . withSystemTempDirectory "same-kernel" $ \folder -> do
         createDirectory (folder </> "fixture")
         fixture <- makeFixture tools (folder </> "fixture")
-        let bench = Bench {fixture, asked, folder}
+        let bench = Bench {fixture, arguments, limit}
             stale = folder </> "stale.db"
             whole = folder </> "whole.db"
         say "copy"
-        during "the copy of the store" (copyStore asked.store stale)
+        during "the copy of the store" (copyStore store stale)
         say "refold"
         refold <- refoldCase "refold" stale
         refolded <- compareRefold bench refold whole
@@ -98,7 +100,7 @@ compareKernels tools asked =
                 ]
                     <> [ compareMoment bench context moment
                        | moment <- moments (`Map.member` context.payloads) context.events
-                       , all (Text.isPrefixOf (momentName moment <> " / ")) asked.arguments.only
+                       , all (Text.isPrefixOf (momentName moment <> " / ")) arguments.only
                        ]
         let all' = mconcat (onlyCompared refolded : found)
         pure
@@ -110,10 +112,15 @@ compareKernels tools asked =
                         Set.\\ Map.keysSet context.payloads
                 }
 
-data Bench = Bench {fixture :: Fixture, asked :: Asked, folder :: FilePath}
+data Bench = Bench
+    { fixture :: Fixture
+    , arguments :: Arguments
+    , limit :: NominalDiffTime
+    -- ^ For one command.
+    }
 
--- | What a case is to write again.
-data Writing = NoWriteOf | WriteOf Text
+-- | The kind of event a case is to write again, and the store it starts from.
+data Writing = NoWriteOf | WriteOf Text FilePath
 
 -- | What every moment shares.
 data Context = Context
@@ -135,7 +142,7 @@ onlyCompared compared = mempty {compared}
 -- | The base kernel's own store is the one every moment is cut from.
 compareRefold :: Bench -> Case -> FilePath -> IO [Compared]
 compareRefold bench refold whole = do
-    old <- answer bench bench.asked.arguments.old refold $ \ran -> do
+    old <- answer bench bench.arguments.old refold $ \ran -> do
         unless (ran.exit == 0) . throwIO $
             Trouble
                 refold.name
@@ -145,7 +152,7 @@ compareRefold bench refold whole = do
         look ran
     if wanted bench refold
         then do
-            new <- answer bench bench.asked.arguments.new refold look
+            new <- answer bench bench.arguments.new refold look
             pure
                 [Compared {name = refold.name, effect = NoWrite, differs = differing old new}]
         else pure []
@@ -196,7 +203,7 @@ contextOf bench whole clock = during "the base kernel's help" $ do
         text <-
             answer
                 bench
-                bench.asked.arguments.old
+                bench.arguments.old
                 help
                 (pure . decodeUtf8Lenient . (.stdout))
         maybe
@@ -206,7 +213,7 @@ contextOf bench whole clock = during "the base kernel's help" $ do
 
 compareMoment :: Bench -> Context -> Moment -> IO Found
 compareMoment bench context moment =
-    during name . withTempDirectory bench.folder "moment" $ \folder -> do
+    during name . withSystemTempDirectory "same-kernel" $ \folder -> do
         say name
         started <- startAt withOld context.whole (folder </> "cut.db") moment
         case started of
@@ -229,12 +236,13 @@ compareMoment bench context moment =
                         ]
   where
     name = momentName moment
-    withOld = withRan bench.asked.limit bench.fixture bench.asked.arguments.old
+    withOld = withRan bench.limit bench.fixture bench.arguments.old
 
 commandsAt :: Bench -> Context -> Cut -> [Named] -> Moment -> [(Named, Writing)]
 commandsAt bench context at parts moment =
-    map (,NoWriteOf) (reads' <> hooks place run role said) <> special
+    noWrites (reads' <> hooks place run role said) <> special
   where
+    noWrites = map (,NoWriteOf)
     event = momentEvent moment
     RunId run = event.run
     reads' = SameKernel.Command.reads run context.reports
@@ -247,16 +255,19 @@ commandsAt bench context at parts moment =
     role = maybe "implementer" (.role) at.openSpan
     ready = "READY " <> Text.pack bench.fixture.headCommit <> "\nx"
     (said, special) = case moment of
-        WholeRun _ _ -> (ready, map (,NoWriteOf) (briefs context.families <> parts))
+        WholeRun _ _ -> (ready, noWrites (briefs context.families <> parts))
         JustBefore _ ->
             ( fromMaybe ready (field "handback" =<< Map.lookup event.kind context.payloads)
-            , map (,NoWriteOf) (briefs (nubOrd ["engineer", role]))
-                <> [(("write", command), WriteOf event.kind) | command <- again event.kind]
-                <> [ (("other " <> kind, command), NoWriteOf)
-                   | Just (kind, _) <- [after event.kind]
-                   , kind /= event.kind
-                   , command <- again kind
+            , noWrites (briefs (nubOrd ["engineer", role]))
+                <> [ (("write", command), WriteOf event.kind at.stored.database)
+                   | command <- again event.kind
                    ]
+                <> noWrites
+                    [ ("other " <> kind, command)
+                    | Just (kind, _) <- [after event.kind]
+                    , kind /= event.kind
+                    , command <- again kind
+                    ]
             )
     after kind = Map.lookupGT kind context.payloads <|> Map.lookupMin context.payloads
     again kind =
@@ -271,9 +282,9 @@ partsOf :: Context -> RunId -> IO [Named]
 partsOf context run =
     concat
         <$> sequenceA
-            [ named "slice_added" "slice" (pure . partBrief . SlicePart)
-            , named "reviewer_planted" "reviewer" (pure . partBrief . ReviewerPart)
-            , named "spawning" "task" (pure . partBrief . TaskPart)
+            [ named "slice_added" "slice" (pure . partBrief "slice" "implementer")
+            , named "reviewer_planted" "reviewer" (pure . partBrief "reviewer" "reviewer")
+            , named "spawning" "task" (pure . partBrief "task" "engineer")
             , named "started" "review_pr" reviewReports
             ]
   where
@@ -308,22 +319,21 @@ compareCases bench cases =
 
 compareCase :: Bench -> Case -> Writing -> IO Compared
 compareCase bench this writing = during this.name $ do
-    (effect, old) <- answer bench bench.asked.arguments.old this $ \ran ->
+    (effect, old) <- answer bench bench.arguments.old this $ \ran ->
         (,) <$> effectOf ran <*> streams bench ran
-    new <- answer bench bench.asked.arguments.new this (streams bench)
+    new <- answer bench bench.arguments.new this (streams bench)
     pure Compared {name = this.name, effect, differs = differing old new}
   where
-    effectOf ran = case (writing, this.start) of
-        (WriteOf kind, StoreFile stored) -> do
-            before <- logged kind stored.database
+    effectOf ran = case writing of
+        NoWriteOf -> pure NoWrite
+        WriteOf kind database -> do
+            before <- logged kind database
             after <- logged kind (storeIn ran.home)
             pure (if after > before then Wrote else WroteNothing)
-        (WriteOf _, EmptyHome) -> pure WroteNothing
-        (NoWriteOf, _) -> pure NoWrite
     logged kind = fmap (length . filter ((== kind) . (.kind))) . loggedEvents
 
 wanted :: Bench -> Case -> Bool
-wanted bench this = all (== this.name) bench.asked.arguments.only
+wanted bench this = all (== this.name) bench.arguments.only
 
 streams :: Bench -> Ran -> IO Streams
 streams bench ran = do
@@ -340,7 +350,7 @@ streams bench ran = do
 
 -- | A digest unless the content is asked for: the refold leaves a whole store.
 see :: Bench -> ByteString -> IO Seen
-see bench bytes = case bench.asked.arguments.only of
+see bench bytes = case bench.arguments.only of
     Just _ -> pure (Content bytes)
     Nothing ->
         fmap Digest . unsafeUseAsCStringLen bytes $ \(start, size) ->
@@ -349,7 +359,7 @@ see bench bytes = case bench.asked.arguments.only of
 answer :: Bench -> Kernel -> Case -> (Ran -> IO a) -> IO a
 answer bench kernel this use =
     either (throwIO . noAnswer this.name) pure
-        =<< withRan bench.asked.limit bench.fixture kernel this use
+        =<< withRan bench.limit bench.fixture kernel this use
 
 noAnswer :: Text -> NoAnswer -> Trouble
 noAnswer name = \case
@@ -371,16 +381,8 @@ during name act =
 -- | A failure cancels the rest.
 fourAtATime :: [IO a] -> IO [a]
 fourAtATime jobs = do
-    queue <- newIORef jobs
-    let worker =
-            atomicModifyIORef' queue next >>= \case
-                Nothing -> pure []
-                Just job -> (:) <$> job <*> worker
-    concat <$> replicateConcurrently 4 worker
-  where
-    next = \case
-        [] -> ([], Nothing)
-        job : rest -> (rest, Just job)
+    places <- newQSem 4
+    mapConcurrently (bracket_ (waitQSem places) (signalQSem places)) jobs
 
 say :: Text -> IO ()
 say line = Text.hPutStr IO.stderr (line <> "\n")

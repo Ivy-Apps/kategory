@@ -44,7 +44,7 @@ spec = do
                 `shouldBe` ["report-runs", "report-gaps"]
 
         it "cuts a brief to a slice" $
-            typedBy (partBrief (SlicePart "s1"))
+            typedBy (partBrief "slice" "implementer" "s1")
                 `shouldBe` "state brief implementer --slice s1"
 
         it "gives a review flow the base it needs" $

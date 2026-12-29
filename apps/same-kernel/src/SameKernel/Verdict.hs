@@ -81,10 +81,9 @@ verdict = \case
             , Just streams <- [nonEmpty (Map.keys one.differs)]
             ]
   where
-    same cases = Same (length cases) (length writes) (count Wrote writes)
+    same cases = Same (length cases) (length writes) (length (filter (== Wrote) writes))
       where
         writes = filter (/= NoWrite) (map (.effect) cases)
-    count one = length . filter (== one)
 
 verdictLines :: Verdict -> [Text]
 verdictLines = \case

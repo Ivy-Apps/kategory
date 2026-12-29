@@ -3,11 +3,9 @@ module CompareSpec (spec) where
 
 import Control.Exception (evaluate)
 import Data.List (isInfixOf, isPrefixOf)
-import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust)
-import Harness (aCase, ran, theKernel, withFixture)
+import Harness (makeStore, theKernel, withFixture)
 import SameKernel.Sandbox
-import SameKernel.Store (keepStore)
 import System.Directory
 import System.Environment (getEnv, getEnvironment)
 import System.Exit (ExitCode (..))
@@ -126,11 +124,5 @@ withHome :: (FilePath -> IO ()) -> IO ()
 withHome use = withFixture $ \fixture ->
     withSystemTempDirectory "home" $ \home -> do
         createDirectory (home </> "state")
-        let script =
-                "state init --notes /tmp/notes --goal "
-                    <> secret
-                    <> " && state record fuel.set Low"
-        made <- ran fixture (aCase ("sh" :| ["-c", script])) $ \left ->
-            left.exit <$ keepStore left (storeIn home)
-        made `shouldBe` Right 0
+        makeStore fixture secret (storeIn home)
         use home

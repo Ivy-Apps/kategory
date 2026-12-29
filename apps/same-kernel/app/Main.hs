@@ -6,14 +6,14 @@ module Main (main) where
 import Control.Exception (SomeException (..), try)
 import Control.Monad (unless, when)
 import Data.ByteString qualified as ByteString
-import Data.Foldable (for_, toList, traverse_)
+import Data.Foldable (toList, traverse_)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Typeable (typeOf)
 import SameKernel.Arguments (Arguments (..), parseArguments, storePath)
-import SameKernel.Compare (Asked (..), Found (..), compareKernels)
+import SameKernel.Compare (Found (..), compareKernels)
 import SameKernel.Fixture (Tools (..))
 import SameKernel.Sandbox (inPrivateMemory)
 import SameKernel.Verdict
@@ -60,18 +60,16 @@ outside words' = do
 inside :: FilePath -> Arguments -> IO Int
 inside store arguments = do
     tools <- Tools <$> getEnv "SAME_KERNEL_TOOLS"
-    found <-
-        try $
-            compareKernels tools Asked {arguments, store, limit = 120, memory = "/dev/shm"}
+    found <- try (compareKernels tools 120 store arguments)
     let told = verdict ((.compared) <$> found)
     traverse_ Text.putStrLn (verdictLines told)
-    for_ found $ \all' -> do
-        list "kinds of event not written again" (toList all'.uncovered)
-        list "kinds of event whose payload lacks a word" (toList all'.lacking)
-        list "moments the base kernel has no state for" all'.refused
-        when showing (traverse_ (ByteString.putStr . shown) all'.compared)
-    when showing . for_ (either Just (const Nothing) found) $ \trouble ->
-        Text.putStrLn trouble.detail
+    case found of
+        Left trouble -> when showing (Text.putStrLn trouble.detail)
+        Right all' -> do
+            list "kinds of event not written again" (toList all'.uncovered)
+            list "kinds of event whose payload lacks a word" (toList all'.lacking)
+            list "moments the base kernel has no state for" all'.refused
+            when showing (traverse_ (ByteString.putStr . shown) all'.compared)
     hFlush stdout
     pure (exitOf told)
   where

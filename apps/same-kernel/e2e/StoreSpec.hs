@@ -1,17 +1,16 @@
 -- | A real store, copied and cut.
 module StoreSpec (spec) where
 
-import Data.Either (isRight)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
-import Harness (aCase, ran, withFixture)
+import Harness (aCase, makeStore, ran, withFixture)
 import SameKernel.Fixture (Fixture)
 import SameKernel.Moment (Event (..), Moment (..), moments)
 import SameKernel.Sandbox
 import SameKernel.Store
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import Test.Hspec (Spec, around, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (Spec, around, describe, it, shouldBe)
 
 spec :: Spec
 spec = describe "a store of the real state" . around withFixture $ do
@@ -52,9 +51,7 @@ withRefolded :: Fixture -> (FilePath -> FilePath -> IO ()) -> IO ()
 withRefolded fixture use = withSystemTempDirectory "store" $ \work -> do
     let real = work </> "real.db"
         whole = work </> "whole.db"
-        script = "state init --notes /tmp/notes --goal g && state record fuel.set Low"
-    made <- ran fixture (aCase ("sh" :| ["-c", script])) (`keepStore` real)
-    made `shouldSatisfy` isRight
+    makeStore fixture "g" real
     copyStore real whole
     refold <- refoldCase "refold" whole
     refolded <- ran fixture refold $ \left -> left.exit <$ keepStore left whole
