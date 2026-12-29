@@ -146,19 +146,23 @@ spec = describe "a typed edit of the roadmap" $ do
             `shouldBe` [Just (at 7), Nothing, Nothing, Just (at 7), Nothing]
 
     for_
-        [ ("an add", TypedAdd "other" brief "engineer" bare, BriefAtUrl AddedItem (at 7))
+        [
+            ( "an add"
+            , TypedAdd "other" brief "engineer" bare
+            , BriefNotStored AddedItem (at 7) AtUrl
+            )
         ,
             ( "a change"
             , TypedChange "UPPER" (Just brief) Nothing bare noOther
-            , BriefAtUrl (ChangedItem upper) (at 7)
+            , BriefNotStored (ChangedItem upper) (at 7) AtUrl
             )
         ]
         $ \(name, edit, refusal) ->
             it ("refuses a brief at a URL as that of " <> name) $
-                briefAtUrl roadmap edit (at 7) `shouldBe` refusal
+                briefNotStored roadmap edit (at 7) AtUrl `shouldBe` refusal
   where
     edited edit = first (map repairLine) (editEvents roadmap edit)
-    roadmap = either (error . show) id (decided stacked)
+    roadmap = roadmapOf stacked
     change = TypedChange "upper" Nothing Nothing
     bare = TypedFlags [] [] Nothing
     noOther = ChangeOnly Nothing Nothing False

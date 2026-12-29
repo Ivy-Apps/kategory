@@ -85,6 +85,14 @@ spec = describe "what a take prints" $ do
                        , "  to drop it here too: state roadmap drop lower"
                        ]
 
+    it "gives no command to drop an item that merged here" $
+        printed
+            [added, ItemDropped lower]
+            [tookFrom 0 (itemOf lower), prSet, seenMerged]
+            `shouldBe` [ "run there has no items"
+                       , "lower was dropped there, and stays here, as it merged"
+                       ]
+
     it "warns of a need left out, as the item may start too early" $
         printed [added, addedUpper] [tookFrom 0 (itemOf lower), ItemDropped lower]
             `shouldBe` [ "added upper"

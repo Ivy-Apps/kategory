@@ -364,6 +364,10 @@ blank_took_out
   fix: state roadmap  # lists the items
 brief_at_url
   fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # with the line of a file that state artifact stored
+brief_bytes_not_stored
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # with the line of a file that state artifact stored
+brief_no_artifact
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # with the line of a file that state artifact stored
 nothing_to_change
   fix: state roadmap change lower --brief "<run>:<seq>"  # or any other of those flags
 item_not_failed

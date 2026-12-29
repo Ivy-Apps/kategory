@@ -51,27 +51,46 @@ spec = do
             ]
         $ \(name, taker, command) ->
             it name $
-                inputRefused (BriefAtUrl taker (at 4))
+                inputRefused (BriefNotStored taker (at 4) AtUrl)
                     `shouldRead` ( "brief_at_url"
                                  , "that line holds a URL, and an item's agent is handed the stored text of its brief"
                                  , [command]
                                  )
 
+    describe
+        "a brief's line that holds no stored file is refused, and says what it holds"
+        $ for_
+            [
+                ( BytesNotKept
+                , "brief_bytes_not_stored"
+                , "that file's bytes are not stored: a transcript, or over the cap, and an item's agent is handed the stored text of its brief"
+                )
+            ,
+                ( NotAnArtifact "it is a started line"
+                , "brief_no_artifact"
+                , "it is a started line, and an item's agent is handed the stored text of its brief"
+                )
+            ]
+        $ \(fault, code, why) ->
+            it (Text.unpack code) $
+                inputRefused (BriefNotStored AddedItem (at 4) fault)
+                    `shouldRead` (code, why, [addNew])
+
     describe "a refused take" $ do
         for_ takes $ \(refusal, code, why, commands) ->
             it ("says why, and what leads on: " <> Text.unpack why) $
-                takeRefused there refusal `shouldRead` (code, why, commands)
+                takeRefused there (NotTaken refusal) `shouldRead` (code, why, commands)
 
         it
             "that brings a park is refused outside chief's run, and an add by hand leads on"
-            $ parksRefused there
+            $ takeRefused there BringsPark
                 `shouldRead` ( "not_chiefs_run"
                              , "a new item is parked in run there, a take brings its park too, and only chief's own run logs a park: nothing was taken"
                              , [addNew]
                              )
 
         it "is refused from the run itself, and asks for the other one" $
-            takeOfOwnRun there
+            takeRefused there OwnRoadmap
                 `shouldRead` ( "own_roadmap"
                              , "run there is this run: its items are here already"
                              , ["state roadmap take \"<run>\""]

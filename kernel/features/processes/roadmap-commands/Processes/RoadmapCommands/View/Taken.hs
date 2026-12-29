@@ -36,10 +36,12 @@ differenceLines :: Roadmap -> Difference -> [Text]
 differenceLines mine = \case
     Edited item change ->
         foldMap (editedLines mine change) (filter ((== item) . (.id)) (items mine))
-    DroppedThere item ->
-        [ itemIdText item <> " was dropped there, and stays here"
-        , "  to drop it here too: " <> commandText (DropItem item)
-        ]
+    DroppedThere item -> case progressOf mine item of
+        Landed _ -> [itemIdText item <> " was dropped there, and stays here, as it merged"]
+        Unmerged _ ->
+            [ itemIdText item <> " was dropped there, and stays here"
+            , "  to drop it here too: " <> commandText (DropItem item)
+            ]
     LinkLeftOut item need ->
         [ "warning: "
             <> itemIdText item
