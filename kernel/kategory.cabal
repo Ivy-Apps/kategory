@@ -2192,7 +2192,6 @@ library processes-hooks-tests
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
     , kategory:processes-handover
-    , kategory:processes-handover-stored
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:processes-hooks-testlib

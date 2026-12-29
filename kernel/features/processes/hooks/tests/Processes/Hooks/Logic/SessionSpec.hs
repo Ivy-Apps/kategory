@@ -18,7 +18,7 @@ import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Api (Readiness (..))
 import Facts.Workgraph.Api (Outcome (DraftDone), WorkgraphEvent (Spawned))
 import Hedgehog (forAll, (===))
-import Processes.Handover.Data.Stored.Handout (Handout (TakenOver))
+import Processes.Handover.Api (Handout (TakenOver))
 import Processes.Hooks.Data.Derived.Call
 import Processes.Hooks.Logic.Session
 import Processes.Hooks.Testlib.Fixtures (
@@ -27,7 +27,10 @@ import Processes.Hooks.Testlib.Fixtures (
     claudeOpened,
     transcriptFile,
  )
-import Run.Event (Event (HandedOut, HandedOver, OfEngine, OfWorkgraph), stepTook)
+import Run.Event (
+    Event (HandedOut, HandedOver, OfEngine, OfWorkgraph),
+    stepTook,
+ )
 import Run.Testlib.LogLines (inSession, line, logOf, started)
 import Run.Testlib.RunGen (loadSteps, runAt, tenXAt)
 import Run.Testlib.SessionGen (genHandover, sessionBegun)
@@ -113,7 +116,7 @@ spec = describe "the hooks" $ do
 
                 [ [ map (`heldAfter` [by "s1" led, handover]) [Just "s1", Just "s2", Nothing]
                   , map (`heldAfter` [by "s1" led, handover, by "s2" took]) [Just "s2", Just "s3"]
-                  , map (`heldAfter` [by "s1" led]) [Just "s2"]
+                  , [Just "s2" `heldAfter` [by "s1" led]]
                   ]
                   | led <- takings
                   , took <- takings
@@ -122,7 +125,9 @@ spec = describe "the hooks" $ do
 
         it "holds nobody where no known session led before the handover" . hedgehog $ do
             handover <- (Nothing,) . HandedOver <$> forAll genHandover
-            map (Just "s2" `heldAfter`) [[handover], [(Nothing, HandedOut TakenOver), handover]]
+            map
+                (Just "s2" `heldAfter`)
+                [[handover], [(Nothing, HandedOut TakenOver), handover]]
                 === [False, False]
 
     describe "silence" $ do

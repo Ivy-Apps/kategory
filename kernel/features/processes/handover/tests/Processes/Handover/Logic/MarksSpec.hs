@@ -44,10 +44,13 @@ spec = describe "Processes.Handover.Logic.Marks" $ do
             sinceOwnClaim (Just predecessor) logged
                 === drop (length earlier + 1) logged
 
-        it "keeps every line for a session that took nothing, and for no session" . hedgehog $ do
-            logged <- linesOf <$> forAll (Gen.list (Range.linear 0 8) (genBy successorSession))
-            sinceOwnClaim (Just predecessor) logged === logged
-            sinceOwnClaim Nothing logged === logged
+        it "keeps every line for a session that took nothing, and for no session"
+            . hedgehog
+            $ do
+                logged <-
+                    linesOf <$> forAll (Gen.list (Range.linear 0 8) (genBy successorSession))
+                sinceOwnClaim (Just predecessor) logged === logged
+                sinceOwnClaim Nothing logged === logged
 
 genTaken :: Gen [(SessionId, Event)]
 genTaken =
