@@ -24,7 +24,7 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "a note's event" $ do
-    it "archives a fleet run's current goal, and says why it never leaves the core as useful" $
+    it "archives a fleet run's current goal, and never moves it to useful" $
         map
             (decide (const (Just (Bound CurrentFleetGoal))) Map.empty . Retiered 2)
             [Archive, Useful, Core]
@@ -71,7 +71,11 @@ spec = describe "a note's event" $ do
                 "no instruction in force"
                 (or [True | Just NoActiveInstruction {} <- [refused]])
             cover 30 "taken" (null refused)
-            either Just (const Nothing) (decide (`Map.lookup` movables) notes.instructions event) === refused
+            either
+                Just
+                (const Nothing)
+                (decide (`Map.lookup` movables) notes.instructions event)
+                === refused
   where
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing

@@ -17,7 +17,10 @@ import Numeric.Natural (Natural)
 instructions in force.
 -}
 decide ::
-    (Natural -> Maybe Movable) -> Map Natural Instruction -> NoteEvent -> Either Refusal ()
+    (Natural -> Maybe Movable) ->
+    Map Natural Instruction ->
+    NoteEvent ->
+    Either Refusal ()
 decide movableAt inForce = \case
     ArtifactLogged {} -> Right ()
     Noted {} -> Right ()
