@@ -1,7 +1,6 @@
 -- | A run's gaps as it prints them: each in full, and those still open.
 module Facts.Gaps.View.Lines (
     gapShown,
-    gapHeadline,
     openGaps,
 ) where
 
