@@ -5,7 +5,7 @@ here, in Haskell, not in SQL: the read-only authorizer refuses the
 recursive CTE a chain needs.
 
 The per-run rules (the dup is exactly open, a closed gap takes nothing)
-belong to the fold's 'Facts.Gaps.Data.Stored.Gap.transition'. This module holds the
+belong to the fold's 'Facts.Gaps.Logic.Decide.transition'. This module holds the
 rules that need every run: the root exists, its cluster is not closed, no
 cycle, and a member whose root still holds it takes no change of its own.
 -}
@@ -15,19 +15,20 @@ module Facts.Gaps.Logic.Cluster (
     linksAmong,
     linkedTo,
     rootOf,
-    ClusterStatus (..),
     rootStatus,
     clusterStatus,
-    LinkDecision (..),
-    LinkRefusal (..),
     decideLink,
 ) where
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Facts.Gaps.Data.Stored.Gap (Closure, GapStatus (..))
-import Shared.Stored.Artifact (Uri)
+import Facts.Gaps.Data.Derived.Cluster (
+    ClusterStatus (..),
+    LinkDecision (..),
+    LinkRefusal (..),
+ )
+import Facts.Gaps.Data.Derived.State (GapStatus (..))
 import Shared.Stored.Id (EventRef)
 
 {- | The links that count: each dup gap to the gap it names, both still
@@ -73,12 +74,6 @@ rootOf (Links named) start = go (Set.singleton start) start
             | Set.member next seen -> start
             | otherwise -> go (Set.insert next seen) next
 
-{- | Where a cluster's fix stands: its root's status. A member never shows
-its own status, so this type has no linked case.
--}
-data ClusterStatus = RootOpen | RootFixProposed Uri | RootClosed Closure
-    deriving stock (Eq, Show)
-
 -- | The cluster status as the gap status a root holding it shows.
 rootStatus :: ClusterStatus -> GapStatus
 rootStatus = \case
@@ -100,25 +95,6 @@ clusterStatus named statusOf gap = asCluster <$> statusOf (rootOf named gap)
         Linked _ -> RootOpen
         FixProposed pr -> RootFixProposed pr
         Closed closure -> RootClosed closure
-
--- | What @state gap same <dup> <root>@ does, by the rules across runs.
-data LinkDecision
-    = -- | Append the @gap_same@.
-      Link
-    | -- | Both resolve to the same root already: succeed, append nothing.
-      AlreadyHolds
-    | Refused LinkRefusal
-    deriving stock (Eq, Show)
-
--- | Why a link across runs is refused.
-data LinkRefusal
-    = -- | The named root is no known gap.
-      UnknownRoot
-    | -- | The named gap's cluster is closed: its resolved root, and how it closed.
-      ClosedRoot EventRef Closure
-    | -- | The dup is the named gap, or the named gap's chain ends at the dup.
-      Cycle
-    deriving stock (Eq, Show)
 
 {- | Decide a link from a dup gap to a named root, given the links so far.
 A link that already holds wins over a closed root: the goal holds, so it
