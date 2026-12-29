@@ -77,12 +77,12 @@ spec = do
                 let one = folder </> "one.db"
                     two = folder </> "two.db"
                 for_ [one, two] (`makeStore` [("parent", "asked")])
-                equal <- (==) <$> tableStreams one <*> tableStreams two
+                equal <- (==) <$> tableStreams pure one <*> tableStreams pure two
                 execute' one "insert into blobs values ('1', null)"
                 execute' two "insert into blobs values (1, null)"
 
-                left <- tableStreams one
-                right <- tableStreams two
+                left <- tableStreams pure one
+                right <- tableStreams pure two
 
                 equal `shouldBe` True
                 Map.keys (Map.filter id (Map.intersectionWith (/=) left right))
@@ -92,17 +92,17 @@ spec = do
             inFolder $ \folder -> do
                 let file = folder </> "one.db"
                 makeStore file []
-                before <- shapeStreams file
+                before <- shapeStreams pure file
 
                 execute' file "update projection_versions set version = 2"
 
-                after <- shapeStreams file
+                after <- shapeStreams pure file
                 after `shouldNotBe` before
                 Map.lookup "schema" after `shouldBe` Map.lookup "schema" before
 
         it "are none where no store is" $
             inFolder $ \folder -> do
-                tableStreams (folder </> "none.db") `shouldReturn` Map.empty
+                tableStreams pure (folder </> "none.db") `shouldReturn` Map.empty
                 doesFileExist (folder </> "none.db") `shouldReturn` False
   where
     inFolder = withSystemTempDirectory "store"

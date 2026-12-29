@@ -10,10 +10,13 @@ module SameKernel.Sandbox (
     Ran (..),
     NoAnswer (..),
     withRan,
+    inPrivateMemory,
+    bindingsLeft,
     storeIn,
     noSession,
 ) where
 
+import Control.Concurrent.Async (wait, withAsyncBound)
 import Control.Monad (void)
 import Data.Aeson (decodeStrict)
 import Data.ByteString (ByteString)
@@ -28,7 +31,12 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, defaultTimeLocale, formatTime)
 import SameKernel.Fixture (Fixture (..), Tools (..))
-import System.Directory (copyFile, createDirectoryIfMissing)
+import System.Directory (
+    copyFile,
+    createDirectoryIfMissing,
+    doesDirectoryExist,
+    listDirectory,
+ )
 import System.FilePath ((</>))
 import System.IO (IOMode (..), withBinaryFile)
 import System.IO.Temp (withSystemTempDirectory)
@@ -131,6 +139,34 @@ withRan limit fixture kernel this use =
                     Nothing -> pure (Left (NotStarted stderr))
                     Just exit -> Right <$> use Ran {exit, stdout, stderr, home}
 
+{- | Runs a program of this machine in a mount of its own: @/dev/shm@ is empty,
+no other user's, and the temporary folder. It goes with the program, however
+that ends. Gives the exit code, or nothing when bubblewrap did not start.
+-}
+inPrivateMemory :: Tools -> [String] -> IO (Maybe Int)
+inPrivateMemory tools program =
+    withSystemTempDirectory "same-kernel" $ \folder -> do
+        let status = folder </> "status"
+        bubblewrap tools status id $
+            concat
+                [ ["--dev-bind", "/", "/", "--perms", "0700", "--tmpfs", "/dev/shm"]
+                , ["--unshare-pid", "--proc", "/proc", "--die-with-parent"]
+                , ["--setenv", "TMPDIR", "/dev/shm"]
+                , ["--setenv", "SQLITE_TMPDIR", "/dev/shm"]
+                , program
+                ]
+        exitCode <$> ByteString.readFile status
+
+-- | The binding files of all sessions in a home, by their path below it.
+bindingsLeft :: FilePath -> IO (Map FilePath ByteString)
+bindingsLeft home = below "state/bindings"
+  where
+    below path = do
+        isFolder <- doesDirectoryExist (home </> path)
+        if isFolder
+            then foldMap (below . (path </>)) =<< listDirectory (home </> path)
+            else Map.singleton path <$> ByteString.readFile (home </> path)
+
 -- | Makes @home@ and @repo@ in the scratch folder.
 layOut :: Fixture -> Start -> FilePath -> IO ()
 layOut Fixture {tools = Tools tools, folder} start scratch = do
@@ -150,23 +186,38 @@ layOut Fixture {tools = Tools tools, folder} start scratch = do
     state = scratch </> "home/state"
 
 {- | Runs bubblewrap with these arguments, its streams in files of the scratch
-folder. A shell opens the status file: process hands on no other descriptor.
+folder.
 -}
 launch :: Fixture -> FilePath -> [String] -> IO ()
-launch Fixture {tools = Tools tools} scratch arguments =
+launch Fixture {tools} scratch arguments =
     withBinaryFile (scratch </> "stdin") ReadMode $ \stdin ->
         withBinaryFile (scratch </> "stdout") WriteMode $ \stdout ->
             withBinaryFile (scratch </> "stderr") WriteMode $ \stderr ->
-                withCreateProcess
-                    (proc (tools </> "bin/bash") shell)
-                        { std_in = UseHandle stdin
-                        , std_out = UseHandle stdout
-                        , std_err = UseHandle stderr
-                        }
-                    (\_ _ _ running -> void (waitForProcess running))
+                bubblewrap tools (scratch </> "status") (from stdin stdout stderr) arguments
+  where
+    from stdin stdout stderr process =
+        process
+            { std_in = UseHandle stdin
+            , std_out = UseHandle stdout
+            , std_err = UseHandle stderr
+            }
+
+{- | Its status goes to the given file. A shell opens it: process hands on no
+other descriptor. On an OS thread of its own: @--die-with-parent@ kills when the
+thread that started bubblewrap ends, and GHC ends a spare one at any time.
+-}
+bubblewrap ::
+    Tools -> FilePath -> (CreateProcess -> CreateProcess) -> [String] -> IO ()
+bubblewrap (Tools tools) status streams arguments =
+    withAsyncBound
+        ( withCreateProcess
+            (streams (proc (tools </> "bin/bash") shell))
+            (\_ _ _ running -> void (waitForProcess running))
+        )
+        wait
   where
     shell =
-        ["-c", "exec \"$@\" 3>\"$0\"", scratch </> "status"]
+        ["-c", "exec \"$@\" 3>\"$0\"", status]
             <> [tools </> "bin/bwrap", "--json-status-fd", "3"]
             <> arguments
 

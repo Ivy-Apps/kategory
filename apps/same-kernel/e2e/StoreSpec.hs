@@ -17,8 +17,8 @@ spec :: Spec
 spec = describe "a store of the real state" . around withFixture $ do
     it "refolds to the tables it had" $ \fixture ->
         withRefolded fixture $ \real whole -> do
-            before <- tableStreams real
-            after <- tableStreams whole
+            before <- tableStreams pure real
+            after <- tableStreams pure whole
 
             Map.keys after `shouldBe` Map.keys before
             (after == before) `shouldBe` True

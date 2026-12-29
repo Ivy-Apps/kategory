@@ -24,7 +24,7 @@ module SameKernel.Store (
 ) where
 
 import Control.Exception (throwIO)
-import Control.Monad (when)
+import Control.Monad (when, (>=>))
 import Data.Aeson (Object, eitherDecodeStrictText, fromEncoding, toEncoding)
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder qualified as Builder
@@ -304,25 +304,26 @@ bindingsOf (RunId run) openSpan =
     at = maybe 1 (.span) openSpan
 
 {- | The rows of each table of a store, in the order they were written. No
-store gives no table. 'shapeStreams' has the projection versions.
+store gives no table. 'shapeStreams' has the projection versions. The function
+takes one table at a time, so a whole store need not be in memory at once.
 -}
-tableStreams :: FilePath -> IO (Map Text ByteString)
-tableStreams = ifStored $ \db -> do
+tableStreams :: (ByteString -> IO a) -> FilePath -> IO (Map Text a)
+tableStreams use = ifStored $ \db -> do
     names <-
         query_
             db
             "select name from sqlite_schema where type = 'table' \
             \and name not like 'sqlite\\_%' escape '\\' \
             \and name <> 'projection_versions'"
-    traverse (rowsOf db) . Map.fromList $
+    traverse (rowsOf db >=> use) . Map.fromList $
         [ (name, Query ("select * from \"" <> name <> "\" order by rowid"))
         | Only name <- names
         ]
 
 -- | What makes a kernel refold: the schema and the projections' versions.
-shapeStreams :: FilePath -> IO (Map Text ByteString)
-shapeStreams = ifStored $ \db ->
-    traverse (rowsOf db) . Map.fromList $
+shapeStreams :: (ByteString -> IO a) -> FilePath -> IO (Map Text a)
+shapeStreams use = ifStored $ \db ->
+    traverse (rowsOf db >=> use) . Map.fromList $
         [
             ( "schema"
             , "select type, name, tbl_name, sql from sqlite_schema \

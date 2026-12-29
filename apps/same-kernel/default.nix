@@ -40,6 +40,7 @@ let
     {
       mkDerivation,
       aeson,
+      async,
       base,
       bytestring,
       containers,
@@ -73,6 +74,7 @@ let
       isExecutable = true;
       libraryHaskellDepends = [
         aeson
+        async
         base
         bytestring
         containers
@@ -84,7 +86,12 @@ let
         text
         time
       ];
-      executableHaskellDepends = [ base ];
+      executableHaskellDepends = [
+        base
+        bytestring
+        directory
+        text
+      ];
       testHaskellDepends = [
         aeson
         base
@@ -95,6 +102,7 @@ let
         hedgehog
         hspec
         hspec-hedgehog
+        process
         sqlite-simple
         temporary
         text
@@ -120,9 +128,12 @@ let
       };
       executables = [ "same-kernel" ];
     };
-    testEnv.env = {
-      SAME_KERNEL_TOOLS = tools;
-      STATE_BIN = lib.getExe state;
+    testEnv = {
+      env = {
+        SAME_KERNEL_TOOLS = tools;
+        STATE_BIN = lib.getExe state;
+      };
+      bins.SAME_KERNEL_BIN = "same-kernel";
     };
     # A fixed seed replays a red property the same on every machine.
     testFlags = [ "--seed=351" ];

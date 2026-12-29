@@ -26,15 +26,19 @@ library
   import:          shared-properties
   hs-source-dirs:  src
   exposed-modules:
+    SameKernel.Arguments
     SameKernel.Command
+    SameKernel.Compare
     SameKernel.Fixture
     SameKernel.Hook
     SameKernel.Moment
     SameKernel.Sandbox
     SameKernel.Store
+    SameKernel.Verdict
 
   build-depends:
     , aeson
+    , async
     , bytestring
     , containers
     , directory
@@ -47,8 +51,14 @@ library
 
 executable same-kernel
   import:         shared-properties
+  ghc-options:    -threaded -with-rtsopts=-N4
   hs-source-dirs: app
   main-is:        Main.hs
+  build-depends:
+    , bytestring
+    , directory
+    , same-kernel
+    , text
 
 -- The unit and property specs. Its Main exports `spec` for the quick runners.
 test-suite same-kernel-test
@@ -59,11 +69,13 @@ test-suite same-kernel-test
   hs-source-dirs:     test
   main-is:            Main.hs
   other-modules:
+    SameKernel.ArgumentsSpec
     SameKernel.CommandSpec
     SameKernel.FixtureSpec
     SameKernel.HookSpec
     SameKernel.MomentSpec
     SameKernel.StoreSpec
+    SameKernel.VerdictSpec
     Specs
 
   build-depends:
@@ -91,6 +103,7 @@ test-suite same-kernel-e2e
   hs-source-dirs:     e2e
   main-is:            Main.hs
   other-modules:
+    CompareSpec
     Harness
     SandboxSpec
     StoreSpec
@@ -101,6 +114,7 @@ test-suite same-kernel-e2e
     , directory
     , filepath
     , hspec
+    , process
     , same-kernel
     , temporary
     , time
