@@ -4,6 +4,7 @@ module App.Shell.ChiefMergeSpec (spec) where
 import App.Shell qualified as Shell
 import App.Testlib.ChiefWorld
 import App.Testlib.World
+import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (unsnoc)
@@ -14,11 +15,19 @@ import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Facts.Notes.Api (NoteEvent (Noted))
 import Facts.Roadmap.Api (
-    RoadmapEvent (ItemDropped, ItemPrSet, PrSeen),
+    RoadmapEvent (DeployRequested, ItemDropped, ItemPrSet, PrSeen),
     Seen (SeenUnmerged),
     UnmergedPr (Closed),
  )
-import Facts.Roadmap.Testlib.Fixtures (added, failed, lower, needsUser, upper)
+import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    building,
+    failed,
+    lower,
+    needsUser,
+    upper,
+ )
 import Hedgehog (PropertyT, cover, evalIO, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -382,7 +391,86 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 parent <- otherRun world
                 _ <- untaskedChild world (runIdText parent)
                 editLogIn world "/child" appendUnread
-            refusedFor world ["which may hold it, does not read"]
+            refusedFor world ["which may have it, does not read"]
+
+        it "is refused while a run that goes on has its branch open as an epic" $ \world -> do
+            unheld world ofLower
+            run <-
+                inRunWith world ["--flow", "10x"] "/other" otherNotes $ \run ->
+                    run
+                        <$ succeeds
+                            world
+                            ["epic", "open", "a", "--repo", "o/r", "--branch", "fix/a"]
+            refusedFor
+                world
+                [ "run " <> run <> " is not over and has its branch fix/a open as an epic"
+                , "fix: chief watch"
+                ]
+
+        it "is refused while a root run that names it does not read, its session idle" $ \world -> do
+            unheld world ofLower
+            run <-
+                unreadRunOfS2 world $
+                    succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+            refusedFor
+                world
+                [ "run " <> run <> ", which may have it, does not read"
+                , "fix: state dump " <> run
+                ]
+
+        describe "while the run of its engineer's session does not read" $ do
+            it "is refused, that session not known ended" $ \world -> do
+                unheld world ofLowerStarted
+                run <- unreadRunOfS2 world (pure ())
+                refusedFor
+                    world
+                    [ "run " <> run <> ", which may have it, does not read"
+                    , "fix: state dump " <> run
+                    ]
+
+            it "merges once that session is dead" $ \world -> do
+                unheld world ofLowerStarted
+                _ <- unreadRunOfS2 world (pure ())
+                modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Dead)]}
+                mergeOutcome world [] `shouldReturn` (0, True)
+
+        it "merges while its engineer's session is idle and opened no run" $ \world -> do
+            unheld world ofLowerStarted
+            modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
+            mergeOutcome world [] `shouldReturn` (0, True)
+
+        it "is refused while its item is parked as its starts ran out" $ \world -> do
+            let starts = ["one", "two", "three"]
+            unheld world (added : [building name lower [] | name <- starts] <> [prOfLower])
+            for_ starts $ \name -> do
+                exported world "STATE_SESSION" (Text.unpack name)
+                inRunAt world ("/" <> Text.unpack name) ("/" <> Text.unpack name <> "-notes")
+                    . const
+                    $ succeeds world ["stop", "failed", "no access"]
+            sessionExported world
+            refusedFor
+                world
+                [ "its roadmap item lower is parked (failed: too many starts ended"
+                , "fix: chief roadmap retry lower --changed \"<why>\""
+                ]
+
+        it
+            "is told as merged once GitHub says so, though the deploy of its item is parked"
+            $ \world -> do
+                unheld
+                    world
+                    ( ofLower
+                        <> [ PrSeen lower (inRepo 1) approvedSha Seen.Merged
+                           , DeployRequested lower
+                           , failed
+                           ]
+                    )
+                change world (onPull (MergedAt (at 300)))
+
+                ran <- merge world []
+
+                (ran.code, ran.out)
+                    `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText approvedSha])
 
     describe "a PR of an item that a run does hold" $ do
         for_
@@ -541,11 +629,29 @@ unheld world events = do
         world
         (\hub -> hub {pulls = Map.singleton 1 (pull (UpForMerge approvable))})
     change world (onHead approvedSha)
+    modifyIORef' world $ \w ->
+        w {graphql = [shownOnFixA (inRepo 1) "OPEN" "o/r"]}
     roadmapLogs world events
 
 -- | The lower item, with the PR.
 ofLower :: [RoadmapEvent]
-ofLower = [added, ItemPrSet lower (inRepo 1)]
+ofLower = [added, prOfLower]
+
+-- | 'ofLower', session @s2@ having started the item.
+ofLowerStarted :: [RoadmapEvent]
+ofLowerStarted = [added, building "s2" lower [], prOfLower]
+
+prOfLower :: RoadmapEvent
+prOfLower = ItemPrSet lower (inRepo 1)
+
+-- | A root run that session @s2@, now idle, leads and that did this, its log not read any more: its id.
+unreadRunOfS2 :: IORef World -> IO () -> IO Text
+unreadRunOfS2 world calls = do
+    run <- inRunAt world "/other" otherNotes $ \run ->
+        run <$ (takenOverBy world "s2" Null run *> calls)
+    editLogIn world otherNotes appendUnread
+    modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
+    pure run
 
 -- | A merge now is refused, saying each of these, and merges nothing.
 refusedFor :: IORef World -> [Text] -> IO ()

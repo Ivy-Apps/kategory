@@ -3530,12 +3530,7 @@ startSessions ::
 startSessions roadmap = sequenceA (Map.fromSet known sessions)
   where
     sessions =
-        Set.fromList
-            [ start.session
-            | item <- Roadmap.items roadmap
-            , Roadmap.Unmerged underway <- [Roadmap.progressOf roadmap item.id]
-            , start <- Roadmap.allStarts underway.starts
-            ]
+        Set.fromList (foldMap (itemSessions roadmap . (.id)) (Roadmap.items roadmap))
     known session = do
         opened <- firstEventsOf session
         case Caller.ownRun session opened of
@@ -3553,6 +3548,14 @@ startSessions roadmap = sequenceA (Map.fromSet known sessions)
         Idle -> Roadmap.NoRunMaybeAlive
         AtWork _ -> Roadmap.NoRunMaybeAlive
         CannotTell _ -> Roadmap.NoRunMaybeAlive
+
+-- | The session of each start of this item, while it is not merged.
+itemSessions :: Roadmap.Roadmap -> Roadmap.ItemId -> [SessionId]
+itemSessions roadmap item =
+    [ start.session
+    | Roadmap.Unmerged underway <- [Roadmap.progressOf roadmap item]
+    , start <- Roadmap.allStarts underway.starts
+    ]
 
 -- | A command on the run here: what it needs read first, then planned and recorded under the lock.
 onRunCommand ::
@@ -5096,9 +5099,9 @@ itemsShowing handed found = case handed.by of
     ByItem -> []
 
 {- | The PR as its live item on chief's roadmap hands it over. Refused when any
-run holds it, whoever started that one, or may hold it unread, and while the
-item is parked, by chief or by what its log tells. Merged already, no park of its
-deploy matters.
+run holds it, whoever started that one, has its branch open as an epic, or may
+hold it unread, and while the item is parked, by chief or by what its log tells.
+Merged already, no park of its deploy matters.
 -}
 handedOverByItem ::
     (Error Failure :> es, Shell es) => PrAddress -> Runs -> Eff es HandedPr
@@ -5107,13 +5110,17 @@ handedOverByItem pr runs = do
         maybe (throwError (notHandedOver url)) pure $
             Monad.guard (null (Reads.holdersOf members url))
                 *> Roadmap.itemOfPr pr runs.roadmap
-    for_ (ChiefStart.mayHold pr [root | Read root <- members]) $ \(root, child) ->
-        throwError . mergeRefused url $
-            "run "
-                <> runIdText root
-                <> " is not over, and its child run "
-                <> runIdText child
-                <> ", which may hold it, does not read"
+    for_ (ChiefStart.mayHold pr roots) $
+        throwError . mergeRefused url . uncurry maybeHeldText
+    unread <- unreadHolders pr runs item
+    for_ unread $ \run ->
+        throwError
+            . mergeRefusedWith
+                ( ("state dump " <> runIdText run)
+                    `commented` "it has the event that does not read: upgrade state"
+                )
+                url
+            $ "run " <> runIdText run <> ", which may have it, does not read"
     ended <- Roadmap.endedStarts <$> startSessions runs.roadmap
     for_ (stoppedBeforeMerge ended item) $ \stopped ->
         throwError . mergeRefusedWith (Roadmap.retryText item stopped) url $
@@ -5122,15 +5129,55 @@ handedOverByItem pr runs = do
                 <> " is parked ("
                 <> Roadmap.stoppedText stopped
                 <> ")"
+    shown <-
+        orStop
+            . Bifunctor.first (mergeFailed url . ("GitHub did not tell its branch: " <>))
+            =<< gitHubTells (ChiefStart.prQuery pr) ChiefStart.parsePullRequest
+    for_ shown $ \pull ->
+        for_ (ChiefStart.epicOpenOn pr.repo pull.head roots) $ \run ->
+            throwError . mergeRefused url $
+                "run "
+                    <> runIdText run
+                    <> " is not over and has its branch "
+                    <> Artifact.branchText pull.head
+                    <> " open as an epic"
     pure (HandedPr ByItem url)
   where
     url = Artifact.prUrl pr
     members = membersOf runs
+    roots = [root | Read root <- members]
     stoppedBeforeMerge ended item =
         [ stopped
         | Roadmap.Unmerged _ <- [Roadmap.progressOf runs.roadmap item]
         , Just (Roadmap.Parked stopped) <- [Roadmap.standing ended runs.roadmap item]
         ]
+
+{- | Each root run that does not read and may have the PR of this item: it names
+the PR, or a session that started the item and is not proven dead was in it.
+-}
+unreadHolders ::
+    (Log :> es, Sessions :> es) =>
+    PrAddress -> Runs -> Roadmap.ItemId -> Eff es [RunId]
+unreadHolders pr runs item = do
+    maybeAlive <-
+        Monad.filterM
+            (fmap (/= Dead) . sessionState)
+            (itemSessions runs.roadmap item)
+    theirs <- concat <$> traverse Log.ofSession maybeAlive
+    pure
+        [ root.run
+        | root <- unreadRootsOf runs
+        , Reads.namesPr pr root || root.run `elem` theirs
+        ]
+
+-- | That this child run of this root run may have a PR.
+maybeHeldText :: RunId -> RunId -> Text
+maybeHeldText root child =
+    "run "
+        <> runIdText root
+        <> " is not over, and its child run "
+        <> runIdText child
+        <> ", which may have it, does not read"
 
 notHandedOver :: Artifact.Url -> Failure
 notHandedOver url = mergeRefused url "no run holds it handed over"
@@ -7471,14 +7518,7 @@ roundRefused asking pr = \case
             run
             ("run " <> runIdText run <> " has it and is not over: message its session")
     ChiefStart.MaybeHeldBy run child ->
-        heldBy
-            run
-            ( "run "
-                <> runIdText run
-                <> " is not over, and its child run "
-                <> runIdText child
-                <> ", which may have it, does not read: message its session"
-            )
+        heldBy run (maybeHeldText run child <> ": message its session")
     ChiefStart.InMain at ->
         onPr
             ( "its head is checked out in the main checkout "

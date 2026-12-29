@@ -33,6 +33,7 @@ module Processes.Chief.Logic.Pull.Reads (
     holdInLogs,
     leadsOf,
     UnreadRoot (..),
+    namesPr,
     ledNow,
     unloggedOn,
 ) where
@@ -564,9 +565,12 @@ each that led a root run that does not read and names the PR.
 unloggedOn :: [Launched] -> [UnreadRoot] -> Branch -> PrAddress -> [SessionId]
 unloggedOn launched unread branch pr =
     maybeLive (filter (launchedTo pr.repo branch . (.launch)) launched)
-        <> concat [root.leads | root <- unread, any names root.rows]
+        <> foldMap (.leads) (filter (namesPr pr) unread)
+
+-- | Whether a row of this root run names the PR, its number whole: pull/22 is not in pull/224.
+namesPr :: PrAddress -> UnreadRoot -> Bool
+namesPr pr = any names . (.rows)
   where
-    -- Its number whole: pull/22 is not in pull/224.
     names row =
         or
             [ not (any (isDigit . fst) (Text.uncons (Text.drop (Text.length url) found)))

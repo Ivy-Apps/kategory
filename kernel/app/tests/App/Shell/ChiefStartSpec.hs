@@ -6,6 +6,7 @@ module App.Shell.ChiefStartSpec (spec) where
 import App.Shell qualified as Shell
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
+import App.Testlib.ChiefWorld (shownOnFixA)
 import App.Testlib.World
 import Control.Monad (join, replicateM_)
 import Data.Aeson (
@@ -40,7 +41,6 @@ import Processes.Chief.Logic.ChiefStart (
     Role (EngineerRole),
     leadOf,
     newPrompt,
-    prQuery,
     promptText,
  )
 import Processes.Handover.Data.Stored.SelfResume (
@@ -1314,19 +1314,9 @@ refusesRevive world run options why =
 showsRoundPr :: IORef World -> Text -> Text -> IO ()
 showsRoundPr world standing from = modifyIORef' world $ \w ->
     w
-        { graphql = [(prQuery (fromJust (parsePrAddress roundUrl)), reply)]
+        { graphql = [shownOnFixA (fromJust (parsePrAddress roundUrl)) standing from]
         , originBranches = w.originBranches <> [Branch "fix/a"]
         }
-  where
-    reply =
-        object ["data" .= object ["repository" .= object ["pullRequest" .= pr]]]
-    pr =
-        object
-            [ "state" .= standing
-            , "headRefName" .= ("fix/a" :: Text)
-            , "baseRefName" .= ("main" :: Text)
-            , "headRepository" .= object ["nameWithOwner" .= from]
-            ]
 
 -- | What 'made' reads once this worktree alone is git's: on @fix/a@, locked by chief.
 onHead :: FilePath -> ([FilePath], Checkouts)
