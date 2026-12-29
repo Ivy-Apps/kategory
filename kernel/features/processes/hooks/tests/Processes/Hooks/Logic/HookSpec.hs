@@ -18,6 +18,13 @@ import Processes.Hooks.Data.Derived.Call
 import Processes.Hooks.Data.Derived.Event
 import Processes.Hooks.Data.Derived.HookName
 import Processes.Hooks.Data.Derived.Job
+import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
+    DeniedCall (..),
+    Denier (..),
+    ToolCallId (..),
+    Verdict (..),
+ )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
     SessionEndReason (..),
@@ -244,6 +251,27 @@ spec = describe "the hooks" $ do
                            , Left "state-hook resume does not run at sessionEnded"
                            , Left "state-hook bind does not run at agentError"
                            )
+
+        it "records a blocked call as its caller's, whole" $
+            wants
+                steps
+                DeniedHook
+                ( ToolDenied
+                    (called (Just reviewLead))
+                    (Just spawnCall)
+                    (ShellCall "sleep 60")
+                    (Reviewer NoVerdict)
+                    "no"
+                )
+                `shouldBe` Right
+                    ( Just . Records $
+                        Denial
+                            (AgentKey (AgentId "a2"))
+                            (Just spawnCall)
+                            (ShellCall "sleep 60")
+                            (Reviewer NoVerdict)
+                            "no"
+                    )
 
         it "refuses a hook at an event it is not declared on" $
             wants
@@ -490,6 +518,7 @@ oneOfEach =
     , AgentStop lead [] unreported Nothing [] noRequests
     , AgentError lead UnknownError ""
     , SessionEnd lead EndedByExit Nothing
+    , ToolDenied lead Nothing (ShellCall "") (Reviewer NoVerdict) ""
     ]
   where
     lead = called Nothing
@@ -504,14 +533,36 @@ undeclaredAt =
     , ("route", ["sessionStart", "afterTool"] <> agentEvents)
     ,
         ( "begin"
-        , ["sessionStart", "afterTool", "agentStop", "agentError", "sessionEnded"]
+        ,
+            [ "sessionStart"
+            , "afterTool"
+            , "agentStop"
+            , "agentError"
+            , "sessionEnded"
+            , "toolDenied"
+            ]
         )
-    , ("stop", ["sessionStart", "beforeTool", "agentStart", "promptExpansion"])
+    ,
+        ( "stop"
+        , ["sessionStart", "beforeTool", "agentStart", "promptExpansion", "toolDenied"]
+        )
     , ("sent", ["sessionStart", "beforeTool"] <> agentEvents)
     , ("context", ["sessionStart", "beforeTool"] <> agentEvents)
+    ,
+        ( "denied"
+        , ["sessionStart", "beforeTool", "afterTool"]
+            <> filter (/= "toolDenied") agentEvents
+        )
     ]
   where
-    agentEvents = ["agentStart", "promptExpansion", "agentStop", "agentError", "sessionEnded"]
+    agentEvents =
+        [ "agentStart"
+        , "promptExpansion"
+        , "agentStop"
+        , "agentError"
+        , "sessionEnded"
+        , "toolDenied"
+        ]
 
 -- | A spawn's input naming its role alone: too little for a span.
 implementerInput :: Object

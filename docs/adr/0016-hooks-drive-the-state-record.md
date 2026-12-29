@@ -23,11 +23,16 @@ flowchart LR
 
 - **Hooks write every record a tool call gives.** The state hooks are
   `kernel/hooks.nix`, each running `state-hook <name>`:
-  `resume`, `spawn`, `handback`, `bind`, `route`, `begin`, `stop`,
-  `sent` and `context`. What each records, on which event, is the table at the top of
-  `Processes.Hooks.Logic.Hook`, the one source. Each does nothing for an agent
-  bound to no run, or for a run that is over. They inject `state` context
-  where it is used.
+  `resume`, `spawn`, `handback`, `bind`, `route`, `begin`, `stop`, `sent`,
+  `context` and `denied`. What each records, on which event, is the table at
+  the top of `Processes.Hooks.Logic.Hook`, the one source. Each does nothing
+  for an agent bound to no run, or for a run that is over. They inject `state`
+  context where it is used.
+- **`denied` logs a blocked call wherever it can.** An agent with no run of
+  its own logs in the run its session's lead is bound to, and a run that is
+  over takes the row too. A denial the kernel's own hook logged already is
+  skipped (`Processes.Hooks.Logic.Denied`). It says nothing: the call has its
+  answer.
 - **What stays manual** is what only the model decides: the Fuel, a step's
   outcome that is a choice (confirm or adjust, which findings, CI green or
   red), a question's kind and ruling. `state next` advises each.
@@ -48,7 +53,8 @@ flowchart LR
     spawn); a spawn its run holds back while it drains for a handover
     (`Processes.Handover.Logic.Spawn`).
   - `spawn`: in a run whose spawner starts its spawns, a spawn its ready
-    list does not admit, logged as `spawn_refused` in the same write.
+    list does not admit; in any run, a verifier whose prompt is not its
+    brief. Each is logged as `spawn_refused` in the same write.
   - `handback`: a worker's hand-back whose line 1 opens with no token, once
     per agent (`handbackVerdict`). The worker fixes it itself; its retry goes
     through.
@@ -79,14 +85,19 @@ flowchart LR
   binding is recorded once it exists. No hook rewrites the spawn's input. Only the main session
   falls back to its cwd. Every reply names its run: `run <id>: ...`.
 - **Idempotent records.** A hook record is keyed on a hash of its run,
-  agent and message, so a hook that fires twice appends once (ADR 0014).
+  agent, role and message, so a hook that fires twice appends once (ADR 0014).
+  A hand-back's `Gap:` or `Decided:` line is keyed on its run, agent, role,
+  event type and line, so a retry logs it once. A line piped with no agent id
+  equals the same role's same line from any agent. A gap's area is not
+  compared, as the run may have moved on.
 - **A vendor-free hook layer.** `frontend/hooks/` declares hooks
   with the Nix module system (`hooks.<name> = { on; tools; command;
   order; }`, events and tools from `vocabulary.json`). A hook is a program
   on a neutral contract: one event in as JSON, one result or nothing out
   (`agent_hook.py`). One dispatcher per event runs the matching hooks in
   `order` and folds their results as a monoid: deny wins, contexts join, a
-  rewritten input reaches the next hook. `.claude/rules/agents-frontend.md`
+  rewritten input reaches the next hook. After the answer, each blocker of a
+  call becomes its own `toolDenied` event. `.claude/rules/agents-frontend.md`
   holds the details.
 - **Each backend maps its events onto the contract.** Claude Code's mapping
   and adapter are `backends/claude-code/codegen/hooks.nix` and

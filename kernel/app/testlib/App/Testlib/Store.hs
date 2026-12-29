@@ -11,6 +11,8 @@ module App.Testlib.Store (
     shippedProjections,
     cellsOf,
     column,
+    rowsUnder,
+    listItems,
 ) where
 
 import App.Effects.Impl.Log (runLogWith)
@@ -106,3 +108,18 @@ column :: Text -> Text -> [Text]
 column name table = case cellsOf table of
     header : rows -> [cell | row <- rows, (h, cell) <- zip header row, h == name]
     [] -> []
+
+{- | The rows, split into cells, of the table whose header line starts so, in
+a text of several tables. A blank line ends a table.
+-}
+rowsUnder :: Text -> Text -> [[Text]]
+rowsUnder header =
+    map (Text.splitOn "\t")
+        . drop 1
+        . takeWhile (not . Text.null)
+        . dropWhile (not . (header `Text.isPrefixOf`))
+        . Text.lines
+
+-- | The lines of a Markdown text that open an item of a list.
+listItems :: Text -> [Text]
+listItems = filter ("- " `Text.isPrefixOf`) . Text.lines

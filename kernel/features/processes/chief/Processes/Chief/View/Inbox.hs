@@ -11,7 +11,6 @@ module Processes.Chief.View.Inbox (
 ) where
 
 import Data.Bifunctor qualified as Bifunctor
-import Data.Char (isControl)
 import Data.Foldable (toList)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
@@ -67,7 +66,7 @@ import Shared.Stored.Id (Digest (..), SessionId (..), runIdText)
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (nonBlankText, repoText, shaText, urlText)
-import Shared.Stored.Text (oneLineText)
+import Shared.Stored.Text (oneLineText, plainLine)
 import Shared.Stored.Words (timeText, tshow)
 
 {- | With the plans of 'Processes.Chief.Logic.Inbox.plansIn' as read just now: one that
@@ -98,7 +97,7 @@ block plans showing =
                 ]
   where
     -- A text an agent or GitHub wrote must not read as a line of its own, or drive the terminal.
-    oneLine = onOneLine . Text.map (\c -> if isControl c then ' ' else c)
+    oneLine = onOneLine . oneLineText . plainLine
 
 {- | The act, with its whole command where there is one. Of the facts only a quiet
 agent's names one more. Each must exist, and the kernel must take it for that item.

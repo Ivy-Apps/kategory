@@ -5,7 +5,7 @@ remembering to (#360's hooks contract): the neutral hook event in
 @
 resume    sessionStart          records session_started, and restarted for a fresh or resumed session; context: show and next
 spawn     beforeTool delegate   records span_started, and a slice's worker sent when its brief names the slice; to the lead, context: next, and a warning off the advice
-                                denies, in a spawner's run, a spawn its ready list does not admit, recording spawn_refused
+                                denies, in a spawner's run, a spawn its ready list does not admit, and in any run a verifier off its brief, recording spawn_refused
 handback  beforeTool handback   records span_ended and a worker's hand-back, an implementer's for the slice its span's brief names; context: what it recorded
 bind      afterTool shell       binds the agent to the run its @state init@ started or resumed; records session_started when another session bound it last
           afterTool delegate    links a subagent to its span, binds a worker to its spawner's run; records a hand-back or stop it made first
@@ -24,17 +24,22 @@ stop      agentStop             records span_ended with no hand-back, and a chil
           sessionEnded          records session_ended in the runs the session is bound to
 sent      afterTool continueAgent  records chief_acted for a message chief sent to a session that no command logged; tells nothing
 context   afterTool             records drain_started and hard_stop_crossed as a lead's context crosses its limits
+denied    toolDenied            records tool_denied for a call a guard or the harness's reviewer blocked; tells nothing
 @
 
 Each finds the caller's run through its binding ("Processes.Hooks.Logic.Binding"),
 and its reply names the run it acted on; @begin@ reads no run, and @stop@
 says nothing at an agent's stop, as any context there keeps the agent going.
+@denied@ alone falls back to the run the session's lead is bound to, takes a
+run that is over too, and skips a denial the kernel's own hook logged
+("Processes.Hooks.Logic.Denied").
 
 @route@ denies a @state@ call at another run than the one the agent is
 bound to, a lead's write before its run exists, and a lead's spawn its run
 holds ("Processes.Handover.Logic.Spawn", "Processes.Handover.Logic.Drain").
 @spawn@ denies, in a run whose spawner starts its spawns, a lead's spawn the ready list does not admit
-("App.Ready"'s @admit@): it decides and logs that in one write, so
+("App.Ready"'s @admit@), and in any run a verifier whose prompt is not its
+brief: it decides and logs that in one write, so
 two starts of one slot never both pass. None rewrites a call:
 what a hook says is context, a refusal or an error too (fail open and tell);
 auto mode denies a call a hook rewrote. Only the lead steers: a subagent's
@@ -56,7 +61,6 @@ import Processes.Hooks.Data.Derived.Call (
     Call (..),
     Earlier (..),
     Tool (..),
-    ToolCallId,
  )
 import Processes.Hooks.Data.Derived.Event (
     Fields,
@@ -77,6 +81,7 @@ import Processes.Hooks.Data.Derived.Job (
     Spawn (..),
     Want (..),
  )
+import Processes.Hooks.Data.Stored.Denial (Denial (..), ToolCallId)
 import Processes.Hooks.Logic.Binding (bindingIn, keyOf)
 import Processes.Hooks.Logic.LeadSkill (leadSkill, typedOf)
 import Processes.Hooks.Logic.Role (inFlows, isLead, spawnedBegin, trackedRole)
@@ -102,6 +107,7 @@ wants steps hook event = first told $ case hook of
     StopHook -> stopWants event
     SentHook -> sentWants event
     ContextHook -> contextWants steps event
+    DeniedHook -> deniedWants event
   where
     told Undeclared =
         "state-hook " <> hookName hook <> " does not run at " <> eventName event
@@ -119,6 +125,7 @@ resumeWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnd {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 {- | Every spawn in a run starts a span; only the lead's is a step of its
 flow. A spawn an earlier hook denied never runs: a subagent's starts
@@ -142,6 +149,7 @@ spawnWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnd {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 -- | Every subagent's hand-back ends its span; a step runner's is also its run's ('trackedRole').
 handbackWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
@@ -159,6 +167,7 @@ handbackWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnd {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 bindWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 bindWants steps = \case
@@ -171,6 +180,7 @@ bindWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnd {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 routeWants :: HookEvent -> Either Undeclared (Maybe Job)
 routeWants = \case
@@ -183,6 +193,7 @@ routeWants = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnd {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 beginWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 beginWants steps = \case
@@ -198,6 +209,7 @@ beginWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnd {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 stopWants :: HookEvent -> Either Undeclared (Maybe Job)
 stopWants = \case
@@ -215,6 +227,7 @@ stopWants = \case
     BeforeTool {} -> Left Undeclared
     AgentStart _ -> Left Undeclared
     PromptExpansion {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 -- | Only chief's own sends count, and a subagent is never chief.
 sentWants :: HookEvent -> Either Undeclared (Maybe Job)
@@ -229,6 +242,7 @@ sentWants = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnd {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 contextWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 contextWants steps = \case
@@ -238,6 +252,20 @@ contextWants steps = \case
                 =<< size
     SessionStart {} -> Left Undeclared
     BeforeTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnd {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
+
+deniedWants :: HookEvent -> Either Undeclared (Maybe Job)
+deniedWants = \case
+    ToolDenied call toolCall denied denier reason ->
+        Right . Just . Records $ Denial (keyOf call.agent) toolCall denied denier reason
+    SessionStart {} -> Left Undeclared
+    BeforeTool {} -> Left Undeclared
+    AfterTool {} -> Left Undeclared
     AgentStart _ -> Left Undeclared
     PromptExpansion {} -> Left Undeclared
     AgentStop {} -> Left Undeclared

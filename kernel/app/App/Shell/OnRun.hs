@@ -123,8 +123,8 @@ import Shared.Stored.StepArtifact (runFlowName)
 import Shared.Stored.Words (tshow)
 
 {- | @state listener@ until it stops. Its start opens the store as every
-call does, migrating it and rebuilding stale projections; each batch's open
-after refuses instead ("Processes.Hooks.Effects.Listener"), and its refusal stops it here.
+call does, migrating it and rebuilding stale projections. Each batch's open
+after rebuilds none ("Processes.Hooks.Effects.Listener"), and its refusal stops it here.
 -}
 listenOn :: (Shell es) => Port -> Eff es (Either Failure Told)
 listenOn port = do

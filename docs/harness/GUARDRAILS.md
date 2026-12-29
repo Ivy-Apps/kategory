@@ -240,7 +240,7 @@ run, or the agent that spawned this one
 
 ## Hooks
 
-Nine state hooks, each `state-hook <name>`
+Ten state hooks, each `state-hook <name>`
 ([`kernel/hooks.nix`](../../kernel/hooks.nix),
 [`Hook.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Hook.hs)):
 
@@ -255,6 +255,7 @@ Nine state hooks, each `state-hook <name>`
 | `state-stop`, `state-stop-call` | an agent stops, or a lead stops one | records a child run whose agent ended with no hand-back, and a slice's implementer that stopped | `agentsEnded` | best effort |
 | `state-sent` | after a message to an agent or a session | records in chief's run a message chief itself sent to a session, with its text, unless `chief tell` or `chief answer` logged that message in the last 15 minutes. It logs only a send the session took, never a subagent's, and tells the agent nothing | `sendOf`, `isSendOf` | best effort |
 | `state-context` | after every tool | records a lead's context crossing its warn limit and its hard stop (`AGENT_CONTEXT_LIMITS`, [the limits](#guards); chief has its own): from the warn limit its run drains for a self-resume; at the hard stop the lead is told again to hand over and relay. Under a `state` call, and at a crossing before its notice, the lead sees `context 189k · handover 300k · room 111k` below its warn limit and `context 310k · draining · hard stop 600k` at or past it | `crossings` | best effort |
+| `state-denied` | after a guard or auto mode blocked a call | logs one `tool_denied` per blocker: the agent, the tool, a shell call's full command, the blocker and its reason. It goes in the agent's own run, else in the run its session's lead is bound to, a run that is over too. With neither, nothing is logged. It skips a denial the kernel's own hook logged already, as `handback_refused` or `spawn_refused`. It tells the agent nothing | `denialRun` | best effort |
 
 `state-route` is the only state hook that denies a call outright
 ([`Route.hs`](../../kernel/app/App/Route.hs));
@@ -286,7 +287,12 @@ Hooks keep the run's record in step with what the agents do, so the model
 need not remember to record it
 ([ADR 0016](../adr/0016-hooks-drive-the-state-record.md)). Every record a
 hook writes is idempotent: a hook that fires twice records once (see
-[RUN-LOOP](RUN-LOOP.md#the-run-store)).
+[RUN-LOOP](RUN-LOOP.md#the-run-store)). One exception: a blocked call that
+names no call id is logged each time its hook fires.
+
+`state-denied` has a limit: a call that a deny rule in the settings blocks, or
+that the person answers "no" at a prompt, is not logged. Claude Code sends no
+`PermissionDenied` for either.
 
 A missed hook never blocks a lenient run, any run but a review the user
 started. Each record a hook writes has a lead command that writes the same

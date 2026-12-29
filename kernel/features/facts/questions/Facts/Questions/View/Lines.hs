@@ -6,17 +6,14 @@ module Facts.Questions.View.Lines (
     otherNote,
     replyNote,
     handback,
-    byWeight,
     rulingLine,
     answerCommand,
     forwardCommand,
 ) where
 
-import Data.List (sortOn)
-import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Run.Stored.Weight (rulingPrefix)
+import Engine.Run.Stored.Weight (byWeight, rulingPrefix)
 import Facts.Questions.Data.Derived.Ruling (Ruling)
 import Facts.Questions.Data.Stored.Question (
     Basis (..),
@@ -74,19 +71,13 @@ replyNote =
     "none of the options: it may be a new request - re-plan for it, or take it up as one"
 
 {- | A flow role's hand-back: its first line (#360's wire format), its run,
-the @Ruling IMPORTANT@ lines its tasks owe, then a line per ruling it made,
-so the reader sees each one (law Audit).
+then a line per ruling it made, so the reader sees each one (law Audit).
 -}
-handback :: Text -> RunId -> [Text] -> [Ruling] -> Text
-handback first run important rulings =
+handback :: Text -> RunId -> [Ruling] -> Text
+handback first run rulings =
     Text.unlines $
         [first, "Run: " <> runIdText run]
-            <> important
-            <> map rulingLine (byWeight rulings)
-
--- | The rulings, 'Important' ones first, each weight in the order given.
-byWeight :: [Ruling] -> [Ruling]
-byWeight = sortOn (Down . (.proposal.weight))
+            <> map rulingLine (byWeight (.proposal.weight) rulings)
 
 -- | As @state show@ lists one: what, why, and what it costs if wrong.
 rulingLine :: Ruling -> Text

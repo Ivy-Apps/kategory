@@ -42,11 +42,14 @@ import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Stop (..), StopReason (..))
+import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (Decision))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
+import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Query (
     Bounds (..),
+    DecisionsForm (..),
     Group (..),
     Period (..),
     Range (..),
@@ -118,7 +121,7 @@ import Run.Catalog (
     stepEvents,
     unrecordedEvents,
  )
-import Run.Event (Event (..), stepTook, tookIn)
+import Run.Event (Event (..), decisionEvent, stepTook, tookIn)
 import Run.Fold (childFlowAt)
 import Run.Job (BriefPart (..))
 import Run.Role (drawnDecoders)
@@ -633,6 +636,19 @@ spec = describe "App.Command" $ do
                 `shouldBe` [ "no instruction kind wish: one of goal|scope|rule|permission"
                            , "the user's words"
                            , "four is no seq: a line's number in the log"
+                           ]
+
+        it
+            "records a decision by the lead, important only by the flag, words after -- as given"
+            $ map
+                recorded
+                [ ["decision", "Kept", "SQLite"]
+                , ["decision", "Kept SQLite", "--important"]
+                , ["decision", "--", "--important"]
+                ]
+                `shouldBe` [ Right (decisionEvent (Decision Lead Routine (verbatim "Kept SQLite")))
+                           , Right (decisionEvent (Decision Lead Important (verbatim "Kept SQLite")))
+                           , Right (decisionEvent (Decision Lead Routine (verbatim "--important")))
                            ]
 
         it
@@ -1687,7 +1703,7 @@ spec = describe "App.Command" $ do
         it "lists every event with no run, fixed by the help" $
             ( \failure ->
                 ( Text.isPrefixOf
-                    "the events are gap, instructed, user_needed, title, research.spawned, "
+                    "the events are gap, instructed, decision, user_needed, title, research.spawned, "
                     failure.why
                 , failure.fixes
                 )
@@ -1773,6 +1789,42 @@ spec = describe "App.Command" $ do
                     ( "--by role,model,role"
                     , "role is named twice: each group is one column, named once"
                     )
+
+    describe "report friction" $ do
+        let since argv =
+                parse ("report" : "friction" : argv) >>= \case
+                    ReportFriction from -> Right from
+                    _ -> Left "not the friction report"
+        it "takes --since, or none for the default window" $
+            map since [[], ["--since", "2026-12-01T00:00:00Z"]]
+                `shouldBe` [Right Nothing, Right (parseSince "2026-12-01T00:00:00Z")]
+        it "refuses a --since that is no RFC 3339 date-time" $
+            failureWhat (since ["--since", "3 days"]) `shouldBe` Just "--since 3 days"
+
+    describe "report decisions" $ do
+        let form argv =
+                parse ("report" : "decisions" : argv) >>= \case
+                    ReportDecisions asked -> Right asked
+                    _ -> Left "not the decisions report"
+            at = "2026-12-01T00:00:00Z"
+        it "is the table of a window, or with --run and --pr the block of that run" $
+            map
+                form
+                [[], ["--since", at, "--run", "r7f2"], ["--run", "r7f2", "--pr"]]
+                `shouldBe` [ Right (DecisionsTable (Window Nothing Nothing))
+                           , Right (DecisionsTable (Window (parseSince at) (Just (runId "r7f2"))))
+                           , Right (DecisionsBlock (runId "r7f2"))
+                           ]
+        it "refuses --pr without --run or with --since, and names the call that works" $
+            map
+                ( fmap (\failure -> (failure.what, failure.fixes))
+                    . refusal
+                    . (["report", "decisions"] <>)
+                )
+                [["--pr"], ["--pr", "--since", at], ["--pr", "--since", at, "--run", "r7f2"]]
+                `shouldBe` [ Right (what, pure "state report decisions --run <run> --pr")
+                           | what <- ["--pr without --run", "--pr with --since", "--pr with --since"]
+                           ]
 
     describe "a report's --since" $
         it "takes a date as the start of that UTC day" $ do
@@ -1963,9 +2015,12 @@ spec = describe "App.Command" $ do
     helpGoldens =
         [ ["record"]
         , ["rule"]
+        , ["report"]
         , ["handover"]
         , ["retier"]
         , ["report", "usage"]
+        , ["report", "friction"]
+        , ["report", "decisions"]
         , ["brief"]
         , ["task"]
         , ["task", "add"]

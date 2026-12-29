@@ -15,6 +15,7 @@ import App.Testlib.World (
     draftPr,
     driveOn,
     editLog,
+    eventsOf,
     exported,
     hookSucceeds,
     logged,
@@ -815,6 +816,3 @@ artifactParents :: IORef World -> IO [Maybe Natural]
 artifactParents world = do
     events <- eventsOf world
     pure [from | OfNote (ArtifactLogged _ from _ _ _) <- events]
-
-eventsOf :: IORef World -> IO [Event]
-eventsOf world = map (.event) <$> logged world

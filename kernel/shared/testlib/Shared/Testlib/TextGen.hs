@@ -3,10 +3,13 @@ module Shared.Testlib.TextGen (
     genText,
     genOneLine,
     genVerbatim,
+    genWildText,
+    breaksOrControls,
     genNonBlank,
     genSet,
 ) where
 
+import Data.Char (isControl)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -29,6 +32,16 @@ genNonBlank = do
 
 genText :: Gen Text
 genText = Gen.text (Range.linear 0 20) Gen.unicode
+
+-- | Text rich in what could break a printed line: line breaks and control characters.
+genWildText :: Gen Text
+genWildText = Gen.text (Range.linear 0 20) (Gen.choice [Gen.unicode, Gen.element wild])
+  where
+    wild = filter breaksOrControls (['\0' .. '\x9f'] <> ['\x2028', '\x2029'])
+
+-- | Whether a character breaks a printed line or steers a terminal.
+breaksOrControls :: Char -> Bool
+breaksOrControls c = isControl c || c `elem` ['\x2028', '\x2029']
 
 genOneLine :: Gen OneLine
 genOneLine = Gen.mapMaybe parseOneLine genText

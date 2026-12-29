@@ -188,7 +188,7 @@ data Storing
       Took Natural
     | -- | Still busy past its patience, or a disk error: the exporter retries.
       Busy
-    | -- | Its open refused: a newer kernel's schema or projections.
+    | -- | Its open refused, as at a newer kernel's schema.
       Refusing OpenRefusal
 
 -- | The batch's rows stored, or why the store took none.

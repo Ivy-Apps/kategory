@@ -386,7 +386,8 @@ data Refusal
     | RequirementRefused Requirement.Refusal
     | ReviewerRefused Reviewer.ReviewerRefusal
     | {- | A verifier of this group spawned on a prompt that is not the brief
-      @state brief@ prints ('Verifier.unbriefed'): refused as it starts, never logged.
+      @state brief@ prints ('Verifier.unbriefed'): refused as it starts, and
+      logged as a refused spawn, never as a span.
       -}
       VerifierUnbriefed VerifierGroup
     | ReviewRefused Log.Refusal

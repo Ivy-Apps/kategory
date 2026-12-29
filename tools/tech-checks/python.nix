@@ -55,6 +55,8 @@ let
             # kernel's SessionsSpec reads.
             "sessions-alive.json"
             "sessions-live.json"
+            # test_post.py redacts a store on the kernel's own schema.
+            "schema-open.sql"
           ]
         ) root)
       ]

@@ -63,6 +63,8 @@ toldOf job said = case job of
     Ends (EndsSession {}) -> NoReply
     -- A record chief never asked for: it is best effort, and its failure is no news.
     Sends _ -> NoReply
+    -- The harness drops what a hook says at a blocked call.
+    Records _ -> NoReply
 
 -- | @agent_hook.py@'s @emit_result@: nothing when there is nothing to say.
 encodeReply :: Reply -> Maybe LBS.ByteString

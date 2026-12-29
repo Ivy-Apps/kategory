@@ -133,7 +133,7 @@ import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (FlowName)
 import Shared.Stored.Id (RunId, SessionId)
 import Shared.Stored.QId (QId (..), parseQId, qidText)
-import Shared.Stored.StepArtifact (Repo (..), runFlowName, sameRepo)
+import Shared.Stored.StepArtifact (Repo (..), oneRepo, runFlowName)
 import Shared.Stored.Text (Verbatim, parseVerbatim)
 import Shared.Stored.Words (parsePositive, tshow)
 
@@ -533,9 +533,7 @@ on: a root led from outside any repo still works in its children's.
 repoOf :: Lineage -> Maybe Repo
 repoOf lineage = case snd (placeOf lineage.state.start (keptLines lineage)) of
     Just repo -> Just repo
-    Nothing -> case mapMaybe repoOf [child | Read child <- lineage.children] of
-        repo : others | all (sameRepo repo) others -> Just repo
-        _ -> Nothing
+    Nothing -> oneRepo (mapMaybe repoOf [child | Read child <- lineage.children])
 
 leadOf :: NonEmpty Envelope -> Maybe Lead
 leadOf logged = lead <$> latestClaim logged

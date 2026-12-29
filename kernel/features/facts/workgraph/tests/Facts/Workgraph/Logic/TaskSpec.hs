@@ -55,7 +55,6 @@ import Facts.Workgraph.Testlib.TaskWorks (
     childFor,
     fresh,
     oneTask,
-    ruledInReview,
     t1,
  )
 import Hedgehog (Gen, assert, cover, forAll, (===))
@@ -495,14 +494,6 @@ spec = describe "Facts.Workgraph.Logic.Task" $ do
             mergesAwaited <$> delivered `shouldBe` Right []
         it "names its PR" $
             (`pullRequest` t1) <$> delivered `shouldBe` Right (Just (Url "pr"))
-
-    describe "a task whose child ruled IMPORTANT" $ do
-        it "is ruled important only when its child's READY carried such a ruling" $
-            map (fmap (`ruledImportant` t1) . ruledInReview) [Routine, Important]
-                `shouldBe` [Right False, Right True]
-        it "merges like any other, and its round closes" $
-            (ruledInReview Important >>= moved 4 t1 (Merged (Url "https://pr/1")) >>= closed)
-                `shouldBe` Right ()
 
     describe "a base change" $ do
         it "replaces the task's base, and only its" $

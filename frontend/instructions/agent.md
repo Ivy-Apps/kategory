@@ -49,8 +49,7 @@ the full check on the final state of every change. Ours fill the gaps.
 - A consistent unwritten repo pattern is followed where ours are silent. It
   never overrides ours.
 - On a clash between such a pattern and ours, an agent that can ask asks.
-  One that cannot follows ours and logs the clash under "Decided without
-  you".
+  One that cannot follows ours and logs the clash as a decision.
 - Security and data safety never yield.
 
 ## Tool calls

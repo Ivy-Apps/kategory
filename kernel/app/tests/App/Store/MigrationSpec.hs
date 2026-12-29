@@ -72,14 +72,14 @@ spec = describe "Engine.Store.Effects.Impl.Migration" $ do
                 `shouldReturn` (2, before, 0)
             before `shouldBe` [1, 1, 1]
 
-    it "upgrades a version 1 store at an open that refuses stale projections" $
+    it "upgrades a version 1 store at an open that leaves stale projections" $
         withSystemTempDirectory "state-store" $ \dir -> do
             let path = dir </> "kernel-v2.db"
             onStore dir $ \conn -> do
                 asVersion1 conn
             withStore
                 patience
-                RefuseStale
+                LeaveStale
                 Unsynced
                 path
                 shippedProjections
@@ -110,7 +110,7 @@ spec = describe "Engine.Store.Effects.Impl.Migration" $ do
                         `shouldReturn` Left (NotAStateStore path (ApplicationId 42))
 
             describe "a newer kernel's store" $
-                for_ [Refresh, RefuseStale] $ \onStale ->
+                for_ [Refresh, LeaveStale] $ \onStale ->
                     it (show onStale) $ withSystemTempDirectory "state-store" $ \dir -> do
                         let path = dir </> "newer.db"
                         withConnection path $ \conn ->

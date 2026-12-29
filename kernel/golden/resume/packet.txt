@@ -18,6 +18,8 @@ instructions (2, newest first):
   2 goal "Ship the resume packet"
 decisions (1, oldest first):
   Ruling 00010203:22 Pick: zod - already used - none
+decided without the user (1):
+  00010203:38 by the lead, important: Kept SQLite, a server adds a service
 owed to the user:
   - merge epic limits (ready_for_review, https://github.com/o/r/pull/40)
   - do 00010203:29 "rotate the deploy key" blocks t2 at https://github.com/o/r/settings/keys
@@ -63,11 +65,11 @@ useful [0.5]: load on demand
   span engineer 36  ~5  state show 00010203:36
   span Explore 37   ~4  state show 00010203:37
 
-archive [0.0]: 0 items and 37 events, ~2.7k tok
+archive [0.0]: 0 items and 38 events, ~2.7k tok
   state dump 00010203
 
 How to load:
-- Core is ~396 tok.
+- Core is ~422 tok.
 - Load a core item now when only its load command or URL is above.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one

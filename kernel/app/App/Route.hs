@@ -134,6 +134,8 @@ stateCalls steps cwd command =
         Report _ _ -> False
         ReportGaps {} -> False
         ReportUsage {} -> False
+        ReportFriction _ -> False
+        ReportDecisions _ -> False
         Search {} -> False
         ReportReview _ _ -> False
         Sql _ -> False

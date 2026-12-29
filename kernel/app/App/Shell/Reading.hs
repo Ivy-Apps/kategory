@@ -1,4 +1,4 @@
--- | Commands that print where a run is: the next step, the tasks, a stored artifact, a dump, the resume packet.
+-- | Commands that print where a run is: the next step, the tasks, a stored artifact, a dump, its decisions, the resume packet.
 module App.Shell.Reading (
     stepHere,
     awaitFor,
@@ -13,6 +13,7 @@ module App.Shell.Reading (
     artifactOf,
     tasks,
     dump,
+    decisionsBlock,
     resumedPage,
     resumeInput,
     Beside (..),
@@ -25,7 +26,7 @@ module App.Shell.Reading (
 import App.Command (Block (..), NextFormat (..), initLineOf)
 import App.Effects.Log (Log, eventsOnly)
 import App.Effects.Log qualified as Log
-import App.LineText (LineText (..), agentText, lineText, voidMark)
+import App.LineText (LineText (..), agentText, lineText, unreadText, voidMark)
 import App.Next (Advice (..), deliver)
 import App.Next qualified as Advice
 import App.Render qualified as Render
@@ -252,7 +253,7 @@ showLine ref cursor = runExceptT $ do
             (Console.err . ("state show: " <>) . (<> "\n"))
             (voidMark ref . snd =<< whole)
     case stored of
-        Left _ -> row
+        Left unread -> maybe row paged (unreadText ref.run unread.eventType)
         -- A retired row is no line of the log, yet it is stored.
         Right NoSuchRun -> row
         Right NoSuchLine -> row
@@ -440,6 +441,15 @@ dump run =
 -- | The rows as @state dump@ prints them: one line each.
 dumpText :: [Text] -> Text
 dumpText = foldMap (<> "\n")
+
+{- | @state report decisions --run <run> --pr@. It refuses a run the store does
+not hold: a mistyped id would print "None logged." for a PR.
+-}
+decisionsBlock :: (Log :> es) => RunId -> Eff es (Either Failure Text)
+decisionsBlock run =
+    Log.exists run >>= \case
+        False -> pure (Left (noSuchRun run))
+        True -> Right <$> Log.decisionsBlock run
 
 {- | @state resume [<run>] [--page <n>@<seq>]@: a page of the packet a fresh
 agent takes the run up from, of the run named, else the run the session

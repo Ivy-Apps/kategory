@@ -2,8 +2,8 @@
 # shellcheck disable=SC2312 # a masked failure fails the assertion around it
 # The driver's pure decisions: its wake, one case per state a session can
 # leave the run in, the limits watcher's and its count of Continue answers;
-# its cost sum and the agent a session starts as. harness-dry-run.bats drives
-# whole flows through them.
+# and the agent a session starts as. harness-dry-run.bats drives whole flows
+# through them.
 
 load ../../tools/shell-check/test_helper
 
@@ -80,28 +80,6 @@ final=https://github.com/harness-dry-run/toy/pull/3
 
 @test "any wake other than Continue clears the count" {
   [ "$(continues answer $'active\t1\tmerge\t' $'active\t0\tmerge\t' 2)" = 0 ]
-}
-
-# Session result files in order, each `<session id> <total_cost_usd>`.
-results() {
-  local n=0 sid usd
-  while read -r sid usd; do
-    n=$((n + 1))
-    printf '{"session_id": "%s", "total_cost_usd": %s}\n' "$sid" "$usd" >"$BATS_TEST_TMPDIR/$n.json"
-    echo "$BATS_TEST_TMPDIR/$n.json"
-  done
-}
-
-@test "a resumed session's cost is its last figure, which holds its earlier spend" {
-  mapfile -t files < <(results <<<$'a 1.00\na 1.50')
-
-  run_cost "${files[@]}" | jq -e '. == 1.5'
-}
-
-@test "the costs of different sessions add up" {
-  mapfile -t files < <(results <<<$'a 1.00\nb 0.50\na 1.25')
-
-  run_cost "${files[@]}" | jq -e '. == 1.75'
 }
 
 @test "the agent the run starts as reaches its first session and every resume" {

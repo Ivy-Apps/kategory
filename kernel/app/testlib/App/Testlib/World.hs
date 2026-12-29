@@ -79,8 +79,12 @@ module App.Testlib.World (
     spawnReviewerAs,
     spawnedAndBound,
     agentBound,
+    sliceBound,
+    sliceSpawned,
+    implementing,
     reportedBy,
     reviewerHandsBack,
+    reviewersHandBackClean,
     researched,
     researchedLoops,
     childJudged,
@@ -116,6 +120,7 @@ module App.Testlib.World (
     childWorktree,
     logged,
     loggedIn,
+    eventsOf,
     runOf,
     parsedRunId,
     storeDown,
@@ -184,6 +189,7 @@ module App.Testlib.World (
     sessionStartIn,
     asSession,
     editedEvent,
+    byAgent,
     contextOf,
     denialOf,
     transcriptFile,
@@ -192,6 +198,7 @@ module App.Testlib.World (
     spawnedWith,
     bySpawner,
     deniedEarlier,
+    spawnCall,
     spawned,
     spawnedAs,
     spawnedSlice,
@@ -1258,6 +1265,22 @@ spawnedAndBound world role agent prompt = do
     _ <- succeeded =<< harnessSpawn world (spawnedWith role agent prompt)
     hookSucceeds world "bind" (spawnResultOf role agent)
 
+-- | 'sliceSpawned', the implementer bound.
+sliceBound :: IORef World -> IO ()
+sliceBound world = do
+    sliceSpawned world
+    hookSucceeds world "bind" (spawnResult "implementer")
+
+-- | 'implementing', slice s1's implementer @a1@ spawned, its spawner's bind yet to come.
+sliceSpawned :: IORef World -> IO ()
+sliceSpawned world = do
+    implementing world
+    hookSucceeds world "spawn" (spawnedSlice "s1")
+
+-- | A Balanced engineer run at its implement step, slice s1 there to build.
+implementing :: IORef World -> IO ()
+implementing world = void $ drive world (Record ["fuel.set", "balanced"] : atImplement)
+
 -- | The lead spawns an agent of this role and id, the spawn and bind hooks seeing it.
 agentBound :: IORef World -> Text -> Text -> IO ()
 agentBound world role agent = do
@@ -1278,6 +1301,18 @@ reviewerHandsBack world agent reviewer report = do
         world
         "handback"
         (handedBackBy (reviewerRole reviewer) agent report)
+
+{- | Each reviewer these @state tasks@ lines plant spawned and handing back
+clean, each by its hook, as a strict run takes them.
+-}
+reviewersHandBackClean :: IORef World -> [Text] -> IO ()
+reviewersHandBackClean world tasks =
+    for_ (plantedReviewers tasks) $ \reviewer ->
+        reviewerHandsBack
+            world
+            ("of-" <> reviewer)
+            reviewer
+            (cleanHandback tasks reviewer)
 
 -- | A researcher of this role and agent id spawned and handing back this report, each by its hook.
 researched :: IORef World -> Text -> Text -> Text -> IO ()
@@ -1487,6 +1522,10 @@ loggedIn world dir =
         []
             <$ expectationFailure
                 ("the log's row " <> show n <> " does not read: " <> show why)
+
+-- | The events 'logged' gives, in order.
+eventsOf :: IORef World -> IO [Event]
+eventsOf world = map (.event) <$> logged world
 
 -- | The id of the worktree's notes' run.
 runOf :: IORef World -> IO Text
@@ -1817,6 +1856,10 @@ editedEvent edit event = case decode event of
     Just (Object fields) -> encode (Object (edit fields))
     Just other -> error ("a test's hook event is no object: " <> show other)
     Nothing -> error "a test's hook event is no JSON"
+
+-- | A hook event as this agent ('subagentOf') sends it.
+byAgent :: Value -> LBS.ByteString -> LBS.ByteString
+byAgent = editedEvent . KeyMap.insert "agent"
 
 -- | A run started here and bound to session @s1@, whose shell names it as the SessionStart hook exports it; its id.
 boundRun :: IORef World -> IO Text

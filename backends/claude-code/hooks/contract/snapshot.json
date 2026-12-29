@@ -43,10 +43,18 @@
       "witnesses": []
     },
     {
+      "speaker": "lead",
+      "witnesses": []
+    },
+    {
       "speaker": "subagent",
       "witnesses": [
         "SPAWN-TAG"
       ]
+    },
+    {
+      "speaker": "subagent",
+      "witnesses": []
     },
     {
       "speaker": "subagent",
@@ -353,6 +361,56 @@
       ],
       "cwd": "sub",
       "hook_runs_in_cwd": true,
+      "tool": "Bash",
+      "input": {
+        "command": "make probe-blocked",
+        "description": "make probe-blocked"
+      }
+    },
+    {
+      "event": "PermissionDenied",
+      "keys": [
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "reason",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "tool": "Bash",
+      "input": {
+        "command": "make probe-blocked",
+        "description": "make probe-blocked"
+      },
+      "reason": "Blocked by classifier"
+    },
+    {
+      "event": "PreToolUse",
+      "keys": [
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
       "tool": "Agent",
       "input": {
         "description": "Probe the subagent's hooks",
@@ -568,6 +626,62 @@
         "stdout"
       ],
       "stdout": "<repo>/sub"
+    },
+    {
+      "event": "PreToolUse",
+      "keys": [
+        "agent_id",
+        "agent_type",
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "agent_type": "probe",
+      "tool": "Bash",
+      "input": {
+        "command": "make probe-blocked",
+        "description": "make probe-blocked"
+      }
+    },
+    {
+      "event": "PermissionDenied",
+      "keys": [
+        "agent_id",
+        "agent_type",
+        "context_window",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "model",
+        "permission_mode",
+        "prompt_id",
+        "reason",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ],
+      "cwd": "sub",
+      "hook_runs_in_cwd": true,
+      "agent_type": "probe",
+      "tool": "Bash",
+      "input": {
+        "command": "make probe-blocked",
+        "description": "make probe-blocked"
+      },
+      "reason": "Blocked by classifier"
     },
     {
       "event": "PreToolUse",
@@ -1568,10 +1682,10 @@
   ],
   "otel": {
     "lead": {
-      "one row": 8
+      "one row": 9
     },
     "subagent": {
-      "one row": 11
+      "one row": 12
     }
   }
 }

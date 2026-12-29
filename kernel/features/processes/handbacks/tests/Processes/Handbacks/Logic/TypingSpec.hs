@@ -19,8 +19,6 @@ import Engine.Run.Stored.Span qualified as Event (
     Told (..),
  )
 import Facts.Delivery.Api (Outcome (..))
-import Facts.Gaps.Api (Gap (..), GapArea (..), GapEvent (Gapped))
-import Facts.Gaps.Testlib.GapGen (gapText)
 import Facts.Planning.Api (Outcome (..))
 import Facts.Questions.Api (
     Asker (..),
@@ -47,7 +45,7 @@ import Processes.Handbacks.Logic.Typing (typeHandback)
 import Processes.Handbacks.Testlib.Fixtures (next, parsed, typedFrom)
 import Run.Catalog (outcome)
 import Run.Event (
-    Event (OfEngine, OfGap, OfQuestion, OfWorkgraph, Took),
+    Event (OfEngine, OfQuestion, OfWorkgraph, Took),
     stepTook,
     tookIn,
  )
@@ -309,38 +307,6 @@ spec = describe "Processes.Handbacks.Logic.Typing" . describe "typeHandback" $ d
         typed atImplement "implementer" "NEEDS_DECISION stuck: two stores"
             `shouldBe` Right
                 (Typed [stuckAsked "two stores", slicesEnd 1 BriefHandedOver] Nothing)
-
-    it
-        "keeps a question's qid when its hand-back names gaps, each well-formed one met at the step it closes"
-        $ fmap
-            ( \typed' ->
-                ( [asking.question.qid | OfQuestion (Asked asking _) <- typed'.events]
-                , [(gap.text, gap.area) | OfGap (Gapped gap) <- typed'.events]
-                )
-            )
-            ( typed
-                atImplement
-                "implementer"
-                "NEEDS_DECISION stuck: two stores\nGap: harness tool papercut slow grep\nGap: setup ci slowdown flaky runner"
-            )
-            `shouldBe` Right
-                ( [QId run 7]
-                ,
-                    [ (gapText "slow grep", GapArea (oneLine "implement_slice"))
-                    , (gapText "flaky runner", GapArea (oneLine "implement_slice"))
-                    ]
-                )
-
-    it
-        "accepts a hand-back with a malformed or sourceless Gap: line, logging no gap for it"
-        $ fmap
-            (\typed' -> [gap.text | OfGap (Gapped gap) <- typed'.events])
-            ( typed
-                atImplement
-                "implementer"
-                "NEEDS_DECISION stuck: two stores\nGap: harness tool papercut slow grep\nGap: tool papercut no source\nGap: odd words"
-            )
-            `shouldBe` Right [gapText "slow grep"]
 
     it "leaves a plan found wrong to the run to triage" $
         typedOn Nothing atFix "fixer" "NEEDS_DECISION plan wrong: no such table"

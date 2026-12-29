@@ -51,10 +51,13 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   OTel reports no reasoning, so an OTel row takes the request's reasoning
   from its estimate's row. The run is resolved when read: a child run's
   lead's row goes to the child run whose `session_started` names its
-  agent. Else an agent's row goes by its span's harness agent id. Its role,
-  step and span always come from the span. Else the latest root run whose session's
+  agent. Else an agent's row goes by its span's harness agent id. Its role
+  and span always come from the span. Else the latest root run whose session's
   events span the row's time, as runs of one session may overlap. Else the
-  latest root run its session was in by then.
+  latest root run its session was in by then. The step is derived when read
+  too. A lead's row takes its own run's step at the row's time, from
+  `step_visits`, else the step that spawned it. A worker's row takes the step
+  that spawned it, else its run's step at that time.
 - **Token totals derive from `v_usage`.** No hook event carries a summed
   usage: an agentStop carries its `requests`, and a hand-back none. A new
   `span_ended` stores no tokens. `v_spans` sums each span's `v_usage` rows,
@@ -85,10 +88,11 @@ usage, projections --best row, its run--> v_usage                a view, resolve
     are stored.
   - **200 after the commit**, so a row is in the store once Claude Code's
     export returns.
-  - **A newer kernel stops it.** Its start opens the store as every command
+  - **A newer schema stops it.** Its start opens the store as every command
     does: it migrates and rebuilds stale projections. Each batch's open
-    refuses a newer schema or other projections instead. The batch gets
-    503, and the listener exits non-zero. Its next start runs the new
+    still migrates but leaves the projections alone: `usage` needs none, and
+    an old binary must not rebuild a newer kernel's. A newer schema gets the
+    batch 503, and the listener exits non-zero. Its next start runs the new
     binary.
   - **A taken port** makes it exit 1 with one stderr line naming the port.
   - **Six hours idle** and it exits 0: far above the lead's 31 minute wake

@@ -403,6 +403,8 @@ module Facts.Review.Api (
     PartInline (..),
     PostPart,
     PostPlan (..),
+    bodyBytes,
+    bodyLimit,
     bodyText,
     commentsPerReview,
     decodePostPlan,
@@ -513,6 +515,7 @@ module Facts.Review.Api (
     Spender (..),
     Spent (..),
     Tokens (..),
+    collapsed,
     keptFinding,
     markdownText,
     placement,
@@ -520,6 +523,9 @@ module Facts.Review.Api (
     shortfallsOf,
     verdictOf,
     viewStage,
+
+    -- * SafeText
+    decisionText,
 
     -- * Workers
     atReviewersLine,
@@ -571,6 +577,8 @@ import Facts.Review.Data.Derived.PostPlan (
     PartInline (..),
     PostPart,
     PostPlan (..),
+    bodyBytes,
+    bodyLimit,
     bodyText,
     commentsPerReview,
     parseBody,
@@ -1092,6 +1100,7 @@ import Facts.Review.View.Render (
     Placement (..),
     Posting (..),
     ReviewPart (..),
+    collapsed,
     keptFinding,
     markdownText,
     placement,
@@ -1100,6 +1109,7 @@ import Facts.Review.View.Render (
     verdictOf,
     viewStage,
  )
+import Facts.Review.View.SafeText (decisionText)
 import Facts.Review.View.Table (
     fileReviewedInsert,
     findingInsert,

@@ -6,7 +6,7 @@ import Data.Either (fromRight)
 import Data.List (genericLength)
 import Data.Maybe (isJust, listToMaybe, maybeToList)
 import Data.Text (Text)
-import Engine.Graph.Graph (Node (..), OpenGraph, Place (..), placeName)
+import Engine.Graph.Graph (Node (..), OpenGraph, Place (..))
 import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Facts.Questions.Api (
@@ -34,9 +34,7 @@ import Processes.Handbacks.Logic.Done (
  )
 import Processes.Handbacks.Logic.Step (
     forkedStep,
-    gapEvents,
     runsStep,
-    stepArea,
     stepHere,
  )
 import Processes.Handbacks.Logic.TokenLine (
@@ -100,16 +98,8 @@ typeHandback steps g state worktreeHead next agent agentId slice message handbac
                     typed
                 )
   where
-    -- The gaps last, so a question's line keeps the qid counted for it.
-    closed more typed = typed {events = typed.events <> more <> gaps}
+    closed more typed = typed {events = typed.events <> more}
     ending = handbackEnding handback.token message
-    gaps =
-        gapEvents
-            ( stepArea
-                (maybe (askedAt state) (placeName . fst) (stepHere steps g state agent))
-            )
-            agent
-            handback.gaps
 
 -- | The fan-out the run is at, when a flow's lead hands back.
 ledFan :: RunState -> AgentRole -> Maybe ScopedFan

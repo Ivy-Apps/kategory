@@ -26,6 +26,7 @@ import Data.Text.Encoding (encodeUtf16LE)
 import Engine.Graph.Flow (Runner (..))
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Run.Stored.Decision (DecidedBy (..), Decision (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanStarted, Started), Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -33,6 +34,7 @@ import Engine.Run.Stored.Span (
     SpanOrigin (..),
     SpanStart (..),
  )
+import Engine.Run.Stored.Weight (Weight (Important))
 import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Notes.Api (NoteEvent (Noted))
@@ -59,8 +61,12 @@ import Processes.Handbacks.Api (tokenWords)
 import Processes.Handover.Api (Tokens (..))
 import Processes.Hooks.Api (
     Begin (..),
+    Denial (..),
+    DeniedCall (..),
+    Denier (..),
     ErrorKind (..),
     FlagName (..),
+    GuardName (..),
     InputRepair (..),
     LeadSkill (..),
     Observation (..),
@@ -69,6 +75,7 @@ import Processes.Hooks.Api (
 import Run.Catalog (outcome)
 import Run.Event (
     Event (Observed, OfEngine, OfGap, OfNote, OfReview, OfWorkgraph, Took),
+    decisionEvent,
  )
 import Run.Job (BriefPart (..), Job (..), Prompted (..))
 import Run.Role (leads)
@@ -101,6 +108,7 @@ import Shared.Stored.StepArtifact (
     RunFlow (Reviews),
     Url (..),
  )
+import Shared.Stored.Text (knownVerbatim)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Testlib.Spelled (requirementId, sliceId, titled)
 import Test.Hspec (
@@ -290,6 +298,25 @@ spec = describe "the texts that need no run" $ do
             shown steps events
                 `shouldSatisfy` Text.isInfixOf
                     "observed:\n  2 hand-back repaired (blockers-reviewer, 1.blockers.4): exposure_unread\n  3 hand-back repaired (verifier, 1.blockers.4): verdict_reread\n"
+
+        it "lists a decision by who made it, and a denied call by its blocker" $ do
+            let events =
+                    [ fuelSet Balanced
+                    , decisionEvent (Decision Lead Important (knownVerbatim "Kept\nSQLite"))
+                    , Observed
+                        ( CallDenied
+                            ( Denial
+                                Main
+                                Nothing
+                                (ShellCall "git push")
+                                (Guard (GuardName "wait-guard"))
+                                "wait for the checks"
+                            )
+                        )
+                    ]
+            shown steps events
+                `shouldSatisfy` Text.isInfixOf
+                    "observed:\n  2 decision by the lead, important: Kept SQLite\n  3 call denied (main agent) by hook wait-guard\n"
 
         it "lists a repaired input on one line, its line breaks escaped" $ do
             let repaired =

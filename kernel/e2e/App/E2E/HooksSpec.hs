@@ -12,12 +12,14 @@ import App.E2E.Testlib.StoreRows (
     storedRows,
  )
 import App.Testlib.World (ready)
-import Data.Aeson (Value (Null), object, (.=))
+import Control.Applicative ((<|>))
+import Data.Aeson (Value (Null, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Run.Testlib.RunGen (resumeTail)
+import Shared.Testlib.Files (modeOf)
 import System.Directory (canonicalizePath)
 import System.Environment (getEnv)
 import System.FilePath ((</>))
@@ -29,6 +31,21 @@ spec = stateSpec $ \bin hookBin -> do
         it "are silent in a worktree with no run" $ \repo -> do
             said <- hook hookBin repo "resume" (sessionStart repo)
             (said.code, said.out) `shouldBe` (0, [])
+
+        -- The first to write there on a new machine: a session starts before its run.
+        it "create the state folder for the user only, keeping a session's model" $ \repo -> do
+            _ <-
+                hooked hookBin repo "resume" $
+                    hookEvent
+                        repo
+                        Null
+                        [ "event" .= String "sessionStart"
+                        , "source" .= String "startup"
+                        , "request_model" .= String "claude-opus-5-5"
+                        ]
+
+            let home = repo.root </> ".local" </> "state"
+            traverse modeOf [home, home </> "state"] `shouldReturn` [0o700, 0o700]
 
         it "tell a resumed session where its run stands" $ \repo -> do
             _ <- drive bin repo [Record ["fuel.set", "balanced"]]
@@ -46,6 +63,31 @@ spec = stateSpec $ \bin hookBin -> do
             first `shouldSatisfy` mentions "state: recorded"
             once `shouldSatisfy` (> before)
             (again, twice) `shouldBe` ([], once)
+
+        it
+            "record a refused hand-back's Gap: and Decided: lines once, its piped retry's too"
+            $ \repo -> do
+                _ <- drive bin repo (Record ["fuel.set", "balanced"] : atImplement)
+                implementerBound bin hookBin repo
+                let noted = "Gap: setup tool papercut slow grep\nDecided: kept SQLite\n"
+                    linesLogged =
+                        map (\(kind, payload) -> (kind, field "text" payload <|> field "words" payload))
+                            <$> (eventsOf ["gap", "decision"] repo =<< runOf bin repo)
+                    once =
+                        [("gap", Just (String "slow grep")), ("decision", Just (String "kept SQLite"))]
+                _ <-
+                    hooked hookBin repo "handback" $
+                        reportedBy
+                            repo
+                            (worker "i1" "implementer")
+                            ("READY done\nTouches: kernel src\n" <> noted)
+                refused <- linesLogged
+                handedBefore <- filter (== "slice_handed_back") <$> loggedTypes bin repo
+                _ <- pipedBack bin repo ["implementer", "--slice", "s1"] (ready "" <> noted)
+                retried <- linesLogged
+                handedAfter <- filter (== "slice_handed_back") <$> loggedTypes bin repo
+                (refused, handedBefore, retried, handedAfter)
+                    `shouldBe` (once, [], once, ["slice_handed_back"])
 
         it
             "and the lead recording one slice's spawn and hand-back log each once"
