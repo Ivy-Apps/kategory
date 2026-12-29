@@ -84,6 +84,24 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         contextOf successor
             `shouldSatisfy` any ("handover mode" `Text.isInfixOf`)
 
+    it
+        "warns a lead past the limit again once it took its own handed-over run back, no bind hook run"
+        $ \world -> do
+            run <- boundLead world
+            sessionExported world
+            drainedToHandover world
+
+            handedOn <- hook world "context" (contextAt 150 160)
+            succeeds world ["init", "--resume", run]
+            again <- hook world "context" (contextAt 160 170)
+            once <- hook world "context" (contextAt 170 180)
+
+            events <- loggedEvents world
+            (contextOf handedOn, contextOf once, filter (== "drain_started") events)
+                `shouldBe` (Nothing, Nothing, ["drain_started", "drain_started"])
+            contextOf again
+                `shouldSatisfy` any ("handover mode" `Text.isInfixOf`)
+
     it "records nothing when AGENT_CONTEXT_LIMITS names no file" $ \world -> do
         _ <- drive world atResearch
 

@@ -264,7 +264,7 @@ Nine state hooks, each `state-hook <name>`
 - a lead's edit, write, spawn, `git commit`, `git push`, `gh pr create` or
   `gh pr merge` before its `state init`.
 - a lead's spawn but a researcher's in handover mode, from its context
-  warn limit until its session ends or a successor binds the run in that
+  warn limit until its session ends or the run is taken over in that
   session, and a spawn of a child lead (an
   engineer) while 10 are at work (`Processes.Handover.Logic.Relay`). Chief's
   handover mode denies a spawn only after its handover.

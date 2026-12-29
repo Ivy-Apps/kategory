@@ -127,6 +127,7 @@ module Processes.Handover.Api (
     resumePage,
 
     -- * Takeover
+    Handout (..),
     Takeover (..),
     PageDue (..),
     takeoverOf,
@@ -165,6 +166,7 @@ import Processes.Handover.Data.Derived.Relay (
     endWaitName,
  )
 import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..))
+import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),

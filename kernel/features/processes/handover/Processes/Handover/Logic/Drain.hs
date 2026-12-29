@@ -18,7 +18,7 @@ import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (SessionId)
 
 {- | The caller session's 'Mode', from the run's log (oldest first): once
-it logged a @drain_started@ itself since its latest bind ('sinceOwnClaim'),
+it logged a @drain_started@ itself since it last took the run over ('sinceOwnClaim'),
 draining until a handover follows its
 newest one, then handed over. A caller with no session cannot be told from the one that
 drained, so it knows only the run's drain.
