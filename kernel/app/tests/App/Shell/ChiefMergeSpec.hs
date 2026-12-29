@@ -35,6 +35,7 @@ import Numeric.Natural (Natural)
 import Processes.Chief.Api (
     Block (..),
     Deed,
+    Elsewhere (..),
     MergeFacts (Recorded),
     MergeMode (..),
     MergeRecord (..),

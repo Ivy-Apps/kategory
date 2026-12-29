@@ -34,7 +34,7 @@ import Facts.Questions.Api (
     Proof (..),
     ProofSource (..),
     Question (..),
-    QuestionEvent (Answered, Asked),
+    QuestionEvent (Asked),
  )
 import Facts.Review.Testlib.Fixtures (path)
 import Numeric.Natural (Natural)
