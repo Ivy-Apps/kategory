@@ -1,5 +1,10 @@
--- | How a line spells a command of the roadmap, so that it runs as printed once the agent filled its blanks.
+{- | The commands of the roadmap: the arguments of @state roadmap@ and their
+help, which App runs as the 'RoadmapStep' it reads, and how a line spells a
+command, so that it runs as printed once the agent filled its blanks.
+-}
 module Processes.RoadmapCommands.View.Command (
+    RoadmapStep (..),
+    roadmapInfo,
     RoadmapCommand (..),
     Flag (..),
     Given (..),
@@ -10,6 +15,7 @@ module Processes.RoadmapCommands.View.Command (
     names,
 ) where
 
+import Control.Applicative (many, optional, (<|>))
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Set (Set)
@@ -17,7 +23,19 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Api
+import Options.Applicative (ParserInfo)
+import Options.Applicative qualified as Optparse
+import Options.Applicative.Help.Pretty (vsep)
 import Processes.RoadmapCommands.Logic.Input (Input (..), inputText)
+import Processes.RoadmapCommands.Logic.Typed (
+    ChangeOnly (..),
+    TypedEdit (..),
+    TypedFlags (..),
+ )
+import Processes.RoadmapCommands.View.Forms (acceptedLines)
+import Shared.Arguments (paragraph, runId, sub, textArgument, textOption)
+import Shared.Console (Failure)
+import Shared.Stored.Fuel (choices)
 import Shared.Stored.Id (
     EventRef,
     RunId,
@@ -26,6 +44,104 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.StepArtifact (PrAddress, Url, prUrl, shellWord, urlText)
+
+-- | What @state roadmap@ asks for.
+data RoadmapStep
+    = -- | The items of the worktree's run.
+      ListItems
+    | -- | An edit of them, its flags as typed: some read only against the roadmap.
+      EditItems TypedEdit
+    | -- | The items of this other run's roadmap, taken into the worktree's run.
+      TakeFrom RunId
+    deriving stock (Eq, Show)
+
+-- | One verb of @state roadmap@.
+type Verb = Optparse.Mod Optparse.CommandFields (Either Failure RoadmapStep)
+
+roadmapInfo :: ParserInfo (Either Failure RoadmapStep)
+roadmapInfo =
+    Optparse.info
+        ( Optparse.hsubparser (roadmapAdd <> roadmapChange <> roadmapDrop <> roadmapTake)
+            <|> pure (Right ListItems)
+        )
+        ( Optparse.progDesc
+            "The run's roadmap: bare, print its items; or add, change or drop one, or take another run's"
+            <> Optparse.footerDoc (Just (vsep (map paragraph roadmapFooter)))
+        )
+
+roadmapAdd :: Verb
+roadmapAdd =
+    sub "add" "Add an item, last in the roadmap's order" $
+        ( \item brief role flags ->
+            Right (EditItems (TypedAdd item brief role flags))
+        )
+            <$> textArgument "<item>"
+            <*> itemBrief
+            <*> itemRole
+            <*> itemFlags
+
+roadmapChange :: Verb
+roadmapChange =
+    sub "change" "Change an item: each flag given replaces its field, all or none" $
+        ( \item brief role flags only ->
+            Right (EditItems (TypedChange item brief role flags only))
+        )
+            <$> textArgument "<item>"
+            <*> optional itemBrief
+            <*> optional itemRole
+            <*> itemFlags
+            <*> ( ChangeOnly
+                    <$> optional (textOption "pr" "<pr-url>" "its pull request")
+                    <*> optional takenOut
+                    <*> Optparse.switch
+                        ( Optparse.long "first"
+                            <> Optparse.help "move it to the front of the order: no work stops for it"
+                        )
+                )
+
+roadmapDrop :: Verb
+roadmapDrop =
+    sub "drop" "Drop an item: its id is never used again" $
+        Right . EditItems . TypedDrop <$> textArgument "<item>"
+
+roadmapTake :: Verb
+roadmapTake =
+    sub
+        "take"
+        "Add the new items of another run's roadmap, all or none: an item already here stays as it is, and what differs is printed"
+        (fmap TakeFrom . runId <$> textArgument "<run>")
+
+itemBrief :: Optparse.Parser Text
+itemBrief = textOption "brief" "<run>:<seq>" "the stored file its agent is started with"
+
+itemRole :: Optparse.Parser Text
+itemRole = textOption "role" (choices roleText) "the lead that builds it"
+
+itemFlags :: Optparse.Parser TypedFlags
+itemFlags =
+    TypedFlags
+        <$> many (textOption "issue" "<url>" "an issue that holds its design; repeatable")
+        <*> many
+            ( textOption
+                "after"
+                "<id>,...|none"
+                "all the items it needs first; given again, the lists join; quote a list with spaces"
+            )
+        <*> optional (textOption "until" (choices untilText) "when it is done")
+
+takenOut :: Optparse.Parser (Text, Text)
+takenOut =
+    (,)
+        <$> textOption
+            "took-out"
+            "<id>"
+            "the item whose code left its branch, then how it left: only chief's run may use it"
+        <*> textArgument "<why>"
+
+roadmapFooter :: [Text]
+roadmapFooter =
+    "What a flag also reads, and the form it reads it as. Where that changes the text, it prints a `read` line. The items here are a and b:"
+        : map ("- " <>) acceptedLines
 
 data RoadmapCommand
     = ShowRoadmap

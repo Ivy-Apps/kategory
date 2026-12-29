@@ -11,13 +11,13 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Notes.Data.Stored.Instruction (
-    InstructionKind,
+    InstructionKind (..),
     instructionKindText,
  )
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Shared.Console (Failure, choose)
-import Shared.FixLine (Slot (..), commented, slot, slotName)
+import Shared.FixLine (Slot (..), commented, goOn, slot, slotName)
 import Shared.Stored.IJson (IJsonRefusal (..), ijsonCap)
 import Shared.Stored.Words (tshow)
 
@@ -48,13 +48,19 @@ noActiveInstruction :: Natural -> InstructionKind -> [Natural] -> Failure
 noActiveInstruction n kind inForce =
     choose
         ("the replaced instruction " <> tshow n)
-        "the run logged no instruction in force at this seq: none, or one replaced already"
-        ( NonEmpty.reverse
+        "the run logged no instruction in force at this seq that this one may replace: none, one replaced already, or the autonomous mode's, which only a rule or a newer line of the mode replaces"
+        $ case kind of
+            AutonomousInstruction -> pure goOn
+            GoalInstruction -> replacing
+            ScopeInstruction -> replacing
+            RuleInstruction -> replacing
+            PermissionInstruction -> replacing
+  where
+    replacing =
+        NonEmpty.reverse
             ( (instructed `commented` "if it replaces none")
                 :| [instructed <> " --replaces " <> tshow seq' | seq' <- inForce]
             )
-        )
-  where
     instructed =
         "state record instructed "
             <> instructionKindText kind

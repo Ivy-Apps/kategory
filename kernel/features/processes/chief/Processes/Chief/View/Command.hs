@@ -9,18 +9,23 @@ module Processes.Chief.View.Command (
 import Control.Applicative (many, optional, (<|>))
 import Data.Bifunctor (first)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (AgentLaunch (AgentLaunch))
+import Facts.Roadmap.Api qualified as Roadmap (Park (..), Release (..))
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
 import Options.Applicative.Help.Pretty (vsep)
+import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Data.Stored.Event (Handle (..), claimFor)
 import Processes.Chief.Logic.ChiefAdmin qualified as ChiefAdmin
 import Processes.Chief.Logic.ChiefArchive (Ended (..), Ending (..))
 import Processes.Chief.Logic.ChiefMerge (Judged (..))
 import Processes.Chief.Logic.ChiefStart (
     Ask (Ask),
+    Building (Building),
+    ItemStart (ItemStart),
     Lead,
     NewAgent (NewAgent),
     Revive (Revive),
@@ -39,11 +44,16 @@ import Processes.Chief.Logic.DeadRuns (graceText)
 import Processes.Chief.Logic.Inbox (kindText, printsForChief)
 import Processes.Chief.Logic.Inbox qualified as Kind (Kind (PrMissing))
 import Processes.Chief.Logic.Pull.Reads (pollGap)
+import Processes.Chief.View.ChiefAdmin qualified as ChiefAdmin (deploySentence)
 import Processes.Chief.View.Command.Answer (Relayed, relayUsage)
 import Processes.Chief.View.Inbox qualified as Inbox (help)
 import Processes.Chief.View.Open qualified as Open (help)
 import Processes.Chief.View.RenderActs qualified as Acts (help)
 import Processes.Handover.Api (Title, parseTitle, titleRule, titleText)
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    ChiefAct (..),
+    deployStepText,
+ )
 import Shared.Arguments (
     absoluteWorktree,
     freeText,
@@ -61,8 +71,16 @@ import Shared.Arguments (
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Show (spanText)
 import Shared.Stored.Artifact (AbsPath, absPath)
-import Shared.Stored.Fuel (Fuel, choices, fuelName, parseByName, parseFuel)
+import Shared.Stored.Fuel (
+    Fuel,
+    choices,
+    fuelName,
+    parseByName,
+    parseByNameAnyCase,
+    parseFuel,
+ )
 import Shared.Stored.Id (RunId, SessionId, parseEventRef, parseSessionId)
+import Shared.Stored.ItemId (ItemId, parseItemId)
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress,
@@ -80,12 +98,14 @@ import Shared.Stored.Words (parsePositive, tshow)
 agent it launched, logged to that run; an agent's session to start, or the
 admin session; what is open, with the PRs of these repositories too; the wait
 for an item to act on, and the acts on one; the merge of a PR the watch prints
-as approved; an issue to close on GitHub; or a run whose session may end, or
-which one did and how.
+as approved; an issue to close on GitHub; a run whose session may end, or
+which one did and how; or the user's words that turn the autonomous mode on or
+off.
 -}
 data ChiefStep
     = CheckChief
-    | LogLaunch AgentLaunch
+    | -- | The launch, and the roadmap item it builds, if it builds one.
+      LogLaunch AgentLaunch (Maybe Building)
     | -- | The run, and the session started for it.
       LogRevive RunId SessionId (Maybe Handle)
     | -- | The item the round is for.
@@ -102,11 +122,18 @@ data ChiefStep
     | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
     | StartRound Round
+    | -- | On the roadmap's item of the name typed.
+      StartItem ItemStart
     | StartRevive Revive
     | StartAdmin ChiefAdmin.Ask
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
     | ArchiveDead
+    | -- | On the roadmap's item of this name, as typed.
+      ActOnItem Text Roadmap.ChiefAct
+    | -- | The empty draft pull request of the roadmap's item of this name, as typed, in this repository.
+      DraftItem Text Repo
+    | SwitchMode Autonomous.Command
     deriving stock (Eq, Show)
 
 -- | One verb of @state chief@.
@@ -138,6 +165,8 @@ chiefInfo answer =
                 <> chiefMerge
                 <> chiefCloseIssue
                 <> chiefArchive
+                <> chiefRoadmap
+                <> chiefAutonomous
             )
         )
         ( Optparse.progDesc
@@ -156,7 +185,9 @@ chiefStart =
     sub
         "start"
         "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
-        (Optparse.hsubparser (chiefStartNew <> chiefStartRound <> chiefStartRevive))
+        ( Optparse.hsubparser
+            (chiefStartNew <> chiefStartRound <> chiefStartItem <> chiefStartRevive)
+        )
 
 chiefStartNew :: Verb
 chiefStartNew =
@@ -198,6 +229,24 @@ chiefStartRound =
             <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
             <*> runFuel
             <*> itemOption "this round"
+        )
+
+chiefStartItem :: Verb
+chiefStartItem =
+    sub
+        "item"
+        "An agent on an item of the roadmap, on its draft PR: what the item builds on is merged into the PR's branch first"
+        ( ( \item dir fuel ->
+                helpedBy
+                    "chief start item --help"
+                    (StartItem <$> (ItemStart item <$> repoDir dir <*> levelOf fuel))
+          )
+            <$> textArgument "<item>"
+            <*> repoOption
+            <*> textOption
+                "fuel"
+                (choices fuelName)
+                "its run's Fuel: a 10x-engineer's is fixed, so name that"
         )
 
 chiefStartRevive :: Verb
@@ -243,8 +292,49 @@ chiefAdmin =
             <$> textOption
                 "order"
                 "<seq>"
-                "the line of your run with the user's words that ask for the session"
+                ( "the line of your run with the user's words that ask for the session. The autonomous mode's line starts only a deploy the roadmap waits for: the prompt then ends with exactly '"
+                    <> Text.unpack ChiefAdmin.deploySentence
+                    <> "'"
+                )
             <*> textArgument "<prompt>"
+        )
+
+chiefAutonomous :: Verb
+chiefAutonomous =
+    sub
+        "autonomous"
+        "Switch the autonomous mode, in which chief answers every open question itself, on the user's own words alone"
+        ( Optparse.hsubparser
+            ( chiefSwitch
+                "on"
+                "Log the user's words as the mode's line, which chief's answers quote. On already: logs nothing"
+                "a line these words replace: a rule that no longer holds, or the mode's own for new words"
+                Autonomous.On
+                <> chiefSwitch
+                    "off"
+                    "Log the user's words as a rule that ends the mode: questions go to the user again, the work goes on"
+                    "the mode's line, which it ends without this too"
+                    Autonomous.Off
+            )
+        )
+
+chiefSwitch :: String -> String -> String -> Autonomous.Turn -> Verb
+chiefSwitch name about replaced turn =
+    sub
+        name
+        about
+        ( ( \replaces words' ->
+                helpedBy
+                    ("chief autonomous " <> Text.pack name <> " --help")
+                    ( SwitchMode
+                        <$> ( Autonomous.Command turn
+                                <$> parsedOr "the user's words" "they are not blank" (parseVerbatim words')
+                                <*> traverse seqOf replaces
+                            )
+                    )
+          )
+            <$> optional (textOption "replaces" "<seq>" replaced)
+            <*> textArgument "<the user's words>"
         )
 
 repoDir :: Text -> Either Failure AbsPath
@@ -273,10 +363,14 @@ askOptions =
                 "the goal is the user's words: one character at least that is no space"
                 (parseVerbatim goal)
     )
-        <$> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+        <$> repoOption
         <*> textOption "title" "<t>" "its session's title, one line"
         <*> textOption "brief" "<run>:<seq>" "its brief, an artifact of your run"
         <*> textOption "goal" "<goal>" "the user's words, word for word"
+
+repoOption :: Optparse.Parser Text
+repoOption =
+    textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
 
 runFuel :: Optparse.Parser (Maybe Text)
 runFuel =
@@ -288,14 +382,14 @@ runFuel =
         )
 
 fuelAt :: Maybe Text -> Either Failure (Maybe Fuel)
-fuelAt =
-    traverse
-        ( \raw ->
-            parsedOr
-                ("--fuel " <> raw)
-                ("Fuel is one of " <> choices fuelName)
-                (parseFuel raw)
-        )
+fuelAt = traverse levelOf
+
+levelOf :: Text -> Either Failure Fuel
+levelOf raw =
+    parsedOr
+        ("--fuel " <> raw)
+        ("Fuel is one of " <> choices fuelName)
+        (parseFuel raw)
 
 leadAt :: Text -> Maybe Text -> Either Failure Lead
 leadAt roleRaw fuelRaw = do
@@ -321,7 +415,7 @@ chiefLaunched =
     sub
         "launched"
         "Log an agent chief launched, to chief's run wherever it is called: the same launch again logs nothing"
-        ( ( \repo worktree branch title session ->
+        ( ( \repo worktree branch title session building ->
                 first
                     (\failure -> failure {fixes = pure "state chief launched --help"})
                     ( LogLaunch
@@ -335,6 +429,7 @@ chiefLaunched =
                                 <*> (titleText <$> sessionTitleOf title)
                                 <*> sessionIdOf session
                             )
+                        <*> traverse buildingAt building
                     )
           )
             <$> textOption "repo" "<owner/name>" "the GitHub repo it works in"
@@ -342,7 +437,27 @@ chiefLaunched =
             <*> textOption "branch" "<b>" "its branch"
             <*> textOption "title" "<t>" "its session's title, one line"
             <*> textOption "session" "<id>" "its session's id"
+            <*> optional
+                ( (,)
+                    <$> textOption "roadmap-item" "<item>" "the roadmap item it builds"
+                    <*> many
+                        ( textOption
+                            "base"
+                            "<item>"
+                            "an item whose branch it builds on; repeatable, only with --roadmap-item"
+                        )
+                )
         )
+
+buildingAt :: (Text, [Text]) -> Either Failure Building
+buildingAt (item, bases) =
+    Building
+        <$> itemAt "--roadmap-item" item
+        <*> (Set.fromList <$> traverse (itemAt "--base") bases)
+
+-- | The launcher hands back an id the kernel printed from its log, so the log's rule reads it.
+itemAt :: Text -> Text -> Either Failure ItemId
+itemAt flag raw = first (usage (flag <> " " <> raw)) (parseItemId raw)
 
 chiefRevived :: Verb
 chiefRevived =
@@ -612,9 +727,72 @@ chiefArchive =
                     )
         )
 
+chiefRoadmap :: Verb
+chiefRoadmap =
+    sub
+        "roadmap"
+        "Open the draft pull request of an item of chief's roadmap, or log in chief's run what became of the item"
+        ( Optparse.hsubparser
+            (itemDraft <> itemPark <> itemRetry <> itemLeaveOpen <> itemDeploy)
+        )
+
+itemDraft :: Verb
+itemDraft =
+    sub
+        "draft"
+        "Open the item's empty draft pull request and set it on the item: run again, it makes only what is missing"
+        ( (\item repo -> DraftItem item <$> repoOf repo)
+            <$> textArgument "<item>"
+            <*> textOption "repo" "<owner/name>" "the GitHub repo the item is built in"
+        )
+
+itemPark :: Verb
+itemPark =
+    sub "park" "The item waits: for a step of the user, or as it failed" . onItem $
+        fmap (Roadmap.Parks . Roadmap.NeedsUser)
+            . itemWords "--needs-user" parseNonBlank
+            <$> textOption "needs-user" "<step>" "what the user has to do"
+            <|> fmap (Roadmap.Parks . Roadmap.Failed) . itemWords "--failed" parseNonBlank
+                <$> textOption "failed" "<why>" "why its work failed"
+
+itemRetry :: Verb
+itemRetry =
+    sub "retry" "A parked item goes on" . onItem $
+        fmap (Roadmap.Releases . Roadmap.UserDid) . itemWords "--user-did" parseVerbatim
+            <$> textOption "user-did" "<words>" "the user's own words that their step is done"
+            <|> fmap (Roadmap.Releases . Roadmap.Changed) . itemWords "--changed" parseNonBlank
+                <$> textOption "changed" "<what>" "what changed since it failed"
+
+itemLeaveOpen :: Verb
+itemLeaveOpen =
+    sub
+        "leave-open"
+        "Its finished pull request stays open, at the head the watch saw last"
+        . onItem
+        $ fmap Roadmap.LeavesOpen . itemWords "<why>" parseNonBlank
+            <$> textArgument "<why>"
+
+itemDeploy :: Verb
+itemDeploy =
+    sub "deploy" "A deploy of the merged item was asked for, or is live" . onItem $
+        ( \raw ->
+            parsedOr
+                ("deploy " <> raw)
+                ("it is one of " <> choices Roadmap.deployStepText)
+                (Roadmap.Deploys <$> parseByNameAnyCase Roadmap.deployStepText raw)
+        )
+            <$> textArgument (choices Roadmap.deployStepText)
+
+onItem :: Optparse.Parser (Either Failure Roadmap.ChiefAct) -> Optparse.Parser (Either Failure ChiefStep)
+onItem act = (\item -> fmap (ActOnItem item)) <$> textArgument "<item>" <*> act
+
+itemWords :: Text -> (Text -> Maybe a) -> Text -> Either Failure a
+itemWords flag parse = parsedOr flag "its text is not blank" . parse
+
 mergeFooter :: [Text]
 mergeFooter =
-    [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`."
+    [ "It also takes the PR of a live roadmap item that no run holds."
+    , "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`."
     , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
     , "Exit 1 with `it is not merged`: run it once more. If it is still not merged, show the user. Any other exit 1 is an outage, safe to run again: it reads where the PR stands first."
     ]
