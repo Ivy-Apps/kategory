@@ -298,6 +298,7 @@ state roadmap change escapes --pr "$item_pr" >/dev/null
 hub=$(state next)
 start_line=$(sed -n 's/^ *chief start //p' <<<"$hub")
 start_line=${start_line/<dir>/"$main"}
+item_start=()
 eval "item_start=(${start_line/<fuel>/low})"
 chief_starts "${item_start[@]}"
 
