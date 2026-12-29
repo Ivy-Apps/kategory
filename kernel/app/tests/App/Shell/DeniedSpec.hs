@@ -1,8 +1,9 @@
 -- | @state-hook denied@ over the test doubles: which run logs a blocked call, and how often.
 module App.Shell.DeniedSpec (spec) where
 
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
+import App.Testlib.Store (atStore, writeLogs)
 import App.Testlib.World
 import Data.Aeson (Value (Null, String), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -17,16 +18,15 @@ import Data.Time (UTCTime)
 import Effectful (Eff, (:>))
 import Engine.Store.Query (Bounds (..), Window (..), reportName)
 import Facts.Gaps.Api (Format (Json, Tsv))
-import Processes.Hooks.Data.Stored.Denial (
+import Processes.Hooks.Api (
     Denial (..),
     DeniedCall (..),
     Denier (..),
     GuardName (..),
+    Observation (CallDenied),
     ToolCallId (..),
  )
-import Processes.Hooks.Data.Stored.Observation (Observation (CallDenied))
 import Run.Event (Envelope (..), Event (Observed))
-import Run.Testlib.Store.Fixtures (atStore, writeLogs)
 import Shared.Stored.Id (AgentId (..), Key (..), RunId, SessionId (..))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)

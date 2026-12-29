@@ -65,7 +65,7 @@ import Facts.Review.Api qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     SelfResume (SpawnRefused),
     SpawnRefusal (OffBrief),
  )

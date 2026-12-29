@@ -11,6 +11,7 @@ import App.Testlib.Store (
     cellsOf,
     column,
     listItems,
+    raw,
     record,
     rowsUnder,
     writeLogs,
@@ -37,13 +38,13 @@ import Engine.Run.Stored.Principal (
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Effects.Impl.Projection (sqlData)
 import Engine.Store.Effects.Impl.Sql qualified as Sql
-import Engine.Store.Effects.Log (Reader (..))
 import Engine.Store.Query (
     Report (..),
     SqlRefusal (..),
     Window (..),
     parseBound,
  )
+import Engine.Store.Reader (Reader (..))
 import Facts.Feedback.Api (FeedbackEvent (FedBack), Sentiment (Negative))
 import Facts.Gaps.Api (
     Closure (..),
@@ -560,7 +561,7 @@ itemsOf :: [NonEmpty Envelope] -> IO [Text]
 itemsOf logs = withLogs logs (listItems <$> Log.decisionsBlock leadId)
 
 -- | What the program reads from a fresh store that holds these logs.
-withLogs :: [NonEmpty Envelope] -> (forall es. (Log :> es) => Eff es a) -> IO a
+withLogs :: [NonEmpty Envelope] -> (forall es. (Log.Log :> es) => Eff es a) -> IO a
 withLogs logs program =
     withSystemTempDirectory "state-read" $ \dir ->
         atStore dir (writeLogs logs >> program)
@@ -658,7 +659,7 @@ treeAsOneMoves after = withSystemTempDirectory "state-read" $ \dir -> do
 a1 holds chief's proven answer. f1 holds a security ruling and one on a
 question it never asked, which the fold refuses.
 -}
-withDecisions :: (forall es. (Log :> es) => Eff es a) -> IO a
+withDecisions :: (forall es. (Log.Log :> es) => Eff es a) -> IO a
 withDecisions =
     withLogs
         [ balancedRun

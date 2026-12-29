@@ -224,7 +224,14 @@ import Run.Event qualified as Event
 import Run.Fold qualified as Fold
 import Run.Role (graphOf)
 import Run.State (RunState (..))
-import Run.Testlib.ContextRun (asking, contextRun, fileRef, stopgapPool)
+import Run.Testlib.ContextRun (
+    asking,
+    contextRun,
+    deniedRun,
+    fileRef,
+    refusedRun,
+    stopgapPool,
+ )
 import Run.Testlib.EventGen (answeredHere)
 import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.RunGen (g, genAccepted, happyPath, toSlice)

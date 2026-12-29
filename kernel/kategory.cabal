@@ -1585,6 +1585,7 @@ library engine-tests
     , aeson
     , bytestring
     , containers
+    , filepath
     , hedgehog
     , hspec
     , hspec-hedgehog
@@ -1592,6 +1593,8 @@ library engine-tests
     , kategory:engine-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , kategory:testlib
+    , temporary
     , text
     , time
 

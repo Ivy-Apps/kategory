@@ -14,7 +14,7 @@ module Processes.Hooks.Api (
     Call (..),
     Caller (..),
     callOf,
-    ToolCallId,
+    ToolCallId (..),
     Origin (..),
     Earlier (..),
     Spawn (..),
@@ -245,7 +245,7 @@ import Processes.Hooks.Data.Stored.Denial (
     Denier (..),
     GuardName (..),
     RuleName (..),
-    ToolCallId,
+    ToolCallId (..),
     ToolName (..),
     Verdict (..),
  )

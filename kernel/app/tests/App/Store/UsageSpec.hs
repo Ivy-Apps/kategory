@@ -19,7 +19,7 @@ import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Effectful (Eff, runPureEff, (:>))
 import Effectful.State.Static.Local (evalState)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (
     EngineEvent (Extended, Overridden, SessionStarted, SpanEnded, Started),
     Start (..),
