@@ -6,7 +6,13 @@ import Data.Foldable (for_)
 import Data.Function (applyWhen)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Facts.Gaps.Data.Stored.Gap (Closure (..), GapStatus (..))
+import Facts.Gaps.Data.Derived.Cluster (
+    ClusterStatus (..),
+    LinkDecision (..),
+    LinkRefusal (..),
+ )
+import Facts.Gaps.Data.Derived.State (GapStatus (..))
+import Facts.Gaps.Data.Stored.Gap (Closure (..))
 import Facts.Gaps.Logic.Cluster
 import Hedgehog (Gen, cover, discard, forAll, (/==), (===))
 import Hedgehog.Gen qualified as Gen

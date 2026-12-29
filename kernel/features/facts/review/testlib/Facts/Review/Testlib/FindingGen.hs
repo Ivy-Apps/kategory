@@ -19,6 +19,8 @@ module Facts.Review.Testlib.FindingGen (
     genFindingUpTo,
     genDecision,
     genCategory,
+    genPotential,
+    potential,
     genDiscard,
     genMarker,
     genStage,
@@ -28,6 +30,7 @@ module Facts.Review.Testlib.FindingGen (
     genShortfall,
     genFinishedShortfall,
     genVerification,
+    genUnreachedProof,
     genEvidence,
     genQuote,
     genReason,
@@ -39,9 +42,11 @@ module Facts.Review.Testlib.FindingGen (
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Derived.Verification (GroupStanding)
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     ConcernId (..),
+    Confidence (Potential),
     Coverage (..),
     CweId,
     Decision (..),
@@ -63,6 +68,7 @@ import Facts.Review.Data.Stored.Finding (
     Shortfall (..),
     Stage,
     Stated (..),
+    categoryConfidence,
     cweIdFrom,
     findingNoFrom,
     oneLine,
@@ -80,7 +86,6 @@ import Facts.Review.Data.Stored.Verification (
     Reason (..),
     Verification (..),
  )
-import Facts.Review.Logic.Verification (GroupStanding)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -314,6 +319,13 @@ genCategory =
         , pure Other
         ]
 
+genPotential :: Gen Category
+genPotential = Gen.filter potential genCategory
+
+-- | Whether a category states its harm as Potential, true only where its assumption holds.
+potential :: Category -> Bool
+potential = (== Just Potential) . categoryConfidence
+
 genCweId :: Gen CweId
 genCweId = positiveOf cweIdFrom 1 1500
 
@@ -337,6 +349,11 @@ genVerification =
         , Unproven <$> genReason
         , Disproven <$> genReason <*> genEvidence
         ]
+
+-- | A Proven verdict with no reach, at a severity of these.
+genUnreachedProof :: Gen Severity -> Gen Verification
+genUnreachedProof severity =
+    Proven <$> severity <*> genEvidence <*> pure Nothing <*> genFixVerdict
 
 genEvidence :: Gen Evidence
 genEvidence = Evidence <$> genPath <*> genLine <*> genQuote

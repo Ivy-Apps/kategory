@@ -1,28 +1,26 @@
-{- | Whether a kept finding has a verdict yet, how the posted review treats it,
-and the pure rules the kernel refuses a verdict by.
+{- | Whether a kept finding has a verdict yet, and how the posted review treats
+it. The rules that refuse a verdict are in "Facts.Review.Logic.Decide".
 -}
 module Facts.Review.Logic.Verification (
     evidenceOf,
     evidenceLocation,
     quoteText,
     quotes,
-    GroupStanding (..),
-    Checking (..),
-    Unchecked (..),
     checking,
     stageOf,
-    Treatment (..),
-    Proof (..),
-    Dropped (..),
-    Unverdicted (..),
     treatment,
     prTreatment,
     countedSeverity,
     shownSeverity,
-    VerifyRefusal (..),
-    verdictRefusal,
-    quoteRefusal,
-    renderRefusal,
+
+    -- * For task owners: import these from their home, then drop them here
+    GroupStanding (..),
+    Checking (..),
+    Unchecked (..),
+    Treatment (..),
+    Proof (..),
+    Dropped (..),
+    Unverdicted (..),
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
@@ -30,11 +28,20 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Derived.Verification (
+    Capped (Uncapped),
+    Checking (..),
+    Dropped (..),
+    GroupStanding (..),
+    Proof (..),
+    Treatment (..),
+    Unchecked (..),
+    Unverdicted (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Blocking (..),
     Category,
     Confidence (..),
-    Decision (..),
     FindingId,
     Location,
     Severity (..),
@@ -43,18 +50,13 @@ import Facts.Review.Data.Stored.Finding (
     atLine,
     blocking,
     categoryConfidence,
-    lineAt,
-    locationText,
-    severityText,
  )
 import Facts.Review.Data.Stored.Verification (
     Evidence (..),
-    Reach (..),
     Verification (..),
  )
-import Facts.Review.Logic.Clamp (Capped (..), capped, cappedSeverity, clamp)
+import Facts.Review.Logic.Clamp (capped, cappedSeverity, clamp)
 import Facts.Review.Logic.TestCode (Code)
-import Shared.Stored.FilePath (pathText)
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (nonBlankText)
 
@@ -67,20 +69,6 @@ evidenceOf = \case
 
 evidenceLocation :: Evidence -> Location
 evidenceLocation evidence = atLine evidence.path evidence.line
-
--- | Where a verifier group stands: still working, done, or never run as the cap was spent.
-data GroupStanding = Open | Settled | PastCap
-    deriving stock (Eq, Show, Enum, Bounded)
-
--- | Whether a finding has a verdict, will get one, or never will, and why.
-data Checking = Pending | NotChecked Unchecked | Checked Verification
-    deriving stock (Eq, Show)
-
-{- | Why a finding never gets a verdict: its group's verifier settled with
-none for it, or the cap was spent before any verifier ran on it.
--}
-data Unchecked = VerifierGaveNone | NoVerifierRan
-    deriving stock (Eq, Show, Enum, Bounded)
 
 {- | A finding's checking, from the latest verdict per finding and the
 standing of the one verifier group each grouped finding sits in. A verdict
@@ -118,47 +106,6 @@ stageOf judgement standings verdicts kept = case (judgement, any pending kept) o
     (Just _, False) -> Verified
   where
     pending fid = checking verdicts standings fid == Pending
-
-{- | How the posted review treats a kept finding, from its checking: the
-one carrier of the severity it shows. Proof before blocking: only the
-counted cases reach the merge verdict.
--}
-data Treatment
-    = {- | Proven, at the verifier's severity as the caps left it ('Capped'), by
-      its evidence, and what it proves.
-      -}
-      Counts Severity Capped Evidence Proof
-    | -- | Not checked yet, at triage's severity.
-      CountsPending Severity
-    | -- | Never checked, at triage's severity, and why.
-      CountsUnchecked Severity Unchecked
-    | -- | An Unproven Blocker or Major: shown, flagged, never blocking.
-      Flagged Blocking
-    | -- | Out of the findings the review posts, and why.
-      Collapsed Dropped
-    deriving stock (Eq, Show)
-
-{- | What a counted finding's verdict proves: the finding as flagged, or a
-pr-review's Potential finding with the reach where its assumption holds.
--}
-data Proof = ProvenConfirmed | ProvenPotential Reach
-    deriving stock (Eq, Show)
-
-{- | Why a kept finding collapses, and the severity it shows at, so every
-'Treatment' shows one ('shownSeverity'): triage's for an Unproven or
-Disproven one. An unsettled one, which no verifier gave a verdict in a
-pr-review, shows triage's under the caps of its own facts ('clamp'), and
-whether a verifier may still give one.
--}
-data Dropped
-    = DroppedUnproven Severity
-    | DroppedDisproven Severity
-    | DroppedUnsettled Severity Unverdicted
-    deriving stock (Eq, Show)
-
--- | Why a pr-review finding has no verdict: one may still come, or none ever will, and why.
-data Unverdicted = AwaitingVerdict | NoVerdict Unchecked
-    deriving stock (Eq, Show)
 
 {- | A kept finding's treatment in an engineer's child review, from triage's
 severity and its checking: no cap, and a finding no verifier settled counts.
@@ -238,54 +185,6 @@ shownSeverity = \case
     Collapsed (DroppedDisproven severity) -> severity
     Collapsed (DroppedUnsettled severity _) -> severity
 
--- | Why the kernel refuses one verdict.
-data VerifyRefusal
-    = -- | Triage did not keep the finding.
-      NotKept
-    | -- | A Proven Potential finding with no reach to the line that makes its assumption true.
-      NoAssumption
-    | -- | A Proven Major or Blocker with no reach.
-      NoReach Severity
-    | -- | The quote is not on that line.
-      QuoteNotAt Evidence
-    | -- | The file is not at head, nor at base when the diff deleted it.
-      FileAbsent Evidence
-    | -- | The diff deleted the file, and no base commit is known to read it at.
-      NoBase Evidence
-    deriving stock (Eq, Show)
-
--- | The refusal a verdict meets from its finding's triage decision alone, before any file is read.
-verdictRefusal :: Maybe Decision -> Verification -> Maybe VerifyRefusal
-verdictRefusal decision verification = case decision of
-    Just (Kept _ category) -> reachRefusal category verification
-    Just (Dropped _) -> Just NotKept
-    Nothing -> Just NotKept
-
-{- | A Proven Potential finding must point at the line that makes its
-assumption true, and a Proven Major or Blocker must say how input reaches it.
--}
-reachRefusal :: Category -> Verification -> Maybe VerifyRefusal
-reachRefusal category = \case
-    Proven severity _ Nothing _ -> case categoryConfidence category of
-        Just Potential -> Just NoAssumption
-        Just Confirmed -> severityReach severity
-        Nothing -> severityReach severity
-    Proven _ _ (Just _) _ -> Nothing
-    Unproven _ -> Nothing
-    Disproven _ _ -> Nothing
-  where
-    severityReach severity = case blocking severity of
-        Left _ -> Nothing
-        Right _ -> Just (NoReach severity)
-
-{- | Refused unless the quote is on the evidence's line among the file's
-lines ('quotes'). One line only; a line past the end holds no quote.
--}
-quoteRefusal :: Evidence -> [Text] -> Maybe VerifyRefusal
-quoteRefusal evidence fileLines
-    | any (evidence.quote `quotes`) (lineAt evidence.line fileLines) = Nothing
-    | otherwise = Just (QuoteNotAt evidence)
-
 {- | Whether the quote, trimmed, is part of this line. A CRLF file's line keeps
 its carriage return, which no quote can hold, so it never stands in the way
 and needs no stripping. A quote an agent escaped as a JSON string body, a @"@
@@ -312,32 +211,3 @@ unescapeJsonQuotes = Text.pack . go . Text.unpack
 -- | The quote with its outer spaces trimmed, as it is matched.
 quoteText :: Quote -> Text
 quoteText (Quote quote) = Text.strip (nonBlankText quote)
-
--- | One sentence a verifier reads to fix its verdict.
-renderRefusal :: VerifyRefusal -> Text
-renderRefusal = \case
-    NotKept -> "triage did not keep this finding, so it takes no verdict"
-    NoAssumption ->
-        "a Proven Potential finding needs a reach: the line that makes its assumption true, not the flagged line"
-    NoReach severity ->
-        "a Proven "
-            <> severityText severity
-            <> " needs a reach: the locations from an entry point to the flagged line. \
-               \An entry point with no caller, such as a CLI or a script, is its own reach: \
-               \the lines that read argv or main, or the workflow step or cron line that runs it"
-    QuoteNotAt evidence ->
-        "the quote `"
-            <> quoteText evidence.quote
-            <> "` is not on "
-            <> evidenceAt evidence
-    FileAbsent evidence ->
-        "no file " <> pathText evidence.path <> " to quote at " <> evidenceAt evidence
-    NoBase evidence ->
-        "the diff deleted "
-            <> pathText evidence.path
-            <> ", and no base commit is known to read "
-            <> evidenceAt evidence
-            <> " at"
-
-evidenceAt :: Evidence -> Text
-evidenceAt = locationText . evidenceLocation

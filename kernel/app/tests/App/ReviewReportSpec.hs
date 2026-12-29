@@ -49,6 +49,14 @@ import Engine.Run.Stored.Span (
     noTokens,
  )
 import Engine.Testlib.SpanGen (genUsage)
+import Facts.Review.Api (
+    PartInline (..),
+    PostPlan (..),
+    bodyText,
+    decodePostPlan,
+    partInline,
+    partSummary,
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     Confidence (..),
@@ -86,14 +94,6 @@ import Facts.Review.Data.Stored.Verification (
     Verification (..),
  )
 import Facts.Review.Logic.Clamp (Capped (..), capSourceName)
-import Facts.Review.Logic.Post (
-    PartInline (..),
-    PostPlan (..),
-    bodyText,
-    decodePostPlan,
-    partInline,
-    partSummary,
- )
 import Facts.Review.Logic.Verification (
     Dropped (..),
     GroupStanding (..),

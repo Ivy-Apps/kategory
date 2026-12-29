@@ -1,6 +1,7 @@
 {- | @state chief close-issue@, its pure core: which repository the user's
-words name, the GraphQL calls that read and close an issue with their replies
-read back, and the one public line posted after. The shell runs the calls.
+words name, the GraphQL calls that read and close an issue, what their replies
+can say, and the one public line posted after. The shell runs the calls, and
+"Processes.Chief.View.CloseIssue" reads the replies.
 
 Closing comes before the comment, so a run killed between the two loses the
 line and never posts it twice.
@@ -23,27 +24,21 @@ module Processes.Chief.Logic.CloseIssue (
     -- * The issue as GitHub has it
     issueQuery,
     Issue (..),
-    IssueId,
+    IssueId (..),
     Standing (..),
     Unusable (..),
-    parseIssue,
 
     -- * Closing it
     closeMutation,
     CloseReply (..),
-    parseCloseReply,
 
     -- * The public line
     commentText,
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (guard, join)
-import Data.Aeson (Object, Value (Null), withObject, (.:), (.:?))
-import Data.Aeson.Types (Parser, parseEither)
-import Data.Bifunctor (first)
+import Control.Monad (guard)
 import Data.Char (isAlphaNum)
-import Data.Foldable (find, traverse_)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -53,7 +48,6 @@ import Shared.Stored.StepArtifact (
     NonBlank,
     Repo,
     Url (..),
-    named,
     nonBlankText,
     parseRepo,
     repoText,
@@ -174,48 +168,6 @@ data Unusable
       Unread Text
     deriving stock (Eq, Show)
 
--- | 'issueQuery''s reply to this reference.
-parseIssue :: IssueRef -> Value -> Either Unusable Issue
-parseIssue ref reply = do
-    errors <- first unreadable (errorsOf reply)
-    traverse_
-        (Left . Unread . (.message))
-        (find ((/= Just "NOT_FOUND") . (.kind)) errors)
-    join (first unreadable (parseEither found reply))
-  where
-    unreadable = Unread . Text.pack
-    found = withObject "reply" $ \o -> do
-        repository <- o .: "data" >>= (.: "repository")
-        case repository of
-            Null -> pure (Left NoSuchRepo)
-            _ -> withObject "repository" inRepo repository
-    inRepo repository = do
-        archived <- repository .: "isArchived"
-        target <- repository .: "issueOrPullRequest"
-        case target of
-            Null -> pure (Left NoSuchNumber)
-            _ -> withObject "issue" (issueIn archived) target
-    issueIn archived o =
-        (o .: "__typename") >>= \case
-            "PullRequest" -> pure (Left IsPullRequest)
-            "Issue" -> do
-                home <- o .: "repository" >>= (.: "nameWithOwner") >>= named "repo" parseRepo
-                issue <- Issue . IssueId <$> o .: "id" <*> standingOf archived o
-                pure (if sameRepo home ref.repo then Right issue else Left (MovedTo home))
-            other -> fail ("neither an issue nor a pull request: " <> Text.unpack other)
-
-standingOf :: Bool -> Object -> Parser Standing
-standingOf archived o = do
-    state <- o .: "state"
-    canClose <- o .: "viewerCanClose"
-    case state :: Text of
-        "CLOSED" -> pure IsClosed
-        "OPEN"
-            | archived -> pure InArchivedRepo
-            | canClose -> pure CanClose
-            | otherwise -> pure NoRightToClose
-        other -> fail ("no issue state: " <> Text.unpack other)
-
 {- | Close the issue for this reason. The duplicate's variable is left out for
 the other reasons, which GraphQL reads as the field left out.
 -}
@@ -247,27 +199,6 @@ data CloseReply
     | -- | GitHub's words, or what its reply lacks.
       NotClosed Text
     deriving stock (Eq, Show)
-
--- | 'closeMutation''s reply. Only an issue it shows as closed is closed.
-parseCloseReply :: Value -> CloseReply
-parseCloseReply reply = case (parseEither stateAfter reply, errorsOf reply) of
-    (Right "CLOSED", _) -> Closed
-    (_, Right (refused : _)) -> NotClosed refused.message
-    (Right other, _) -> NotClosed ("GitHub left it " <> other)
-    (Left why, _) -> NotClosed ("GitHub's reply shows no issue: " <> Text.pack why)
-  where
-    stateAfter =
-        withObject "reply" $ \o ->
-            o .: "data" >>= (.: "closeIssue") >>= (.: "issue") >>= (.: "state")
-
--- | An execution error of a GraphQL reply. GitHub names its kind at the top level.
-data ReplyError = ReplyError {kind :: Maybe Text, message :: Text}
-
-errorsOf :: Value -> Either String [ReplyError]
-errorsOf = parseEither . withObject "reply" $ \o ->
-    (o .:? "errors") >>= traverse replyError . fromMaybe []
-  where
-    replyError = withObject "error" $ \e -> ReplyError <$> e .:? "type" <*> e .: "message"
 
 -- | The one public line: it opens by saying an AI wrote it.
 commentText :: NonBlank -> Text

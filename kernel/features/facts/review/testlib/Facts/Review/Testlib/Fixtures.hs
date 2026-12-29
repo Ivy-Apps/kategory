@@ -16,6 +16,8 @@ module Facts.Review.Testlib.Fixtures (
     known,
     attribute,
     diffFile,
+    regressions,
+    evolvedBy,
 
     -- * Verifier hand-backs
     blockerNoReach,
@@ -35,10 +37,15 @@ module Facts.Review.Testlib.Fixtures (
     verdictOnLineOne,
 ) where
 
+import Control.Monad (foldM)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Plan.Work qualified as Work
+import Facts.Review.Data.Derived.ReviewView (RunFacts (..))
+import Facts.Review.Data.Derived.Work (ReviewState (..))
+import Facts.Review.Data.Stored.Event (ReviewEvent)
 import Facts.Review.Data.Stored.Finding (
     ConcernId,
     Finding (..),
@@ -53,12 +60,18 @@ import Facts.Review.Data.Stored.Finding (
     parseFindingId,
     roundFrom,
  )
+import Facts.Review.Data.Stored.Reviewer (
+    LockedReviewer (Regressions),
+    Reviewer (Locked),
+ )
 import Facts.Review.Data.Stored.Source (Change, DiffFile (..), Filter, Hunk)
 import Facts.Review.Data.Stored.Verification (Evidence (..), Reason (..))
+import Facts.Review.Logic.Evolve (EvolveRefusal, evolve)
+import Facts.Review.Logic.Log qualified as Log (empty)
 import Facts.Review.Logic.TestCode (noMarks)
-import Facts.Review.View.Render (RunFacts (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (Line, Path, lineFrom, parsePath)
+import Shared.Stored.Fuel (Fuel (Max))
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.RequirementId (RequirementId, parseRequirementId)
 import Shared.Stored.StepArtifact (NonBlank, Url (..), knownNonBlank)
@@ -125,6 +138,18 @@ known = fromMaybe (error "a test's literal parses")
 diffFile :: Path -> Change -> Maybe Filter -> [Hunk] -> DiffFile
 diffFile path' change filtered hunks =
     DiffFile {path = path', change, filtered, marks = noMarks, hunks}
+
+-- | The locked reviewer of the regressions lane.
+regressions :: Reviewer
+regressions = Locked Regressions
+
+-- | The review after these events at Max, from its start.
+evolvedBy :: [ReviewEvent] -> Either EvolveRefusal ReviewState
+evolvedBy =
+    foldM
+        (\state (n, event) -> evolve Max n event state)
+        (ReviewState {log = Log.empty, reviewers = Work.empty, verifiers = Work.empty})
+        . zip [1 ..]
 
 -- | One @git check-attr -z@ entry: path, attribute and value, each NUL-ended.
 attribute :: Text -> Text -> Text -> Text
