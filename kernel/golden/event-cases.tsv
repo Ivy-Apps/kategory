@@ -513,3 +513,8 @@ worktree_moved	1	{"worktree":"/work/b","repo":"o/r"}
 worktree_moved	1	{"worktree":"/work/c"}
 answered	1	{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"proven","run":"f1","source":{"kind":"instructed","seq":3,"plan_path":"/w/plan.md","plan_sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},"quote":"small plans"}}
 gather/await_ci.deferred	1	{}
+taken_over	1	{}
+page_out	1	{}
+page_refused	1	{}
+last_page_out	1	{}
+titled	1	{"title":"Add the title event"}

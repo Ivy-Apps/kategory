@@ -465,16 +465,16 @@ unstored ref =
 -- | What a run's line is, looked up by its ref.
 data Stored = NoSuchRun | NoSuchLine | StoredLine Envelope
 
-{- | A line of any run as stored, read without the lock and cut at its seq,
-so a later line this state cannot read refuses nothing.
+{- | A line of any run as stored, read alone and without the lock, so another
+line this state cannot read refuses nothing.
 -}
 storedLine :: (Log :> es) => EventRef -> Eff es (Either Log.Unread Stored)
 storedLine ref =
-    fmap stored <$> Log.readUntil ref.run (Just (max 1 ref.seq))
-  where
-    stored logged = case logged.events of
-        [] -> NoSuchRun
-        events -> maybe NoSuchLine StoredLine (find ((== ref.seq) . (.seq)) events)
+    Log.lineAt ref >>= \case
+        Just line -> pure (StoredLine <$> line)
+        Nothing ->
+            Log.exists ref.run <&> \started ->
+                Right (if started then NoSuchLine else NoSuchRun)
 
 -- | What a command needs, read before the lock.
 data CommandReads = CommandReads

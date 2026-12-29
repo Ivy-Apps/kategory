@@ -24,7 +24,7 @@ module App.Show (
     limitLine,
 ) where
 
-import App.Command (briefCommand, noteLines, pathWord)
+import App.Command (briefCommand, noteLines)
 import App.Next (
     Expected (RunsState),
     factLines,
@@ -143,6 +143,7 @@ import Shared.Stored.StepArtifact (
     Task (..),
     TaskId,
     branchText,
+    pathWord,
     runFlowName,
     taskIdText,
     urlText,

@@ -5,12 +5,15 @@ module Processes.Handover.Logic.Marks (
     sinceHandover,
     restarts,
     draining,
+    sinceOwnClaim,
 ) where
 
 import Data.List (find)
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (RelayRefusal, SelfResume (..))
-import Run.Event (Event (HandedOver, SelfResumed))
+import Processes.Handover.Logic.Handout (takesOver)
+import Run.Event (Envelope (..), Event (HandedOver, SelfResumed))
+import Shared.Stored.Id (SessionId)
 
 -- | The run's restarts: its handovers, one successor each.
 restarts :: [Event] -> Natural
@@ -46,3 +49,14 @@ marksOf = reverse . foldMap marks
 -- | The marks since the newest handover, newest first.
 sinceHandover :: [Mark] -> [Mark]
 sinceHandover = takeWhile (/= Handed)
+
+{- | The lines since the session last took the run over itself ('takesOver'), by
+a bind or a @taken_over@: an earlier lead of the same session drained and
+crossed its limits for itself. All lines with no session, or where it never did.
+-}
+sinceOwnClaim :: Maybe SessionId -> [Envelope] -> [Envelope]
+sinceOwnClaim session logged = case session of
+    Nothing -> logged
+    Just _ -> reverse . takeWhile (not . own) . reverse $ logged
+  where
+    own envelope = envelope.session == session && takesOver envelope

@@ -207,6 +207,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Chief.Data.Stored.Event qualified as Chief
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..), refusalCaseText)
+import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
@@ -2531,6 +2532,11 @@ eventGoldens =
         :| map (SelfResumed . RelayRefused) [FinishedRun ..]
     , SelfResumed PredecessorEnded :| []
     , SelfResumed Revived :| []
+    , HandedOut TakenOver :| []
+    , HandedOut PageOut :| []
+    , HandedOut PageRefused :| []
+    , HandedOut LastPageOut :| []
+    , OfEngine (Titled (oneLine "Add the title event")) :| []
     , Chief
         ( Chief.ItemsShown
             ( Chief.Shown

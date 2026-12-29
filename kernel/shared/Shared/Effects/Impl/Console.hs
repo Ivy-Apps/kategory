@@ -10,8 +10,10 @@ import Data.Text.IO qualified as Text
 import Effectful (Eff, IOE, liftIO, (:>))
 import Effectful.Dispatch.Dynamic (interpret)
 import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
-import Shared.Effects.Console (Console (..))
+import Shared.Effects.Console (Console (..), StdoutKind (..))
 import System.IO (hFlush, hSetEncoding, mkTextEncoding, stderr, stdout, utf8)
+import System.Posix.Files (getFdStatus, isNamedPipe)
+import System.Posix.IO (stdOutput)
 
 runConsoleIO :: (IOE :> es) => Eff (Console : es) a -> Eff es a
 runConsoleIO = interpret $ \_ -> \case
@@ -19,6 +21,9 @@ runConsoleIO = interpret $ \_ -> \case
     Out text -> liftIO (Text.putStr text *> hFlush stdout)
     OutBytes bytes -> liftIO (BS.putStr bytes)
     Err text -> liftIO (Text.hPutStr stderr text)
+    StdoutKind -> liftIO (kindOf <$> getFdStatus stdOutput)
+  where
+    kindOf status = if isNamedPipe status then Fifo else NotFifo
 
 {- | This process speaks UTF-8 whatever its locale, which may be none or the
 ASCII C one: the locale encoding, the file system's and the standard handles'.

@@ -767,7 +767,7 @@ in
       path = pkgs.runCommand "tier-examples" { nativeBuildInputs = [ pkgs.ripgrep ]; } ''
         ${noneSh}
         none "tier-examples: add --tier to the examples above" \
-          rg -nUP '`state (note|artifact)\s(?!show)((?!--tier)[^`])*`' ${./skills} ${./instructions} ${./roles} ${./flows}
+          rg -nUP '`state (note|artifact)\s((?!--tier)[^`])*`' ${./skills} ${./instructions} ${./roles} ${./flows}
         touch "$out"
       '';
     }

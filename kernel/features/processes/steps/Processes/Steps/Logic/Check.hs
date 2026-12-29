@@ -303,6 +303,8 @@ ownersRefusal state = \case
     OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.HandedOut {} -> Nothing
+    Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
 
 {- | The causes the step's end @done@ leaves with no owner among @planted@,
@@ -435,6 +437,8 @@ outsidePlanStep absent state = \case
     OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.HandedOut {} -> Nothing
+    Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
   where
     atPlan = atStepOf reviewPlanDone state.at

@@ -9,7 +9,6 @@ module App.Command (
     noReviewedHead,
     NextFormat (..),
     WakeStep (..),
-    Until (seq),
     RunCommand (..),
     briefCommand,
     InitArgs (..),
@@ -20,7 +19,6 @@ module App.Command (
     parseHook,
     failureText,
     initFix,
-    pathWord,
     initLineOf,
     reviewInitFix,
     untargetedReview,
@@ -64,6 +62,9 @@ import App.Record (
  )
 import App.Render (FuelRole, fuelRoleName, fuelRoles)
 import App.ReviewReport qualified as Review
+import App.RunPart (partName)
+import App.ShowTarget (ShowTarget, parseCursorOr, showTarget, targetCommand)
+import App.SqlHelp (relationFix, relationLines)
 import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Control.Monad (guard)
 import Data.Bifunctor (first)
@@ -116,16 +117,19 @@ import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start (flow))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Store.Query (
+    Bounds (..),
     Group,
     Range (..),
     Report (..),
     SqlRefusal (..),
     Window (..),
     groupName,
-    parseBound,
+    parseSince,
+    parseUntil,
     periodName,
     reportName,
  )
+import Engine.Store.Search qualified as Search
 import Facts.Feedback.Api (FeedbackEvent)
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Feedback.Api qualified as Feedback
@@ -204,7 +208,14 @@ import Processes.Chief.Api (
 import Processes.Chief.Api qualified as Chief (chiefInfo)
 import Processes.Handbacks.Api (Worked, failedPipe)
 import Processes.Handbacks.Api qualified as Handbacks
-import Processes.Handover.Api (EndWait, Handover, LaunchSite, Review)
+import Processes.Handover.Api (
+    Cursor,
+    EndWait,
+    Handover,
+    LaunchSite,
+    Review,
+    resumeCommand,
+ )
 import Processes.Handover.Api qualified as Handover
 import Processes.Hooks.Api (HookName, Port)
 import Processes.Hooks.Api qualified as Hooks
@@ -241,7 +252,6 @@ import Run.Role qualified as Role
 import Run.State (
     Answer (about, given),
     Refusal (..),
-    Retierable (..),
     RunState (..),
  )
 import Run.State qualified as State
@@ -286,7 +296,6 @@ import Shared.FixLine (
     commented,
     goOn,
     override,
-    quotedWord,
     slot,
     slotName,
  )
@@ -310,6 +319,7 @@ import Shared.Stored.Id (
     eventRefText,
     runIdText,
     sliceIdText,
+    storedLoad,
  )
 import Shared.Stored.QId (QId, parseQId, qidText)
 import Shared.Stored.Reply (Reply (..))
@@ -347,8 +357,8 @@ data Command
     = Init InitArgs
     | {- | The caller takes the run over: it stays in its logged worktree while
       that folder is still a worktree, and moves here only once it is gone;
-      its lost notes restored, and binds the caller; a stopped run reopened
-      first, saying why (@--reopen@).
+      its lost notes restored, page 1 of its packet printed, and the caller
+      bound; a stopped run reopened first, saying why (@--reopen@).
       -}
       InitResume RunId (Maybe Text)
     | {- | The hand-back on stdin, from this role, of this child run when it
@@ -385,17 +395,18 @@ data Command
       drive between turns, while this blocks inside a subagent's own turn.
       -}
       AwaitResumes
-    | -- | The artifact a run logged at this seq: its bytes, its URL, or why neither.
-      ShowArtifact EventRef
+    | -- | Any run's summary, one of its parts, or one of its lines.
+      ShowStored ShowTarget
     | {- | A file or URL the worktree's run registers, derived from its
       artifact of this seq, and made by the agent of this span, if any, under
       these labels, at this tier.
       -}
       Register (Location FilePath) (Maybe Natural) (Maybe SpanId) (Set RunLabel) Tier
-    | {- | The packet a fresh agent resumes from: of the run named, else the
-      session's or the worktree's, as it was after this line, if one is given.
+    | {- | A page of the packet a fresh agent resumes from, of the run named,
+      else the session's or the worktree's: the page at this cursor, else
+      page 1 of the packet as the log stands.
       -}
-      Resume (Maybe RunId) (Maybe Until)
+      Resume (Maybe RunId) (Maybe Cursor)
     | {- | The gap logged at this line changes, in its own run: a fix
       proposed, fixed, or not to be fixed; or who owns its fix.
       -}
@@ -419,6 +430,8 @@ data Command
       if one is given, summed by these groups in this order, as TSV.
       -}
       ReportUsage Range (Maybe RunId) [Group]
+    | -- | The past runs active in this window that hold any of these words, best first.
+      Search (NonEmpty Search.Word) Bounds
     | {- | The report of the review run started last on this PR, in this
       format; its JSON on the head given, when the run stored none.
       -}
@@ -432,12 +445,6 @@ data Command
       rule, for a review-lead that runs no review run.
       -}
       Reviewers Fuel Tiered GroupCount
-
-{- | The packet as it was after the line of this seq (@--until@): a seq
-counts from 1, as the log's first line is its @started@.
--}
-newtype Until = Until {seq :: Natural}
-    deriving stock (Eq, Show)
 
 {- | A sleeper's moves: armed as the lead's turn ends, its polls for a child
 the lead spawned that ended since, then its check.
@@ -554,12 +561,6 @@ notesInit role =
     "state init --notes \"/tmp/"
         <> Text.intercalate "-" (role : map slotName [OwnerSlot, RepoSlot, SlugSlot])
         <> "/\""
-
--- | A path as a shell line reads it back: bare when it can be, else single-quoted.
-pathWord :: FilePath -> Text
-pathWord path = case shellPath path of
-    Just _ -> Text.pack path
-    Nothing -> quotedWord (Text.pack path)
 
 -- | The 10x lead's @state init@ line, run in the run directory its skill names.
 tenXInitFix :: Text
@@ -733,8 +734,8 @@ commandInfo steps scope argv =
                 )
             , sub
                 "show"
-                "Print where the run is and what it holds"
-                (pure (Right (OnRun ShowRun)))
+                "Print where the run is and what it holds; with <run>, that run in one page; with a part too, that part in full; with <run:seq>, that line or file in full, exit 3 when a file's bytes were not stored, 4 when there is no such line; with --find, the past runs by words"
+                showOrSearch
             , freeText "override" "Move the run to a state by hand, saying why" $
                 (\target why -> Right (OnRun (Override (StateName target) why)))
                     <$> textArgument "<state>"
@@ -803,14 +804,14 @@ commandInfo steps scope argv =
                 "wake"
                 "Arm a sleeper as the lead's turn ends, poll for a child's end, or check whether it wakes the lead"
                 (Optparse.hsubparser (wakeArm <> wakeEnded <> wakeCheck))
-            , sub "resume" "Print the packet a fresh agent resumes the run from" $
-                (\run k -> Resume <$> traverse runId run <*> traverse untilOf k)
+            , sub "resume" "Print a page of the packet a fresh agent resumes from" $
+                resumeOf
                     <$> optional (textArgument "<run>")
                     <*> optional
                         ( textOption
-                            "until"
-                            "<seq>"
-                            "the packet as it was after the line of this seq"
+                            "page"
+                            "<n>@<seq>"
+                            "page n of the packet as it was after the line of this seq, both from 1; default: page 1 after the last line"
                         )
             , Optparse.command "gap" (fmap gapCommand <$> Gap.gapInfo)
             , Optparse.command "retier" (fmap retierCommand <$> Notes.retierInfo argv)
@@ -890,19 +891,79 @@ commandInfo steps scope argv =
             , sub "roles" "Print each role and its family" (pure (Right ListRoles))
             , sub "help" "Print this help" (pure (Right Help))
             ]
+    showOrSearch =
+        shownOf
+            <$> optional
+                ( (,)
+                    <$> textArgument "<run>|<run:seq>"
+                    <*> optional (textArgument ("<" <> choices partName <> ">"))
+                )
+            <*> optional
+                ( textOption
+                    "page"
+                    "<n>@<seq>"
+                    "the page of a part or a line, as the page before it names it"
+                )
+            <*> optional
+                ( textOption
+                    "find"
+                    "<words>"
+                    "list the past runs that hold any of these words, the best match first"
+                )
+            <*> optional
+                (sinceOption searchExample "with --find, only runs active at or after this time")
+            <*> optional
+                (untilOption searchExample "with --find, only runs active before this time")
+    shownOf target page words' since to = case (target, words', since, to) of
+        (Nothing, Nothing, Nothing, Nothing) ->
+            maybe (Right (OnRun ShowRun)) (Left . pageOfNone "state show") page
+        (Just (raw, part), Nothing, Nothing, Nothing) ->
+            ShowStored <$> showTarget raw part page
+        (Just (raw, part), _, _, _) ->
+            Left
+                ( Failure
+                    BadInput
+                    (raw <> " with --find, --since or --until")
+                    "those search past runs, and a <run> or <run:seq> names one"
+                    (either (.fixes) (pure . targetCommand) (showTarget raw part page))
+                )
+        (Nothing, Nothing, Just _, _) -> Left (lone "--since")
+        (Nothing, Nothing, Nothing, Just _) -> Left (lone "--until")
+        (Nothing, Just _, _, _) | Just typed <- page -> Left (pageOfNone searchExample typed)
+        (Nothing, Just raw, _, _) ->
+            Search
+                <$> maybe (Left blankSearch) Right (Search.searchWords raw)
+                <*> (Bounds <$> sequenceA since <*> sequenceA to)
+    pageOfNone fix typed =
+        Failure
+            BadInput
+            ("--page " <> typed <> " without a run's part or line")
+            "only those print in pages"
+            (pure fix)
+    lone option =
+        Failure
+            BadInput
+            (option <> " without --find")
+            "it narrows a search over past runs, and state show alone prints this run"
+            (pure (searchExample <> " " <> option <> " 2026-11-27"))
+    blankSearch =
+        Failure
+            BadInput
+            "--find with no word"
+            "a search needs a word to look for"
+            (pure searchExample)
+    searchExample = "state show --find \"issues roadmap\""
     reportOf kind =
         sub
             (Text.unpack (reportName kind))
             (reportAbout kind)
             (fmap (Report kind) <$> windowOf)
     windowOf =
-        ( \since run -> Window <$> traverse (timeOf "runs" "--since") since <*> traverse runId run
-        )
+        (\since run -> Window <$> sequenceA since <*> traverse runId run)
             <$> optional
-                ( textOption
-                    "since"
-                    "<time>"
-                    "only rows at or after this RFC 3339 time, by each row's own time"
+                ( sinceOption
+                    "state report runs"
+                    "only rows at or after this time, by each row's own time"
                 )
             <*> runOption
     runOption =
@@ -920,12 +981,11 @@ commandInfo steps scope argv =
                 <*> maybe (Right []) byOf by
         )
             <$> optional
-                ( textOption
-                    "since"
-                    "<time>"
-                    "only requests at or after this RFC 3339 time, by each request's own time"
+                ( sinceOption
+                    "state report usage"
+                    "only requests at or after this time, by each request's own time"
                 )
-            <*> optional (textOption "until" "<time>" "only requests before this RFC 3339 time")
+            <*> optional (untilOption "state report usage" "only requests before this time")
             <*> optional
                 ( textOption
                     "window"
@@ -943,10 +1003,7 @@ commandInfo steps scope argv =
                     )
                 )
     rangeOf since to = \case
-        Nothing ->
-            Between
-                <$> traverse (timeOf "usage" "--since") since
-                <*> traverse (timeOf "usage" "--until") to
+        Nothing -> Between <$> sequenceA since <*> sequenceA to
         Just window -> case (since, to) of
             (Nothing, Nothing) ->
                 Trailing
@@ -984,19 +1041,35 @@ commandInfo steps scope argv =
             "Each refusal, stop, override, void, extension and stuck question (v_signals)"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
-    -- A time this report's option names, its fix that report's.
-    timeOf report option raw =
-        maybe
-            ( Left
-                ( Failure
-                    BadInput
-                    (option <> " " <> raw)
-                    "a time is an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
-                    (pure ("state report " <> report <> " " <> option <> " 2026-11-27T09:00:00Z"))
+    -- Each end of a range with its own parser: a date is another time at each.
+    sinceOption =
+        timeOption
+            "since"
+            "an RFC 3339 time, or a date, from the start of that UTC day"
+            parseSince
+    untilOption =
+        timeOption
+            "until"
+            "an RFC 3339 time, or a date for that whole UTC day, the end included"
+            parseUntil
+    -- The fix is this command with a time that reads.
+    timeOption name format parseTime command about =
+        timeOf
+            <$> textOption name "<time>" (about <> "; " <> format)
+      where
+        option = "--" <> Text.pack name
+        timeOf raw =
+            maybe
+                ( Left
+                    ( Failure
+                        BadInput
+                        (option <> " " <> raw)
+                        "a time is a date, such as 2026-11-27, or an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
+                        (pure (command <> " " <> option <> " 2026-11-27T09:00:00Z"))
+                    )
                 )
-            )
-            Right
-            (parseBound raw)
+                Right
+                (parseTime raw)
     reviewedPr raw = parsedOr ("--pr " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
     wakeArm =
         sub
@@ -1154,10 +1227,9 @@ noteCommand (Notes.NewNote topic text labels tier) = OnRun (NoteOn topic text la
 retierCommand :: NoteEvent -> Command
 retierCommand = OnRun . Record . Plain . OfNote
 
-artifactCommand :: Notes.ArtifactAsk -> Command
-artifactCommand = \case
-    Notes.ShowStored ref -> ShowArtifact ref
-    Notes.RegisterAt location from by labels tier -> Register location from by labels tier
+artifactCommand :: Notes.RegisterAt -> Command
+artifactCommand (Notes.RegisterAt location from by labels tier) =
+    Register location from by labels tier
 
 gapCommand :: Gap.GapEdit -> Command
 gapCommand (Gap.GapEdit gap change) = ChangeGap gap change
@@ -1388,13 +1460,11 @@ namesCode raw = case leadingQuestion raw of
     Just (TypedQId _) -> False
     Nothing -> False
 
--- | An @--until@ seq: a line's, so from 1.
-untilOf :: Text -> Either Failure Until
-untilOf raw =
-    seqOf raw >>= \case
-        0 ->
-            Left (usage ("--until " <> raw) "a seq is a line's number in the log, from 1")
-        n -> Right (Until n)
+-- | @state resume@ of the run typed, if any, at the @--page@ typed, if any.
+resumeOf :: Maybe Text -> Maybe Text -> Either Failure Command
+resumeOf typedRun typedPage = do
+    run <- traverse runId typedRun
+    Resume run <$> traverse (parseCursorOr (resumeCommand run)) typedPage
 
 -- | A role of the family of one of these roles, as named: a family's member is its own role.
 knownRole :: Steps -> [AgentRole] -> Text -> Either Failure AgentRole
@@ -1525,13 +1595,14 @@ hatchOf = \case
     Wake {} -> Nothing
     Chief {} -> Nothing
     AwaitResumes -> Nothing
-    ShowArtifact {} -> Nothing
+    ShowStored {} -> Nothing
     Register {} -> Nothing
     Resume {} -> Nothing
     ChangeGap {} -> Nothing
     Report {} -> Nothing
     ReportGaps {} -> Nothing
     ReportUsage {} -> Nothing
+    Search {} -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
     Listen {} -> Nothing
@@ -1654,6 +1725,8 @@ eventHatch = \case
     OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.HandedOut {} -> Nothing
+    Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
 
 -- | A refusal as the log keeps it, for @next@ and @show@ to warn of.
@@ -1781,23 +1854,32 @@ outsideRunTree ref caller open =
 -- | A @state sql@ statement not run, told with its code.
 sqlRefused :: SqlRefusal -> Failure
 sqlRefused refusal =
-    Failure BadInput (refusalCode (SqlRefused refusal)).codeText why (pure fix)
+    Showing
+        BadInput
+        (refusalCode (SqlRefused refusal)).codeText
+        why
+        shown
+        (pure fix)
   where
-    (why, fix) = case refusal of
+    (why, shown, fix) = case refusal of
         SqlNotReadOnly ->
             ( "state sql runs a SELECT only: no write, ATTACH, PRAGMA or WITH RECURSIVE"
+            , ""
             , "state sql \"SELECT * FROM v_steps\""
             )
         SqlNotOneStatement ->
             ( "state sql runs exactly one statement"
+            , ""
             , "state sql \"SELECT * FROM v_steps\""
                 `commented` "one statement, no semicolon between two"
             )
         SqlError detail ->
             ( detail
+            , ""
             , "state sql \"SELECT sql FROM sqlite_schema\""
                 `commented` "it prints every table and view"
             )
+        SqlUnknownName detail held -> (detail, relationLines held, relationFix)
 
 {- | A refusal of the fold, as the reader acts on it: what, why, and the
 commands to run instead, from the edges out of where the run is that the
@@ -1911,27 +1993,29 @@ explain g strict fuel at = \case
             ("seq " <> tshow n)
             "no line the run replays has it: none does, it is voided, or it is a void"
             (voidCommand (slot SeqSlot) `commented` "the seq of a line state dump prints")
-    VoidBreaks n broke -> case broke of
-        State.StartGone ->
-            refused
+    StartVoided n ->
+        refused
+            ("the void of " <> tshow n)
+            "it is the run's started line: the log without it has no run"
+            (goOn `commented` "the run keeps its started line")
+    VoidBreaks n refusal inTheWay@(later :| others) ->
+        let broken = explain g strict fuel at refusal
+         in refused
                 ("the void of " <> tshow n)
-                "it is the run's started line: the log without it has no run"
-                (goOn `commented` "the run keeps its started line")
-        State.BreaksAt later refusal ->
-            let broken = explain g strict fuel at refusal
-             in refused
-                    ("the void of " <> tshow n)
-                    ( "the log without it does not replay: line "
-                        <> tshow later
-                        <> " refuses, "
-                        <> broken.what
-                        <> " - "
-                        <> broken.why
-                    )
-                    ( voidCommand (tshow later)
-                        <> " && "
-                        <> voidCommand (tshow n) `commented` "the later line that needs it first"
-                    )
+                ( "the log without it does not replay: line "
+                    <> tshow later
+                    <> " refuses, "
+                    <> broken.what
+                    <> " - "
+                    <> broken.why
+                )
+                ( Text.intercalate
+                    " && "
+                    (map (voidCommand . tshow) (reverse (n : toList inTheWay)))
+                    `commented` if null others
+                        then "the later line that needs it first"
+                        else "the later lines that need it first, newest first"
+                )
     UnknownGap n change open -> Gap.explainUnknownGap n change open
     GapClosed ref source closure -> Gap.explainClosedGap ref source closure
     GapLinked ref root change -> Gap.explainLinkedGap ref root change
@@ -1944,35 +2028,24 @@ explain g strict fuel at = \case
     EpicRefused refusal -> Task.explainEpic refusal
     NoActiveInstruction n kind inForce -> Notes.noActiveInstruction n kind inForce
     NoOpenNeed n open -> Ask.explainQuestion open (Ask.NoOpenNeed n)
-    UnknownItem run n takes -> case takes of
-        NotesAndArtifacts ->
-            refused
-                item
-                "the run logged no live note or artifact at this seq: none, or one voided"
-                items
-        GoalsToo goals
-            | n `elem` goals ->
-                refused
-                    item
-                    "it is a goal, and a fleet run's goal goes to archive first"
-                    (archive n)
-            | otherwise ->
-                choose
-                    item
-                    "the run logged no live note, artifact or goal in force at this seq: none, or one voided or replaced. A goal goes to archive first"
-                    (items :| [archive goal `commented` "a goal in force" | goal <- goals])
-      where
-        item = "item " <> tshow n
-        archive goal = "state retier " <> tshow goal <> " --tier archive"
-        items =
-            sqlLoad
-                ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " order by id"
-                )
-                `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+    UnknownItem run n inForce ->
+        choose
+            ("item " <> tshow n)
+            "the run logged no live note, artifact or instruction in force at this seq: none, or one voided or replaced"
+            ( ( sqlLoad
+                    ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " order by id"
+                    )
+                    `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+              )
+                :| [ storedLoad (EventRef run seq') `commented` "an instruction in force"
+                   | seq' <- inForce
+                   ]
+            )
+    TierRefused n bound tier -> Notes.tierRefused n bound tier
   where
     question = Ask.explainQuestion []
     records = atPlace $ \place ->
@@ -2171,6 +2244,7 @@ refusalCode =
                     Requirement.TooManyGroups {} -> "too_many_groups"
                 NotAtFan -> "not_at_fan"
                 NotVoidable {} -> "not_voidable"
+                StartVoided {} -> "void_breaks"
                 VoidBreaks {} -> "void_breaks"
                 UnknownGap {} -> "unknown_gap"
                 GapClosed {} -> "gap_closed"
@@ -2186,6 +2260,7 @@ refusalCode =
                 NoActiveInstruction {} -> "no_active_instruction"
                 NoOpenNeed {} -> "no_open_need"
                 UnknownItem {} -> "unknown_item"
+                TierRefused {} -> "tier_refused"
             Steps.ReReviewLeft {} -> "re_review_left"
             Steps.FixSliceRefused inner -> case inner of
                 Steps.Unsliced _ grouping -> case grouping of
@@ -2215,6 +2290,7 @@ refusalCode =
             SqlNotReadOnly -> "sql_not_read_only"
             SqlNotOneStatement -> "sql_not_one_statement"
             SqlError {} -> "sql_error"
+            SqlUnknownName {} -> "sql_unknown_name"
         StrictHatch {} -> "strict_hatch"
         LinkRefused _ _ inner -> case inner of
             GapCluster.UnknownRoot -> "unknown_root"

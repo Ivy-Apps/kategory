@@ -13,14 +13,16 @@ import Processes.Handover.Data.Derived.Drain (
     Mode (..),
  )
 import Processes.Handover.Data.Stored.SelfResume (SelfResume (DrainStarted))
-import Processes.Handover.Logic.Marks (draining)
-import Run.Event (Envelope (..), Event (HandedOver, SelfResumed))
+import Processes.Handover.Logic.Handout (handsOver)
+import Processes.Handover.Logic.Marks (draining, sinceOwnClaim)
+import Run.Event (Envelope (..), Event (SelfResumed))
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (SessionId)
 import Shared.Stored.StepArtifact (RunFlow, runFlowName)
 
 {- | The caller session's 'Mode', from the run's log (oldest first): once
-it logged a @drain_started@ itself, draining until a handover follows its
+it logged a @drain_started@ itself since it last took the run over ('sinceOwnClaim'),
+draining until a handover follows its
 newest one, then handed over. A caller with no session cannot be told from the one that
 drained, so it knows only the run's drain.
 -}
@@ -29,13 +31,11 @@ modeOf session logged = case session of
     Nothing
         | draining (map (.event) logged) -> HandsOver Drains
         | otherwise -> Leads
-    Just own -> case break (drainedBy (Just own)) (reverse logged) of
+    Just own -> case break (drainedBy (Just own)) (reverse (sinceOwnClaim session logged)) of
         (_, []) -> Leads
         (since, _ : _)
-            | any (handedOver . (.event)) since -> HandsOver HandedOn
+            | any handsOver since -> HandsOver HandedOn
             | otherwise -> HandsOver Drains
-  where
-    handedOver event = not (null [() | HandedOver _ <- [event]])
 
 -- | The envelope is a @drain_started@ of this session; with none, of any.
 drainedBy :: Maybe SessionId -> Envelope -> Bool
