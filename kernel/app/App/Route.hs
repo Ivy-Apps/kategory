@@ -13,7 +13,7 @@ the call goes on.
 An agent bound to no run is gated instead (#378): a lead's write waits for
 its run ('gate'), so its record starts before its work does.
 -}
-module Processes.Hooks.Logic.Route (
+module App.Route (
     StateCall (..),
     Target (..),
     stateCalls,
@@ -34,8 +34,6 @@ module Processes.Hooks.Logic.Route (
 
 import App.Command (
     Command (..),
-    Exit (..),
-    Failure (..),
     InitArgs (..),
     Origin (..),
     RunCommand (..),
@@ -51,7 +49,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Processes.Hooks.Logic.Hook (
+import Processes.Hooks.Api (
     Agent (..),
     Caller (..),
     Gate (..),
@@ -61,6 +59,7 @@ import Run.Claim (Claim (..))
 import Run.Commands (commented, resumeInit)
 import Run.Role (leads, ledBy)
 import Run.Table (Steps)
+import Shared.Console (Exit (..), Failure (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)

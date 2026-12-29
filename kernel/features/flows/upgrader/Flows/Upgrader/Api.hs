@@ -1,10 +1,12 @@
-{- | The door of the upgrader: how far a repository is from the engineering
-standard, whether its ADRs hold, and what a public issue must not show.
-
-The flow itself, "Flows.Upgrader.Logic.Flow", is not here: the upgrader's
-commands read a repository, not a run, and may reach no flow.
+{- | The door of the upgrader: the flow its lead follows, how far a repository
+is from the engineering standard, whether its ADRs hold, and what a public
+issue must not show.
 -}
 module Flows.Upgrader.Api (
+    -- * Flow
+    UpgraderS,
+    upgrader,
+
     -- * Adr
     checkAdrs,
     renderProblem,
@@ -30,24 +32,19 @@ module Flows.Upgrader.Api (
     HostName (..),
     RepoName,
     Scrubbed (..),
-    Span,
+    Span (..),
     UserName (..),
-    Visibility,
-    ghAnswer,
+    Visibility (..),
     parseDenyFile,
     parseRepoName,
     renderHit,
     repoCandidates,
     repoNameText,
     scrub,
-
-    -- * Gitleaks
-    gitleaksArgs,
-    gitleaksSpans,
 ) where
 
-import Flows.Upgrader.Logic.Adr (checkAdrs, renderProblem)
-import Flows.Upgrader.Logic.Detect (detect, render, wantsContent)
+import Flows.Upgrader.Logic.Adr (checkAdrs)
+import Flows.Upgrader.Logic.Detect (detect, wantsContent)
 import Flows.Upgrader.Logic.Detect.Item (adrDirs)
 import Flows.Upgrader.Logic.Detect.Marker (
     RepoPath,
@@ -56,21 +53,22 @@ import Flows.Upgrader.Logic.Detect.Marker (
     toFilePath,
     treeFrom,
  )
+import Flows.Upgrader.Logic.Flow (UpgraderS, upgrader)
 import Flows.Upgrader.Logic.Scrub (
     Context (..),
     DenyWord,
     HostName (..),
     RepoName,
     Scrubbed (..),
-    Span,
+    Span (..),
     UserName (..),
-    Visibility,
-    ghAnswer,
+    Visibility (..),
     parseDenyFile,
     parseRepoName,
-    renderHit,
     repoCandidates,
     repoNameText,
     scrub,
  )
-import Flows.Upgrader.Logic.Scrub.Gitleaks (gitleaksArgs, gitleaksSpans)
+import Flows.Upgrader.View.Adr (renderProblem)
+import Flows.Upgrader.View.Detect (render)
+import Flows.Upgrader.View.Scrub (renderHit)
