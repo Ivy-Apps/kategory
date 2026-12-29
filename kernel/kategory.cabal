@@ -1005,17 +1005,20 @@ library processes-poster
     Processes.Poster.View.Command
     Processes.Poster.View.GitHub
     Processes.Poster.Workflows.GitHub
+    Processes.Poster.Workflows.Posting
     Processes.Poster.Workflows.Step
 
   build-depends:
     , aeson
     , bytestring
     , containers
+    , effectful
     , kategory:facts-review
     , kategory:shared
     , optparse-applicative
     , text
     , time
+    , transformers
 
 library processes-steps
   import:          shared-properties

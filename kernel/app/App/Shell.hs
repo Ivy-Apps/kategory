@@ -579,21 +579,14 @@ import Processes.Hooks.Workflows.Slot (
     writeLink,
     writeWhole,
  )
-import Processes.Poster.Logic.Ledger (PrNumber, capPlan)
+import Processes.Poster.Logic.Ledger (capPlan)
 import Processes.Poster.Logic.Ledger qualified as Ledger
 import Processes.Poster.View.Command (
     PostArgs (..),
     PosterCommand (..),
     parsePoster,
-    stoppedText,
  )
-import Processes.Poster.Workflows.GitHub (
-    Listing (..),
-    commentsPath,
-    decodePosted,
-    request,
-    reviewsPath,
- )
+import Processes.Poster.Workflows.Posting (listPosted, posting)
 import Processes.Poster.Workflows.Step qualified as Step
 import Processes.Steps.Api qualified as Steps
 import Run.Caller qualified as Caller
@@ -642,7 +635,6 @@ import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
 import Run.Wake qualified as Wake
 import Shared.Arguments (rerunWith)
-import Shared.Backoff (fractionOf)
 import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
@@ -667,12 +659,7 @@ import Shared.FixLine (commented)
 import Shared.FixLine qualified as FixLine
 import Shared.Github.GraphQl qualified as Gather (GraphQl)
 import Shared.Github.PrView (PrRef (BranchPr))
-import Shared.Github.Rest (
-    ApiPath (..),
-    ListResult (..),
-    RestResponse (..),
-    RestResult (..),
- )
+import Shared.Github.Rest (ApiPath (..), RestResponse (..), RestResult (..))
 import Shared.Show (jsonText, onOneLine)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -1024,53 +1011,6 @@ poster argv = case parsePoster argv of
                 Console.out (if Ledger.posted sha observed then "true\n" else "false\n")
                     $> ExitSuccess
             Left why -> failed why
-
-{- | Run the step's actions on GitHub until all is posted, or why not. Each
-continuation gets the time its action ended; a write's, fresh randomness.
--}
-posting ::
-    (Clock :> es, Gh :> es, Random :> es) =>
-    Artifact.Repo ->
-    PrNumber ->
-    Artifact.Sha ->
-    Step.Action ->
-    Eff es (Either Text ())
-posting repo number sha = \case
-    Step.List continue -> do
-        listing <- listPosted repo number
-        at <- Clock.now
-        share <- fractionOf <$> randomBytes 8
-        again (continue at share listing)
-    Step.Write write continue -> do
-        let (path, payload) = request repo number sha write
-        result <- Gh.restPost path payload
-        at <- Clock.now
-        share <- fractionOf <$> randomBytes 8
-        again (continue at share result)
-    Step.Sleep wait continue -> Clock.sleep wait *> Clock.now >>= again . continue
-    Step.Done -> pure (Right ())
-    Step.GaveUp why -> pure (Left (stoppedText why))
-  where
-    again = posting repo number sha
-
-{- | The pull request's reviews and review comments, or why GitHub did not
-list them: a list that failed or timed out, or one that is no list of posts.
--}
-listPosted ::
-    (Gh :> es) => Artifact.Repo -> PrNumber -> Eff es (Either Text Ledger.Observed)
-listPosted repo number = runExceptT $ do
-    reviews <- listed ReviewList (reviewsPath repo number)
-    Ledger.Observed reviews <$> listed CommentList (commentsPath repo number)
-  where
-    listed listing path@(ApiPath shown) =
-        ExceptT $
-            Gh.restList path <&> \case
-                ListTimeout -> Left ("gh api " <> shown <> ": no list in time")
-                ListFailed why -> Left why
-                Listed pages ->
-                    Bifunctor.first
-                        (\why -> "gh api " <> shown <> ": not a list of posts: " <> Text.pack why)
-                        (decodePosted listing pages)
 
 {- | Why the caller's calls are denied, its bound run taken over by another
 session ('Route.takenOver'). A caller with no session, or a log that does

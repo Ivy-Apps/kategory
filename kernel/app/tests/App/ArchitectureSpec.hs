@@ -175,6 +175,7 @@ spec = describe "kernel architecture" $ do
                 , "Processes.Chief.Workflows.ReadNow"
                 , "Processes.Chief.Workflows.Runs"
                 , "Processes.Hooks.Workflows.Slot"
+                , "Processes.Poster.Workflows.Posting"
                 ]
         -- Pure modules of a layer that may do IO.
         judges <-

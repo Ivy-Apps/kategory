@@ -57,7 +57,8 @@ Each layer imports only the ones below it, highest first here:
 ### Workflow and flow
 
 - A **workflow** is a use case of one feature that runs steps with side
-  effects. Example: posting a review, `Processes.Poster.Workflows.Step`.
+  effects. Example: posting a review,
+  `Processes.Poster.Workflows.Posting`.
 - A **flow** is a pure graph of steps an agent is led through. Example:
   `Flows.Engineer.Logic.Flow`.
 
@@ -77,8 +78,6 @@ Copy the target above, not these:
   does that work.
 - Some specs and test helpers import a rank above their own, such as
   `Run.Testlib.Projected`.
-- No `Workflows/` module names an effect: `Step` returns the next action and
-  `posting` in `App.Shell` runs it.
 
 ### What holds it
 
