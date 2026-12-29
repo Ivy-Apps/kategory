@@ -32,13 +32,19 @@ import Facts.Questions.Api (
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Facts.Roadmap.Api (
     Obstacle (..),
-    RoadmapEvent (DeployRequested, ItemPrSet, PrSeen),
+    RoadmapEvent (DeployRequested, ItemDropped, ItemPrSet, PrSeen),
     Seen (SeenUnmerged),
     UnmergedPr (CanMerge, Cannot, Closed),
     Why (HasObstacle),
  )
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
-import Facts.Roadmap.Testlib.Fixtures (added, building, endsAtMerge, lower)
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    building,
+    endsAtMerge,
+    lower,
+    upper,
+ )
 import Hedgehog (Gen, annotateShow, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -592,6 +598,23 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                 watched.err `tells` shaText lowerHead
                 seenOf world `shouldReturn` [Seen.Merged]
 
+        it "reads no branch of an item dropped since, nor says that it cannot" $ \world -> do
+            stackedOnMerged world
+            modifyIORef' world $ \w -> w {originShas = [headSha]}
+            chief <- parsedRunId =<< runOf world
+            start' <- clockOf world
+
+            watched <-
+                ranFor 2400 world $
+                    during
+                        (addUTCTime 95 start')
+                        (appendsIn chief (const (map Roadmap closedAndDropped)))
+                        (Shell.main ["chief", "watch"])
+
+            watched.out `shouldBe` []
+            filter (shaText lowerHead `Text.isInfixOf`) watched.err
+                `shouldSatisfy` ((== 1) . length)
+
         it "asks GitHub once a tick at most, for the runs' PRs and the items' in turn" $ \world -> do
             _ <- workedOn world
             roadmapLogs world withPr
@@ -690,6 +713,10 @@ stackedOnMerged world = do
         (upperOnLower (inRepo 1) <> [endsAtMerge lower, lowerMerged])
         (UpForMerge approvable)
     modifyIORef' world $ \w -> w {originShas = [headSha, lowerHead]}
+
+-- | The upper item of 'stackedOnMerged' leaves the roadmap, as chief may once its PR is closed.
+closedAndDropped :: [RoadmapEvent]
+closedAndDropped = [PrSeen upper (inRepo 1) headSha (SeenUnmerged Closed), ItemDropped upper]
 
 -- | An item @s2@ builds with the one PR, then the same merged, its deploy still to come.
 withPr, deployDue :: [RoadmapEvent]

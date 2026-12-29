@@ -390,6 +390,7 @@ import Processes.Chief.Logic.Pull (
 import Processes.Chief.Logic.Pull qualified as Pull (Said (..), lastTouched)
 import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery, parseOpenPrs)
 import Processes.Chief.Logic.Pull.Query (
+    ItemAnswer (Known),
     PullsQuery (..),
     parseItemPulls,
     parsePulls,
@@ -5361,7 +5362,7 @@ chiefWatch ::
     , Sessions :> es
     ) =>
     Eff es Told
-chiefWatch = ticking Nothing Nothing (GitHubKnown Reads.freshPaces mempty mempty)
+chiefWatch = ticking Nothing Nothing Reads.freshPaces
   where
     ticking before blind known =
         outageAware (refusalAware (Right <$> tick before blind known)) >>= \case
@@ -5379,13 +5380,15 @@ chiefWatch = ticking Nothing Nothing (GitHubKnown Reads.freshPaces mempty mempty
             Right runs -> do
                 listing <- liveSessions
                 at <- Clock.now
+                judged <- itemsJudged runs known
                 let sessions = sessionsTold at blind listing
                     prs = Waiting.readyPrs (membersOf runs)
-                found <- openNow at runs sessions prs known
+                    unread = (judged runs.roadmap).toRead
+                found <- openNow at runs sessions prs (Map.keys unread) known
                 case nonEmpty found of
                     Nothing ->
                         Bifunctor.bimap notChiefNow (runs,blindSince sessions,)
-                            <$> gitHubAsked at runs prs known
+                            <$> gitHubAsked at runs prs (Map.toList unread) known
                     -- Logged first: it settles no item, so one killed before the print shows it again.
                     Just showings ->
                         Left
@@ -5406,25 +5409,23 @@ chiefWatch = ticking Nothing Nothing (GitHubKnown Reads.freshPaces mempty mempty
             sconcat (fmap (fmap (Inbox.shownAs . snd) . (.items)) showings)
 
 -- | What a watch knows between two calls of the PRs, and of what the items' branches hold.
-data GitHubKnown = GitHubKnown
-    { paces :: Paces RoadmapWatch.HeadPair
-    , ancestry :: RoadmapWatch.Ancestry
-    , toRead :: Map RoadmapWatch.HeadPair PrAddress
-    -- ^ What the items' last replies left open.
-    }
+type GitHubKnown = Paces RoadmapWatch.HeadPair Roadmap.Holds
 
--- | What is open for chief now, by the runs, the sessions and GitHub's last good replies.
+{- | What is open for chief now, by the runs, the sessions, GitHub's last good
+replies and the ancestry reads still to make.
+-}
 openNow ::
     (Environment :> es, Log :> es, RoFileSystem :> es, Sessions :> es) =>
     UTCTime ->
     Runs ->
     Inbox.Sessions ->
     [(Lineage, HeldPr)] ->
+    [RoadmapWatch.HeadPair] ->
     GitHubKnown ->
     Eff es [Inbox.Showing]
-openNow at runs listing prs known = do
+openNow at runs listing prs unread known = do
     named <- approverNamed
-    let (latest, before) = Reads.nowAndBefore named prs (Reads.ofRuns known.paces)
+    let (latest, before) = Reads.nowAndBefore named prs (Reads.ofRuns known)
     atWork <- ownersAtWork runs latest.pulls
     roadmap <- roadmapNow at named runs known
     let gitHub told =
@@ -5436,8 +5437,8 @@ openNow at runs listing prs known = do
                     Reads.failingSince
                         prs
                         (RoadmapWatch.openPrs runs.roadmap)
-                        (Map.keys known.toRead)
-                        known.paces
+                        unread
+                        known
                 }
         facts =
             Inbox.Facts
@@ -5473,13 +5474,19 @@ roadmapNow at named runs known = do
     let ended = Roadmap.endedStarts started
         next = Roadmap.nextStepOf runs.roadmap started
         lastChanged item = (.ts) <$> Inbox.lastRoadmapEvent item (toList runs.chiefLog)
-        (latest, before) = itemsTold named runs known
+        (latest, before) = itemsTold named runs.roadmap known
     pure
         Inbox.RoadmapNow
             { wakes =
                 map
                     (\woken -> (woken, next woken.item))
-                    (RoadmapWatch.wakesOf at lastChanged known.ancestry ended runs.roadmap)
+                    ( RoadmapWatch.wakesOf
+                        at
+                        lastChanged
+                        (Reads.ancestryTold known)
+                        ended
+                        runs.roadmap
+                    )
             , prs =
                 Map.fromList
                     [(item.id, pr) | item <- Roadmap.items runs.roadmap, Just pr <- [item.pr]]
@@ -5491,16 +5498,13 @@ roadmapNow at named runs known = do
 -- | What GitHub's last replies, and those before them, tell of the PRs of the items not merged yet.
 itemsTold ::
     Approver ->
-    Runs ->
-    GitHubKnown ->
+    Roadmap.Roadmap ->
+    Paces pair answer ->
     ( Reads.Replied ((Roadmap.ItemId, RoadmapWatch.ItemPr), Maybe Reads.Stands)
     , Reads.Replied ((Roadmap.ItemId, RoadmapWatch.ItemPr), Maybe Reads.Stands)
     )
-itemsTold named runs known =
-    Reads.nowAndBefore
-        named
-        (RoadmapWatch.openPrs runs.roadmap)
-        (Reads.ofItems known.paces)
+itemsTold named roadmap paces =
+    Reads.nowAndBefore named (RoadmapWatch.openPrs roadmap) (Reads.ofItems paces)
 
 {- | The one call that is due, if any, and what it told. What it told of the
 items' PRs is logged, unless this session is not chief any more.
@@ -5518,30 +5522,30 @@ gitHubAsked ::
     UTCTime ->
     Runs ->
     [(Lineage, HeldPr)] ->
+    [(RoadmapWatch.HeadPair, PrAddress)] ->
     GitHubKnown ->
     Eff es (Either Failure GitHubKnown)
-gitHubAsked at runs prs known =
-    case Reads.tickCall at prs items (Map.toList known.toRead) known.paces of
+gitHubAsked at runs prs unread known =
+    case Reads.tickCall at prs items unread known of
         Nothing -> pure (Right known)
         Just Reads.CheckLimit -> do
             limit <- Gh.rateLimit
             done <- Clock.now
             let spent = [told.resetsAt | Right told <- [limit], told.remaining == 0]
-            pure (Right (paced (Reads.limitToldBoth done (listToMaybe spent))))
+            pure (Right (Reads.limitToldBoth done (listToMaybe spent) known))
         Just (Reads.ReadPulls list key _ query) -> do
-            told <- gitHubTells query.request (parserOf list query.numbers)
+            told <- gitHubTells query.request (parserOf query.numbers list)
             done <- Clock.now
-            let after' = paced (Reads.listAnswered done list key told)
+            let after' = Reads.listAnswered done list key told known
             case list of
                 Reads.OfRuns -> pure (Right after')
                 Reads.OfItems -> sightingsLogged runs after'
         Just (Reads.ReadAncestry pair pr) -> ancestryRead runs known pair pr
   where
     items = RoadmapWatch.openPrs runs.roadmap
-    paced change = known {paces = change known.paces}
-    parserOf = \case
-        Reads.OfRuns -> parsePulls
-        Reads.OfItems -> parseItemPulls
+    parserOf numbers = \case
+        Reads.OfRuns -> fmap (fmap Known) . parsePulls numbers
+        Reads.OfItems -> parseItemPulls numbers
 
 -- | Git's answer to this open question, or that it gave none, which is said on stderr too.
 ancestryRead ::
@@ -5561,7 +5565,7 @@ ancestryRead ::
 ancestryRead runs known pair pr =
     branchHoldsIn pr.repo (membersOf runs) pair.branch pair.lower >>= \case
         Right answer ->
-            sightingsLogged runs known {ancestry = Map.insert pair answer known.ancestry}
+            sightingsLogged runs (Reads.ancestryAnswered pair answer known)
         Left why -> do
             let said =
                     Artifact.urlText (Artifact.prUrl pr)
@@ -5569,11 +5573,11 @@ ancestryRead runs known pair pr =
                         <> why
             Console.err ("watch: " <> said <> "\n")
             done <- Clock.now
-            pure (Right known {paces = Reads.ancestryFailed done pair said known.paces})
+            pure (Right (Reads.ancestryFailed done pair said known))
 
 {- | What two replies agree on of the items' PRs, logged where it changes the
 roadmap: judged here first, so a tick with no news takes no lock, then once
-more under it, on the roadmap as it is there. With the questions it leaves open.
+more under it, on the roadmap as it is there.
 -}
 sightingsLogged ::
     ( Clock :> es
@@ -5585,8 +5589,24 @@ sightingsLogged ::
     ) =>
     Runs -> GitHubKnown -> Eff es (Either Failure GitHubKnown)
 sightingsLogged runs known = do
+    judged <- itemsJudged runs known
+    let logged stamp run _ =
+            Monad.void <$> loggedAll stamp run (map (Cli,) (changes run))
+        changes run = map Event.Roadmap (judged run.state.roadmap).toLog
+    (known <$)
+        <$> if null (judged runs.roadmap).toLog then pure (Right ()) else onChiefLog logged
+
+{- | What the last two replies on the items' PRs and git's answers come to on a
+roadmap: the sightings to log, and the ancestry reads still to make.
+-}
+itemsJudged ::
+    (Environment :> es, RoFileSystem :> es, Sessions :> es) =>
+    Runs ->
+    GitHubKnown ->
+    Eff es (Roadmap.Roadmap -> RoadmapWatch.Sightings)
+itemsJudged runs known = do
     named <- approverNamed
-    let (latest, before) = itemsTold named runs known
+    let (latest, before) = itemsTold named runs.roadmap known
     atWork <- ownersAtWork runs latest.pulls
     let looks told =
             Map.fromList
@@ -5594,17 +5614,11 @@ sightingsLogged runs known = do
                 | ((item, pr), Just stands) <- told.pulls
                 , let state = stateBy atWork pr.url stands.gated
                 ]
-        judged =
-            RoadmapWatch.sightings
-                (EventRef (NonEmpty.head runs.chiefLog).run 0)
-                known.ancestry
-                (RoadmapWatch.agreed (looks before) (looks latest))
-        found = judged runs.roadmap
-        logged stamp run _ =
-            Monad.void <$> loggedAll stamp run (map (Cli,) (changes run))
-        changes run = map Event.Roadmap (judged run.state.roadmap).toLog
-    (known {toRead = found.toRead} <$)
-        <$> if null found.toLog then pure (Right ()) else onChiefLog logged
+    pure $
+        RoadmapWatch.sightings
+            (EventRef (NonEmpty.head runs.chiefLog).run 0)
+            (Reads.ancestryTold known)
+            (RoadmapWatch.agreed (looks before) (looks latest))
 
 {- | @state chief open@: what is open now ('Open.openRows'), the PRs those of
 these repositories and of each run that handed one over. Read only. A part that
