@@ -2,6 +2,7 @@
 module SandboxSpec (spec) where
 
 import Data.ByteString qualified as ByteString
+import Data.ByteString.Char8 qualified as Char8
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Harness (aCase, ran, theKernel, withFixture)
@@ -50,6 +51,22 @@ spec = describe "the case sandbox" . around withFixture $ do
             told
                 `shouldBe` Right
                     "/work/tree\nbound\n2026-01-02T03:04:05\nin\nstub\n"
+
+    it "shows a command nothing of the host" $ \fixture -> do
+        -- The specs' own process has both variables.
+        let look =
+                "ls -A / /nix /tmp; printenv SAME_KERNEL_TOOLS STATE_BIN; \
+                \tail -n +3 /proc/net/dev | cut -d: -f1"
+
+        seen <- ran fixture (aCase ("sh" :| ["-c", look])) (pure . (.stdout))
+
+        Char8.words <$> seen
+            `shouldBe` Right
+                ( ["/:", "bin", "dev", "fake", "kernel", "nix", "origin.git"]
+                    <> ["proc", "repo", "st", "tmp"]
+                    <> ["/nix:", "store", "/tmp:"]
+                    <> ["lo"]
+                )
 
     it "gives no answer for a missing program" $ \fixture -> do
         answer <- ran fixture (aCase ("missing" :| [])) (pure . (.exit))

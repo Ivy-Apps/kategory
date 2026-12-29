@@ -116,5 +116,6 @@ test-suite same-kernel-e2e
     , hspec
     , process
     , same-kernel
+    , sqlite-simple
     , temporary
     , time
