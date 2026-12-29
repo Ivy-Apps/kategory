@@ -8,6 +8,7 @@ import App.Testlib.World
 import Data.Aeson (Value (Null, String), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as LBS
+import Data.Functor ((<&>))
 import Data.IORef (IORef)
 import Data.List.NonEmpty (nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -18,6 +19,7 @@ import Data.Time (UTCTime)
 import Effectful (Eff, (:>))
 import Engine.Store.Query (Bounds (..), Window (..), reportName)
 import Facts.Gaps.Api (Format (Json, Tsv))
+import Numeric.Natural (Natural)
 import Processes.Hooks.Api (
     Denial (..),
     DeniedCall (..),
@@ -28,6 +30,7 @@ import Processes.Hooks.Api (
  )
 import Run.Event (Envelope (..), Event (Observed))
 import Shared.Stored.Id (AgentId (..), Key (..), RunId, SessionId (..))
+import Shared.Stored.Words (tshow)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 
@@ -173,6 +176,20 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
             Text.unlines markdown.out `shouldSatisfy` ("Mergeable" `Text.isInfixOf`)
             Text.unlines markdown.out `shouldSatisfy` (not . ("SECRET" `Text.isInfixOf`))
 
+        it "names state dump for both in state show of its line" $ \world -> do
+            run <- boundRun world
+            hookSucceeds world "denied" blockedSecret
+            seqs <- denialSeqs world
+
+            shown <- traverse (called world . denialShown run) seqs
+
+            map Text.unlines shown
+                `shouldBe` [ "call denied (main agent) by hook wait-guard\n\
+                             \its command and reason may hold a secret: state dump "
+                                <> run
+                                <> " prints both\n"
+                           ]
+
         it "covers every report the kernel has" $ \world -> do
             _ <- boundRun world
             listed <- commandsIn <$> called world ["report", "--help"]
@@ -253,6 +270,16 @@ denials world = do
         [ (line.session, denial)
         | line@Envelope {event = Observed (CallDenied denial)} <- envelopes
         ]
+
+-- | The seq of each of the run's denials.
+denialSeqs :: IORef World -> IO [Natural]
+denialSeqs world =
+    logged world <&> \envelopes ->
+        [line.seq | line@Envelope {event = Observed (CallDenied _)} <- envelopes]
+
+-- | The arguments that print this line of the run.
+denialShown :: Text -> Natural -> [Text]
+denialShown run n = ["show", run <> ":" <> tshow n]
 
 -- | The run's refused spawns and hand-backs, and its denials, by event name.
 refusalsAndDenials :: IORef World -> IO [Text]

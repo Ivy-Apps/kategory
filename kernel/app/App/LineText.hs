@@ -21,9 +21,10 @@ import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Numeric.Natural (Natural)
+import Processes.Hooks.Api (Denial, Observation (CallDenied), observationLine)
 import Run.Event
 import Shared.Stored.Artifact (Artifact)
-import Shared.Stored.Id (EventRef (..), SpanId (..), eventRefText)
+import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), eventRefText, runIdText)
 import Shared.Stored.Text (verbatimText)
 
 data LineText
@@ -114,6 +115,7 @@ lineText line = case line.event of
     OfReview VerifiersPastCap {} -> AsRow
     OfReview ConcernDropped {} -> AsRow
     OfReview RequirementJudged {} -> AsRow
+    Observed (CallDenied denial) -> InWords (deniedText line.run denial)
     Observed {} -> AsRow
     SelfResumed {} -> AsRow
     HandedOut {} -> AsRow
@@ -127,6 +129,16 @@ instructionText :: Instruction -> Text
 instructionText instruction =
     ended (verbatimText instruction.text)
         <> foldMap (ended . aboutText replyWords) instruction.about
+
+{- | A blocked call without its command and reason: either may hold a secret,
+so only @state dump@ and @state sql@ print them.
+-}
+deniedText :: RunId -> Denial -> Text
+deniedText run denial =
+    ended (observationLine (CallDenied denial))
+        <> "its command and reason may hold a secret: state dump "
+        <> runIdText run
+        <> " prints both\n"
 
 {- | A subagent's brief, then its hand-back, from the lines a replay keeps and
 those it drops: none when the run holds a row this state cannot read.
