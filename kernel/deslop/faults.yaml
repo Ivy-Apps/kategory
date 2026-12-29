@@ -123,8 +123,11 @@ tree:
   features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Processes.Chief.Data.Stored.Event, Processes.Steps.Api, Facts.Gaps.Api, Run.Fold]
   features/processes/chief/tests/Processes/Chief/Logic/LineageSpec.hs: [Processes.Chief.Logic.Lineage]
   features/processes/chief/Processes/Chief/Workflows/Start.hs: [Effectful, Shared.Git.Effects.Git, Processes.Chief.Logic.Lineage]
-  app/App/Wire.hs: [System.IO, Facts.Gaps.Api, Facts.Gaps.Workflows.Close, Facts.Gaps.Effects.Impl.Asker, Processes.Chief.Workflows.Start, Engine.Store.Effects.Impl.Log, Run.Codec]
-  app/state/Main.hs: [App.Wire]
+  app/App/Next.hs: [Run.Fold]
+  app/App/Shell.hs: [Effectful, System.Exit, App.Shell.Program, App.Shell.Plans]
+  app/App/Shell/Plans.hs: [Run.Event]
+  app/App/Shell/Program.hs: [System.IO, Facts.Gaps.Api, Facts.Gaps.Workflows.Close, Facts.Gaps.Effects.Impl.Asker, Processes.Chief.Workflows.Start, Engine.Store.Effects.Impl.Log, Run.Codec]
+  app/state/Main.hs: [App.Shell.Program]
   test/gaps/Main.hs: [GapsSpecs]
   e2e/Main.hs: [App.E2E.StartSpec, App.E2E.StopSpec]
   e2e/App/E2E/Harness.hs: [System.Process]
@@ -142,12 +145,12 @@ faults:
   - {rule: run-knows-only-stored-processes, add: {run/Run/Fold.hs: [Processes.Chief.Api]}}
   - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Facts.Gaps.Logic.Rules]}}
   - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Workflows/Start.hs: [Facts.Gaps.Workflows.Close]}}
-  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [App.Wire]}}
+  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [App.Shell.Program]}}
   - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Processes.Steps.Logic.Pick]}}
   - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Facts.Gaps.Data.Stored.Event]}}
   - {rule: stored-processes-read-stored-facts, add: {features/processes/chief/stored/Processes/Chief/Data/Stored/Event.hs: [Facts.Gaps.Logic.Rules]}}
   - {rule: a-feature-has-one-door, add: {run/Run/Fold.hs: [Facts.Gaps.Logic.Evolve]}}
-  - {rule: a-feature-has-one-door, add: {app/App/Wire.hs: [Facts.Gaps.Logic.Rules]}}
+  - {rule: a-feature-has-one-door, add: {app/App/Shell/Program.hs: [Facts.Gaps.Logic.Rules]}}
   - {rule: a-feature-has-one-door, add: {app/state/Main.hs: [Facts.Gaps.View.Lines]}}
   - {rule: pure-code-knows-no-effect, add: {features/facts/gaps/Facts/Gaps/Api.hs: [Facts.Gaps.Workflows.Close]}}
   - {rule: pure-code-knows-no-effect, add: {features/facts/gaps/Facts/Gaps/View/Lines.hs: [Effectful]}}
@@ -156,6 +159,11 @@ faults:
   - {rule: pure-code-knows-no-effect, add: {shared/Shared/Stored/Deep.hs: [Effectful], features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Shared.Stored.Deep]}}
   - {rule: io-lives-in-effects-impl, add: {features/facts/gaps/Facts/Gaps/Workflows/Close.hs: [System.Process]}}
   - {rule: io-lives-in-effects-impl, add: {engine/Engine/Graph.hs: [Data.IORef]}}
+  - {rule: pure-code-knows-no-effect, add: {app/App/Next.hs: [Effectful]}}
+  - {rule: pure-code-knows-no-effect, add: {app/App/Next.hs: [Engine.Store.Effects.Log]}}
+  - {rule: pure-code-knows-no-effect, add: {app/App/Shell/Plans.hs: [Effectful]}}
+  - {rule: io-lives-in-effects-impl, add: {app/App/Next.hs: [System.Process]}}
+  - {rule: io-lives-in-effects-impl, add: {app/App/Shell/Plans.hs: [System.IO]}}
   - {rule: only-the-store-names-sqlite, add: {engine/Engine/Graph.hs: [Database.SQLite.Simple]}}
   - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Impl/Log.hs: [Engine.Run.Codec], engine/Engine/Run/Codec.hs: []}}
   - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Log.hs: [Engine.Plan.Work], engine/Engine/Plan/Work.hs: []}}
@@ -180,7 +188,7 @@ faults:
   - {rule: a-feature-is-its-own-library, add: {features/facts/notes/Facts/Gaps/Logic/Stray.hs: []}}
   - {rule: only-the-store-names-sqlite, add: {features/facts/gaps/Facts/Gaps/Effects/Impl/Asker.hs: [Database.SQLite.Simple]}}
   - {rule: production-imports-no-test-code, add: {features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Facts.Gaps.Testlib.Gen]}}
-  - {rule: production-imports-no-test-code, add: {app/App/Wire.hs: [Hedgehog]}}
+  - {rule: production-imports-no-test-code, add: {app/App/Shell/Program.hs: [Hedgehog]}}
   - {rule: a-spec-is-a-leaf, add: {features/facts/gaps/tests/Facts/Gaps/Logic/RulesSpec.hs: [Facts.Gaps.Logic.EvolveSpec]}}
   - {rule: a-spec-is-a-leaf, add: {e2e/App/E2E/StopSpec.hs: [App.E2E.StartSpec]}}
   - {rule: only-effects-interpret, add: {features/facts/gaps/tests/Facts/Gaps/Logic/RulesSpec.hs: [Effectful.Dispatch.Dynamic]}}

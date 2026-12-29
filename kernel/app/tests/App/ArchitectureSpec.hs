@@ -59,72 +59,6 @@ spec = describe "kernel architecture" $ do
           ]
             `shouldBe` []
 
-    -- Read, decide in pure code, write: only the effects, "App.Shell", its modules
-    -- and the workflows that run effects do IO or name an effect; the mains, under
-    -- @app/mains@, only interpret. Each such workflow is named, as the other
-    -- workflows are pure; Deslop keeps raw IO out of them all. The
-    -- upgrader and rules-check run no effectful shell: their IO is plain, in
-    -- "App.Upgrader.Shell", "App.RulesCheck.Shell" and "App.Cli".
-    it "keeps IO and effects out of every module but the effects' and the shell's" $ do
-        kernel <- kernelModules
-        upgrader <-
-            named
-                kernel
-                ["App.Cli", "App.RulesCheck.", "App.Upgrader.Shell", "App.Upgrader.Tools"]
-        shells <-
-            named
-                kernel
-                [ "App.Effects."
-                , "App.Reports"
-                , "App.Shell"
-                , "App.Shell."
-                , "Engine.Store.Effects."
-                , "Engine.Store.Open"
-                , "Facts.Review.Effects."
-                , "Processes.Chief.Effects."
-                , "Processes.Hooks.Effects."
-                , "Shared.Backoff"
-                , "Shared.Effects."
-                , "Processes.Chief.Workflows.AtWork"
-                , "Processes.Chief.Workflows.ChiefArchive"
-                , "Processes.Chief.Workflows.ChiefMerge"
-                , "Processes.Chief.Workflows.ChiefStart"
-                , "Processes.Chief.Workflows.CloseIssue"
-                , "Processes.Chief.Workflows.Failing"
-                , "Processes.Chief.Workflows.GitHub"
-                , "Processes.Chief.Workflows.ReadNow"
-                , "Processes.Chief.Workflows.Runs"
-                , "Processes.Handbacks.Workflows.Verdicts"
-                , "Processes.Hooks.Workflows.Slot"
-                , "Processes.Hooks.Workflows.Telling"
-                , "Processes.Poster.Workflows.Posting"
-                ]
-        -- Pure modules among the upgrader's.
-        judges <-
-            named
-                kernel
-                [ "App.RulesCheck.Alive"
-                , "App.RulesCheck.Book"
-                , "App.RulesCheck.Faults"
-                , "App.RulesCheck.Samples"
-                ]
-        let decisions = Map.keysSet kernel Set.\\ (shells <> upgrader) <> judges
-        reached <-
-            traverse
-                (\name -> (name,) . Set.toList <$> closure kernel name)
-                (Set.toList decisions)
-        effects <-
-            traverse
-                ( \(name, modules) ->
-                    (name,) . foldMap (filter isEffect) <$> traverse (importsOf kernel) modules
-                )
-                reached
-        effectful <-
-            traverse
-                (\name -> (name,) . filter ("Effectful" `isPrefixOf`) <$> importsOf kernel name)
-                (Set.toList upgrader)
-        [found | found@(_, _ : _) <- effects <> effectful] `shouldBe` []
-
     -- The store's rows are types of their own modules: the store only moves them.
     it "declares no row type in the store" $ do
         kernel <- kernelModules
@@ -308,26 +242,6 @@ importsIn file = mapMaybe imported . lines <$> readFile file
         Just ("qualified" : target : _) -> Just target
         Just (target : _) -> Just target
         _ -> Nothing
-
--- | A library module that runs effects: files, processes, the environment, exceptions, sockets and HTTP serving, effectful.
-isEffect :: String -> Bool
-isEffect name =
-    any
-        (`isPrefixOf` name)
-        [ "Effectful"
-        , "System.IO"
-        , "System.Timeout"
-        , "System.Process"
-        , "System.Directory"
-        , "System.Environment"
-        , "System.Exit"
-        , "Control.Exception"
-        , "GHC.IO"
-        , "Data.Text.IO"
-        , "Database."
-        , "Network.Wai"
-        , "Network.Socket"
-        ]
 
 -- | The module a source file under a source dir defines; none for a file not @.hs@ or in a lower-case folder.
 moduleOf :: FilePath -> FilePath -> Maybe String
