@@ -499,7 +499,6 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                                , "note \"design\""
                                , "plan " <> run <> ":17"
                                , "research " <> run <> ":38"
-                               , "core is"
                                , "useful [0.5]:"
                                , "archive [0.0]:"
                                , "How to"
@@ -687,7 +686,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 succeeds world ["retier", "2", "--tier", "useful"]
 
                 out <- called world ["resume"]
-                ( takeWhile (/= "where:") (linesFrom "goal: " out)
+                ( takeWhile (/= "") (linesFrom "goal: " out)
                     , map (take 2 . Text.words) (drop 1 (tierOf "useful" out))
                     )
                     `shouldBe` (["goal: 3 goal \"second\""], [["goal", "\"first\""], []])
@@ -717,7 +716,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     _ <- startedIn world ["--goal", "ship the fix"]
                     for_ (zip [3 :: Int ..] kinds) $ \(n, kind) ->
                         succeeds world ["record", "instructed", kind, "words-" <> tshow n]
-                    let core = tierOf "core" <$> called world ["resume"]
+                    let core = coreOf <$> called world ["resume"]
                         moveTo tier = for_ moved $ \n -> succeeds world ["retier", tshow n, "--tier", tier]
                     before' <- core
                     moveTo "useful"
@@ -725,9 +724,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     moveTo "core"
                     (before',away,) <$> core
                 back === before'
-                let holding tier n = any (("words-" <> tshow n) `Text.isInfixOf`) (tierOf tier away)
-                [n | n <- zipWith const [3 ..] kinds, holding "useful" n] === moved
-                [n | n <- zipWith const [3 ..] kinds, not (holding "core" n)] === moved
+                let holding section' n = any (("words-" <> tshow n) `Text.isInfixOf`) section'
+                [n | n <- zipWith const [3 ..] kinds, holding (tierOf "useful" away) n] === moved
+                [n | n <- zipWith const [3 ..] kinds, not (holding (coreOf away) n)] === moved
 
     it "prints a core file that repeats the goal as one line that costs nothing" $ \world -> do
         _ <- startedIn world ["--goal", "ship the fix\nand its test"]
@@ -738,8 +737,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             registered world ["artifact", "intent.md", "--kind", "notes", "--tier", "core"]
 
         out <- called world ["resume"]
-        tierOf "core" out
-            `shouldBe` filter (/= "") (tierOf "core" without)
+        coreOf out
+            `shouldBe` coreOf without
                 <> [ "notes 00010203:"
                         <> tshow seq'
                         <> " /work/intent.md: the goal above, word for word"

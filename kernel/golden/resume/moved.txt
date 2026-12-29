@@ -2,14 +2,13 @@ Your context size prints right below this packet.
 resume run 00010203 (engineer), active at fuel, fuel max
 take over: state init --resume 00010203   (takes run 00010203 over, binds this session)
 
-core [1.0]: printed below, ~38 tok
-goal: ship the fix
-instructions (1, newest first):
-  5 rule "keep it small"
 where:
   worktree: /work   repo: none
   pr: none yet
   notes dir: /notes
+goal: ship the fix
+instructions (1, newest first):
+  5 rule "keep it small"
 
 useful [0.5]: load on demand
   rule "ask first"                                                                                       ~3   state show 00010203:3
@@ -19,7 +18,8 @@ archive [0.0]: 0 items and 7 events, ~476 tok
   state dump 00010203
 
 How to load:
-- Read every core item now: ~38 tok.
+- Core is printed above: ~38 tok.
+- Load a core item now when only its load command or URL is above.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one
   and register it with `state artifact <path> --kind research --label digest --from <seq> --tier useful`.
