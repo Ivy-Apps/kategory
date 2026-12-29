@@ -660,9 +660,9 @@ blobRead key = traverse (maybe (Left edited) Right . blobOf)
 It lives here, not beside "Run.Codec": the domain type is the protocol's,
 a layer above the rows and what maps the domain to them.
 -}
-usageRow :: UsageRow -> Usage.UsageRow
+usageRow :: UsageRow -> Usage.UsageTableRow
 usageRow row =
-    Usage.UsageRow
+    Usage.UsageTableRow
         { source = sourceName
         , requestId = requestIdText row.requestId
         , sessionId = Field.encode Field.session row.session

@@ -4,7 +4,7 @@ What a row means is "Facts.Usage.Data.Stored.Usage"'s; "App.Store.Log" maps one 
 row. Beside it the table's DDL, its
 append-only triggers and a row's 'Insert'.
 -}
-module Facts.Usage.View.Row (UsageRow (..), table, triggers, usageInsert) where
+module Facts.Usage.View.Row (UsageTableRow (..), table, triggers, usageInsert) where
 
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -21,7 +21,7 @@ import Engine.Store.Table (
  )
 
 -- | Each field is its column's, by the same name in camel case.
-data UsageRow = UsageRow
+data UsageTableRow = UsageTableRow
     { source :: Text
     , requestId :: Text
     , sessionId :: Text
@@ -122,7 +122,7 @@ triggers =
 sends a transcript's requests again at each Stop. A row breaking a CHECK
 still fails, which "Facts.Usage.Data.Stored.Usage"'s parse rules out.
 -}
-usageInsert :: UsageRow -> Insert
+usageInsert :: UsageTableRow -> Insert
 usageInsert row =
     Insert
         "usage"

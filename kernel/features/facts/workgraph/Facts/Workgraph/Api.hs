@@ -1,8 +1,7 @@
 {- | The door of the work graph: the tasks, the slices, the epics and the child
 runs, where each stands, and the steps that build them.
 
-A name two of its modules share is of one of them here: 'kind', 'Refusal' and
-the constructor 'Merged' are the task's, so 'Epic' comes without its constructors.
+A name two of its modules share is of one of them here: 'kind' is the task's.
 -}
 module Facts.Workgraph.Api (
     -- * Events
@@ -63,7 +62,9 @@ module Facts.Workgraph.Api (
     TaskState (..),
 
     -- * Epic
-    Epic,
+    Epic (..),
+    EpicRefusal (..),
+    MergedEpic (..),
     OpenEpic (..),
     ReadyEpic (..),
     allMerged,
@@ -129,6 +130,7 @@ module Facts.Workgraph.Api (
     -- * Task
     Adding (..),
     Notes (..),
+    PlanDraft (..),
     Refusal (..),
     TaskWork,
     actedOn,
@@ -192,9 +194,34 @@ module Facts.Workgraph.Api (
 
     -- * A slice's move, as text
     sliceMoveText,
+
+    -- * Tables
+    BreakdownRow (..),
+    ChildRunRow (..),
+    EpicRow (..),
+    HoldStatus (..),
+    Line (..),
+    Progress (..),
+    Reading (..),
+    TaskDependencyRow (..),
+    TaskHoldRow (..),
+    TaskRow (..),
+    breakdownInsert,
+    childRunInsert,
+    epicInsert,
+    projection,
+    rows,
+    taskDependencyInsert,
+    taskHoldInsert,
+    taskInsert,
 ) where
 
-import Facts.Workgraph.Data.Derived.Epic (Epic, OpenEpic (..), ReadyEpic (..))
+import Facts.Workgraph.Data.Derived.Epic (
+    Epic (..),
+    MergedEpic (..),
+    OpenEpic (..),
+    ReadyEpic (..),
+ )
 import Facts.Workgraph.Data.Derived.SliceWork (
     Count (..),
     Sending (..),
@@ -202,7 +229,11 @@ import Facts.Workgraph.Data.Derived.SliceWork (
     Spent (..),
     Standing (..),
  )
-import Facts.Workgraph.Data.Derived.TaskWork (Notes (..), TaskWork)
+import Facts.Workgraph.Data.Derived.TaskWork (
+    Notes (..),
+    PlanDraft (..),
+    TaskWork,
+ )
 import Facts.Workgraph.Data.Stored.Codec (
     prStates,
     sliceEndingText,
@@ -252,6 +283,7 @@ import Facts.Workgraph.Data.Stored.Step.Fan (
  )
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (
+    EpicRefusal (..),
     allMerged,
     epicBranch,
     epicMoved,
@@ -372,6 +404,26 @@ import Facts.Workgraph.View.Slices (
     drawnSliceLine,
     sliceLine,
     sliceMoveText,
+ )
+import Facts.Workgraph.View.Table (
+    BreakdownRow (..),
+    ChildRunRow (..),
+    EpicRow (..),
+    HoldStatus (..),
+    Line (..),
+    Progress (..),
+    Reading (..),
+    TaskDependencyRow (..),
+    TaskHoldRow (..),
+    TaskRow (..),
+    breakdownInsert,
+    childRunInsert,
+    epicInsert,
+    projection,
+    rows,
+    taskDependencyInsert,
+    taskHoldInsert,
+    taskInsert,
  )
 import Facts.Workgraph.View.Tasks (
     agentLost,

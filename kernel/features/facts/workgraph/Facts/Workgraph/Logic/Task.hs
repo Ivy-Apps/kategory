@@ -92,7 +92,11 @@ import Engine.Run.Stored.Child (Child (..), Said (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (AgentGone)
 import Engine.Run.Stored.Weight (Weight (..), rulingPrefix)
-import Facts.Workgraph.Data.Derived.TaskWork (Draft (..), Notes (..), TaskWork)
+import Facts.Workgraph.Data.Derived.TaskWork (
+    Notes (..),
+    PlanDraft (..),
+    TaskWork,
+ )
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.FlowName (FlowName (EngineerFlow), flowText)

@@ -5,7 +5,7 @@ import Data.Set qualified as Set
 import Engine.Store.Table (Insert (..), Value (..))
 import Engine.Store.Testlib.Cells (cellsIn)
 import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.View.Table (Reading (..), rows)
+import Facts.Questions.View.Table (TableReading (..), rows)
 import Numeric.Natural (Natural)
 import Shared.Stored.Id (TaskRef (..))
 import Shared.Stored.StepArtifact (TaskId (..))
@@ -51,9 +51,9 @@ spec = describe "Facts.Questions.View.Table" $ do
         ]
 
 -- | A run whose user has two things to do, each holding up tasks.
-needing :: Reading
+needing :: TableReading
 needing =
-    Reading
+    TableReading
         { run
         , lines = []
         , hooked = Map.empty

@@ -7,7 +7,7 @@ whose goal holds already succeeds: a ready epic takes a replacement final
 PR, a merged one merges again as it is.
 -}
 module Facts.Workgraph.Logic.Epic (
-    Refusal (..),
+    EpicRefusal (..),
     ready,
     merge,
     epicMoved,
@@ -35,7 +35,7 @@ import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Shared.Stored.StepArtifact (Base (..), Branch, EpicName, Repo, Url)
 
 -- | Why a move is refused: each names the epic.
-data Refusal
+data EpicRefusal
     = -- | The run opened an epic of this name already.
       EpicExists EpicName
     | -- | Only an open or ready epic is made ready: it merged already.
@@ -50,7 +50,10 @@ data Refusal
 
 -- | The run's epics after the move, by name, or why the table refuses it.
 epicMoved ::
-    EpicName -> EpicMove -> Map EpicName Epic -> Either Refusal (Map EpicName Epic)
+    EpicName ->
+    EpicMove ->
+    Map EpicName Epic ->
+    Either EpicRefusal (Map EpicName Epic)
 epicMoved name move epics = (\epic -> Map.insert name epic epics) <$> next
   where
     next = case (Map.lookup name epics, move) of
@@ -60,10 +63,10 @@ epicMoved name move epics = (\epic -> Map.insert name epic epics) <$> next
         (Just _, Opens _ _) -> Left (EpicExists name)
         (Just (Open epic), Readies pr) -> Right (Ready (ready epic pr))
         (Just (Ready epic), Readies pr) -> Right (Ready (ReadyEpic epic.repo epic.branch pr))
-        (Just (Merged _), Readies _) -> Left (EpicNotOpen name)
+        (Just (MergedInto _), Readies _) -> Left (EpicNotOpen name)
         (Just (Open _), Merges) -> Left (EpicNotReady name)
-        (Just (Ready epic), Merges) -> Right (Merged (merge epic))
-        (Just (Merged epic), Merges) -> Right (Merged epic)
+        (Just (Ready epic), Merges) -> Right (MergedInto (merge epic))
+        (Just (MergedInto epic), Merges) -> Right (MergedInto epic)
 
 -- | The final PR opened: the epic is ready for review.
 ready :: OpenEpic -> Url -> ReadyEpic
@@ -75,7 +78,7 @@ merge epic = MergedEpic epic.repo epic.branch epic.pr
 {- | A task's base names only an epic the run opened, at any stage: @state
 epic open@ comes before the breakdown that uses it.
 -}
-opened :: Map EpicName Epic -> Base -> Either Refusal ()
+opened :: Map EpicName Epic -> Base -> Either EpicRefusal ()
 opened epics = \case
     OnDefault -> Right ()
     OnTask _ -> Right ()
@@ -87,36 +90,36 @@ opened epics = \case
 final PR waits on the user's approval, and a run that ends first leaves it
 open with nobody to merge it.
 -}
-allMerged :: Map EpicName Epic -> Either Refusal ()
+allMerged :: Map EpicName Epic -> Either EpicRefusal ()
 allMerged = traverse_ (Left . EpicUnmerged) . Map.keys . Map.filter unmerged
   where
     unmerged = \case
         Open _ -> True
         Ready _ -> True
-        Merged _ -> False
+        MergedInto _ -> False
 
 -- | The stage as the log's projection and the resume packet spell it.
 stageName :: Epic -> Text
 stageName = \case
     Open _ -> "open"
     Ready _ -> "ready_for_review"
-    Merged _ -> "merged"
+    MergedInto _ -> "merged"
 
 epicRepo :: Epic -> Repo
 epicRepo = \case
     Open epic -> epic.repo
     Ready epic -> epic.repo
-    Merged epic -> epic.repo
+    MergedInto epic -> epic.repo
 
 epicBranch :: Epic -> Branch
 epicBranch = \case
     Open epic -> epic.branch
     Ready epic -> epic.branch
-    Merged epic -> epic.branch
+    MergedInto epic -> epic.branch
 
 -- | The epic's final PR, once it is ready.
 epicPr :: Epic -> Maybe Url
 epicPr = \case
     Open _ -> Nothing
     Ready epic -> Just epic.pr
-    Merged epic -> Just epic.pr
+    MergedInto epic -> Just epic.pr

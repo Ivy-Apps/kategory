@@ -27,8 +27,8 @@ import Facts.Review.Api (VerifierGroup (..))
 import Facts.Review.Data.Derived.Work qualified as Verifier (VerifierNotes (..))
 import Facts.Review.Testlib.FindingGen (genFindingId)
 import Facts.Workgraph.Data.Derived.TaskWork qualified as Task (
-    Draft (..),
     Notes (..),
+    PlanDraft (..),
  )
 import Hedgehog (Gen, PropertyT, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen

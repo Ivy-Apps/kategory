@@ -15,8 +15,8 @@ module Facts.Gaps.Api (
     GapArea (..),
     GapChange (..),
     GapDraft (..),
-    GapKind (Kernel, Other),
-    GapLine (Malformed),
+    GapKind (..),
+    GapLine (..),
     GapMove (..),
     GapSource (..),
     GapStatus (..),
@@ -61,8 +61,11 @@ module Facts.Gaps.Api (
 
     -- * Report
     Format (..),
-    ReportedGap,
+    ReportedGap (..),
+    StoredGap (..),
     ofRepo,
+    printed,
+    reported,
     schemaName,
 
     -- * Similar
@@ -84,11 +87,19 @@ module Facts.Gaps.Api (
     explainLinkedGap,
     explainPendingGap,
     linkRefused,
+
+    -- * Tables
+    GapRow (..),
+    evidenceInserts,
+    gapInsert,
+    openStatuses,
+    projection,
+    rows,
 ) where
 
 import Facts.Gaps.Data.Derived.Cluster (LinkDecision (..), LinkRefusal (..))
-import Facts.Gaps.Data.Derived.Draft (GapDraft (..), GapLine (Malformed))
-import Facts.Gaps.Data.Derived.Report (Format (..), ReportedGap)
+import Facts.Gaps.Data.Derived.Draft (GapDraft (..), GapLine (..))
+import Facts.Gaps.Data.Derived.Report (Format (..), ReportedGap (..))
 import Facts.Gaps.Data.Derived.State (
     GapChange (..),
     GapStatus (..),
@@ -104,7 +115,7 @@ import Facts.Gaps.Data.Stored.Gap (
     Evidence (..),
     Gap (..),
     GapArea (..),
-    GapKind (Kernel, Other),
+    GapKind (..),
     GapMove (..),
     GapSource (..),
     GapText,
@@ -149,4 +160,13 @@ import Facts.Gaps.View.Refusal (
     explainUnknownGap,
     gapSameLine,
     linkRefused,
+ )
+import Facts.Gaps.View.Report (StoredGap (..), printed, reported)
+import Facts.Gaps.View.Table (
+    GapRow (..),
+    evidenceInserts,
+    gapInsert,
+    openStatuses,
+    projection,
+    rows,
  )
