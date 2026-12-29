@@ -33,10 +33,12 @@ spec = stateSpec $ \bin _hookBin ->
                         notes = repo.root </> "child"
                     _ <- flowRun bin repo (Text.unpack (flowText flow))
                     for_ reach (called bin repo . map Text.unpack)
-                    (run, own) <- briefedChild bin repo brief from notes
+                    line <- briefedLine bin repo brief notes
+                    let lead = succeeded =<< shellLine bin from line
+                    (run, own) <- startedApart repo notes =<< lead
                     _ <- called bin own contextHandover
 
-                    taken <- briefedInit bin repo brief from notes
+                    taken <- lead
                     step <- called bin own ["next"]
 
                     take 2 taken `shouldBe` ["resumed " <> run, "run " <> run]

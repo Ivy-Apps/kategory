@@ -30,6 +30,7 @@ module App.E2E.Drive (
     brokenDownTo,
     briefedChild,
     briefedInit,
+    briefedLine,
     childRunForks,
     reachingFork,
     initLineRunsIn,
@@ -425,19 +426,23 @@ startedApart parent notes = \case
             pure (run, parent {work = Text.unpack top, notes})
     other -> fail ("not started in a worktree of its own: " <> show other)
 
-{- | What the parent's brief's one @state init@ line prints, run as written
-by @sh@ from this directory, its @<dir>@ these notes and its @<branch>@
-@main@: a line that names where it starts works from any directory.
--}
+-- | What the parent's brief's one @state init@ line prints, run by @sh@ from this directory.
 briefedInit :: FilePath -> Repo -> [String] -> Repo -> FilePath -> IO [Text]
-briefedInit bin parent briefArgs from notes = do
+briefedInit bin parent briefArgs from notes =
+    succeeded =<< shellLine bin from =<< briefedLine bin parent briefArgs notes
+
+{- | The parent's brief's one @state init@ line as written, its @<dir>@ these
+notes and its @<branch>@ @main@: a line that names where it starts works from
+any directory.
+-}
+briefedLine :: FilePath -> Repo -> [String] -> FilePath -> IO Text
+briefedLine bin parent briefArgs notes = do
     said <- called bin parent briefArgs
-    line <- case filter ("state init " `Text.isInfixOf`) said of
+    case filter ("state init " `Text.isInfixOf`) said of
         [one] ->
             pure . Text.replace "<dir>" (Text.pack notes) . Text.replace "<branch>" "main" $
                 one
         _ -> fail ("not one init line: " <> show said)
-    succeeded =<< shellLine bin from line
 
 {- | Every fork a run of each flow reaches whose children each start a run
 of their own, as the brief's init line starts it ('View.forkedFlowOf'):
