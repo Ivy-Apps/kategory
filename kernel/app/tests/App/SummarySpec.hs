@@ -3,7 +3,6 @@ module App.SummarySpec (spec) where
 import App.Summary
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))

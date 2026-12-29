@@ -102,14 +102,6 @@ spec = describe "App.Search" $ do
             rows <- zebraRows [logOn "r1" user Nothing (onDay (given "red \ESC[31m zebra" :| []))]
             map (!! 6) rows `shouldBe` ["red \\x1b[31m zebra"]
 
-    it "finds a run by the title it was given" $ do
-        found <-
-            searched
-                [logOn "r1" user Nothing (onDay (given "Peel the kiwi" :| [])), zebraOf "r2"]
-                "kiwi"
-                everyDay
-        rowIds found `shouldBe` ["r1"]
-
         it "reads the status of a run whose graph lost an edge its log takes" $ do
             rows <-
                 zebraRows
@@ -125,6 +117,14 @@ spec = describe "App.Search" $ do
                         "zebra"
                         everyDay
             map (!! 2) rows `shouldBe` ["unknown"]
+
+    it "finds a run by the title it was given" $ do
+        found <-
+            searched
+                [logOn "r1" user Nothing (onDay (given "Peel the kiwi" :| [])), zebraOf "r2"]
+                "kiwi"
+                everyDay
+        rowIds found `shouldBe` ["r1"]
 
     describe "the window" $ do
         it "holds its start and not its end" $

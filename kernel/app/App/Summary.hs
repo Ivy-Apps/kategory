@@ -40,7 +40,7 @@ import Run.Fold (unvoided)
 import Shared.Show (controlsEscaped, onOneLine, prefixWithin, utf8Bytes)
 import Shared.Stored.Artifact (FileArtifact (..), FileRef (..), fileKindText, newest, pathText)
 import Shared.Stored.FlowName (flowText)
-import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), eventRefText, runIdText)
+import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), runIdText)
 import Shared.Stored.QId (qidText)
 import Shared.Stored.StepArtifact (nonBlankText, repoText, runFlowName)
 import Shared.Stored.Text (oneLineText)
@@ -74,8 +74,8 @@ summary logged@(first' :| _) =
         , part 6_000 Decisions (map decisionRow (decisionsIn kept))
         , part 4_000 Notes (map noteRow texts.notes)
         , part 2_000 Files (map (cutTo 200 . fileName . snd) (filesIn kept))
-        , onlyCounted Agents (agentRows run kept)
-        , onlyCounted Events (toList logged)
+        , onlyCounted Agents (length (agentRows run kept))
+        , onlyCounted Events (length logged)
         ]
   where
     run = first'.run
@@ -88,10 +88,10 @@ summary logged@(first' :| _) =
         cutTo 300 decision.question <> " -> " <> cutTo 500 decision.answer
     noteRow note = cutTo 300 (note.topic <> ": " <> note.text)
     fileName = snd . Text.breakOnEnd "/" . pathText . (.ref.path)
-    part room name rows = listed room (partLine name rows) (partCommand run name) rows
-    onlyCounted name rows = [partLine name rows | not (null rows)]
-    partLine name rows =
-        partName name <> " (" <> tshow (length rows) <> "): " <> partCommand run name
+    part room name rows = listed room (partLine name (length rows)) (partCommand run name) rows
+    onlyCounted name count = [partLine name count | count > 0]
+    partLine name count =
+        partName name <> " (" <> tshow count <> "): " <> partCommand run name
 
 -- | Where a child run's other answers are: its log cannot tell the user's from its parent's own.
 parentLine :: RunId -> Text
