@@ -53,9 +53,11 @@ import Data.Text.Encoding (decodeUtf8Lenient)
 import Engine.Graph.Step (SomeOutcome (..))
 import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Graph.Stored.StateName (stateNameText)
+import Engine.Run.Stored.Decision (Decision (weight), decisionLine)
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..))
+import Engine.Run.Stored.Weight (byWeight)
 import Facts.Gaps.Api (openGaps)
 import Facts.Notes.Api (
     About (..),
@@ -137,13 +139,14 @@ import Shared.Artifact (Blob (..))
 import Shared.Layout (
     Section (..),
     blocked,
+    capped,
     sectionLines,
     sectionText,
     spaced,
     titled,
  )
 import Shared.List (lastMaybe)
-import Shared.Show (sqlLoad, sqlText)
+import Shared.Show (cut, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
@@ -491,6 +494,7 @@ kernelFacts =
     , \input -> instructions replyWords (coreInstructions input.state)
     , \input ->
         decisions (replacedNote input.state.run input.logged) input.state input.logged
+    , withoutUser
     , owed
     , \input -> epics input.state.epics
     , \input -> tasks input.state.run (fans input)
@@ -697,6 +701,27 @@ decisions noteOn state logged =
             <> [ about.question
                | OfNote (Instructed Instruction {about = Just about} _) <- [line.event]
                ]
+
+{- | The decisions the run logged as made without the user, important first,
+then newest first, each on one line cut to 'decisionWidth'.
+-}
+withoutUser :: Input -> [Section]
+withoutUser input =
+    titled
+        ("decided without the user (" <> tshow (length made) <> "):")
+        ( capped
+            "state show"
+            [ here input n <> " " <> cut decisionWidth (decisionLine decision)
+            | (n, decision) <- byWeight ((.weight) . snd) (reverse made)
+            ]
+        )
+  where
+    made =
+        [(line.seq, d) | line <- kept input, Observed (DecisionMade d) <- [line.event]]
+
+-- | The characters of a decision's line the packet shows: @state show@ prints it whole.
+decisionWidth :: Int
+decisionWidth = 300
 
 {- | Each subagent the run spawned that has not ended: its span, role and
 the first line of its brief.

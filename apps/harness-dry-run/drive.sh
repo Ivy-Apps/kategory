@@ -109,13 +109,6 @@ limits_for() {
   esac
 }
 
-# The run's cost in USD over the session result files $@, in session order:
-# each session id's last total_cost_usd, summed, since a resumed session's
-# figure already holds its earlier spend.
-run_cost() {
-  jq -s 'group_by(.session_id) | map(last.total_cost_usd // 0) | add // 0' "$@"
-}
-
 # The Continue answers in a row at the same root facts after which the run
 # is stuck: the driver stops it as failed rather than answer forever.
 max_continues=3
@@ -130,7 +123,7 @@ agent=()
 # past max_continues.
 drive() {
   local cwd=$1 decision facts record status awaiting step pr_url unapproved urls watcher wakes=0
-  local continued=0 continued_on="" stuck=false results=() n cost
+  local continued=0 continued_on="" stuck=false
   sessions=0 api_ms=0 denials=0
   mkdir -p "$run/sessions" "$run/relay/ended"
   if [[ $3 == true ]]; then
@@ -172,10 +165,8 @@ drive() {
     esac
   done
   [[ -z ${watcher-} ]] || stop_watcher "$watcher"
-  for ((n = 1; n <= sessions; n++)); do results+=("$run/sessions/$n.json"); done
-  cost=$(run_cost "${results[@]}")
-  printf 'harness-dry-run: %s sessions, %s wakes, %ss in sessions, %ss in total, %s auto-mode denials, %.2f USD\n' \
-    "$sessions" "$wakes" "$((api_ms / 1000))" "$SECONDS" "$denials" "$cost" >&2
+  printf 'harness-dry-run: %s sessions, %s wakes, %ss in sessions, %ss in total, %s auto-mode denials\n' \
+    "$sessions" "$wakes" "$((api_ms / 1000))" "$SECONDS" "$denials" >&2
   [[ $stuck == false ]]
 }
 

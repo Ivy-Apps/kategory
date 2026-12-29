@@ -4,7 +4,13 @@ module Engine.Store.TsvSpec (spec) where
 import Data.ByteString qualified as ByteString
 import Data.Char (isControl)
 import Data.Text qualified as Text
-import Engine.Store.Tsv (Cell (..), Result (..), terminalLines, tsv)
+import Engine.Store.Tsv (
+    Cell (..),
+    Result (..),
+    terminalLines,
+    terminalTsv,
+    tsv,
+ )
 import Hedgehog (Gen, assert, forAll, (/==), (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -60,6 +66,9 @@ spec = describe "Engine.Store.Tsv" $ do
         terminalLines
             [[Just "\ESC[2Kpr", Just "\DEL\a", Just "\x9b\&2K", Just "\\x1b é"]]
             `shouldBe` "\\x1b[2Kpr\t\\x7f\\x07\t\\xc2\\x9b2K\t\\\\x1b é\n"
+
+    it "prints a header and rows for a terminal with no raw control character" $
+        terminalTsv (Result ["a"] [[Text "\ESC[2Kpr"]]) `shouldBe` "a\n\\x1b[2Kpr\n"
 
     it "no_cell_sends_a_raw_control_character_to_a_terminal" . hedgehog $ do
         cells <- forAll (Gen.list (Range.linear 1 4) (Gen.maybe genText))

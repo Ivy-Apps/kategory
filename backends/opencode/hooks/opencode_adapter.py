@@ -115,6 +115,11 @@ A shell call's answer always carries its args, the command prefixed with
 shell, and OpenCode 2.5.1 tells the shell's environment hook no session. The
 after envelope's command carries that prefix; the hooks see it without.
 
+A before envelope that hooks deny is one neutral `toolDenied` event per
+denying hook, sent after the answer is printed: a hook that fails there changes
+neither the answer nor the exit code. A synthesized hand-back sends none, as
+nothing was stopped.
+
 Input it cannot read exits 1 with the error on stderr: the plugin lets the call
 go on. A hook's own failure is the dispatcher's, and becomes context.
 """
@@ -145,6 +150,7 @@ from agent_hook import (
     Caller,
     CallId,
     ContextSize,
+    Denial,
     Deny,
     ErrorKind,
     Event,
@@ -168,16 +174,20 @@ from agent_hook import (
     Source,
     Spawned,
     Tool,
+    ToolDenied,
+    ToolName,
     Verdict,
     as_list,
     as_str,
     combine_notes,
     dispatch_note,
     dispatch_verdict,
+    guard_denials,
     hooks_for,
     parse_json,
     parse_manifest,
     parse_origin,
+    record_denials,
     run_note_hook,
     run_verdict_hook,
 )
@@ -309,27 +319,50 @@ def main() -> None:
         os.environ.get("OPENCODE_DISABLE_PROJECT_CONFIG")
     )
     rules = project_rules(payload, asked, disabled=disabled)
-    print(json.dumps(answer(manifest, asked, rules)))
+    output, denials = answer(manifest, asked, rules)
+    print(json.dumps(output), flush=True)
+    record_denials(manifest, lambda: denied_events(asked, payload, denials))
 
 
-def answer(manifest: Manifest, asked: Asked, rules: Loaded) -> JsonObject:
-    """`rules` ride on the answer to the events an envelope observes; a before
-    envelope loads none (project_rules)."""
+def answer(
+    manifest: Manifest, asked: Asked, rules: Loaded
+) -> tuple[JsonObject, tuple[Denial, ...]]:
+    """The plugin's answer, and each hook's deny it joins into one. `rules`
+    ride on the answer to the events an envelope observes; a before envelope
+    loads none (project_rules)."""
     match asked:
         case Judged(event=event) as judged:
-            verdict = dispatch_verdict(
+            verdict, denials = dispatch_verdict(
                 hooks_for(manifest, event), event, run_verdict_hook
             )
-            return verdict_to_opencode(verdict, judged)
+            return verdict_to_opencode(verdict, judged), denials
         case tuple() as events:
             observed = reduce(
                 combine_notes,
                 (observe(manifest, event) for event in events),
                 Note(),
             )
-            return note_to_opencode(
+            told = note_to_opencode(
                 combine_notes(observed, failures_note(rules.failures))
             ) | rules_to_opencode(rules.rules)
+            return told, ()
+
+
+def denied_events(
+    asked: Asked, payload: Json, denials: Sequence[Denial]
+) -> tuple[ToolDenied, ...]:
+    """The toolDenied events of the call `payload` asks for."""
+    match asked:
+        case Judged(event=event):
+            match payload:
+                case {"tool": str(tool)}:
+                    return guard_denials(event, ToolName(tool), denials)
+                case _:
+                    raise ValueError("a before envelope names no tool")
+        case tuple():
+            return ()
+        case _:
+            assert_never(asked)
 
 
 def project_config_disabled(value: str | None) -> bool:
@@ -387,6 +420,9 @@ def observe(manifest: Manifest, event: Event) -> Note:
             return Note()
         case SessionStart() | AfterTool() | AgentStart() | PromptExpansion():
             return dispatch_note(hooks, event, run_note_hook)
+        # No envelope parses to one: OpenCode has no hook for its own denials.
+        case ToolDenied():
+            return Note()
 
 
 def parse_tools(text: str) -> ToolNames:

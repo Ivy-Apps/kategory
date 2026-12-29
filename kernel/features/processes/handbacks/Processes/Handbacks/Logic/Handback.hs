@@ -9,8 +9,9 @@ module Processes.Handbacks.Logic.Handback (
     parseHandback,
     proseLines,
     tokenPayload,
-    messageGaps,
-    messageGapLines,
+    loggedLines,
+    lineEvent,
+    unloggedLines,
     parseTouches,
     touchesText,
     renderHandback,
@@ -18,36 +19,43 @@ module Processes.Handbacks.Logic.Handback (
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Codec (handoverReasonText, waitingText)
+import Engine.Run.DecidedLine (DecidedLine (..), parseDecidedLine)
 import Engine.Run.LineOne (lineOne, tokenSplit, tokenWordOf)
+import Engine.Run.Stored.Decision (DecidedBy (Worker), Decision (Decision))
 import Engine.Run.Stored.Span (TokenWord (..))
 import Engine.Run.Stored.Span qualified as Event (HandoverReason)
 import Engine.Run.Stored.Weight (Weight (..), rulingPrefix)
-import Facts.Gaps.Api (GapArea, GapLine, gapLineText, parseGapLine)
+import Facts.Gaps.Api (
+    GapArea,
+    GapEvent (Gapped),
+    GapLine (..),
+    lineGap,
+    parseGapLine,
+ )
 import Facts.Questions.Api (Question (..), parseKind)
 import Facts.Workgraph.Api qualified as Slice
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Data.Derived.Handback (
     Handback (..),
+    LoggedLine (..),
     Need (..),
     Token (..),
+    UnloggedLine (..),
  )
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
-import Processes.Handbacks.Logic.Step (
-    gapEvents,
- )
 import Processes.Handbacks.Logic.TokenLine (
     asOneLine,
     handoverWord,
     tokenLine,
  )
-import Run.Event (Event)
+import Run.Event (Event (OfGap), decisionEvent)
 import Shared.List (lastMaybe)
 import Shared.Stored.Fuel (Area, parseByName)
 import Shared.Stored.Id (RunId, parseRunId, runIdText)
@@ -74,7 +82,6 @@ parseHandback message = do
     touches <- traverse parseTouches (trailer TouchesLine)
     brief <- traverse parseBrief (trailer BriefLine)
     let remaining = nonNone . Text.strip =<< trailer RemainingLine
-        gaps = gapLines rest
         important = values (rulingPrefix Important)
     Right
         Handback
@@ -85,11 +92,10 @@ parseHandback message = do
             , touches
             , brief
             , remaining
-            , gaps
             , important
             }
   where
-    (first, rest) = lineOne message
+    first = fst (lineOne message)
     {- Unlike git, which never reads a trailer in the title: a line 1 with no
     token is no title, and workers put a trailer there.
     -}
@@ -140,24 +146,50 @@ tokenPayload message = snd (tokenSplit first) <$ tokenWordOf first
   where
     first = fst (lineOne message)
 
--- | Whether 'parseHandback' reads this line, below line 1: a trailer, a @Gap:@ line or a ruling.
+-- | Whether the kernel reads this line, below line 1: a trailer, a ruling, or a 'WorkerLine'.
 readsLine :: Text -> Bool
 readsLine line =
     any
         (`Text.isPrefixOf` line)
         (rulingPrefix Important : map trailerLabel [minBound .. maxBound])
-        || not (null (gapLines [line]))
+        || isJust (workerLine line)
 
-gapLines :: [Text] -> [GapLine]
-gapLines = mapMaybe parseGapLine
+{- | What a hand-back's @Gap:@ and @Decided:@ lines below line 1 log, in
+order, met here by the worker that sent it, also when the rest of it does
+not parse.
+-}
+loggedLines :: GapArea -> AgentRole -> Text -> [LoggedLine]
+loggedLines here agent = mapMaybe logged . workerLines
+  where
+    logged = \case
+        GapSaid line -> LoggedGap <$> lineGap here agent line
+        DecisionSaid (Said weight words') -> Just (LoggedDecision agent weight words')
+        DecisionSaid Blank -> Nothing
 
--- | The gaps a hand-back's @Gap:@ lines log, as 'typeHandback' logs them, also when the rest of it does not parse.
-messageGaps :: GapArea -> AgentRole -> Text -> [Event]
-messageGaps here agent = gapEvents here agent . messageGapLines
+lineEvent :: LoggedLine -> Event
+lineEvent = \case
+    LoggedGap gap -> OfGap (Gapped gap)
+    LoggedDecision role weight words' ->
+        decisionEvent (Decision (Worker role) weight words')
 
--- | A hand-back's @Gap:@ lines below line 1, also when the rest of it does not parse.
-messageGapLines :: Text -> [GapLine]
-messageGapLines = gapLines . snd . lineOne
+-- | The lines of a hand-back that 'loggedLines' leaves out, in order.
+unloggedLines :: Text -> [UnloggedLine]
+unloggedLines = mapMaybe unlogged . workerLines
+  where
+    unlogged = \case
+        GapSaid (Malformed text) -> Just (MalformedGap text)
+        GapSaid WellFormed {} -> Nothing
+        DecisionSaid Blank -> Just BlankDecision
+        DecisionSaid (Said _ _) -> Nothing
+
+-- | A line a worker logs with, well-formed or not: every one counts, unlike a 'Trailer'.
+data WorkerLine = GapSaid GapLine | DecisionSaid DecidedLine
+
+workerLines :: Text -> [WorkerLine]
+workerLines = mapMaybe workerLine . snd . lineOne
+
+workerLine :: Text -> Maybe WorkerLine
+workerLine line = (GapSaid <$> parseGapLine line) <|> (DecisionSaid <$> parseDecidedLine line)
 
 -- | A @Brief:@ line's version: @v@ and a number from 1, as the brief names it.
 parseBrief :: Text -> Either Refusal Natural
@@ -235,7 +267,6 @@ renderHandback handback =
                 , Slice.briefLine <$> handback.brief
                 , ("Remaining: " <>) <$> handback.remaining
                 ]
-                <> map (("Gap: " <>) . gapLineText) handback.gaps
                 <> map (rulingPrefix Important <>) handback.important
 
 -- | A tasked child's hand-back once it handed its run over ('AwaitHandover').
@@ -250,6 +281,5 @@ handoverHandback child reason =
             , touches = Nothing
             , brief = Nothing
             , remaining = Nothing
-            , gaps = []
             , important = []
             }

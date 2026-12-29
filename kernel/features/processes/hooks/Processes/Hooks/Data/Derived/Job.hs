@@ -29,10 +29,10 @@ import Processes.Hooks.Data.Derived.Call (
     Opened,
     Origin,
     Tool,
-    ToolCallId,
  )
 import Processes.Hooks.Data.Derived.Call qualified as Hook
 import Processes.Hooks.Data.Derived.Event (Requests)
+import Processes.Hooks.Data.Stored.Denial (Denial, ToolCallId)
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind,
     SessionEndReason,
@@ -43,7 +43,8 @@ import Shared.Stored.Id (AgentId, Key, RunId)
 import Shared.Stored.Text (Verbatim)
 
 {- | What a hook does: ask the caller's run, bind an agent to its run, route
-a call to the agent's run, tell how work begins, end an agent, or record a send.
+a call to the agent's run, tell how work begins, end an agent, or record a
+send or a blocked call.
 -}
 data Job
     = Asks Want
@@ -52,6 +53,7 @@ data Job
     | Begins Begin
     | Ends End
     | Sends Send
+    | Records Denial
     deriving stock (Eq, Show)
 
 {- | A call @route@ weighs: a shell command (its text), or a write no run may

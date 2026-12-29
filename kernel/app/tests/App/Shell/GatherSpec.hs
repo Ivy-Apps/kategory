@@ -17,7 +17,6 @@ import Data.Aeson (Value (Object), object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Bifunctor (bimap, first)
 import Data.Either (isLeft)
-import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -219,14 +218,7 @@ spec = describe "App.Shell gather" $ do
             researched <- World.researchedLoops world
             plannedReview <- ran ["record", "review_plan.done", "code", "R1,R2"]
             let planned = researched <> [plannedReview]
-            tasks <- ran ["tasks"]
-            -- Each reviewer's spawn and hand-back recorded by its hook, as a strict run takes them.
-            for_ (zip [0 :: Int ..] (World.plantedReviewers tasks)) $ \(n, reviewer) ->
-                World.reviewerHandsBack
-                    world
-                    ("a" <> Text.pack (show n))
-                    reviewer
-                    (World.cleanHandback tasks reviewer)
+            World.reviewersHandBackClean world =<< ran ["tasks"]
             -- The earlier round's finding the gather read is decided, or the triage is refused.
             judged <-
                 ran $

@@ -14,6 +14,7 @@ import Facts.Workgraph.Api (goneCommand)
 import Processes.Handover.Data.Derived.Drain (
     DrainPace (..),
     Handing (..),
+    Held (..),
     Mode (..),
  )
 import Processes.Handover.Data.Derived.Relay (Ending)
@@ -26,14 +27,13 @@ import Run.Strictness (Strictness)
 import Shared.Stored.Tier (tierChoice)
 import Shared.Stored.Words (tshow)
 
-{- | Why a spawn is denied, and the fix, as the route hook tells the lead
+{- | Why a spawn is held, and the fix, as the route hook tells the lead
 in this mode, its session ending so: before its handover, drain and record
-it; after it, the line that ends the session, as @state next@ names it. The
-spawn hook tells a spawn its spawner run does not admit the same way.
+it; after it, the line that ends the session, as @state next@ names it.
 -}
-spawnHeldText :: Strictness -> Mode -> Ending -> SpawnRefusal -> Text
+spawnHeldText :: Strictness -> Mode -> Ending -> Held -> Text
 spawnHeldText strictness mode ending = \case
-    Draining -> case mode of
+    HeldByDrain -> case mode of
         HandsOver HandedOn ->
             let (command, why) = endingCommand ending
              in "state: the lead handed its run over, its context past its handover limit: it starts no new work\nfix: run `"
@@ -43,12 +43,10 @@ spawnHeldText strictness mode ending = \case
         HandsOver Drains -> drainingText
         -- 'Processes.Handover.Logic.Spawn.spawnRefusal' holds no spawn as draining while the session leads.
         Leads -> drainingText
-    AtCap ->
+    HeldAtCap ->
         "state: "
             <> tshow maxChildLeads
             <> " child leads are at work, the most at once\nfix: wait for one to hand back, then spawn"
-    SpawnerOnly -> spawnerOnlyText
-    NotReady -> notReadyText
   where
     drainingText =
         "state: the lead hands its run over, its context past its handover limit: "
@@ -59,7 +57,8 @@ spawnHeldText strictness mode ending = \case
 
 {- | Why the spawn hook denies a spawn its spawner run does not admit
 ("App.Ready"'s @admit@), and the fix: none for a relay's
-refusal, which the route hook tells.
+refusal, which the route hook tells, nor for a verifier off its brief, whose
+own text names its group.
 -}
 unadmittedText :: SpawnRefusal -> Maybe Text
 unadmittedText = \case
@@ -67,6 +66,7 @@ unadmittedText = \case
     AtCap -> Nothing
     SpawnerOnly -> Just spawnerOnlyText
     NotReady -> Just notReadyText
+    OffBrief -> Nothing
 
 spawnerOnlyText :: Text
 spawnerOnlyText =

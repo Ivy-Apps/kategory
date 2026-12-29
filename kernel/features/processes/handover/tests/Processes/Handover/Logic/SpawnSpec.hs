@@ -30,7 +30,7 @@ spec = describe "Processes.Handover.Logic.Spawn" $ do
                 leadsAtWork <- forAll (Gen.integral (Range.linear 0 20))
                 role <- forAll (Gen.maybe genRole)
                 cover 10 "a researcher" (role == Just researcher)
-                spawnRefusal (HandsOver handing) OwesNone leadsAtWork role
+                (heldRefusal <$> spawnRefusal (HandsOver handing) OwesNone leadsAtWork role)
                     === if role == Just researcher then Nothing else Just Draining
 
         it "lets a drain that owes a spawn spawn any role, below the cap" . hedgehog $ do
@@ -38,7 +38,7 @@ spec = describe "Processes.Handover.Logic.Spawn" $ do
             role <- forAll (Gen.maybe genRole)
             owed <- forAll genOwes
             spawnRefusal (HandsOver Drains) owed leadsAtWork role === Nothing
-            spawnRefusal (HandsOver HandedOn) owed leadsAtWork role
+            (heldRefusal <$> spawnRefusal (HandsOver HandedOn) owed leadsAtWork role)
                 === if role == Just researcher then Nothing else Just Draining
 
     describe "owing" $ do
@@ -96,7 +96,7 @@ spec = describe "Processes.Handover.Logic.Spawn" $ do
             role <- forAll genRole
             owed <- forAll (Gen.choice [genOwes, pure OwesNone])
             cover 10 "at the cap" (leadsAtWork >= maxChildLeads)
-            spawnRefusal Leads owed leadsAtWork (Just role)
+            (heldRefusal <$> spawnRefusal Leads owed leadsAtWork (Just role))
                 === if role == AgentRole "engineer" && leadsAtWork >= maxChildLeads
                     then Just AtCap
                     else Nothing

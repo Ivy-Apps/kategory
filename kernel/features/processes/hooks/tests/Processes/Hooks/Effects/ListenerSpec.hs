@@ -9,7 +9,7 @@ import Data.Char (toLower)
 import Data.Foldable (for_)
 import Data.Text qualified as Text
 import Effectful (runEff)
-import Engine.Store.Open (OpenRefusal (StaleProjections))
+import Engine.Store.Open (OpenRefusal (NewerSchema))
 import Network.Socket (
     PortNumber,
     SockAddr (SockAddrInet),
@@ -82,7 +82,7 @@ the wire from a store that takes no batch.
 answered :: (PortNumber -> ByteString) -> IO [ByteString]
 answered asked = do
     (port, number) <- freePort
-    let refusing = const . pure . Left $ StaleProjections "kernel.db"
+    let refusing = const . pure . Left $ NewerSchema "kernel.db" 9999 1
     withAsync (runEff (runListenerIO refusing 60 (listen port))) . const $ do
         accepting number
         answer <- exchange number (asked number)

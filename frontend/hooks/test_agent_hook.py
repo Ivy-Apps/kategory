@@ -2,11 +2,13 @@
 wire, results fold as a monoid, and a hook that fails never blocks a call."""
 
 import json
+import os
 import sys
 import tempfile
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from threading import Timer
 from typing import cast
 
 import pytest
@@ -23,6 +25,10 @@ from agent_hook import (
     ByPlugin,
     CallId,
     ContextSize,
+    Denial,
+    Denied,
+    DeniedCall,
+    Denier,
     Deny,
     Effort,
     EndReason,
@@ -32,6 +38,7 @@ from agent_hook import (
     EveryTool,
     ExitCode,
     Failed,
+    Guard,
     Harness,
     Hook,
     HookName,
@@ -40,49 +47,60 @@ from agent_hook import (
     Model,
     ModelId,
     Note,
+    NoVerdict,
     Observed,
     Origin,
     Other,
+    OtherCall,
     OtherTool,
     PromptExpansion,
     ProviderName,
     Request,
     RequestId,
+    Reviewer,
     Role,
     Root,
+    RuleName,
     SessionEnded,
     SessionId,
     SessionStart,
     Shell,
+    ShellCall,
     SkillName,
     Source,
     Spawned,
     Succeeded,
     Tool,
     ToolCallEnded,
+    ToolDenied,
     ToolName,
+    Unavailable,
     Verdict,
     WatchdogWait,
     append_tool_call,
     combine_notes,
     combine_verdicts,
+    denied_call,
     dispatch_note,
     dispatch_verdict,
     emit_event,
     emit_result,
     event_name,
+    guard_denials,
     hooks_for,
     may_edit,
     parse_event,
     parse_manifest,
     parse_note,
     parse_verdict,
+    record_denials,
     run_note_hook,
     run_verdict_hook,
     state_home,
     tool_call_line,
     watchdog_wait,
 )
+from hook_programs import RECORD
 from hypothesis import given
 from hypothesis import strategies as st
 from json_strategies import ERROR_FORM, json_objects, json_values
@@ -297,6 +315,25 @@ events: st.SearchStrategy[Event] = st.one_of(
         launch_dir=st.none() | abs_paths,
         context_peak=st.none() | counts,
     ),
+    st.builds(
+        ToolDenied,
+        sessions,
+        paths,
+        callers,
+        st.builds(ShellCall, st.text()) | st.builds(OtherCall, st.text().map(ToolName)),
+        st.builds(Guard, st.text().map(HookName))
+        | st.builds(
+            Reviewer,
+            st.builds(Denied, st.none() | st.text().map(RuleName))
+            | st.just(NoVerdict())
+            | st.just(Unavailable()),
+        ),
+        st.text(),
+        harness=harnesses,
+        transcript=st.none() | abs_paths,
+        launch_dir=st.none() | abs_paths,
+        call=calls,
+    ),
 )
 contexts = st.none() | texts
 verdicts: st.SearchStrategy[Verdict] = st.one_of(
@@ -403,6 +440,15 @@ SESSION_ENDED: dict[str, Json] = ANY | {
     "event": "sessionEnded",
     "reason": "exited",
     "context_peak_tokens": None,
+}
+FETCH: Json = {"type": "other", "tool_name": "WebFetch"}
+WAIT_GUARD: Json = {"type": "guard", "hook": "wait-guard"}
+TOOL_DENIED: dict[str, Json] = ANY | {
+    "event": "toolDenied",
+    "call": None,
+    "denied": FETCH,
+    "denier": WAIT_GUARD,
+    "reason": "",
 }
 
 
@@ -558,6 +604,29 @@ def without(wire: dict[str, Json], key: str) -> Json:
         ),
         pytest.param(BEFORE_SHELL | {"origin": "plugin"}, id="an unknown origin"),
         pytest.param(BEFORE_SHELL | {"origin": 7}, id="origin not a string"),
+        pytest.param(
+            TOOL_DENIED | {"denier": {"type": "person"}}, id="an unknown denier"
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denier": {"type": "guard"}}, id="a guard with no name"
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denier": {"type": "reviewer", "verdict": "allowed"}},
+            id="an unknown reviewer's verdict",
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denier": {"type": "reviewer", "verdict": "denied"}},
+            id="a reviewer's denial with no rule key",
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denied": {"type": "read"}}, id="an unknown denied call"
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denied": {"type": "shell", "command": 7}},
+            id="a denied shell call whose command is no string",
+        ),
+        pytest.param(without(TOOL_DENIED, "call"), id="a denial with no call key"),
+        pytest.param(without(TOOL_DENIED, "reason"), id="a denial with no reason"),
         pytest.param(BEFORE_SHELL | {"denied": "yes"}, id="denied not a boolean"),
         pytest.param(
             BEFORE_SHELL | {"agent": {"id": "a", "role": "fixer", "prompt": 7}},
@@ -933,6 +1002,65 @@ def test_a_session_end_reads_as_the_wire_names_it_with_no_agent() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("denied", "read_denied"),
+    [
+        (
+            {"type": "shell", "command": "git push origin main"},
+            ShellCall("git push origin main"),
+        ),
+        ({"type": "other", "tool_name": "WebFetch"}, OtherCall(ToolName("WebFetch"))),
+    ],
+)
+@pytest.mark.parametrize(
+    ("denier", "read_denier"),
+    [
+        ({"type": "guard", "hook": "wait-guard"}, Guard(HookName("wait-guard"))),
+        (
+            {"type": "reviewer", "verdict": "denied", "rule": "Push To Main"},
+            Reviewer(Denied(RuleName("Push To Main"))),
+        ),
+        (
+            {"type": "reviewer", "verdict": "denied", "rule": None},
+            Reviewer(Denied(None)),
+        ),
+        ({"type": "reviewer", "verdict": "no_verdict"}, Reviewer(NoVerdict())),
+        ({"type": "reviewer", "verdict": "unavailable"}, Reviewer(Unavailable())),
+    ],
+)
+def test_a_denied_call_reads_as_the_wire_names_it(
+    denied: Json, read_denied: DeniedCall, denier: Json, read_denier: Denier
+) -> None:
+    wire = COMMON | {
+        "event": "toolDenied",
+        "agent": {"id": "a1", "role": "implementer"},
+        "call": "toolu_1",
+        "denied": denied,
+        "denier": denier,
+        "reason": "its own text",
+    }
+
+    assert parse_event(json.dumps(wire)) == ToolDenied(
+        SESSION,
+        CWD,
+        Spawned(WORKER),
+        read_denied,
+        read_denier,
+        "its own text",
+        harness=CLAUDE,
+        call=CallId("toolu_1"),
+    )
+
+
+def test_a_denied_call_that_does_not_parse_never_shows_its_command() -> None:
+    wire = TOOL_DENIED | {"denied": {"type": "bash", "command": "echo hunter2"}}
+
+    with pytest.raises(ValueError, match="denied") as error:
+        _ = parse_event(json.dumps(wire))
+
+    assert "hunter2" not in str(error.value)
+
+
 def test_a_lead_started_as_a_role_is_still_the_lead_and_names_it() -> None:
     wire = BEFORE_SHELL | {"lead_role": "review-lead"}
 
@@ -1115,7 +1243,7 @@ def test_hooks_run_in_order_each_seeing_the_input_the_one_before_rewrote() -> No
         prompt = f"{event.input['prompt']} +{hook.name}"
         return Allow(context=prompt, updated_input={"prompt": prompt})
 
-    result = dispatch_verdict([hook("a"), hook("b")], SPAWN, run)
+    result, _ = dispatch_verdict([hook("a"), hook("b")], SPAWN, run)
 
     assert result == Allow("brief +a\n\nbrief +a +b", {"prompt": "brief +a +b"})
 
@@ -1127,7 +1255,7 @@ def test_only_hooks_naming_the_tool_run() -> None:
         hook("every"),
     ]
 
-    result = dispatch_verdict(hooks, SPAWN, lambda hook, _: Allow(hook.name))
+    result, _ = dispatch_verdict(hooks, SPAWN, lambda hook, _: Allow(hook.name))
 
     assert result == Allow("spawn\n\nevery")
 
@@ -1167,9 +1295,13 @@ def test_every_hook_runs_past_a_deny_and_every_reason_is_told() -> None:
         return Deny(hook.name) if hook.name.startswith("guard") else Allow(hook.name)
 
     hooks = [hook("a"), hook("guard-1"), hook("b"), hook("guard-2")]
-    result = dispatch_verdict(hooks, SPAWN, run)
+    result, denials = dispatch_verdict(hooks, SPAWN, run)
 
     assert result == Deny("guard-1\nguard-2", "a\n\nb")
+    assert denials == (
+        Denial(HookName("guard-1"), "guard-1"),
+        Denial(HookName("guard-2"), "guard-2"),
+    )
 
 
 def test_a_hook_after_a_deny_sees_the_input_the_allowing_hooks_rewrote() -> None:
@@ -1183,7 +1315,7 @@ def test_a_hook_after_a_deny_sees_the_input_the_allowing_hooks_rewrote() -> None
                 return Allow(context=str(event.input["prompt"]))
 
     hooks = [hook("rewrite"), hook("guard"), hook("after")]
-    result = dispatch_verdict(hooks, SPAWN, run)
+    result, _ = dispatch_verdict(hooks, SPAWN, run)
 
     assert result == Deny("no", "rewritten")
 
@@ -1197,7 +1329,7 @@ def told_denied(hook: Hook, event: BeforeTool) -> Verdict:
 def test_a_hook_after_a_deny_sees_the_call_denied_and_one_before_it_does_not() -> None:
     hooks = [hook("a"), hook("guard"), hook("b")]
 
-    result = dispatch_verdict(hooks, SPAWN, told_denied)
+    result, _ = dispatch_verdict(hooks, SPAWN, told_denied)
 
     assert result == Deny("guard", "a False\n\nguard False\n\nb True")
 
@@ -1220,7 +1352,7 @@ def test_a_hook_sees_the_call_denied_iff_an_earlier_matching_hook_denied(
         if named
     ]
 
-    result = dispatch_verdict(hooks, SPAWN, told_denied)
+    result, _ = dispatch_verdict(hooks, SPAWN, told_denied)
 
     told = [
         f"{name} {any(denied for _, denied in ran[:index])}"
@@ -1256,13 +1388,16 @@ def test_a_rewrite_keeps_the_provider_only_while_input_names_a_model(
             case _, parsed:
                 raise AssertionError(parsed)
 
-    result = dispatch_verdict([hook("rewrite"), hook("after")], spawn, run)
+    result, _ = dispatch_verdict([hook("rewrite"), hook("after")], spawn, run)
 
     assert result == Allow(str(provider), rewritten)
 
 
 def test_no_hooks_allow() -> None:
-    assert dispatch_verdict([], SPAWN, lambda _, __: Deny("unreachable")) == Allow()
+    assert dispatch_verdict([], SPAWN, lambda _, __: Deny("unreachable")) == (
+        Allow(),
+        (),
+    )
 
 
 def test_an_events_hooks_come_from_the_manifest_in_order() -> None:
@@ -1366,7 +1501,7 @@ def test_a_missing_hook_program_allows_and_tells() -> None:
 def test_the_chain_goes_on_past_a_failing_hook() -> None:
     hooks = [python("broken", "raise SystemExit(3)"), python("diff", ECHO_PROMPT)]
 
-    result = dispatch_verdict(hooks, SPAWN, run_verdict_hook)
+    result, _ = dispatch_verdict(hooks, SPAWN, run_verdict_hook)
 
     assert result == Allow("hook broken: exit 3: ", {"prompt": "brief +diff"})
 
@@ -1386,6 +1521,135 @@ def test_a_hook_denying_or_rewriting_after_the_fact_is_told_not_honoured(
 
     assert result.context is not None
     assert result.context.startswith("hook late: bad output: only beforeTool may set")
+
+
+# What was denied, sent to its hooks after the answer.
+
+PUSH = BeforeTool(
+    SESSION,
+    CWD,
+    Spawned(WORKER),
+    Tool.SHELL,
+    {"command": "git push", "run_in_background": True},
+    harness=CLAUDE,
+    transcript=TRANSCRIPT,
+    launch_dir=Path("/work"),
+    call=CallId("toolu_1"),
+)
+PUSH_DENIED = ToolDenied(
+    SESSION,
+    CWD,
+    Spawned(WORKER),
+    ShellCall("git push"),
+    Guard(HookName("wait-guard")),
+    "do not wait",
+    harness=CLAUDE,
+    transcript=TRANSCRIPT,
+    launch_dir=Path("/work"),
+    call=CallId("toolu_1"),
+)
+
+
+def test_each_denial_is_an_event_of_the_call_with_its_own_hook_and_reason() -> None:
+    denials = [
+        Denial(HookName("wait-guard"), "do not wait"),
+        Denial(HookName("secret-guard"), "names a secret"),
+    ]
+
+    assert guard_denials(PUSH, ToolName("Bash"), denials) == (
+        PUSH_DENIED,
+        replace(
+            PUSH_DENIED,
+            denier=Guard(HookName("secret-guard")),
+            reason="names a secret",
+        ),
+    )
+
+
+@given(
+    st.sampled_from([tool for tool in Tool if tool != Tool.SHELL]),
+    json_objects | st.fixed_dictionaries({"command": json_values}),
+)
+def test_a_denied_call_of_another_tool_is_its_name_alone(
+    tool: Tool, tool_input: dict[str, Json]
+) -> None:
+    name = ToolName("WebFetch")
+
+    assert denied_call(tool, tool_input, name) == OtherCall(name)
+
+
+def recorder(name: str, code: str, *args: Path) -> Hook:
+    """A real toolDenied hook: a Python program handed `args`."""
+    program = python(name, code)
+    return replace(program, command=(*program.command, *map(str, args)))
+
+
+# Ends once the pipe its first argument names is written to and closed, and only
+# then makes the file its second names.
+AWAIT_PIPE = "import sys; open(sys.argv[1]).read(); open(sys.argv[2], 'w').close()"
+
+
+@pytest.mark.parametrize(
+    "faulty",
+    [
+        pytest.param(python("faulty", "raise SystemExit(1)"), id="exits 1"),
+        pytest.param(python("faulty", "print('not json')"), id="prints junk"),
+        pytest.param(
+            Hook(HookName("faulty"), EVERY_TOOL, ("/nonexistent/hook",)), id="missing"
+        ),
+    ],
+)
+def test_a_faulty_recorder_is_dropped_and_the_next_one_records(
+    tmp_path: Path, faulty: Hook
+) -> None:
+    seen = tmp_path / "seen.json"
+    hooks = (faulty, recorder("record", RECORD, seen))
+
+    record_denials({EventName.TOOL_DENIED: hooks}, lambda: [PUSH_DENIED])
+
+    assert parse_event(seen.read_text()) == PUSH_DENIED
+
+
+def test_a_recorder_that_hangs_is_stopped_at_the_limit(tmp_path: Path) -> None:
+    # Released long after the limit: a recorder still running then ends by itself.
+    pipe, ended = tmp_path / "pipe", tmp_path / "ended"
+    os.mkfifo(pipe)
+    hang = recorder("hang", AWAIT_PIPE, pipe, ended)
+    release = Timer(10, pipe.write_text, ["go"])
+    release.daemon = True
+    release.start()
+
+    record_denials(
+        {EventName.TOOL_DENIED: (hang,)},
+        lambda: [PUSH_DENIED],
+        limit=timedelta(milliseconds=200),
+    )
+    release.cancel()
+
+    assert not ended.exists()
+
+
+def test_recorders_run_at_once_so_a_slow_one_starves_no_other(tmp_path: Path) -> None:
+    # The first ends only once the second has written to the pipe.
+    pipe, ended = tmp_path / "pipe", tmp_path / "ended"
+    os.mkfifo(pipe)
+    slow = recorder("slow", AWAIT_PIPE, pipe, ended)
+    quick = recorder("quick", RECORD, pipe)
+
+    record_denials({EventName.TOOL_DENIED: (slow, quick)}, lambda: [PUSH_DENIED])
+
+    assert ended.exists()
+
+
+def test_events_that_cannot_be_built_are_dropped(tmp_path: Path) -> None:
+    seen = tmp_path / "seen.json"
+
+    def broken() -> list[ToolDenied]:
+        raise ValueError("a fault of ours")
+
+    record_denials({EventName.TOOL_DENIED: (recorder("record", RECORD, seen),)}, broken)
+
+    assert not seen.exists()
 
 
 # The tool-call timing log.

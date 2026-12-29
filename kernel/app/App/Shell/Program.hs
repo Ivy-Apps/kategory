@@ -194,9 +194,8 @@ usageOut program (Usage failure) = case Optparse.renderFailure failure program o
     (text, ExitSuccess) -> Console.out (optparseText text) $> ExitSuccess
     (text, ExitFailure _) -> Console.err (optparseText text) $> ExitFailure 2
 
-{- | A store that is not this kernel's, or a newer kernel's, or with other
-projections than a refusing open allows, is bad input: the user moves,
-upgrades or restarts.
+{- | A store that is not this kernel's, or a newer kernel's, is bad input: the
+user moves the file or upgrades.
 -}
 refusalAware ::
     (Error OpenRefusal :> es) =>
@@ -229,12 +228,6 @@ refusalAware act = catchError act (\_ refusal -> pure (Left (refused refusal)))
                     <> ")"
                 )
                 (pure "upgrade state")
-        StaleProjections path ->
-            Failure
-                BadInput
-                (Text.pack path)
-                "projections differ from this state's, and this open rebuilds none"
-                (pure "restart the process with the state now installed: its open rebuilds them")
 
 -- | A disk or process error is the outage exit, never a crash.
 outageAware :: Eff es (Either Failure a) -> Eff es (Either Failure a)

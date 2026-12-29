@@ -1296,7 +1296,7 @@
       ["fix_slice.lead", 479, "9efa42f7b1e1"],
       ["fix_slice.task", 38, "830022598879"],
       ["fuel.task", 113, "8482f23297d7"],
-      ["gaps.task", 546, "837f848a537a"],
+      ["gaps.task", 753, "43bbc4939bdc"],
       ["gather.task", 254, "8fdec2f6e20c"],
       ["generalize_plan.lead", 109, "c96a0e5cdc5a"],
       ["generalize_plan.task", 771, "1f0d46cb9713"],
@@ -1314,7 +1314,7 @@
       ["present.task", 341, "4d05bd77ea71"],
       ["re_review.lead", 36, "77745d63b369"],
       ["re_review.task", 97, "3483256c5271"],
-      ["ready.task", 48, "dd9445ab52b6"],
+      ["ready.task", 231, "2074970b0d12"],
       ["refactor.lead", 22, "30de76e7f342"],
       ["refactor.task", 79, "806f99aaf32e"],
       ["research.lead", 269, "26314a01fd3d"],
@@ -1346,7 +1346,7 @@
       ["Skills and git", 617, "96fb620c7499"],
       ["Fuel", 265, "17b6f7700251"],
       ["Gaps", 727, "dadfd595bbb9"],
-      ["Repo rules", 602, "3dbc81deb5a2"],
+      ["Repo rules", 586, "64131be3956a"],
       ["Tool calls", 436, "abf486eb0115"],
       ["Writing for people", 1025, "e6c26c89d1d0"],
       ["Writing style", 198, "e6168c8c1065"]
@@ -1409,8 +1409,8 @@
       ["(start)", 69, "84f256bf4739"]
     ],
     "frontend/instructions/topics/state-lead.md": [
-      ["Leading a state run", 334, "b7cf0542546e"],
-      ["Gaps", 1064, "1d1cb5937ad1"],
+      ["Leading a state run", 606, "57b051081d8e"],
+      ["Gaps", 1103, "ccc2b9e2962b"],
       ["Handover", 997, "bac78c5a64af"]
     ],
     "frontend/instructions/topics/structure.md": [
@@ -1547,8 +1547,8 @@
     "frontend/roles/pr-describer/role.md": [
       ["PR describer", 109, "5a7b06196c91"],
       ["Task", 455, "1e77a9118748"],
-      ["Where to look", 726, "75030b583f21"],
-      ["Example", 1047, "3bcc688210a9"],
+      ["Where to look", 666, "ee99336ad4fd"],
+      ["Example", 959, "728e44c391fb"],
       ["Steps", 224, "41f7838a25d4"],
       ["Output", 224, "bc33fc0296a4"]
     ],
@@ -1665,7 +1665,7 @@
     ],
     "frontend/roles/shared/common.md": [
       ["Working as a subagent", 136, "436af7e324d8"],
-      ["Your caller", 1050, "3d31764e9a18"],
+      ["Your caller", 1253, "c931066a7285"],
       ["Context budget", 300, "422dc122d646"]
     ],
     "frontend/roles/shared/data-model.md": [
@@ -1747,15 +1747,15 @@
       ["Rules", 4277, "09225171719b"],
       ["Fuel rows", 238, "71ecdafe1afa"],
       ["States", 1599, "4b6f7e275223"],
-      ["Steps", 15416, "f0fb18fc4d26"],
-      ["Epics", 2307, "9e7b3378cdbb"],
-      ["Failures", 5012, "200a1223bf36"],
+      ["Steps", 15225, "94aebeb05ab0"],
+      ["Epics", 2144, "d1908f4f0406"],
+      ["Failures", 4931, "ac4c9f89768e"],
       ["Resume", 2085, "6646b202b625"]
     ],
     "frontend/skills/custom/10x-engineer/references/brief.md": [
       ["Worktree, brief and spawn prompt", 36, "b4854c306fba"],
       ["Worktree", 1260, "d2bf10bcd3f3"],
-      ["Brief", 1857, "f63af70f228a"],
+      ["Brief", 1737, "fff18891462e"],
       ["Spawn prompt", 341, "5d8c5dbd70dd"],
       ["Fixer prompt", 1285, "8b7d3a463a11"]
     ],
@@ -1908,10 +1908,10 @@
     "frontend/skills/custom/chief/references/state.md": [
       ["What the kernel records, and how to look it up", 358, "219cc8591ea0"],
       ["What is there", 1023, "e53d4606ee2c"],
-      ["Every lead run", 2831, "e26a06a57bf0"],
+      ["Every lead run", 2896, "72764415a679"],
       ["One agent in depth", 2472, "4b6d9c56256c"],
       ["Runs cut by a restart", 517, "58704c56d0bd"],
-      ["Reports that exist already", 942, "d6de6c9fb4e9"]
+      ["Reports that exist already", 1061, "8c08dc933606"]
     ],
     "frontend/skills/custom/chief/references/triage.md": [
       ["Triage", 2443, "eae17758d65b"]
@@ -1996,18 +1996,18 @@
     "frontend/skills/custom/engineer/SKILL.md": [
       ["(start)", 669, "00a87db5a055"],
       ["Engineer", 834, "81fbdd6970ba"],
-      ["Rules", 6692, "5eab09ff16df"],
+      ["Rules", 6633, "ae48fa274789"],
       ["Fuel rows", 255, "a9c6a341c135"],
       ["States", 2752, "812b0330c296"],
       ["State hooks", 1231, "751e633de9f1"],
-      ["Steps", 6183, "a24e7444b1d2"]
+      ["Steps", 5935, "b710d8657a9a"]
     ],
     "frontend/skills/custom/engineer/references/blockers.md": [
       ["Questions and blockers", 334, "6c4b2a8886a7"],
       ["The stop rule", 1274, "1a2d35338a28"],
       ["Who answers", 1444, "0c520c317b95"],
       ["Answers", 644, "2d21dc4062c7"],
-      ["Triage", 3022, "4c4d8e875bd7"],
+      ["Triage", 3107, "e22a77a1af43"],
       ["Stops", 396, "f9135eb84b3e"]
     ],
     "frontend/skills/custom/engineer/references/present.md": [
@@ -2030,13 +2030,13 @@
       ["(start)", 2236, "3486929a925d"]
     ],
     "frontend/skills/custom/pr-description/SKILL.md": [
-      ["(start)", 437, "c00742a0d0d5"],
+      ["(start)", 351, "01b2cf922c27"],
       ["PR description", 207, "f669c5d6e49e"],
       ["Gather the facts", 242, "a798757ae25e"],
       ["Rule 1: the repository's format wins", 731, "1dbb0b748300"],
-      ["Otherwise, the PR shape", 2027, "ba136a55bb2f"],
+      ["Otherwise, the PR shape", 1988, "df200caae31f"],
       ["Style", 907, "5791e27d7091"],
-      ["Write it", 916, "843fe2d6127e"]
+      ["Write it", 969, "3c8d421caa9c"]
     ],
     "frontend/skills/custom/presenting/SKILL.md": [
       ["(start)", 218, "c13291f38c0d"],

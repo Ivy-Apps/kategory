@@ -5,6 +5,7 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Codec (parseStopLine)
 import Engine.Run.Stored.Child qualified as Event (
@@ -15,34 +16,39 @@ import Engine.Run.Stored.Child qualified as Event (
 import Engine.Run.Stored.Span qualified as Event (HandoverReason (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Gaps.Api (
-    GapKind (Process, Tool),
-    GapLine (..),
+    Gap (..),
+    GapArea (..),
+    GapKind (Tool),
     GapSource (Code),
-    Severity (Blocker, Papercut),
+    Severity (Papercut),
  )
-import Facts.Gaps.Api qualified as Gap
-import Facts.Gaps.Testlib.GapGen (gapText, genGapLine)
+import Facts.Gaps.Testlib.GapGen (gapText)
 import Facts.Questions.Api (Kind (..), Question (..))
-import Facts.Questions.Api qualified as Questions
 import Facts.Questions.Testlib.QuestionGen (genQuestion)
-import Facts.Workgraph.Api (importantLines)
-import Facts.Workgraph.Testlib.TaskWorks (ruledInReview)
 import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handbacks.Data.Derived.Handback (
     Handback (..),
+    LoggedLine (..),
     Need (..),
     Token (..),
+    UnloggedLine (..),
  )
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
-import Processes.Handbacks.Logic.Handback (parseHandback, renderHandback)
+import Processes.Handbacks.Logic.Handback (
+    loggedLines,
+    parseHandback,
+    proseLines,
+    renderHandback,
+    unloggedLines,
+ )
 import Processes.Handbacks.Logic.Refusal (refusalText)
 import Processes.Handbacks.Logic.TokenLine (stopLine)
 import Shared.Stored.Fuel (Area (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Sha (..), nonNone)
-import Shared.Stored.Text (oneLineText)
+import Shared.Stored.Text (knownVerbatim, oneLineText)
 import Shared.Testlib.IdGen (genRunId)
 import Shared.Testlib.Spelled (oneLine, run, runId)
 import Shared.Testlib.TextGen (genOneLine)
@@ -85,15 +91,27 @@ spec = describe "Processes.Handbacks.Logic.Handback" $ do
                     , touches = Just (Set.fromList [Auth, DataModel])
                     }
 
-    it "reads every Gap: line below line 1, list items and indented ones too" $
-        (.gaps)
-            <$> parseHandback
-                "READY done\nGap: code tool papercut slow grep\n- Gap: harness process blocker no runner\n  * Gap: odd words\n"
-            `shouldBe` Right
-                [ WellFormed Code Tool Papercut (gapText "slow grep")
-                , WellFormed Gap.Harness Process Blocker (gapText "no runner")
-                , Malformed (gapText "odd words")
-                ]
+    describe "a hand-back's Gap: and Decided: lines" $ do
+        let area = GapArea (oneLine "research")
+            fixer = AgentRole "fixer"
+            report =
+                "Decided: on line 1\nGap: code tool papercut slow grep\n- Decided: kept SQLite\n  * Decided IMPORTANT: dropped the cache\nGap: odd words\nDecided:  \nRun: no:run\n"
+        it
+            "log below line 1, in order, by the worker that sent them, though its trailers do not parse"
+            $ loggedLines area fixer report
+                `shouldBe` [ LoggedGap
+                                (Gap Code Tool Papercut area (gapText "slow grep") fixer [])
+                           , LoggedDecision fixer Routine (knownVerbatim "kept SQLite")
+                           , LoggedDecision fixer Important (knownVerbatim "dropped the cache")
+                           ]
+
+        it "log nothing when malformed or blank, and are told apart" $
+            unloggedLines report
+                `shouldBe` [MalformedGap (gapText "odd words"), BlankDecision]
+
+        it "are no prose, blank ones neither" $
+            proseLines ("READY\nI looked.\n" <> Text.unlines (drop 1 (Text.lines report)))
+                `shouldBe` ["I looked."]
 
     it
         "hands a re-plan stop up as a plan found wrong, not as a question asked (law Re-plan)"
@@ -124,26 +142,6 @@ spec = describe "Processes.Handbacks.Logic.Handback" $ do
     it "refuses a Touches line naming no area" $
         parseHandback "READY\nTouches: auth, the parser"
             `shouldBe` Left (NoArea "the parser")
-
-    describe "a task whose child ruled IMPORTANT" $ do
-        it
-            "makes its run's READY important to the run above, naming the task and its PR"
-            $ map
-                ( fmap
-                    ( \fan ->
-                        (.important)
-                            <$> parseHandback
-                                (Questions.handback "READY done" (runId "sub") (importantLines fan) [])
-                    )
-                    . ruledInReview
-                )
-                [Routine, Important]
-                `shouldBe` [ Right (Right [])
-                           , Right
-                                ( Right
-                                    ["task t1 https://pr/1: a ruling on its work is IMPORTANT: bold in its PR body"]
-                                )
-                           ]
 
 tokens :: [(Text, Maybe Token)]
 tokens =
@@ -178,7 +176,7 @@ tokens =
     ]
 
 blank :: Maybe Token -> Handback
-blank token = Handback token Nothing Nothing Nothing Nothing Nothing Nothing [] []
+blank token = Handback token Nothing Nothing Nothing Nothing Nothing Nothing []
 
 genHandback :: Gen Handback
 genHandback =
@@ -193,7 +191,6 @@ genHandback =
             <*> Gen.maybe (Gen.integral (Range.linear 1 9))
             -- A Remaining: line that says none parses as no line.
             <*> Gen.maybe (Gen.mapMaybe nonNone genWords)
-            <*> Gen.list (Range.linear 0 3) genGapLine
             <*> Gen.list (Range.linear 0 2) genWords
   where
     genWords =

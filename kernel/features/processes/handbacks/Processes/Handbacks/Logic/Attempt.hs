@@ -34,7 +34,6 @@ import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Continuer))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
 import Engine.Run.Stored.Span qualified as Event (Told (..))
-import Facts.Gaps.Api (GapArea)
 import Facts.Review.Api (
     Decision (Dropped),
     Discard (..),
@@ -90,7 +89,6 @@ import Processes.Handbacks.Data.Derived.Attempt (
     Settled (..),
  )
 import Processes.Handbacks.Logic.Handback (
-    messageGaps,
     parseHandback,
     proseLines,
     tokenPayload,
@@ -169,8 +167,7 @@ cover row continues agents attempts files = case (row, continues, resumed) of
     resumed = (\(span', _) -> Map.lookup span' agents) =<< Work.resumable attempts
 
 {- | The attempt a hand-back of this text settles, given why the run refuses
-events, if it does, and the gaps its @Gap:@ lines log, met here by this
-worker, however it settles. Under any token its block is taken as far as it
+events, if it does. Under any token its block is taken as far as it
 reads ('parseBlock'), and what does not read, a trailer among it, is its
 concern; a hand-back that is not @READY@ did not finish, so a section or a
 verdict it left out is none. A @READY@, or no token, ends @AWAIT@, handing
@@ -180,14 +177,12 @@ hand-back whose events the run refuses, so its span still ends.
 -}
 settleAttempt ::
     AttemptCtx ->
-    GapArea ->
     AgentRole ->
     ([Event] -> Maybe Text) ->
     Text ->
-    ([Event], Settled)
-settleAttempt ctx here agent refusal message =
-    ( messageGaps here agent message
-    , maybe
+    Settled
+settleAttempt ctx agent refusal message =
+    maybe
         ( Accepted
             events
             told
@@ -195,7 +190,6 @@ settleAttempt ctx here agent refusal message =
         )
         (Refused . knownNonBlank)
         (refusal events)
-    )
   where
     said = fromMaybe ReadyWord (lineOneWord message)
     (written, errors) =

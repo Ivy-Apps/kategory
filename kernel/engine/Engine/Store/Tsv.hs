@@ -14,6 +14,7 @@ module Engine.Store.Tsv (
     Result (..),
     Cell (..),
     tsv,
+    terminalTsv,
     terminalLines,
 ) where
 
@@ -38,6 +39,10 @@ data Cell = Null | Text Text | Blob ByteString
 tsv :: Result -> Text
 tsv result =
     Text.concat (map tsvLine (map Text result.header : result.rows))
+
+-- | 'tsv' for a reader's terminal, as 'terminalLines' prints: for cells that hold text from outside.
+terminalTsv :: Result -> Text
+terminalTsv = controlsEscaped . tsv
 
 {- | Rows that share no header, for a reader's terminal: each row's line,
 'Nothing' as NULL. A control character COPY text leaves raw prints as the @\\x@

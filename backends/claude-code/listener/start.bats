@@ -82,6 +82,26 @@ start() {
     fail_showing "$XDG_STATE_HOME/state/listener.log" "the log holds more than stderr"
 }
 
+@test "creates the state dir and its missing parents for the user only" {
+  umask 022
+
+  start
+
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$XDG_STATE_HOME")" = 700 ]
+  [ "$(stat -c %a "$XDG_STATE_HOME/state")" = 700 ]
+}
+
+@test "leaves the mode of a state dir already there" {
+  mkdir -p "$XDG_STATE_HOME/state"
+  chmod 755 "$XDG_STATE_HOME/state"
+
+  start
+
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$XDG_STATE_HOME/state")" = 755 ]
+}
+
 @test "logs under HOME when XDG_STATE_HOME is unset, and passes none" {
   unset XDG_STATE_HOME
 

@@ -1,7 +1,6 @@
--- | The step a worker's hand-back closes, who runs it, and the gaps met there.
+-- | The step a worker's hand-back closes, who runs it, and where a gap met there is.
 module Processes.Handbacks.Logic.Step (
     stepArea,
-    gapEvents,
     stepHere,
     awaitedStep,
     forkedStep,
@@ -10,7 +9,7 @@ module Processes.Handbacks.Logic.Step (
 
 import Control.Applicative ((<|>))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (listToMaybe)
 import Engine.Graph.Graph (
     GroupAt (..),
     Metered (..),
@@ -21,10 +20,9 @@ import Engine.Graph.Graph (
 import Engine.Graph.Step (SomeStep (..), stepName)
 import Engine.Graph.Stored.AgentRole (AgentRole, roleText)
 import Engine.Graph.Stored.StateName (StateName, stateNameText)
-import Facts.Gaps.Api (GapArea (..), GapEvent (Gapped), GapLine, lineGap)
+import Facts.Gaps.Api (GapArea (..))
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
 import Run.Catalog (AnyStep (..), stepNamed)
-import Run.Event (Event (OfGap))
 import Run.Fold (forks)
 import Run.State (RunState (..))
 import Run.Table (Row (..), Runner (..), Steps, familyOf, row, stepsRunBy)
@@ -33,10 +31,6 @@ import Shared.Stored.Text (flattened)
 -- | Where a gap was met: the step's name, on one line.
 stepArea :: StateName -> GapArea
 stepArea = GapArea . flattened . stateNameText
-
--- | The gaps a hand-back's well-formed @Gap:@ lines log, in order, met here by the worker that sent it.
-gapEvents :: GapArea -> AgentRole -> [GapLine] -> [Event]
-gapEvents here agent = mapMaybe (fmap (OfGap . Gapped) . lineGap here agent)
 
 {- | The step a worker's hand-back closes: the one forked, as a worker of a
 group hands back wherever the run is, before its bind too (structured

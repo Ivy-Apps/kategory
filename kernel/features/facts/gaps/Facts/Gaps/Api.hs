@@ -51,6 +51,7 @@ module Facts.Gaps.Api (
     openGaps,
 
     -- * Cluster
+    ClusterStatus (..),
     LinkDecision (..),
     LinkRefusal (..),
     Links,
@@ -58,6 +59,7 @@ module Facts.Gaps.Api (
     linkedTo,
     linksAmong,
     rootOf,
+    rootStatus,
 
     -- * Report
     Format (..),
@@ -97,7 +99,11 @@ module Facts.Gaps.Api (
     rows,
 ) where
 
-import Facts.Gaps.Data.Derived.Cluster (LinkDecision (..), LinkRefusal (..))
+import Facts.Gaps.Data.Derived.Cluster (
+    ClusterStatus (..),
+    LinkDecision (..),
+    LinkRefusal (..),
+ )
 import Facts.Gaps.Data.Derived.Draft (GapDraft (..), GapLine (..))
 import Facts.Gaps.Data.Derived.Report (Format (..), ReportedGap (..))
 import Facts.Gaps.Data.Derived.State (
@@ -136,6 +142,7 @@ import Facts.Gaps.Logic.Cluster (
     linkedTo,
     linksAmong,
     rootOf,
+    rootStatus,
  )
 import Facts.Gaps.Logic.Decide (decide)
 import Facts.Gaps.Logic.Evolve (evolve)

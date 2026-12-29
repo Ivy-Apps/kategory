@@ -3,14 +3,34 @@ module Processes.Hooks.Logic.SourceSpec (spec) where
 import Data.Foldable (for_)
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (isJust)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Facts.Gaps.Api (GapArea (..))
 import Facts.Review.Api (Outcome (FixDone))
-import Processes.Handbacks.Api (Refusal (NoToken))
+import Hedgehog (forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Processes.Handbacks.Api (
+    LoggedLine,
+    Refusal (NoToken),
+    lineEvent,
+    loggedLines,
+ )
 import Processes.Handover.Api (SelfResume (DrainFinished))
 import Processes.Hooks.Data.Derived.Call
-import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRefused))
+import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+    ToolCallId (..),
+    Verdict (..),
+ )
+import Processes.Hooks.Data.Stored.Observation (
+    Observation (CallDenied, HandbackRefused),
+ )
 import Processes.Hooks.Logic.Binding (SpanLink (..))
 import Processes.Hooks.Logic.Source
 import Processes.Hooks.Testlib.Fixtures (fixerAgent)
@@ -24,9 +44,11 @@ import Shared.Stored.Id (
     SpanId (..),
  )
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Text (flattened)
 import Shared.Testlib.Spelled (oneLine, run, runId)
 import Shared.Testlib.TaskFixtures (commit)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldNotBe)
+import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "the hooks" $ do
@@ -49,11 +71,60 @@ spec = describe "the hooks" $ do
                 (UTCTime (fromGregorian 2026 1 2) 11045.5)
                 `shouldBe` "chief archive s1 2026-01-02 03:04:05.5 UTC"
 
+    describe "the lines a hand-back logs" $ do
+        let texts =
+                [ "Gap: harness tool papercut slow grep"
+                , "Decided: slow grep"
+                , "Decided IMPORTANT: slow grep"
+                , "Decided: kept SQLite"
+                ]
+            -- Each hand-back at a step of its own: a gap's area is no part of its key.
+            said step role = loggedLines (GapArea step) role . Text.unlines . ("READY" :)
+            genLines = Gen.subsequence texts
+            genAgent = Gen.maybe (AgentId <$> Gen.element ["a1", "a2"])
+            -- The envelopes the log gains, as an id it holds already appends nothing.
+            loggedOn :: NonEmpty Envelope -> Maybe AgentId -> [LoggedLine] -> [Envelope]
+            loggedOn held agent new =
+                [ envelope
+                | (seq', line') <- zip [1 ..] (unheldLines run agent held new)
+                , let envelope = sourcedBy (lineSource run agent line') (line seq' (lineEvent line'))
+                , envelope.source `notElem` fmap (.source) held
+                ]
+            logsAfter (firstRole, firstAgent, first') (secondRole, secondAgent, second') =
+                let empty = line 0 started :| []
+                    once = loggedOn empty firstAgent (said (flattened "fuel") firstRole first')
+                 in map
+                        (.event)
+                        ( loggedOn
+                            (line 0 started :| once)
+                            secondAgent
+                            (said (flattened "ship") secondRole second')
+                        )
+            eventsOf role = map lineEvent . said (flattened "ship") role
+            fixerRole = AgentRole "fixer"
+        it
+            "are new alone in a role's second hand-back, unless both name different agents"
+            . hedgehog
+            $ do
+                (one, other) <- forAll ((,) <$> genAgent <*> genAgent)
+                (before', after') <- forAll ((,) <$> genLines <*> genLines)
+                let apart = isJust one && isJust other && one /= other
+                logsAfter (fixerRole, one, before') (fixerRole, other, after')
+                    === eventsOf
+                        fixerRole
+                        (if apart then after' else filter (`notElem` before') after')
+
+        it "are each role's own, whatever agent hands them back" . hedgehog $ do
+            (one, other) <- forAll ((,) <$> genAgent <*> genAgent)
+            (before', after') <- forAll ((,) <$> genLines <*> genLines)
+            let ciFixer = AgentRole "ci-fixer"
+            logsAfter (fixerRole, one, before') (ciFixer, other, after')
+                === eventsOf ciFixer after'
+
     describe "a hand-back logged already" $ do
         let sources = hookSources run fixerAgent (AgentRole "fixer") "READY"
             -- The fixer's done, as the hook records it under its record's id.
-            hooked n = case line 1 (stepTook (FixDone commit)) of
-                Envelope _ seq' ts ofRun at session done -> Envelope (sources !! n) seq' ts ofRun at session done
+            hooked n = sourcedBy (sources !! n) (line 1 (stepTook (FixDone commit)))
             logWith = loggedAlready . (line 0 started :|)
         it "is the one whose first record the log holds" $
             logWith [hooked 0] sources `shouldBe` True
@@ -61,9 +132,9 @@ spec = describe "the hooks" $ do
         it "is not one whose records the log lacks, or holds only past the first" $
             map (`logWith` sources) [[], [hooked 1]] `shouldBe` [False, False]
 
-{- | Each hook record's ids for fixed inputs, taken from main at 92817757. The
-logs hold ids made this way, so a red row is a bug in the code, never a digest
-to update.
+{- | Each hook record's ids for fixed inputs, taken from main at 92817757, but
+the blocked call's, which came later. The logs hold ids made this way, so a red
+row is a bug in the code, never a digest to update.
 -}
 hookIds :: [(String, [Source], [Text])]
 hookIds =
@@ -119,6 +190,16 @@ hookIds =
             ]
         , ["5d5150896922ef8c"]
         )
+    ,
+        ( "blocked call, by each of its blockers"
+        , [ observedSource
+                lead
+                (Just call)
+                (CallDenied (Denial Main (Just call) (ShellCall "sleep 60") denier "no"))
+          | denier <- [Guard (GuardName "wait-guard"), Reviewer (Denied Nothing)]
+          ]
+        , ["533b84184efd6b99", "98d7f4061a7898cb"]
+        )
     , ("chief's message sent", [chiefSentSource lead call], ["f189d01659506059"])
     , ("slice sent", [sliceSentSource lead call], ["5862fe5cc7e4fc01"])
     , ("slice stopped", [sliceStoppedSource lead spanned], ["81bd13a2bac792a2"])
@@ -163,3 +244,7 @@ hookIds =
     child = runId "c1"
     link = ParentChild {parent = lead, child}
     qid = QId child 3
+
+-- | The envelope, logged by this source.
+sourcedBy :: Source -> Envelope -> Envelope
+sourcedBy source (Envelope _ seq' ts ofRun at session done) = Envelope source seq' ts ofRun at session done

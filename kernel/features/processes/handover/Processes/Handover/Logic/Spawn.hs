@@ -5,6 +5,7 @@ module Processes.Handover.Logic.Spawn (
     childLeadTasks,
     childLeadRoom,
     owing,
+    heldRefusal,
     spawnRefusal,
     spawnsInHandover,
 ) where
@@ -22,6 +23,7 @@ import Facts.Workgraph.Api (WorkgraphEvent (Spawning))
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Drain (
     Handing (..),
+    Held (..),
     Mode (..),
     Owing (..),
  )
@@ -91,12 +93,18 @@ tallyOf beforeDrain event =
            ]
         <> [Clears | OfEngine Restarted <- [event]]
 
+-- | A held spawn's refusal, as the log records it.
+heldRefusal :: Held -> SpawnRefusal
+heldRefusal = \case
+    HeldByDrain -> Draining
+    HeldAtCap -> AtCap
+
 {- | Why the lead may not spawn this role, in this mode, its drain owing so,
 and with these child leads at work: in handover mode, any but a researcher,
 unless the drain owes the spawn; no child lead past the cap.
 -}
 spawnRefusal ::
-    Mode -> Owing -> Natural -> Maybe AgentRole -> Maybe SpawnRefusal
+    Mode -> Owing -> Natural -> Maybe AgentRole -> Maybe Held
 spawnRefusal mode owed leadsAtWork role = case mode of
     Leads -> capped
     HandsOver Drains -> case owed of
@@ -104,9 +112,9 @@ spawnRefusal mode owed leadsAtWork role = case mode of
         OwesNone -> held
     HandsOver HandedOn -> held
   where
-    held = if spawnsInHandover role then capped else Just Draining
+    held = if spawnsInHandover role then capped else Just HeldByDrain
     capped
-        | isJust (leads =<< role) && leadsAtWork >= maxChildLeads = Just AtCap
+        | isJust (leads =<< role) && leadsAtWork >= maxChildLeads = Just HeldAtCap
         | otherwise = Nothing
 
 {- | Whether a lead in handover mode may spawn this role: a researcher may

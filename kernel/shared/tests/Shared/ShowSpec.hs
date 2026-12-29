@@ -4,7 +4,14 @@ import Data.Text qualified as Text
 import Hedgehog (assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Show (clippedLine, onOneLine, prefixWithin, spanText, utf8Bytes)
+import Shared.Show (
+    clippedLine,
+    cut,
+    onOneLine,
+    prefixWithin,
+    spanText,
+    utf8Bytes,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -13,6 +20,9 @@ spec =
     describe "Shared.Show" $ do
         it "puts a text on one line: each run of blanks and line breaks is one space" $
             onOneLine " a\nb\r\nc \t d\x85\&e\x2028\&f\x2029\&g " `shouldBe` "a b c d e f g"
+
+        it "cuts a text past the width, marked, and keeps one that fits whole" $
+            map (cut 3) ["", "abc", "abcd"] `shouldBe` ["", "abc", "abc..."]
 
         it "names a span in whole hours, else in minutes" $
             map spanText [60, 30 * 60, 60 * 60, 90 * 60, 24 * 60 * 60]

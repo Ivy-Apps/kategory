@@ -27,6 +27,12 @@ A StopFailure is the neutral `agentError`, Claude's `error` mapped to a
 neutral kind, and a SessionEnd `sessionEnded`: Claude ignores what either
 prints.
 
+A PreToolUse that hooks deny is one neutral `toolDenied` event per denying
+hook, sent after its answer: a hook that fails there changes nothing Claude
+sees. A PermissionDenied, a call auto mode's classifier blocked, is one too,
+its verdict parsed from Claude's `reason` (reviewer_verdict). Claude gets
+`{}` for it.
+
 A PostToolUse and a PostToolUseFailure each end a tool call: after its answer
 the adapter appends the call's timing line to the day's file under
 $XDG_STATE_HOME/agents/tool-calls (agent_hook's `ToolCallEnded`). A
@@ -55,6 +61,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import assert_never
 
 from agent_hook import (
     AfterTool,
@@ -69,6 +76,8 @@ from agent_hook import (
     Caller,
     CallId,
     ContextSize,
+    Denial,
+    Denied,
     Deny,
     Effort,
     EndReason,
@@ -85,14 +94,18 @@ from agent_hook import (
     Model,
     ModelId,
     Note,
+    NoVerdict,
     Observed,
     Other,
     OtherTool,
     PromptExpansion,
     Request,
     RequestId,
+    Reviewer,
+    ReviewerVerdict,
     Role,
     Root,
+    RuleName,
     SessionEnded,
     SessionId,
     SessionStart,
@@ -103,24 +116,30 @@ from agent_hook import (
     Succeeded,
     Tool,
     ToolCallEnded,
+    ToolDenied,
     ToolName,
     ToolShape,
+    Unavailable,
     Verdict,
     WatchdogWait,
     append_tool_call,
     as_list,
     as_str,
+    denied_call,
     dispatch_note,
     dispatch_verdict,
+    guard_denials,
     hooks_for,
     parse_json,
     parse_launch_dir,
     parse_manifest,
     parse_transcript,
+    record_denials,
     run_note_hook,
     run_verdict_hook,
     state_home,
     tool_call_line,
+    tool_shape,
     watchdog_wait,
 )
 
@@ -176,9 +195,11 @@ def main() -> None:
                 _ = file.write(session_export(session))
         case _:
             pass
-    # Claude has its answer before the log is touched, and a log that cannot
-    # be written changes nothing it sees: the line is lost, silently.
-    print(json.dumps(answer(manifest, event)), flush=True)
+    output, denials = answer(manifest, event)
+    # Claude has its answer before a denial is recorded or the log is touched,
+    # and neither one's failure changes anything it sees.
+    print(json.dumps(output), flush=True)
+    record_denials(manifest, lambda: denied_events(event, payload, denials))
     match ended, state_home(os.environ):
         case ToolCallEnded(), Path() as home:
             with suppress(OSError):
@@ -256,16 +277,6 @@ def duration(duration_ms: Json) -> int | None:
             return None
 
 
-def tool_shape(tool: Tool, tool_input: JsonObject) -> ToolShape:
-    """A shell call's command and background flag; a command that is no
-    string makes it a tool like any other."""
-    match tool, tool_input:
-        case Tool.SHELL, {"command": str(cmd)}:
-            return Shell(cmd, tool_input.get("run_in_background") is True)
-        case _:
-            return OtherTool()
-
-
 # A failed shell call's error text starts with this line. An exit status fits
 # 32 bits, so ten digits bound it; `int` refuses a string of 4300 digits or
 # more, and the classification must never raise. `[0-9]`, not `\d`, which
@@ -320,14 +331,18 @@ def session_export(session: SessionId) -> str:
     return f"export STATE_SESSION={shlex.quote(session)}\n"
 
 
-def answer(manifest: Manifest, event: Event | ToolFailed) -> JsonObject:
+def answer(
+    manifest: Manifest, event: Event | ToolFailed
+) -> tuple[JsonObject, tuple[Denial, ...]]:
+    """Claude's output, and each hook's deny it joins into one."""
     match event:
         case ToolFailed():
-            return {}
+            return {}, ()
         case BeforeTool():
-            return verdict_to_claude(
-                dispatch_verdict(hooks_for(manifest, event), event, run_verdict_hook)
+            verdict, denials = dispatch_verdict(
+                hooks_for(manifest, event), event, run_verdict_hook
             )
+            return verdict_to_claude(verdict), denials
         case (
             SessionStart()
             | AfterTool()
@@ -337,9 +352,40 @@ def answer(manifest: Manifest, event: Event | ToolFailed) -> JsonObject:
             | AgentError()
             | SessionEnded()
         ):
-            return note_to_claude(
-                event, dispatch_note(hooks_for(manifest, event), event, run_note_hook)
-            )
+            note = dispatch_note(hooks_for(manifest, event), event, run_note_hook)
+            return note_to_claude(event, note), ()
+        # Never `retry`, the one answer Claude takes here: the denial stands.
+        case ToolDenied():
+            return {}, ()
+
+
+def denied_events(
+    event: Event | ToolFailed, payload: Json, denials: Sequence[Denial]
+) -> tuple[ToolDenied, ...]:
+    """The toolDenied events of the call `payload` asks for, or says was
+    blocked."""
+    match event:
+        case ToolDenied():
+            return (event,)
+        case BeforeTool():
+            match payload:
+                case {"tool_name": str(tool)}:
+                    return guard_denials(event, ToolName(tool), denials)
+                case _:
+                    raise ValueError("a PreToolUse names no tool_name")
+        case (
+            ToolFailed()
+            | SessionStart()
+            | AfterTool()
+            | AgentStart()
+            | PromptExpansion()
+            | AgentStop()
+            | AgentError()
+            | SessionEnded()
+        ):
+            return ()
+        case _:
+            assert_never(event)
 
 
 def parse_tools(text: str) -> ToolNames:
@@ -438,6 +484,25 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                 call=parse_call(payload.get("tool_use_id")),
             )
         case {
+            "hook_event_name": "PermissionDenied",
+            "session_id": str(session),
+            "cwd": str(cwd),
+            "tool_name": str(name),
+            "tool_input": dict() as tool_input,
+            "reason": str(reason),
+        }:
+            return ToolDenied(
+                SessionId(session),
+                Path(cwd),
+                calling(payload, read.head),
+                denied_call(vendor_free(tools, name), tool_input, ToolName(name)),
+                Reviewer(reviewer_verdict(reason)),
+                reason,
+                harness=HARNESS,
+                transcript=session_transcript,
+                call=parse_call(payload.get("tool_use_id")),
+            )
+        case {
             "hook_event_name": "SubagentStart",
             "session_id": str(session),
             "cwd": str(cwd),
@@ -522,8 +587,41 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             )
         case _:
             raise ValueError(
-                "not a SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, UserPromptExpansion, SubagentStop, Stop, StopFailure or SessionEnd event"
+                "not a SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, PermissionDenied, SubagentStart, UserPromptExpansion, SubagentStop, Stop, StopFailure or SessionEnd event"
             )
+
+
+# How a PermissionDenied's `reason` starts when auto mode judged nothing
+# (https://code.claude.com/docs/en/hooks#permissiondenied). More text may
+# follow either.
+NO_VERDICT = "Auto mode could not evaluate this action"
+UNAVAILABLE = "Classifier unavailable"
+# The rule a denial opens with: "[Destructive or Unwanted Actions] ...".
+NAMED_RULE = re.compile(r"\[([^\]]+)\]")
+
+
+def reviewer_verdict(reason: str) -> ReviewerVerdict:
+    """Auto mode's verdict, from the words Claude gives. No complete list of
+    them exists, so a text not known here is a denial that names no rule."""
+    match reason:
+        case _ if reason.startswith(NO_VERDICT):
+            return NoVerdict()
+        case _ if reason.startswith(UNAVAILABLE):
+            return Unavailable()
+        case _:
+            return Denied(named_rule(reason))
+
+
+def named_rule(reason: str) -> RuleName | None:
+    """The rule in the brackets `reason` opens with, unless blank or of more
+    than one line."""
+    match NAMED_RULE.match(reason):
+        case re.Match() as found:
+            rule = found[1]
+            one_line = rule.splitlines() == [rule]
+            return RuleName(rule) if one_line and rule.strip() else None
+        case None:
+            return None
 
 
 # Claude's StopFailure `error` -> its neutral kind. A value Claude adds later

@@ -41,6 +41,9 @@ module App.Effects.Log (
     reportedGaps,
     gapsReport,
     usageReport,
+    frictionReport,
+    decisionsReport,
+    decisionsBlock,
     search,
     sql,
     overRows,
@@ -48,6 +51,8 @@ module App.Effects.Log (
     projected,
 ) where
 
+import App.Decisions qualified as Decisions
+import App.Friction qualified as Friction
 import App.Projections qualified as Registry
 import App.Relations (relations)
 import App.Reports qualified as Report
@@ -67,7 +72,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Effectful (
     Dispatch (Dynamic),
     DispatchOf,
@@ -96,7 +101,7 @@ import Engine.Store.Query (
 import Engine.Store.Reader (Reader (select))
 import Engine.Store.Refused (Refused (..))
 import Engine.Store.Relation (namesUnknown)
-import Engine.Store.Tsv (Result, tsv)
+import Engine.Store.Tsv (Result, terminalTsv, tsv)
 import Engine.Store.Upcast (Cause (..), DropReason (..), Upcasts)
 import Facts.Gaps.Api (
     Format,
@@ -149,6 +154,7 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.StepArtifact (Repo, Url (..), parseRepo)
+import Shared.Stored.Words (timeText)
 
 data Log :: Effect where
     Exists :: RunId -> Log m Bool
@@ -202,6 +208,19 @@ data Log :: Effect where
     real store answers it, as 'Report'.
     -}
     ReportUsage :: Bounds -> Maybe RunId -> [Group] -> Log m Text
+    {- | The friction report ("App.Friction") as read at this time, over the
+    window from the time given, else from its default. Only the real store
+    answers it, as 'Report'.
+    -}
+    ReportFriction :: UTCTime -> Maybe UTCTime -> Log m Text
+    {- | What agents decided without the user (@v_decisions@) in this window, as
+    TSV. Only the real store answers it, as 'Report'.
+    -}
+    ReportDecisions :: Window -> Log m Text
+    {- | The block of the same rows of this run's tree for its PR
+    ("App.Decisions"). Only the real store answers it, as 'Report'.
+    -}
+    PrDecisions :: RunId -> Log m Text
     -- | The runs this query finds, best first. Only the real store answers it, as 'Report'.
     Search :: Search.Query -> Log m Search.Found
     -- | One read-only SELECT's rows as TSV, or why it does not run. Only the real store answers it.
@@ -441,6 +460,10 @@ openRootRead row =
             <*> parseGapText row.text
         )
 
+-- | The repo a place names, or why no log holds it: a bug, never a place with no repo.
+placeRead :: Text -> Either String Repo
+placeRead text = maybe (Left ("a repo no event writes: " <> show text)) Right (parseRepo text)
+
 -- | A fixed report's rows in this window, as TSV with a header.
 report :: (Log :> es) => Report -> Window -> Eff es Text
 report kind = send . Report kind
@@ -457,6 +480,18 @@ gapsReport window repo format =
 -- | The usage report of the requests in these bounds, of this run's tree when named, summed by these groups.
 usageReport :: (Log :> es) => Bounds -> Maybe RunId -> [Group] -> Eff es Text
 usageReport bounds run = send . ReportUsage bounds run
+
+-- | What slowed agents down, read at the first time, since the second or else 'Friction.windowStart''s default.
+frictionReport :: (Log :> es) => UTCTime -> Maybe UTCTime -> Eff es Text
+frictionReport now = send . ReportFriction now
+
+-- | What agents decided without the user in this window, important first, as TSV with a header.
+decisionsReport :: (Log :> es) => Window -> Eff es Text
+decisionsReport = send . ReportDecisions
+
+-- | The block for this run's PR of what its whole tree decided without the user.
+decisionsBlock :: (Log :> es) => RunId -> Eff es Text
+decisionsBlock = send . PrDecisions
 
 -- | What @state show --find@ prints: the runs that hold these words, best first.
 search :: (Log :> es) => Search.Query -> Eff es Text
@@ -514,9 +549,34 @@ overRows upcasts = \case
             )
     ReportedGaps window ->
         send (Store.Reading (\ro -> Report.gaps ro (filterOf window.since window.run)))
-            >>= orThrow . first (("a report's gaps: " <>) . Text.unpack) . GapsReport.reported
+            >>= gapsShown
+    ReportFriction now since -> do
+        let start = Friction.windowStart now since
+        (hookOnly, groups, stored) <-
+            send
+                ( Store.Reading
+                    ( \ro ->
+                        (,,)
+                            <$> Report.hookOnly
+                                ro
+                                (timeText start)
+                                (timeText (addUTCTime (-settling) now))
+                            <*> Report.signalGroups ro (timeText start)
+                            <*> Report.gaps ro (filterOf (Just start) Nothing)
+                    )
+                )
+        Friction.friction start hookOnly groups <$> gapsShown stored
     ReportUsage bounds run groups ->
         send (Store.Reading (fmap tsv . usageOf bounds run groups))
+    ReportDecisions window ->
+        send
+            ( Store.Reading
+                (\ro -> terminalTsv <$> Report.decisions ro (filterOf window.since window.run))
+            )
+    PrDecisions run -> do
+        tree <- send (Store.Reading (`Report.treeDecisions` run))
+        places <- orThrow (traverse (traverse placeRead) tree.places)
+        pure (Decisions.block run places tree.rows)
     Search query -> do
         runs <- send (Store.Reading (\ro -> Search.inWindow upcasts ro query.window))
         ranked <-
@@ -534,6 +594,8 @@ overRows upcasts = \case
             )
   where
     orThrow = either (throwIO . userError) pure
+    gapsShown =
+        orThrow . first (("a report's gaps: " <>) . Text.unpack) . GapsReport.reported
     logged (raw, stored) = (idIn raw, loggedOf upcasts stored)
     worktreeAt = Store.Worktree . Text.pack
     pathOf (Store.Worktree worktree) = Text.unpack worktree
@@ -562,14 +624,20 @@ usageOf bounds run groups ro =
         (map groupName groups)
         ro
         (filterOf bounds.since run)
-        (Field.encode Field.time <$> bounds.until)
+        (timeText <$> bounds.until)
 
 filterOf :: Maybe UTCTime -> Maybe RunId -> Report.Filter
 filterOf since run =
     Report.Filter
-        { since = Field.encode Field.time <$> since
+        { since = timeText <$> since
         , run = runIdText <$> run
         }
+
+{- | How long the listener may take to store a request: one a hook stored
+later than this before now is no loss yet.
+-}
+settling :: NominalDiffTime
+settling = 600
 
 sqlRefusal :: (Monad n) => Reader n -> Refused -> n SqlRefusal
 sqlRefusal ro = \case

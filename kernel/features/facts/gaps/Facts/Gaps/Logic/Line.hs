@@ -11,7 +11,6 @@ module Facts.Gaps.Logic.Line (
 import Control.Applicative ((<|>))
 import Control.Monad ((<=<))
 import Data.Char (isSpace)
-import Data.Foldable (asum)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -31,6 +30,7 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Shared.Stored.Fuel (choices, parseByName)
+import Shared.Stored.Text (labelledValue)
 
 {- | A bare gap's defaults (#552's Appendix B): kind other, severity slowdown,
 no evidence. Its source has none: the reporter names who owns the fix.
@@ -55,13 +55,7 @@ filed here reporter d =
 item as agents write it; a blank value is no gap, nor is any other line.
 -}
 parseGapLine :: Text -> Maybe GapLine
-parseGapLine = parseGapValue <=< Text.stripPrefix "Gap:" . unlisted . Text.stripStart
-  where
-    unlisted text =
-        maybe
-            text
-            Text.stripStart
-            (asum [Text.stripPrefix marker text | marker <- ["- ", "* "]])
+parseGapLine = parseGapValue <=< labelledValue "Gap:"
 
 {- | The value after @Gap:@: source, kind, severity and text, else
 malformed. A line with no source word is malformed: no default names who

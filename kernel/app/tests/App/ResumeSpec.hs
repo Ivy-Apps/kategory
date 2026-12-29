@@ -65,6 +65,7 @@ import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Traversable (for)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Run.Stored.Decision (DecidedBy (..), Decision (..))
 import Engine.Run.Stored.Event (EngineEvent (Reopened, SpanEnded))
 import Engine.Run.Stored.Event qualified as Event
 import Engine.Run.Stored.Span (
@@ -73,6 +74,7 @@ import Engine.Run.Stored.Span (
     Told (..),
     unreported,
  )
+import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.Upcast (shipped)
 import Facts.Notes.Api (Instruction (..), InstructionKind (RuleInstruction))
@@ -91,7 +93,7 @@ import Processes.Handover.Api (
 import Processes.Handover.Api qualified as Load
 import Processes.Hooks.Api (Called (..))
 import Run.Codec (Decoded (..), decodeRow, eventRow)
-import Run.Event (Event (OfEngine))
+import Run.Event (Event (OfEngine), decisionEvent)
 import Run.Testlib.Payload.Fixtures (dropping)
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Artifact (sha256Of, sizeOf)
@@ -103,6 +105,7 @@ import Shared.Stored.Artifact (
     UrlKind (..),
  )
 import Shared.Stored.Id (SpanId (..))
+import Shared.Stored.Text (knownVerbatim)
 import Shared.Stored.Tier (Tier (..), tierText)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
@@ -507,6 +510,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                                , "goal: ship"
                                , "instructions (2,"
                                , "decisions (1,"
+                               , "decided without"
                                , "owed to"
                                , "epics:"
                                , "tasks (breakdown"
@@ -520,7 +524,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                                , "Your Fuel"
                                , "note \"design\""
                                , "plan " <> run <> ":17"
-                               , "research " <> run <> ":38"
+                               , "research " <> run <> ":39"
                                , "useful [0.5]:"
                                , "archive [0.0]:"
                                , "How to"
@@ -847,6 +851,59 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                            , "  " <> gapAt 4 <> " harness kernel blocker \"b open\""
                            , "  ... 2 more, none a blocker: state show"
                            ]
+
+    describe "decided without the user" $ do
+        it "prints no section for a run that logged no decision" $ \world -> do
+            _ <- startedRun world
+            decidedLines world >>= (`shouldBe` [])
+
+        it
+            "lists the important ones first, then the newest, ten in all, then counts the rest"
+            $ \world -> do
+                _ <- startedRun world
+                at <- decisionsAt world
+                for_ [1 :: Int .. 12] $ \i ->
+                    decide world (if i `elem` [1, 3] then Important else Routine) (tshow i)
+                let shown i = at i <> " by the lead" <> weighed i <> ": " <> tshow i
+                    weighed i = if i `elem` [1, 3] then ", important" else ""
+                decidedLines world
+                    >>= ( `shouldBe`
+                            ["decided without the user (12):"]
+                                <> map (("  " <>) . shown) [3, 1, 12, 11, 10, 9, 8, 7, 6, 5]
+                                <> ["  ... 2 more: state show"]
+                        )
+
+        it "leaves a voided one out" $ \world -> do
+            _ <- startedRun world
+            at <- decisionsAt world
+            voided <- nextSeq world
+            for_ ["Kept SQLite", "Kept Postgres"] (decide world Routine)
+            succeeds world ["void", tshow voided, "wrong", "store"]
+            decidedLines world
+                >>= ( `shouldBe`
+                        [ "decided without the user (1):"
+                        , "  " <> at 2 <> " by the lead: Kept Postgres"
+                        ]
+                    )
+
+        it "keeps one with line breaks on one line, cut to 300 characters" $ \world -> do
+            _ <- startedRun world
+            at <- decisionsAt world
+            decide world Routine ("Kept\nSQLite\n" <> Text.replicate 300 "x")
+            let opening = "by the lead: Kept SQLite "
+            decidedLines world
+                >>= ( `shouldBe`
+                        [ "decided without the user (1):"
+                        , Text.concat
+                            [ "  "
+                            , at 1
+                            , " "
+                            , opening
+                            , Text.replicate (300 - Text.length opening) "x"
+                            , "..."
+                            ]
+                        ]
+                    )
 
     it "lists what the user must do by hand in a run the user did not start" $ \world -> do
         tenX <- tenXAtFanOutBy world [] [plainTask "t1" []]
@@ -1316,8 +1373,8 @@ withRows world rows = do
 
 {- | A 10x run with each fact of the packet: a goal, a session, a child that
 handed back, two snapshots of one path, a URL, notes under two topics, an
-open question, a ruling, a question forwarded to the user, a move and a
-handover. The run's id.
+open question, a ruling, a question forwarded to the user, a move, a
+handover and a decision made without the user. The run's id.
 -}
 packedRun :: IORef World -> IO Text
 packedRun world = do
@@ -1342,6 +1399,7 @@ packedRun world = do
         ["handover", "--reason", "context", "--summary", "half"]
             <> ["--next", "merge t1", "--next", "spawn t2", "--reviewed"]
     editLog world (appendSpan "Explore" . appendSpan "engineer")
+    decide world Important "Kept SQLite, a server adds a service"
     pure tenX
 
 -- | The 10x's tasks: one handed back by its child run, one based on an epic.
@@ -1509,6 +1567,29 @@ issue :: Text -> Tier -> [Text]
 issue kind tier =
     ["artifact", "https://github.com/o/r/issues/7"]
         <> ["--kind", kind, "--tier", tierText tier]
+
+-- | The run logs a decision its lead made without the user.
+decide :: IORef World -> Weight -> Text -> IO ()
+decide world weight =
+    editLog world
+        . appendEvent
+        . decisionEvent
+        . Decision Lead weight
+        . knownVerbatim
+
+-- | How the packet names the run's nth decision, when each line from here on is one.
+decisionsAt :: IORef World -> IO (Int -> Text)
+decisionsAt world = do
+    run <- runOf world
+    first <- nextSeq world
+    pure (\n -> run <> ":" <> tshow (first + n - 1))
+
+-- | The packet's section of the decisions made without the user.
+decidedLines :: IORef World -> IO [Text]
+decidedLines world =
+    section . linesFrom "decided without" <$> called world ["resume"]
+  where
+    section out = take 1 out <> takeWhile (Text.isPrefixOf "  ") (drop 1 out)
 
 -- | The seq the command logs at, once it succeeded.
 registered :: IORef World -> [Text] -> IO Int

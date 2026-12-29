@@ -6,6 +6,7 @@ module Processes.Handover.Data.Derived.Drain (
     Handing (..),
     DrainPace (..),
     Owing (..),
+    Held (..),
 ) where
 
 import Data.List.NonEmpty (NonEmpty)
@@ -47,4 +48,12 @@ the agent the lead sends it, and the drain waits on that task, so its spawn
 is no new work.
 -}
 data Owing = Owes (NonEmpty TaskId) | OwesNone
+    deriving stock (Eq, Show)
+
+{- | Why the run holds its lead's spawn ('spawnRefusal'): the lead drains or
+handed over, or 'maxChildLeads' are at work. The spawn hook alone finds the
+other refusals, and tells them itself: the ready list's by 'unadmittedText',
+a verifier's off its brief as it is found ("App.Shell"'s @spawnLogged@).
+-}
+data Held = HeldByDrain | HeldAtCap
     deriving stock (Eq, Show)

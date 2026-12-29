@@ -17,6 +17,7 @@ data HookName
     | StopHook
     | SentHook
     | ContextHook
+    | DeniedHook
     deriving stock (Eq, Show, Enum, Bounded)
 
 -- | As @kernel/hooks.nix@ names them on the command line.
@@ -31,6 +32,7 @@ hookName = \case
     StopHook -> "stop"
     SentHook -> "sent"
     ContextHook -> "context"
+    DeniedHook -> "denied"
 
 -- | What the hook does, as @state-hook --help@ lists it.
 hookPurpose :: HookName -> Text
@@ -45,3 +47,4 @@ hookPurpose = \case
     SentHook -> "After a send to a session: records it in chief's run"
     ContextHook ->
         "After a tool: shows a lead its context under a state call, records it past its limits"
+    DeniedHook -> "At a blocked call: records what was blocked, by whom"

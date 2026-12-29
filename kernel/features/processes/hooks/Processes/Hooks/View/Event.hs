@@ -51,7 +51,6 @@ import Processes.Hooks.Data.Derived.Call (
     Opened (..),
     Origin (..),
     Tool,
-    ToolCallId (..),
     originName,
     toolName,
  )
@@ -63,6 +62,15 @@ import Processes.Hooks.Data.Derived.Event (
     textAt,
  )
 import Processes.Hooks.Data.Stored.Codec (watchdogWaitOf)
+import Processes.Hooks.Data.Stored.Denial (
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+    RuleName (..),
+    ToolCallId (..),
+    ToolName (..),
+    Verdict (..),
+ )
 import Processes.Hooks.Data.Stored.Observation (
     SessionEndReason (..),
     errorKindText,
@@ -98,11 +106,17 @@ eventFrom o = do
             SessionEnd call
                 <$> (namedAt "reason" sessionEndReasonText o >>= byHarness)
                 <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
+        "toolDenied" ->
+            ToolDenied call
+                <$> toolCallFrom o
+                <*> (o .: "denied" >>= withObject "denied" deniedCallFrom)
+                <*> (o .: "denier" >>= withObject "denier" denierFrom)
+                <*> o .: "reason"
         other ->
             fail $
                 "no event "
                     <> Text.unpack other
-                    <> ": sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError or sessionEnded"
+                    <> ": sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError, sessionEnded or toolDenied"
 
 callFrom :: Object -> Parser Call
 callFrom o =
@@ -200,6 +214,32 @@ so a span records none, and the key an older adapter still sends is ignored.
 -}
 responseFrom :: Object -> Parser Response
 responseFrom o = Response noTokens <$> responseModelOf o
+
+-- | No error here holds the command: it may hold a secret.
+deniedCallFrom :: Object -> Parser DeniedCall
+deniedCallFrom o =
+    (o .: "type" :: Parser Text) >>= \case
+        "shell" -> ShellCall <$> o .: "command"
+        "other" -> OtherCall . ToolName <$> o .: "tool_name"
+        other -> fail ("no denied call " <> Text.unpack other <> ": shell or other")
+
+denierFrom :: Object -> Parser Denier
+denierFrom o =
+    (o .: "type" :: Parser Text) >>= \case
+        "guard" -> Guard . GuardName <$> o .: "hook"
+        "reviewer" -> Reviewer <$> verdictFrom o
+        other -> fail ("no denier " <> Text.unpack other <> ": guard or reviewer")
+
+-- | A denial's rule is a required key, as @agent_hook.py@ sends it; null is none.
+verdictFrom :: Object -> Parser Verdict
+verdictFrom o =
+    (o .: "verdict" :: Parser Text) >>= \case
+        "denied" -> Denied . fmap RuleName <$> o .: "rule"
+        "no_verdict" -> pure NoVerdict
+        "unavailable" -> pure Unavailable
+        other ->
+            fail
+                ("no verdict " <> Text.unpack other <> ": denied, no_verdict or unavailable")
 
 -- | A session's end as a harness tells it: chief's close is the kernel's own word.
 byHarness :: SessionEndReason -> Parser SessionEndReason

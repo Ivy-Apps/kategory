@@ -49,6 +49,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Run.Stored.Decision (Decision, decisionLine)
 import Facts.Review.Data.Stored.Finding (FindingId, findingIdText)
 import Facts.Review.Data.Stored.Repair (Repair, repairCase, repairCaseText)
 import Numeric.Natural (Natural)
@@ -58,8 +59,10 @@ import Processes.Handbacks.Data.Stored.Refusal (
     refusalCaseText,
  )
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
+import Processes.Hooks.Data.Stored.Denial (Denial (..), denierText)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
+import Shared.Stored.Text (oneLineText, plainLine)
 import Shared.Stored.Words (timeText, tshow)
 
 data Observation
@@ -107,6 +110,10 @@ data Observation
       only after this repair: its id names the raise, and so its span.
       -}
       HandbackRepaired AgentRole FindingId Repair
+    | -- | A design decision, logged as it was made.
+      DecisionMade Decision
+    | -- | A tool call was blocked before it ran.
+      CallDenied Denial
     | -- | A command read a flag's value in another form than it was typed.
       InputRepaired InputRepair
     deriving stock (Eq, Show)
@@ -124,6 +131,8 @@ observationType = \case
     ItemLoaded _ _ -> "item_loaded"
     HandbackRefused {} -> "handback_refused"
     HandbackRepaired {} -> "handback_repaired"
+    DecisionMade _ -> "decision"
+    CallDenied _ -> "tool_denied"
     InputRepaired _ -> "input_repaired"
 
 -- | An observation as @state show@ lists it: one line.
@@ -179,6 +188,12 @@ observationLine = \case
             <> findingIdText finding
             <> "): "
             <> repairCaseText (repairCase repair)
+    DecisionMade decision -> "decision " <> decisionLine decision
+    CallDenied denial ->
+        "call denied ("
+            <> callerText denial.caller
+            <> ") by "
+            <> denierText denial.denier
     InputRepaired repair ->
         "input repaired: "
             <> repair.flag.flagNameText
@@ -187,6 +202,7 @@ observationLine = \case
             <> " read as "
             <> tshow repair.readAs
   where
+    callerText = oneLineText . plainLine . agentKeyText
     agentKeyText = \case
         Main -> "main agent"
         AgentKey agent -> "subagent " <> agent.agentIdText

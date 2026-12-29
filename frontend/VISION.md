@@ -195,10 +195,10 @@ Unranked, save the first: easy work through tools is the core principle, and the
   It is one simple rule, easy for a weak model to follow.
   The goal: work outside the scope becomes a follow-up issue.
   A dangerous decision is still made: an irreversible data or stored-format change, auth, secrets or a deploy.
-  The goal: it is flagged IMPORTANT, in bold in its PR body, and never blocks a merge.
+  The goal: it is flagged IMPORTANT, in bold in its PR body.
+  It never blocks a merge.
   The goal: the end report lists all decisions, IMPORTANT first.
   The user may check in and correct a decision; nobody has to watch.
-  The goal: each decision is visible in the PR body and in `state`.
   A Fuel cap still applies (Every loop is bounded).
 - **House rules first** *(guide)*: in a foreign repo, its written rules win over ours on each point they cover, and security and data safety never yield.
   Where the repo is silent, unclear or unset, our engineering rules apply, and the harness suggests the missing setup.
@@ -210,7 +210,8 @@ Unranked, save the first: easy work through tools is the core principle, and the
   The goal: everything that matters in a run is a record: each question, answer, decision, fact, refusal, gap, step, spawn and token.
   That is why agents work through the kernel.
   The user can let go because they can look at any time.
-  The goal: they see every decision made without them, by whom and why, and the PR's list is printed from those records.
+  The goal: they see every decision made without them, by whom and why.
+  The PR's list comes from those records.
   The goal: what a guard or a permission check blocked is recorded too.
   Tokens are the record: no price is stored, as anyone can derive one from them.
   The goal: a finished run answers a fixed list of questions from its log alone, better than the harnesses we wrap, and we publish the result with the questions we lose.

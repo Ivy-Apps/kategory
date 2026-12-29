@@ -59,7 +59,7 @@ spaced = \case
 section :: Text -> [Text] -> [Text]
 section title = foldMap sectionLines . titled title
 
-{- | At most 'cap' items, newest first as given, then how many more and the
+{- | At most 'cap' items, the first ones as given, then how many more and the
 command that lists them all (Appendix E's inline caps).
 -}
 capped :: Text -> [Text] -> [Text]

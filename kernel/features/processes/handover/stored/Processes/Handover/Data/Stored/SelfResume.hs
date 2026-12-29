@@ -63,9 +63,10 @@ newtype Tokens = Tokens {tokenCount :: Natural}
 {- | Why a spawn is denied: the lead drains, ten leads of child runs are at
 work, or, in a run whose spawner starts its spawns
 ('Run.Strictness.SpawnerSpawns'), the lead's own spawn call made it,
-or the ready list ("App.Ready") holds no such spawn now.
+or the ready list ("App.Ready") holds no such spawn now, or a verifier's
+prompt is not its brief as printed.
 -}
-data SpawnRefusal = Draining | AtCap | SpawnerOnly | NotReady
+data SpawnRefusal = Draining | AtCap | SpawnerOnly | NotReady | OffBrief
     deriving stock (Eq, Show, Enum, Bounded)
 
 spawnRefusalText :: SpawnRefusal -> Text
@@ -74,6 +75,7 @@ spawnRefusalText = \case
     AtCap -> "at_cap"
     SpawnerOnly -> "spawner_only"
     NotReady -> "not_ready"
+    OffBrief -> "off_brief"
 
 {- | Why no successor may start: the run stopped or finished, an agent is
 still at work, or the run restarted as often as it may.

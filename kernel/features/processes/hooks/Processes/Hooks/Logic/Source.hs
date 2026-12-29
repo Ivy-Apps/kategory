@@ -2,6 +2,8 @@
 module Processes.Hooks.Logic.Source (
     hookSources,
     handbackRefusedSource,
+    lineSource,
+    unheldLines,
     spanStartedSource,
     spanEndedSource,
     spanReplacedSource,
@@ -28,24 +30,37 @@ module Processes.Hooks.Logic.Source (
     plannedSource,
 ) where
 
+import Control.Applicative ((<|>))
+import Data.Foldable (toList)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
-import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
+import Engine.Run.Stored.Decision (Decision (Decision))
+import Engine.Run.Stored.Decision qualified as Decision (DecidedBy (Worker))
 import Engine.Run.Stored.Event (EngineEvent (..))
+import Engine.Run.Stored.Weight (Weight (..))
+import Facts.Gaps.Api (
+    Gap (..),
+    GapEvent (Gapped),
+    GapLine (WellFormed),
+    gapLineText,
+ )
 import Numeric.Natural (Natural)
+import Processes.Handbacks.Api (LoggedLine (..), lineEvent)
 import Processes.Handover.Api (SelfResume, selfResumeType)
-import Processes.Hooks.Data.Derived.Call (Agent (..), ToolCallId (..))
+import Processes.Hooks.Data.Derived.Call (Agent (..))
+import Processes.Hooks.Data.Stored.Denial (ToolCallId (..))
 import Processes.Hooks.Data.Stored.Observation (
-    Observation,
+    Observation (DecisionMade),
     observationLine,
     observationType,
  )
 import Processes.Hooks.Logic.Binding (SpanLink (..))
-import Run.Event (Envelope (..), Event (..), Source (..))
+import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Shared.Id (digestOf)
 import Shared.Stored.Id (
     AgentId (..),
@@ -56,7 +71,7 @@ import Shared.Stored.Id (
     sessionText,
  )
 import Shared.Stored.QId (QId, qidText)
-import Shared.Stored.Text (OneLine, oneLineText)
+import Shared.Stored.Text (OneLine, oneLineText, verbatimText)
 import Shared.Stored.Words (tshow)
 
 {- | The ids of a hook's records, one per event it appends, in order: a hash
@@ -88,6 +103,57 @@ handbackRefusedSource run agent (AgentRole role) message =
         , message
         , "handback_refused"
         ]
+
+{- | The id of the event a hand-back's line logs, apart from 'hookSources':
+keyed on the line, not the message, so a retry in other words logs it once.
+-}
+lineSource :: RunId -> Maybe AgentId -> LoggedLine -> Source
+lineSource run agent line =
+    hookId ([runIdText run, maybe "" (.agentIdText) agent] <> lineKey line)
+
+{- | The lines the log does not hold yet from another caller. A lead pipes a
+hand-back in with no agent id, so there a role's line equals the same line
+from any agent of that role. A line this caller logged itself needs no rule:
+its 'lineSource' is logged, so the log skips it.
+-}
+unheldLines ::
+    RunId -> Maybe AgentId -> NonEmpty Envelope -> [LoggedLine] -> [LoggedLine]
+unheldLines run agent envelopes = filter (not . held)
+  where
+    held line = case agent of
+        Just _ -> lineSource run Nothing line `elem` fmap (.source) envelopes
+        Nothing -> lineKey line `elem` keys
+    keys = map lineKey (mapMaybe (lineOf . (.event)) (toList envelopes))
+
+{- | What names a line in its run: its role, its event's type and its words,
+free text last. A gap's area is left out: the run may have moved on before a retry.
+-}
+lineKey :: LoggedLine -> [Text]
+lineKey line = case line of
+    LoggedGap gap ->
+        [ roleText gap.reporter
+        , logged
+        , gapLineText (WellFormed gap.source gap.kind gap.severity gap.text)
+        ]
+    LoggedDecision role weight said ->
+        [roleText role, logged, weightKey weight, verbatimText said]
+  where
+    logged = eventType (lineEvent line)
+    weightKey = \case
+        Routine -> "routine"
+        Important -> "important"
+
+-- | The line an event could have been logged from: a gap, or a worker's decision.
+lineOf :: Event -> Maybe LoggedLine
+lineOf event = gap <|> decision
+  where
+    gap = do
+        OfGap (Gapped found) <- Just event
+        Just (LoggedGap found)
+    decision = do
+        Observed (DecisionMade (Decision (Decision.Worker role) weight said)) <-
+            Just event
+        Just (LoggedDecision role weight said)
 
 {- | The id of a span's start: a hash of the run and the call that spawned
 it, so a spawn hook fired twice logs once and calls spawned in one message

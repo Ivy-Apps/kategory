@@ -13,7 +13,8 @@ import App.E2E.Testlib.StoreRows (
     storedRows,
  )
 import App.Testlib.Projected (projectionRows, projectionTables, relationsHeld)
-import Control.Monad (replicateM_, void)
+import App.Testlib.Store (listItems, rowsUnder)
+import Control.Monad (replicateM, replicateM_, void)
 import Data.Aeson (Value (Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy.Char8 qualified as LBS8
@@ -442,6 +443,60 @@ spec = stateSpec $ \bin hookBin -> do
                 `shouldBe` [["the plan step was slow", "engineer", "\\N", "\\N", "open"]]
             runs <- called bin repo ["report", "runs", "--since", "2999-01-01T00:00:00Z"]
             length runs `shouldBe` 1
+
+        it "ranks what slowed agents, and prints the query of the first line's cases" $ \repo -> do
+            _ <- drive bin repo balancedPath
+            refused <- replicateM 2 (state bin repo ["record", "await_ci.green"])
+            map (.code) refused `shouldBe` [2, 2]
+            _ <-
+                called
+                    bin
+                    repo
+                    ["record", "gap", "--source", "harness", "the plan step was slow"]
+
+            report <- called bin repo ["report", "friction"]
+            cases <-
+                for (mapMaybe sqlLoaded report) $ \query ->
+                    called bin repo ["sql", Text.unpack query]
+
+            take 1 report `shouldBe` ["0 requests with no listener row"]
+            let ranked = rowsUnder "runs\ttimes" (Text.unlines report)
+            map (map (drop 3 . Text.splitOn "\t") . drop 1) cases
+                `shouldBe` [replicate 2 (drop 5 row) | row <- take 1 ranked]
+            map (take 2) (take 1 ranked) `shouldBe` [["1", "2"]]
+            Text.unlines report
+                `shouldSatisfy` Text.isInfixOf "\tslowdown\tthe plan step was slow\n"
+
+        it "reports what a lead decided, and prints it as the block of its PR" $ \repo -> do
+            originNamed repo "alpha"
+            run <- startedRun bin repo
+            _ <-
+                called bin repo ["record", "decision", "Kept SQLite\nfor now", "--important"]
+            table <- called bin repo ["report", "decisions"]
+            block <-
+                called bin repo ["report", "decisions", "--run", Text.unpack run, "--pr"]
+            let cells = map (Text.splitOn "\t") table
+            [ (who, important, words')
+              | [_, _, _, _, who, important, _, _, words'] <- cells
+              ]
+                `shouldBe` [("who", "important", "words"), ("lead", "1", "Kept SQLite\\nfor now")]
+            listItems (Text.unlines block)
+                `shouldBe` ["- **IMPORTANT: Kept SQLite for now \x200B**"]
+
+        it "names the step a worker's hand-back ended beside the decision it told" $ \repo -> do
+            _ <- drive bin repo [Override "simplify_plan"]
+            _ <- pipedBack bin repo ["simplify-plan"] "READY\nDecided: kept SQLite\n"
+            here <-
+                called bin repo ["sql", "SELECT step FROM v_steps WHERE left_at IS NULL"]
+            told <- called bin repo ["sql", "SELECT who, step FROM v_decisions"]
+            (here, told)
+                `shouldBe` (["step", "generalize_plan"], ["who\tstep", "simplify-plan\tsimplify_plan"])
+
+        it "refuses the block of a run the store does not hold" $ \repo -> do
+            _ <- startedRun bin repo
+            refused <- state bin repo ["report", "decisions", "--run", "feedc0de", "--pr"]
+            (refused.code, refused.out, take 1 refused.err)
+                `shouldBe` (2, [], ["state report: run feedc0de - no such run in the run store"])
 
         it
             "reports a run's tree by --run: its gaps and its child's, each with the source the newest event names"

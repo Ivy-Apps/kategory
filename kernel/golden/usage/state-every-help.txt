@@ -47,6 +47,14 @@ Usage: state record instructed [<goal|scope|rule|permission> <verbatim>]
 Available options:
   -h,--help                Show this help text
 
+$ state record decision --help
+Usage: state record decision ['<words>'] [--important]
+
+  '<words>' [--important]
+
+Available options:
+  -h,--help                Show this help text
+
 $ state record user_needed --help
 Usage: state record user_needed [<text> | <run:seq>] [--blocks <task>,...]
                                 [--url <url>] [--done] [--note <text>]
@@ -1464,34 +1472,6 @@ Usage: state gap same <run:seq> <root run:seq>
 Available options:
   -h,--help                Show this help text
 
-$ state report --help
-Usage: state report COMMAND
-
-  Print a fixed report as TSV, or a PR's review
-
-Available options:
-  -h,--help                Show this help text
-
-Available commands:
-  runs                     One row per run: its status, counts, tokens, open
-                           gaps and signals; then the tokens no run claims, as
-                           unattributed
-  steps                    Each step visit: its length and the agent time in it
-                           (v_steps)
-  signals                  Each refusal, stop, override, void, extension and
-                           stuck question (v_signals)
-  feedback                 Each recorded feedback: its sentiment, words, and
-                           where the run stood
-  waits                    Per run and step: visits, time, agent time and time
-                           with no agent
-  gaps                     Each gap: who owns its fix, where it stands, and who
-                           reported it
-  usage                    Per group, the tokens of every model request
-                           (v_usage), with --run only its tree's; estimated 1:
-                           some counts are estimates
-  review                   A PR's latest review run: exit 0 once it finished,
-                           else 3
-
 $ state report runs --help
 Usage: state report runs [--since <time>] [--run <run>]
 
@@ -1522,7 +1502,8 @@ Available options:
 $ state report signals --help
 Usage: state report signals [--since <time>] [--run <run>]
 
-  Each refusal, stop, override, void, extension and stuck question (v_signals)
+  Each refusal, refused hand-back or spawn, blocked call, agent error, stop,
+  override, void, extension and stuck question (v_signals)
 
 Available options:
   --since <time>           only rows at or after this time, by each row's own

@@ -400,7 +400,9 @@ jobs:
   `<attempt>` the review job's, so a rerun of the post job alone finds it: the
   run store, the lead's notes, `review.json` and `run.log`, the
   agents' output, kept out of the job log unless `debug` is on. The key and
-  the tokens are replaced by `*` first.
+  the tokens are replaced by `*` first. In the run store, the command and the
+  reason of each blocked call become `REDACTED`. If that fails, nothing is
+  uploaded.
 - `debug: true` shows the review lead's output live in the Review step's log.
   It can stay quiet for minutes while reviewers run: their output is not in
   it. **On a public repository anyone can read that log, and only GitHub's
@@ -537,6 +539,8 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     `sessionEnded` never fires.
   - No hook runs on a typed command: OpenCode 2 has no hook for one, so
     `promptExpansion` never fires.
+  - `toolDenied` covers only our own hooks' denials: OpenCode has no hook for
+    its own.
   - A headless lead's (`opencode run`) `agentError` may be lost. OpenCode
     reports a failed session only as an event, with no hook that waits.
     `run` exits about 25 ms later, often before the plugin hands the event

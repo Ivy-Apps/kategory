@@ -187,7 +187,6 @@ import Engine.Run.Stored.Span (
     unreported,
  )
 import Engine.Run.Stored.Span qualified as Event (Told (..))
-import Engine.Run.Stored.Weight qualified as Ask (Weight)
 import Facts.Delivery.Api (Sing (Ready), keepsPr, shipped)
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
@@ -2975,10 +2974,8 @@ retagged :: RunState -> QId -> Either Refusal RunState
 retagged state qid = inQuestions (Just qid) (RetaggedSecurity qid) state
 
 ruledOn :: RunState -> QId -> Proposal -> Either Refusal RunState
-ruledOn state qid proposal = do
-    asking <- forTriage state qid
-    weighed asking.from proposal.weight
-        <$> inQuestions (Just qid) (RuledOn qid proposal) state
+ruledOn state qid proposal =
+    inQuestions (Just qid) (RuledOn qid proposal) state
 
 {- | The run with its questions after the event, or why it is refused. The id
 is of the question the event is on, none when it is no pending one's.
@@ -3043,16 +3040,6 @@ questionRefusal state = \case
 forTriage :: RunState -> QId -> Either Refusal Asking
 forTriage state qid =
     Bifunctor.first (questionRefusal state) (Ask.forTriage qid state.pending)
-
-{- | A ruling on a child's question weighs on its task
-('Facts.Workgraph.Logic.Task.ruledImportant').
--}
-weighed :: Asker -> Ask.Weight -> RunState -> RunState
-weighed from weight state = case from of
-    -- A run id is its child's alone: whichever fan-out holds it, only it is marked.
-    ChildRun child -> state {fans = Map.map (Work.weighed child weight) state.fans}
-    Itself -> state
-    Subagent _ -> state
 
 -- | What the run may do with a question in triage.
 data Triaging = RulesOrForwards | RulesOnly | ForwardsOnly

@@ -9,8 +9,11 @@ module Processes.Handbacks.Api (
     parseHandback,
     handoverHandback,
     touchesText,
-    messageGaps,
-    messageGapLines,
+    LoggedLine (..),
+    loggedLines,
+    lineEvent,
+    UnloggedLine (..),
+    unloggedLines,
 
     -- * Line 1
     tokenPayload,
@@ -76,8 +79,8 @@ module Processes.Handbacks.Api (
     -- * A hand-back piped in
     PipedIn (..),
 
-    -- * Why a hand-back records nothing or logs no gap, with the fix
-    unloggedGaps,
+    -- * Why a hand-back records nothing or a line of it logs nothing, with the fix
+    unloggedText,
     handbackFailure,
 
     -- * A child run's hand-back on its way up
@@ -94,9 +97,11 @@ import Processes.Handbacks.Data.Derived.Attempt (
  )
 import Processes.Handbacks.Data.Derived.Handback (
     Handback (..),
+    LoggedLine (..),
     Need (..),
     Token (..),
     Typed (..),
+    UnloggedLine (..),
  )
 import Processes.Handbacks.Data.Derived.Up (Up (..))
 import Processes.Handbacks.Data.Stored.Refusal (
@@ -125,11 +130,12 @@ import Processes.Handbacks.Logic.Child (
 import Processes.Handbacks.Logic.Ending (endedWithHandback, endingOf, tokenOf)
 import Processes.Handbacks.Logic.Handback (
     handoverHandback,
-    messageGapLines,
-    messageGaps,
+    lineEvent,
+    loggedLines,
     parseHandback,
     tokenPayload,
     touchesText,
+    unloggedLines,
  )
 import Processes.Handbacks.Logic.Refusal (areaNames, refusalText, tokenWords)
 import Processes.Handbacks.Logic.Step (awaitedStep, stepArea, stepHere)
@@ -147,4 +153,4 @@ import Processes.Handbacks.View.Command (
     handbackInfo,
  )
 import Processes.Handbacks.View.FixLines (failedPipe)
-import Processes.Handbacks.View.Refusal (handbackFailure, unloggedGaps)
+import Processes.Handbacks.View.Refusal (handbackFailure, unloggedText)
