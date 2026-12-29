@@ -561,6 +561,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     BriefFault (..),
     ChiefAct,
     EditStop (..),
+    InputRefusal,
     StartSession (..),
     TakeStop (..),
     TypedEdit,
