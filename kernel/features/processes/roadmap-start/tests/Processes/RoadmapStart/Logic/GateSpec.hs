@@ -131,7 +131,7 @@ spec = do
 
         it "is none for a pull request to another branch" $
             leadOn main (PrBranches (Branch "epic-log") (Branch "develop")) TenXEngineer
-                `shouldBe` Left (TargetsOther (Branch "develop"))
+                `shouldBe` Left (TargetsOther (Branch "develop") (Branch "main"))
   where
     main = Branch "main"
     restarts =

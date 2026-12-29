@@ -523,13 +523,13 @@ spec = describe "state chief start over the doubles" $ do
                     ( "a merged PR"
                     , "MERGED"
                     , "acme/widget"
-                    , "it is merged: a round needs an open PR"
+                    , "it is merged: a start needs an open PR"
                     )
                 ,
                     ( "a fork's PR"
                     , "OPEN"
                     , "x/widget"
-                    , "its head is in x/widget: a round needs it in the PR's own repository"
+                    , "its head is in x/widget: a start needs it in the PR's own repository"
                     )
                 ]
                 $ \(name, standing, from, why) -> it ("refuses " <> name) $ \world -> do
