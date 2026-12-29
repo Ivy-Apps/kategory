@@ -19,7 +19,9 @@ The backend contract: `.claude/rules/agents-backend.md`. Installing:
   `base qa web-ui tenx local`, `claude-all` `base qa web-ui pm tenx local`,
   `claude-factory` `base qa tenx factory`. `local` and `factory` are the
   caller's slots, empty unless given (`agents-profiles.md`). The attr key
-  is the binary name, so a flavor's name is written once.
+  is the binary name, so a flavor's name is written once. `mkRows` lists a
+  setup's agent files with what each holds: `flavors` hands them to
+  `agents.manifest`, and claude-kategory installs from them.
 - `kategory/` - `claude-kategory`, the flake package: the factory flavor in
   `~/.claude-kategory` for anyone with Nix. It reuses `mkTarget` and
   `load.sh`, copies the files with every `~/.claude` path rewritten
@@ -80,7 +82,8 @@ the last refactor), so flows spawn roles freely.
 - Capabilities become a `tools:` allowlist, which also removes MCP and the
   Skill listing, and `omitClaudeMd` is set. Never add `ToolSearch` to a deny
   list: that inlines every deferred tool. Path-scoped `.claude/rules` still load
-  on a Read.
+  on a Read, and on a shell command that views one file with no pipe or
+  redirect (`cat`, `head`, `sed -n`, `rg`).
 - **No role has the Skill tool**: `roles/golden.nix` shows none with the
   `skill` capability. A role gets `skills:` preloads for what it always needs
   and reads any other skill by path (`agent.md` "Skills and git"). The

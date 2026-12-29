@@ -1,0 +1,9 @@
+agent-context: what agents read changed.
+  role researcher: start context gone
+  role scout: new start context
+  topics/researching.md > Sources
+    lost, 13 bytes
+    reaches: role researcher, role scout
+  topics/researching.md > Researching
+    17 -> 16 bytes
+    reaches: role researcher, role scout

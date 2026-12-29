@@ -89,7 +89,7 @@ let
   };
   # Each profile's readers may read base's skills and its own. The shared
   # prose runs in every flavor, so it is base's reader: its fragments,
-  # topics.engineering's source included, live under these folders.
+  # topics/coding.md's source included, live under these folders.
   skillReadsLib = import ./lib/passes/skill-reads.nix {
     inherit pkgs lib;
     profiles = lib.mapAttrsToList (
@@ -151,6 +151,9 @@ let
         longCheck = "over about ${toString limits.longCheckMinutes} minutes";
         gitShow = "`git show <ref>:";
         readCap = "up to ${toString (limits.readBytes / 1024)}KB";
+        pathRules = "path-scoped rules load";
+        seam = "hypothetical seam";
+        finishing = "Passing tests is not done";
         recordGap = "state record gap";
         ciWait = "`pr-ci-wait <url>`";
         blocksMerge = "blocks the merge";
@@ -197,6 +200,18 @@ let
           ];
         }
         {
+          owner = ./instructions/topics/path-rules.md;
+          phrases = [ phrase.pathRules ];
+        }
+        {
+          owner = ./instructions/topics/structure.md;
+          phrases = [ phrase.seam ];
+        }
+        {
+          owner = ./instructions/topics/coding.md;
+          phrases = [ phrase.finishing ];
+        }
+        {
           owner = ./instructions/topics/state-lead.md;
           phrases = [ phrase.recordGap ];
         }
@@ -238,7 +253,7 @@ let
     };
   budget = import ./lib/passes/budget.nix {
     inherit pkgs lib roles;
-    inherit (instructionsLib) renderRole empty;
+    inherit (instructionsLib) renderRole roleStart empty;
     skills = skills.all;
   };
 
@@ -248,23 +263,13 @@ let
       layer = "topic";
       inherit file;
     };
-  topics = {
-    # replaceVars fails the build on a placeholder left over. tests.md is copied
-    # alone, else the path would hold the whole repository's source. A string,
-    # not the derivation: the checks deepSeq every fragment, and deepSeq on a
-    # derivation walks all of nixpkgs.
-    engineering = topic "${pkgs.replaceVars ./instructions/topics/engineering.md {
-      tests = builtins.path {
-        path = ./instructions/topics/engineering/tests.md;
-        name = "engineering-tests.md";
-      };
-    }}";
-    checks = topic ./instructions/topics/checks.md;
-    fuel = topic ./instructions/topics/fuel.md;
-    fuelLead = topic ./instructions/topics/fuel-lead.md;
-    glossary = topic ./instructions/topics/glossary.md;
-    stateLead = topic ./instructions/topics/state-lead.md;
+  # Copied alone, else the path would hold the whole repository's source.
+  engineeringTests = builtins.path {
+    path = ./instructions/topics/engineering/tests.md;
+    name = "engineering-tests.md";
   };
+  # The lead's topics are the engineer role's, so the two lists cannot drift.
+  topics = lib.filter (fragment: fragment.layer == "topic") roles.engineer.instructions;
 
   skills = import ./skills { inherit pkgs lib externalSrcs; };
   roleLib = import ./lib/role.nix {
@@ -306,6 +311,7 @@ let
     # step 1 of the role's Steps.
     "blockers-reviewer/deep-security.md" = mkFragment {
       layer = "role";
+      source = ./skills/custom/deep-security/references.nix;
       file = "${pkgs.writeText "deep-security.md" ''
         ## Deep-security references
 
@@ -314,9 +320,11 @@ let
         ${lib.concatStringsSep "\n" deepSecurity.lines}
       ''}";
     };
-    # Built, not written: the folder is the drawn olog's store path.
+    # Built, not written: the folder is the drawn olog's store path. Its two
+    # sources are `standing` texts below.
     "category-theorist/example.md" = mkFragment {
       layer = "role";
+      source = ./default.nix;
       file = "${pkgs.writeText "example.md" ''
         The shipped example: `${olog.example}`, a folder with `olog.d2`,
         `equations.tex` and `olog.png`.
@@ -338,12 +346,22 @@ let
       layer = "role";
       file = ./roles/shared/researching.md;
     };
-    "topics/checks.md" = topics.checks;
-    "topics/engineering.md" = topics.engineering;
-    "topics/fuel.md" = topics.fuel;
-    "topics/fuel-lead.md" = topics.fuelLead;
-    "topics/glossary.md" = topics.glossary;
-    "topics/state-lead.md" = topics.stateLead;
+    "topics/checks.md" = topic ./instructions/topics/checks.md;
+    # replaceVars fails the build on a placeholder left over. A string, not the
+    # derivation: the checks deepSeq every fragment, and deepSeq on a derivation
+    # walks all of nixpkgs.
+    "topics/coding.md" = mkFragment {
+      layer = "topic";
+      file = "${pkgs.replaceVars ./instructions/topics/coding.md { tests = engineeringTests; }}";
+      source = ./instructions/topics/coding.md;
+    };
+    "topics/engineering.md" = topic ./instructions/topics/engineering.md;
+    "topics/fuel.md" = topic ./instructions/topics/fuel.md;
+    "topics/fuel-lead.md" = topic ./instructions/topics/fuel-lead.md;
+    "topics/glossary.md" = topic ./instructions/topics/glossary.md;
+    "topics/path-rules.md" = topic ./instructions/topics/path-rules.md;
+    "topics/state-lead.md" = topic ./instructions/topics/state-lead.md;
+    "topics/structure.md" = topic ./instructions/topics/structure.md;
   };
   roles = import ./roles {
     inherit lib mkFragment prose;
@@ -409,9 +427,65 @@ let
   # render. Not every lead is a role: `10x` and `architect` have no record.
   renderLeadByRole =
     instructions:
-    lib.mapAttrs (_: role: instructionsLib.renderLeadBeside instructions role.instructions) (
-      lib.getAttrs (lib.intersectLists (lib.attrValues flows.leads) (lib.attrNames roles)) roles
-    );
+    lib.mapAttrs (
+      _: role: instructionsLib.renderLeadBeside instructions role.instructions
+    ) flowLeadRoles;
+  flowLeadRoles = lib.getAttrs (lib.intersectLists (lib.attrValues flows.leads) (lib.attrNames roles)) roles;
+
+  manifestLib = import ./lib/manifest.nix {
+    inherit pkgs lib roles;
+    instructions = instructionsLib;
+    leadRoles = flowLeadRoles;
+    skills = skills.all;
+    headless = profiles.headless.instructions;
+    standing = [
+      {
+        source = ./flows/steps.nix;
+        file = pkgs.writeText "step-texts.json" (builtins.toJSON stepTexts);
+        kind = "table";
+      }
+      {
+        source = ./roles/default.nix;
+        file = pkgs.writeText "role-descriptions.json" (
+          builtins.toJSON (lib.mapAttrs (_: role: role.description) roles)
+        );
+        kind = "table";
+      }
+      {
+        # coding.md names its store path.
+        source = ./instructions/topics/engineering/tests.md;
+        file = engineeringTests;
+        kind = "markdown";
+      }
+    ]
+    # category-theorist/example.md names their folder.
+    ++
+      map
+        (name: {
+          source = "${toString olog.example.source}/${name}";
+          file = "${olog.example}/${name}";
+          kind = "markdown";
+        })
+        [
+          "olog.d2"
+          "equations.tex"
+        ];
+  };
+  # Each text of a flow step the kernel prints, as `<step>.<field>`.
+  stepTexts = lib.concatMapAttrs (
+    step: row:
+    lib.concatMapAttrs
+      (field: text: {
+        "${step}.${field}" = lib.concatStringsSep "\n" (lib.toList text);
+      })
+      (
+        lib.intersectAttrs {
+          task = null;
+          lead = null;
+          references = null;
+        } row
+      )
+  ) flows.table.steps;
 
   # Law, per row: a role's render holds `file` exactly once if the role is in
   # `holders`, else not at all, and the lead's render (the main session) holds
@@ -505,6 +579,14 @@ in
   inherit profiles;
   inherit (instructionsLib) renderLead renderRole;
   inherit renderLeadByRole;
+  # What a role starts with, its texts then its preloaded skills, for a backend
+  # that writes both into one file.
+  inherit (instructionsLib) roleStart;
+
+  # `manifest [ flavors ... ]`: which texts exist, which agent gets which, and
+  # which files each flavor installs. `holds` builds what a backend says of
+  # each file it installs. See lib/manifest.nix.
+  inherit (manifestLib) manifest holds;
 
   # What a host builds its own profile with, for the `profiles` argument:
   # `mkProfile (import ./profile.nix { inherit mkFragment mkInstructions; })`.
@@ -551,6 +633,9 @@ in
   # Each flow by its wire name, and the role that leads it. Not every lead is a
   # role: `10x` and `architect` have no record in `roles`.
   inherit (flows) leads;
+  # Each Fuel role's file, every lead's among them: its folder is the name the
+  # skill or role installs under.
+  inherit fuelSkills;
 
   # What one setup places under $HOME, target path -> store path, combined
   # only through this fold: two sources for one target throw. See
@@ -564,6 +649,10 @@ in
   # A grep -E pattern a path into the user's ~/.claude hits, for a backend
   # whose files live elsewhere to prove none is left: see `homePathPattern`.
   inherit homePathPattern;
+
+  # A valid role.md full of code fence edge cases, for any reader of headings to
+  # prove it skips the fenced ones as `partsOf` does.
+  fenceFixture = ./lib/fixtures/fences.md;
 
   # Every build-time check over shared agent config, wired into `nix flake check`
   # as `checks.agents`.
@@ -628,6 +717,10 @@ in
     {
       name = "targets";
       path = targets.check;
+    }
+    {
+      name = "manifest";
+      path = manifestLib.check;
     }
     {
       name = "hooks";

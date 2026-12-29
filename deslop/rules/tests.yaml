@@ -14,10 +14,6 @@ rules:
     description: A Python script has its test beside it, keeping its name literally.
     target: "**/{{script-name}}.py"
     exclude:
-      # Exercised by a suite with another name: a rule below requires that suite.
-      - "backends/opencode/scripted-model.py"
-      # A flake check's own script: it is the test.
-      - "backends/opencode/probe-hooks.py"
       # pytest's own setup for the tests below it, not a script.
       - "**/conftest.py"
     exists:
@@ -130,13 +126,6 @@ rules:
     exists:
       - module: "apps/harness-dry-run/evals/check.sh"
     fix: Restore evals/check.sh.
-
-  - id: scripted-model-has-its-check
-    description: The scripted model is exercised by checks.opencode-headless, which runs OpenCode against it.
-    target: "backends/opencode/scripted-model.py"
-    exists:
-      - module: "backends/opencode/check-headless.sh"
-    fix: Restore check-headless.sh, or add test_scripted-model.py.
 
   - id: qa-evidence-tools-have-their-check
     description: qa-mp4 and qa-frames are exercised by checks.qa through qa-check-tools.ts.
