@@ -280,6 +280,11 @@ module Processes.Chief.Api (
     handleText,
     answerMessage,
 
+    -- * Text beside an answer
+    LaterWords (..),
+    laterWords,
+    replacedNote,
+
     -- * Text of the open list
     fixes,
 
@@ -553,6 +558,11 @@ import Processes.Chief.View.Inbox (
     answerMessage,
     handleText,
     wake,
+ )
+import Processes.Chief.View.LaterWords (
+    LaterWords (..),
+    laterWords,
+    replacedNote,
  )
 import Processes.Chief.View.Open (
     fixes,
