@@ -57,6 +57,7 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopCause (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..), principalShape)
+import Engine.Run.Stored.Span (AgentGone (..))
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Notes.Api (NoteEvent (..))
@@ -656,17 +657,20 @@ acts event = case showsOf event of
     Moves -> True
 
 {- | Whether the run's own agent went on with its work after the line of this
-seq. Over the raw log, as a voided act was still an act. A hook's line may tell
-of a worker sent before it, but for a spawn, which only the hook logs.
+seq. Over the raw log, as a voided act was still an act.
 
 Known gap: an agent that only edits code logs nothing.
 -}
 movedSince :: Natural -> NonEmpty Envelope -> Bool
-movedSince seq' = any (\line -> line.seq > seq' && moves line)
-  where
-    moves line = case line.event of
-        OfEngine (SpanStarted _) -> True
-        event -> line.source == Cli && showsOf event == Moves
+movedSince seq' = any (\line -> line.seq > seq' && goesOn line)
+
+{- | Whether the line shows the run's own agent going on with its work. A hook's
+line may tell of a worker sent before it, but for a spawn, which only the hook logs.
+-}
+goesOn :: Envelope -> Bool
+goesOn line = case line.event of
+    OfEngine (SpanStarted _) -> True
+    event -> line.source == Cli && showsOf event == Moves
 
 -- | What an event shows of the agent that leads its run.
 data Shows
@@ -781,10 +785,13 @@ showsOf = \case
     OfReview (ConcernDropped _ _) -> Moves
     OfReview RequirementJudged {} -> Moves
 
--- | The run's open children, in any standing, as an over run may still have a worker, then theirs.
+{- | The run's open children, then theirs. Even an over run may still have a
+worker, and so may a child whose own agent is gone ('isGone'): only that child
+is left out.
+-}
 openIn :: Lineage -> [AtWork]
 openIn lineage =
-    map (OpenChild lineage.state.run) open
+    map (OpenChild lineage.state.run) (filter ((`notElem` gone) . (.child)) open)
         <> [ below
            | Read child <- lineage.children
            , RunChild child.state.run `elem` map (.child) open
@@ -795,6 +802,96 @@ openIn lineage =
         filter
             ((`notElem` lostSpans lineage.logged) . (.child))
             (Fold.ledger (flowGraph lineage.state.start.flow) lineage.state)
+    gone =
+        [ RunChild child.state.run
+        | Read child <- lineage.children
+        , isGone (keptLines lineage) (map (.child) open) child
+        ]
+
+{- | Whether the child's lead, whose kept lines and open children these are,
+recorded its agent as gone, and nothing since shows one at work on it. It lets a
+PR be merged, so any doubt says no:
+
+- The child acted, or a session bound it. Its log and its lead's share no seq,
+  only a clock, so 'ts' tells, and a tie counts as since.
+- A command on the child was refused: its agent may be alive and get nothing
+  else logged. Another run's command on a line of the child, such as a gap it
+  moves, may be the one refused: that holds the PR too, the safe side. Not every
+  act counts, as chief's own close of the child would hold the PR for good.
+- Its lead sent an agent that is still open. One that resumes the child in the
+  session that led it logs nothing there, and the span names no run, so any counts.
+
+Known gap: a write that waited for the store may carry an older 'ts' than a line
+logged before it, so an act made just before the gone and logged after it is missed.
+-}
+isGone :: [Envelope] -> [ChildId] -> Lineage -> Bool
+isGone leadKept open child = case releaseOf child.state.run leadKept of
+    Nothing -> False
+    Just release ->
+        not
+            ( any ((>= release.ts) . (.ts)) (filter goesOn (toList child.logged) <> refusals)
+                || any ((>= release.ts) . (.ts)) (latestClaim child.logged)
+                || any (sentAfter release) open
+            )
+  where
+    refusals =
+        [ line
+        | line <- toList child.logged
+        , line.source == Cli
+        , OfEngine (Refused _) <- [line.event]
+        ]
+    sentAfter release = \case
+        SpanChild (SpanId sent) -> sent > release.seq
+        RunChild _ -> False
+
+{- | The line by which the lead released the child's agent, when it is the lead's
+newest word on the child.
+-}
+releaseOf :: RunId -> [Envelope] -> Maybe Envelope
+releaseOf child leadKept = do
+    (newest, word) <-
+        lastMaybe
+            [ (line, word)
+            | line <- leadKept
+            , OfWorkgraph event <- [line.event]
+            , Just (named, word) <- [wordOn event]
+            , named == child
+            ]
+    case word of
+        LetGo -> Just newest
+        Expected -> Nothing
+
+-- | What a lead's line says of the agent on a child run.
+data LeadWord
+    = -- | It is gone, and no other is on its way.
+      LetGo
+    | -- | It worked until this line, or it or a successor works after it.
+      Expected
+
+-- | The child run whose agent the event tells of, and what it says.
+wordOn :: WorkgraphEvent -> Maybe (RunId, LeadWord)
+wordOn = \case
+    Gone child cause -> case cause of
+        Released _ -> Just (child, LetGo)
+        HandoverBy _ -> Just (child, Expected)
+    Resumed child _ -> Just (child, Expected)
+    HandedBack child _ _ -> Just (child, Expected)
+    Spawning _ -> Nothing
+    -- The child's first line in this log, so never the newest after a 'Gone'.
+    Spawned _ -> Nothing
+    TaskMoved _ _ -> Nothing
+    Held _ _ -> Nothing
+    ActedOn _ _ -> Nothing
+    TaskAdded _ _ -> Nothing
+    TaskChanged _ _ -> Nothing
+    TaskDropped _ -> Nothing
+    EpicMoved _ _ -> Nothing
+    TaskHead _ _ -> Nothing
+    TaskBaseChanged {} -> Nothing
+    SliceAdded _ -> Nothing
+    SliceChanged _ -> Nothing
+    SliceDropped _ -> Nothing
+    SliceMoved _ _ -> Nothing
 
 {- | The spans whose agents went with their session: it ended after it started
 them, though it may be resumed since, or it is not the one that leads the run

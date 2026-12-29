@@ -6,12 +6,13 @@ the launcher: it runs @state relay@ and starts the successor's session.
 module App.Shell.SelfResumeSpec (spec) where
 
 import App.Testlib.World
+import Control.Monad (when)
 import Data.Aeson (Value (..), object, (.=))
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe)
+import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -559,6 +560,23 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         take 1 launched
             `shouldBe` [relayLine run]
 
+    it
+        "relays a lead's own run after it tried to start its child review itself (#195)"
+        $ \world -> do
+            run <- boundLead world
+            sessionExported world
+            exported world "AGENT_RELAY" "fake-relay"
+            succeeds world goal
+            succeeds world spawnReview
+
+            denied <- leadInits world (reviewOf run)
+            drained world
+            handedOver <- called world handover
+
+            drains <- filter (== "drain_started") <$> loggedEvents world
+            (isJust denied, drains, take 1 (reverse handedOver))
+                `shouldBe` (True, ["drain_started"], [relayLine run])
+
     it "hands over rather than brief a child run while it drains" $ \world -> do
         _ <- boundLead world
         drained world
@@ -1070,6 +1088,32 @@ goal = ["record", "instructed", "goal", "build it"]
 
 handover :: [Text]
 handover = reviewedHandover "s"
+
+{- | The lead's own @state init@ with these arguments, as its harness runs it:
+the route hook first, then, unless it denies, the init, followed into the
+run's worktree, and the bind. Why it was denied, if it was.
+-}
+leadInits :: IORef World -> [Text] -> IO (Maybe Text)
+leadInits world arguments = do
+    denied <-
+        denialOf
+            <$> hook world "route" (stateCall (Text.unwords ("state init" : arguments)))
+    denied <$ when (isNothing denied) (bind =<< startedIn world arguments)
+  where
+    bind child = hookSucceeds world "bind" (leadInitRan ("started " <> child <> "\n"))
+
+-- | The arguments of the init that starts this run's child review.
+reviewOf :: Text -> [Text]
+reviewOf parent =
+    [ "--notes"
+    , "/review"
+    , "--flow"
+    , "review"
+    , "--parent"
+    , parent
+    , "--pr"
+    , "https://github.com/o/r/pull/7"
+    ]
 
 -- | The run moved to the engineer's fork of its child review run.
 spawnReview :: [Text]

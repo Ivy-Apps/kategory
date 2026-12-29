@@ -52,6 +52,8 @@ module App.Next (
     deliverPrompt,
     ownAsk,
     factLines,
+    listsHandbacks,
+    waitingLine,
     childBudget,
     missedStepHook,
     missedShown,
@@ -337,6 +339,7 @@ import Run.State (
     Answer (..),
     RunState (..),
     ScopedFan (..),
+    Untriaged (..),
     Worker (..),
     WorkerNode (..),
     askedAt,
@@ -933,10 +936,12 @@ nextAction steps g facts state = case (state.stopped, waitedOn state) of
         , ""
         )
     (Nothing, []) -> case (state.untriaged, state.at) of
-        ((role, line) : _, _) -> (TriageHandback role line, "")
-        ([], At place) -> atPlaceNext steps g facts state place
-        ([], Out) -> (Done (endOf facts state), "")
-        ([], Exit) -> (Done (endOf facts state), "")
+        (oldest : _, _)
+            | not (listsHandbacks state.start.flow) ->
+                (TriageHandback oldest.role oldest.line, "")
+        (_, At place) -> atPlaceNext steps g facts state place
+        (_, Out) -> (Done (endOf facts state), "")
+        (_, Exit) -> (Done (endOf facts state), "")
   where
     atQuestion pending = case pending.waits of
         ForTriage -> Triage pending.asking.question (triaging state pending.asking)
@@ -1955,6 +1960,10 @@ factLines g facts state =
            , answer.step == askedAt state
            , Just note <- [otherNote answer.about.kind answer.given]
            ]
+        <> [ waitingLine waiting
+           | listsHandbacks state.start.flow
+           , waiting <- state.untriaged
+           ]
   where
     atState name = atWhere (== name)
     atWhere holds = case state.at of
@@ -1966,6 +1975,22 @@ factLines g facts state =
         IsReady -> " (ready)"
         IsMerged -> " (merged)"
         IsClosed -> " (closed)"
+
+{- | Whether a run of this flow lists the hand-backs left to triage beside its
+step, not first as a question to ask: an open question stops chief's timer.
+-}
+listsHandbacks :: RunFlow -> Bool
+listsHandbacks = (== Leads Fleet)
+
+-- | A hand-back left to triage as a run that lists them shows it, with the command that closes it.
+waitingLine :: Untriaged -> Text
+waitingLine waiting =
+    "waits: "
+        <> roleText waiting.role
+        <> " handed back: "
+        <> oneLineText waiting.line
+        <> " - settled: "
+        <> voidCommand (tshow waiting.seq)
 
 {- | The advice held while a worker of the run is still at work and its line
 would hand the run back: a lead hands back only after its workers, as a

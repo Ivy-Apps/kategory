@@ -66,7 +66,10 @@ import Processes.Chief.Api (
     ReviewVerdict (..),
     Stage (..),
  )
-import Processes.Chief.Effects.Sessions (SessionState (Dead), Sessions (Live))
+import Processes.Chief.Effects.Sessions (
+    SessionState (Dead, Idle),
+    Sessions (Live),
+ )
 import Processes.Chief.Testlib.Doubles.Sessions (interceptingSessions)
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen
@@ -363,23 +366,26 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             `shouldBe` (["a check of a PR has no result after 1 h"], 300)
 
     it "wakes chief once for a quiet agent, and once more past 6 hours" $ \world -> do
-        sessionExported world
-        chief <- startedIn world ["--flow", "fleet"]
-        takenOverBy world "s1" Null chief
-        inOtherRun world $
-            takenOverBy world "s2" Null . runIdText =<< otherRun world
-        approverSet world
-        restsSince <- clockOf world
-        besideChief world [(LineageGen.live "s2" Resting) {since = Just restsSince}]
-        let after wait = do
-                modifyIORef' world $ \w -> w {clock = addUTCTime wait restsSince}
-                ran <- watchedAWhile world
-                headings ran.out <$ when (headings ran.out /= []) (sawAll world)
+        (_, watchedAt) <- quietAgent world
 
-        woken <- traverse after [2000, 3000, 9000, 22000, 30000]
+        woken <- traverse watchedAt [2000, 3000, 9000, 22000, 30000]
 
-        woken
+        map headings woken
             `shouldBe` [[], ["an agent went quiet"], [], ["an agent is quiet for 6 h"], []]
+
+    it
+        "wakes chief for one it told to go on only 6 hours after that, with the stop to send"
+        $ \world -> do
+            (quiet, watchedAt) <- quietAgent world
+            first' <- watchedAt 3000
+            succeeds world ["chief", "tell", runIdText quiet, "go on"]
+
+            early <- watchedAt 22000
+            due <- watchedAt 24700
+
+            map headings [first', early] `shouldBe` [["an agent went quiet"], []]
+            due `startsWith` "an agent is quiet for 6 h: find the cause, "
+            take 1 due `shouldSatisfy` any ("or to stop it, " `Text.isInfixOf`)
 
     it "wakes nobody for a question that is answered while it watches" $ \world -> do
         _ <- workedOn world
@@ -786,6 +792,27 @@ workedOn :: IORef World -> IO Text
 workedOn world =
     handedOverThen world []
         <* besideChief world [LineageGen.live "s2" (Working "busy")]
+
+{- | An agent at rest from now on, its run, and what a watch prints this many
+seconds later. Chief then marks what it printed as seen.
+-}
+quietAgent :: IORef World -> IO (RunId, NominalDiffTime -> IO [Text])
+quietAgent world = do
+    sessionExported world
+    chief <- startedIn world ["--flow", "fleet"]
+    takenOverBy world "s1" Null chief
+    inOtherRun world $
+        takenOverBy world "s2" Null . runIdText =<< otherRun world
+    approverSet world
+    restsSince <- clockOf world
+    besideChief world [(LineageGen.live "s2" Resting) {since = Just restsSince}]
+    modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
+    quiet <- otherRun world
+    let watchedAt wait = do
+            modifyIORef' world $ \w -> w {clock = addUTCTime wait restsSince}
+            ran <- watchedAWhile world
+            ran.out <$ when (ran.out /= []) (sawAll world)
+    pure (quiet, watchedAt)
 
 -- | 'handedOver', only chief's session and that of @s2@ running, which rests.
 rested :: IORef World -> IO Text

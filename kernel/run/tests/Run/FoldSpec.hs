@@ -236,7 +236,7 @@ import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
-import Run.State hiding (Answer (..))
+import Run.State hiding (Answer (..), Untriaged (..))
 import Run.State qualified as State
 import Run.Testlib.ChiefGen (genAct, genItemKey)
 import Run.Testlib.ContextRun qualified as ContextRun

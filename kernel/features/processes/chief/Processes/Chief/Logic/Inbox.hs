@@ -80,6 +80,11 @@ import Processes.Chief.Data.Stored.Event (
     claimFor,
     settles,
  )
+import Processes.Chief.Data.Stored.Event qualified as Chief (
+    Act (..),
+    Deed (..),
+    Receiver (..),
+ )
 import Processes.Chief.Logic.Acts (stillWithin)
 import Processes.Chief.Logic.ChiefArchive (mayArchive)
 import Processes.Chief.Logic.ChiefStart (revivable)
@@ -1220,7 +1225,8 @@ openAt now session logged items =
   where
     alone (todo, one) = Showing todo (pure one)
     together group = Showing (fst (NonEmpty.head group)) (snd <$> group)
-    (lostQuiet, others) = partition (\(_, (_, item)) -> kindOf item == LostQuiet) open
+    (lostQuiet, others) = partition (\(_, (_, item)) -> kindOf item == LostQuiet) (filter isDue open)
+    isDue (_, (_, item)) = not (hasTimeLeft now logged item)
     open =
         [ (todoNow key item, (key, item))
         | item <- items
@@ -1281,6 +1287,39 @@ plansIn showings =
 -- | How many times a watch prints an item for chief to act on, before it is for the user.
 printsForChief :: Int
 printsForChief = 2
+
+{- | Whether an agent quiet for 'hungAfter' still has some of the time chief's
+message gave it, so chief may not stop it yet. The first message since its last
+progress counts: a later one, such as news of a merge, would hide a hung agent
+for longer. One chief may archive now waits for nothing.
+-}
+hasTimeLeft :: UTCTime -> [Envelope] -> Item -> Bool
+hasTimeLeft now logged item =
+    or
+        [ stillWithin now hungAfter told
+        | QuietItem root _ (StillSixHours _) progress _ False <- [item]
+        , Just told <- [find (isToldSince root.run progress) logged]
+        ]
+  where
+    isToldSince run progress line =
+        line.ts >= progress
+            && or [toldLeadOf event == Just run | Chief event <- [line.event]]
+
+-- | The run whose lead the event says chief sent a message to.
+toldLeadOf :: ChiefEvent -> Maybe RunId
+toldLeadOf = \case
+    ItemsShown _ -> Nothing
+    Acted act -> case act of
+        Chief.Marked _ _ -> Nothing
+        Chief.Did deed _ -> case deed of
+            Chief.Told receiver _ -> case receiver of
+                Chief.LeadOf run _ -> Just run
+                Chief.SentTo _ -> Nothing
+            Chief.Answered _ -> Nothing
+            Chief.Merged {} -> Nothing
+            Chief.Archived _ _ -> Nothing
+            Chief.Revived _ _ -> Nothing
+            Chief.IssueClosed _ -> Nothing
 
 -- | Whether the agent to act on it works now, or may: one told is left alone until it rests, or hangs.
 agentWorks :: Item -> Bool

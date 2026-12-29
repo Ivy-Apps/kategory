@@ -4,6 +4,7 @@
 module Run.State (
     RunState (..),
     Agreed (..),
+    Untriaged (..),
     Worker (..),
     WorkerNode (..),
     nodeSlice,
@@ -186,7 +187,7 @@ data RunState = RunState
     -}
     , drafted :: Maybe DraftPr
     -- ^ The draft PR the run recorded last: its url when GitHub is not read.
-    , untriaged :: [(AgentRole, OneLine)]
+    , untriaged :: [Untriaged]
     -- ^ The workers' hand-backs the run has yet to ask as its own question, oldest first.
     , workers :: [Worker]
     {- ^ The agents spawned that have yet to return, oldest first: the run
@@ -284,6 +285,10 @@ talk (@adopt.done@), or the plan (@confirm.confirmed@).
 -}
 data Agreed = NothingAgreed | BriefAgreed | PlanAgreed
     deriving stock (Eq, Show, Enum, Bounded)
+
+-- | A worker's hand-back left to triage: its line's seq, which @state void@ takes, its worker's role and its line 1.
+data Untriaged = Untriaged {seq :: Natural, role :: AgentRole, line :: OneLine}
+    deriving stock (Eq, Show)
 
 {- | A worker at work: its role and that role's family, the seq of the
 @span_started@ that opened it, its span's id ('SpanId'), and the node its

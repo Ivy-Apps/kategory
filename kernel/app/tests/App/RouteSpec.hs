@@ -19,6 +19,7 @@ import Processes.Hooks.Api (
 import Run.Table (Steps)
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.FlowName (FlowName (..))
+import Shared.Stored.Id (RunId, runIdText)
 import Shared.Testlib.IdGen (genRunId)
 import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
@@ -253,6 +254,8 @@ spec = describe "routing a shell command's state calls" $ do
 
     chiefSpec steps
 
+    ownChildSpec steps
+
     initSpec
 
     gateSpec
@@ -367,6 +370,38 @@ chiefSpec steps = describe "a subagent's chief command" $ do
         , "xargs"
         , "xargs -n 1"
         ]
+
+ownChildSpec :: Steps -> Spec
+ownChildSpec steps = describe "a root session's init of its own run's child" $ do
+    it "denies it, naming the spawn that starts the child instead" $
+        ownChildInit
+            steps
+            (runId "0a1b2c3d")
+            "cd /p && state init --notes /n --flow review --parent 0a1b2c3d --pr https://github.com/o/r/pull/7"
+            `shouldBe` Just
+                ( "state init: state init --notes /n --flow review --parent 0a1b2c3d --pr https://github.com/o/r/pull/7 starts a child of run 0a1b2c3d, which this session leads - the init would bind this session to the child, and leave its own run with no lead\n"
+                    <> "fix: spawn the child's role with that line as its brief; if no spawn is due, run state next\n"
+                )
+
+    it "allows a user's run, a --child run and a resume" $
+        map
+            (ownChildInit steps (runId "0a1b2c3d"))
+            [ "state init --notes /n"
+            , "state init --notes /n --child"
+            , "state init --resume 0a1b2c3d"
+            ]
+            `shouldBe` replicate 3 Nothing
+
+    it "an_init_under_the_bound_run_is_denied_whatever_its_shape" . hedgehog $ do
+        bound <- forAll genHexRunId
+        child <- forAll (genChildInit bound)
+        assert . isJust $ ownChildInit steps bound child
+
+    it "an_init_under_any_other_run_goes_on" . hedgehog $ do
+        bound <- forAll genHexRunId
+        other <- forAll (Gen.filter (/= bound) genHexRunId)
+        child <- forAll (genChildInit other)
+        ownChildInit steps bound child === Nothing
 
 initSpec :: Spec
 initSpec = describe "a state init with a command after it" $ do
@@ -547,6 +582,22 @@ deniedWithStart start = any (start `Text.isPrefixOf`)
 -- | A denial whose text ends so, as its fix lines do.
 deniedWithEnd :: Text -> Maybe Text -> Bool
 deniedWithEnd end = any (end `Text.isSuffixOf`)
+
+-- | A run id as the kernel makes one, so a shell line can name it.
+genHexRunId :: Gen RunId
+genHexRunId = runId <$> Gen.text (Range.singleton 8) Gen.hexit
+
+-- | An init line of a child of this run: a fan-out's task, a direct child or a review.
+genChildInit :: RunId -> Gen Text
+genChildInit parent = do
+    before <- Gen.element ["", "cd /wt && ", "git status; "]
+    shape <-
+        Gen.element
+            [ ""
+            , " --task t1"
+            , " --flow review --pr https://github.com/o/r/pull/7"
+            ]
+    pure (before <> "state init --notes /n --parent " <> runIdText parent <> shape)
 
 -- | A new or resumed init line.
 genInit :: Gen Text

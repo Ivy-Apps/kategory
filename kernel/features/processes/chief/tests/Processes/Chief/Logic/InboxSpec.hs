@@ -80,10 +80,15 @@ import Processes.Chief.Data.Derived.LiveSessions (
     LiveSession (..),
  )
 import Processes.Chief.Data.Stored.Event (
+    Act (Did),
     ActCase (..),
+    Address (..),
     ChiefEvent (..),
+    Deed (Told),
     Handle (..),
     ItemKey (..),
+    Receiver (..),
+    Recipient (..),
     Shown (..),
  )
 import Processes.Chief.Logic.Inbox
@@ -951,6 +956,54 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
             cover 10 "again at rest" (again && not mayWork)
             cover 2 "again at work" (again && mayWork)
             visible wait [by chief' (acted act (keyOf item))] item === again
+
+        it
+            "shows one quiet for 6 hours only 6 hours after chief's first message since its last progress"
+            $ hedgehog
+            $ do
+                let progress = 40000
+                before' <- forAll (Gen.subsequence [1, 20000, 39999])
+                first' <- forAll (Gen.element [progress, progress + 1, 45000, 61600])
+                more <- forAll (Gen.subsequence [0, 1, 900, 20000, 21600])
+                wait <- forAll (Gen.element [0, 1, 21599, 21600, 21601, 90000])
+                let older = map toldLead before'
+                    since' = map (toldLead . (first' +)) more
+                    open logged = visible (first' + wait) logged (sixHoursQuiet progress)
+                cover 10 "hidden" (wait < 21600)
+                cover 10 "due" (wait >= 21600)
+                open older === True
+                open (older <> [toldLead first'] <> since') === (wait >= 21600)
+
+        it "shows one quiet for 6 hours whatever chief sent to others" $
+            [ visible 21601 [toldAt 5 to []] (sixHoursQuiet 0)
+            | to <-
+                [ LeadOf r1.run leadAddress
+                , LeadOf (runId "r2") leadAddress
+                , SentTo (Recipient "a")
+                ]
+            ]
+                `shouldBe` [False, True, True]
+
+        it "holds back no first quiet and no agent chief may archive for a message" $
+            [ visible 21601 [toldLead 5] item
+            | item <-
+                [ QuietItem r1 leadSession Still (at 0) (Idle Nothing) False
+                , QuietItem r1 leadSession (StillSixHours (at 0)) (at 0) (Idle Nothing) True
+                ]
+            ]
+                `shouldBe` [True, True]
+
+        it
+            "shows one that ignored the stop again after 15 minutes at rest, after 6 hours at work"
+            $ [ visible
+                    (30000 + wait)
+                    [toldLead 5, toldAt 30000 (LeadOf r1.run leadAddress) [keyOf item]]
+                    item
+              | (seen, around) <- [(Idle Nothing, [899, 900]), (AtWork, [21599, 21600])]
+              , let item = QuietItem r1 leadSession (StillSixHours (at 0)) (at 0) seen False
+              , wait <- around
+              ]
+                `shouldBe` [False, True, False, True]
 
         it
             "hides one told while its agent may only be missing from a list that is not whole"
@@ -1848,6 +1901,27 @@ acted act item = Acted (actOn (pure item) act)
 -- | A line of chief's run, logged at the start by this session.
 by :: SessionId -> ChiefEvent -> Envelope
 by session = inSession session . lineOf run 0 . Chief
+
+-- | Chief told the lead of 'r1' to go on, this many seconds from the start.
+toldLead :: NominalDiffTime -> Envelope
+toldLead wait = toldAt wait (LeadOf r1.run leadAddress) []
+
+-- | Chief sent a message for these items, this many seconds from the start.
+toldAt :: NominalDiffTime -> Receiver -> [ItemKey] -> Envelope
+toldAt wait to about =
+    (by chief' (Acted (Did (Told to (verbatim "go on")) about)))
+        { ts = addUTCTime wait (at 0)
+        }
+
+leadAddress :: Address
+leadAddress = Address "uds:/a"
+
+-- | An agent at rest for 6 hours, its last progress this many seconds from the start.
+sixHoursQuiet :: NominalDiffTime -> Item
+sixHoursQuiet wait =
+    QuietItem r1 leadSession (StillSixHours progress) progress (Idle Nothing) False
+  where
+    progress = addUTCTime wait (at 0)
 
 visible :: NominalDiffTime -> [Envelope] -> Item -> Bool
 visible wait logged item = not (null (openAt (addUTCTime wait (at 0)) chief' logged [item]))

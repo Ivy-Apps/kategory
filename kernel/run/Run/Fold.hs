@@ -294,6 +294,7 @@ import Run.State (
     Round (..),
     RunState (..),
     ScopedFan (..),
+    Untriaged (..),
     Worker (..),
     WorkerNode (..),
     askedAt,
@@ -969,7 +970,7 @@ applyArm g state n = \case
                     , endedNoHandback = []
                     }
             )
-    OfEngine (WorkerHandedBack role line) -> going (Right state {untriaged = state.untriaged <> [(role, line)]})
+    OfEngine (WorkerHandedBack role line) -> going (Right state {untriaged = state.untriaged <> [Untriaged n role line]})
     OfEngine (AgentEnded agent) -> going (Right state {agentEnded = Just agent})
     -- Context facts for a fresh agent: they move nothing.
     OfEngine (WorktreeMoved _ _) -> going (Right state)
@@ -1421,8 +1422,8 @@ stoppedOn reviewer reviewers worker
     | otherwise = worker
 
 -- | The worker's oldest hand-back gone, once the run asked it as a question.
-triagedBy :: AgentRole -> [(AgentRole, OneLine)] -> [(AgentRole, OneLine)]
-triagedBy role untriaged = case break ((== role) . fst) untriaged of
+triagedBy :: AgentRole -> [Untriaged] -> [Untriaged]
+triagedBy role untriaged = case break ((== role) . (.role)) untriaged of
     (before, _ : after) -> before <> after
     (before, []) -> before
 
