@@ -37,6 +37,7 @@ import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Data.Traversable (mapAccumL)
 import Facts.Review.Api (
     Body,
+    Lines,
     Marker (..),
     PartFile (..),
     PartInline (..),
@@ -57,7 +58,6 @@ import Facts.Review.Api (
     renderMarker,
     spanning,
  )
-import Facts.Review.Data.Stored.Finding (Lines)
 import Facts.Review.Testlib.Fixtures (findingId, known, line, path, round')
 import Hedgehog (Gen, PropertyT, (===))
 import Hedgehog.Gen qualified as Gen

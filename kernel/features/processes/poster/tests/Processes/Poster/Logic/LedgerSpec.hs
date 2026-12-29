@@ -18,9 +18,11 @@ import Facts.Review.Api (
     PostPlan (..),
     Progress (..),
     Round,
+    Stage (..),
     Stated (..),
     bodyText,
     commentsPerReview,
+    oneLine,
     parseMarker,
     partFileLevel,
     partMarkers,
@@ -28,7 +30,6 @@ import Facts.Review.Api (
     postPart,
     renderMarker,
  )
-import Facts.Review.Data.Stored.Finding (Stage (..), oneLine)
 import Facts.Review.Testlib.FindingGen (
     genFindingId,
     genLines,

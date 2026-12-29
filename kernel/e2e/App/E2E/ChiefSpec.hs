@@ -23,6 +23,7 @@ import Processes.Chief.Api (
     Activity (Resting),
     OpenFacts (..),
     Opinion (..),
+    Outcome (Unfinished),
     PullFacts (..),
     PullsQuery (..),
     RepoFacts (..),
@@ -30,7 +31,6 @@ import Processes.Chief.Api (
     openPrsQuery,
     pullsQueries,
  )
-import Processes.Chief.Logic.Pull (Outcome (Unfinished))
 import Processes.Chief.Testlib.GithubPulls (
     GitHub (..),
     answer,

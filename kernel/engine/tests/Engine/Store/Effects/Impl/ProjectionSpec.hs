@@ -91,12 +91,22 @@ import Engine.Store.Effects.Impl.Projection (insert)
 import Engine.Store.Open (OpenRefusal (StaleProjections))
 import Engine.Store.Projection (Projection (..), Projections (..))
 import Engine.Store.Table (Insert (..), Table (..), Value (..))
-import Facts.Feedback.Api (FeedbackEvent (FedBack), Sentiment (..))
-import Facts.Feedback.View.Table (FeedbackRow (..), feedbackInsert)
-import Facts.Gaps.Api (Evidence (..), Gap (..), Tracked (..))
+import Facts.Feedback.Api (
+    FeedbackEvent (FedBack),
+    FeedbackRow (..),
+    Sentiment (..),
+    feedbackInsert,
+ )
+import Facts.Gaps.Api (
+    Evidence (..),
+    Gap (..),
+    GapRow (..),
+    Tracked (..),
+    evidenceInserts,
+    gapInsert,
+ )
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Gaps.View.Table (GapRow (..), evidenceInserts, gapInsert)
 import Facts.Notes.Api (Stopgap (..), StopgapAt (..))
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction qualified as Event (
@@ -106,6 +116,7 @@ import Facts.Notes.Data.Stored.Instruction qualified as Event (
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Api (
     Above (..),
+    AnswerRow (..),
     Asker (..),
     Asking (..),
     Basis (..),
@@ -114,16 +125,13 @@ import Facts.Questions.Api (
     Proposal (..),
     Question (..),
     QuestionEvent (Asked, Forwarded, QuestionParked, RuledOn, UserNeeded),
-    Waits (..),
- )
-import Facts.Questions.View.Table (
-    AnswerRow (..),
     QuestionRow (..),
     RulingBasis (..),
     RulingRow (..),
     Standing (..),
     UserNeedBlockRow (..),
     UserNeedRow (..),
+    Waits (..),
     answerInsert,
     questionInsert,
     rulingInsert,
@@ -140,6 +148,8 @@ import Facts.Review.Api (
         ShardPlanned
     ),
     ReviewerId (..),
+    fileReviewedInsert,
+    findingInsert,
  )
 import Facts.Review.Data.Derived.ReviewLog qualified as Log (
     Logged (..),
@@ -159,13 +169,21 @@ import Facts.Review.Data.Stored.Source qualified as Log (
 import Facts.Review.Testlib.FindingGen qualified as FindingGen
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genSplitRef, plannedShard, splitPlan)
-import Facts.Review.View.Table (fileReviewedInsert, findingInsert)
 import Facts.Workgraph.Api (
+    BreakdownRow (..),
+    ChildRunRow (..),
     EpicMove (..),
+    EpicRow (..),
+    HoldStatus (..),
+    MergedEpic (..),
     OpenEpic (..),
     Outcome (BreakdownDone),
+    Progress (..),
     ReadyEpic (..),
     SliceMove (SliceMerged),
+    TaskDependencyRow (..),
+    TaskHoldRow (..),
+    TaskRow (..),
     TaskState (..),
     WorkgraphEvent (
         ActedOn,
@@ -177,29 +195,18 @@ import Facts.Workgraph.Api (
         Spawned,
         TaskMoved
     ),
-    engineers,
-    stageName,
-    taskStateKind,
- )
-import Facts.Workgraph.Data.Derived.Epic (MergedEpic (..))
-import Facts.Workgraph.Data.Derived.Epic qualified as Epic (Epic (..))
-import Facts.Workgraph.Testlib.SliceGen (sliceOf)
-import Facts.Workgraph.View.Table (
-    BreakdownRow (..),
-    ChildRunRow (..),
-    EpicRow (..),
-    HoldStatus (..),
-    Progress (..),
-    TaskDependencyRow (..),
-    TaskHoldRow (..),
-    TaskRow (..),
     breakdownInsert,
     childRunInsert,
+    engineers,
     epicInsert,
+    stageName,
     taskDependencyInsert,
     taskHoldInsert,
     taskInsert,
+    taskStateKind,
  )
+import Facts.Workgraph.Data.Derived.Epic qualified as Epic (Epic (..))
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

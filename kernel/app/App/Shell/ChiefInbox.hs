@@ -63,10 +63,15 @@ import Engine.Store.Tsv qualified as Log (terminalLines)
 import Facts.Questions.Api (Decider (..), Question (..))
 import Facts.Questions.Api qualified as Event (Proof (..))
 import Processes.Chief.Api (
+    Act (..),
+    Address (..),
+    ChiefEvent (Acted, ItemsShown),
     Decided (..),
     Evidence (..),
+    Handle (..),
     HeldPr (..),
     Lineage (..),
+    Member (..),
     Pace,
     Relayed (..),
     actsDone,
@@ -90,16 +95,9 @@ import Processes.Chief.Api qualified as LiveSessions (
  )
 import Processes.Chief.Api qualified as Reads
 import Processes.Chief.Api qualified as Waiting
-import Processes.Chief.Data.Stored.Event (
-    Act (..),
-    Address (..),
-    ChiefEvent (Acted, ItemsShown),
-    Handle (..),
- )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (Sessions, liveSessions)
 import Processes.Chief.Effects.Sessions qualified as Reach (Reach (..))
-import Processes.Chief.Logic.Lineage (Member (..))
 import Processes.Chief.Logic.Lineage qualified as Lineage
 import Processes.Chief.Logic.Open qualified as Open
 import Processes.Chief.Logic.ProvenAnswer qualified as ProvenAnswer

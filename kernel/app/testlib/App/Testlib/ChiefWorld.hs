@@ -59,8 +59,7 @@ import Facts.Questions.Api (
     QuestionEvent (Forwarded),
  )
 import Numeric.Natural (Natural)
-import Processes.Chief.Api (handleText)
-import Processes.Chief.Data.Stored.Event (
+import Processes.Chief.Api (
     Act (..),
     ActCase,
     Address (..),
@@ -71,6 +70,7 @@ import Processes.Chief.Data.Stored.Event (
     Shown (..),
     actCase,
     actItems,
+    handleText,
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Act)
 import Processes.Chief.Effects.Sessions (SessionState (..))

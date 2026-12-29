@@ -45,10 +45,7 @@ import Processes.Chief.Testlib.LineageGen (
     sessionEnd,
     stopped,
  )
-import Processes.Hooks.Data.Stored.Observation (
-    Observation (WakeArmed),
-    Quiet (..),
- )
+import Processes.Hooks.Api (Observation (WakeArmed), Quiet (..))
 import Run.Caller qualified as Caller
 import Run.Event
 import Run.Fold qualified as Fold

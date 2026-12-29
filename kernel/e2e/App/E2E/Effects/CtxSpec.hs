@@ -11,6 +11,7 @@ import Effectful.Exception (try)
 import Facts.Review.Api (
     AttrState (Set),
     DiffFile (..),
+    DiffFolder (..),
     Filter (..),
     SimilarCommit (subject),
     TestMarks (..),
@@ -21,7 +22,6 @@ import Facts.Review.Api (
  )
 import Facts.Review.Effects.Ctx (Ctx, CtxDiff (..), CtxFailed, branchDiff)
 import Facts.Review.Effects.Impl.Ctx (runCtxIO)
-import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures (line)
 import Shared.Effects.FileSystem (RoFileSystem, WrFileSystem, inDirectory)

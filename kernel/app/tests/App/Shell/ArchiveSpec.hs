@@ -31,10 +31,12 @@ import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
 import Engine.Run.Stored.Event (EngineEvent (SessionStarted, Stopped))
 import Facts.Workgraph.Api (WorkgraphEvent (Spawned))
-import Processes.Chief.Api (Activity (Resting), Listing (Partial), prStateQuery)
-import Processes.Chief.Data.Stored.Event (
+import Processes.Chief.Api (
     ActCase (ArchivedCase),
+    Activity (Resting),
     Deed (Archived),
+    Listing (Partial),
+    prStateQuery,
  )
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (live)
 import Processes.Handover.Api (
@@ -42,7 +44,7 @@ import Processes.Handover.Api (
     SelfResume (SuccessorLaunched),
     Successor (..),
  )
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Hooks.Api (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
  )

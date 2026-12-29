@@ -60,7 +60,7 @@ import Hedgehog.Range qualified as Range
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
 import Processes.Handbacks.Api (Refusal (NoArea, NoToken, Why))
-import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRefused))
+import Processes.Hooks.Api (Observation (HandbackRefused))
 import Run.Event (
     Envelope (..),
     Event (Observed, OfEngine, OfGap, OfNote),

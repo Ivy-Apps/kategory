@@ -55,7 +55,9 @@ import Engine.Run.Stored.Span (
 import Facts.Questions.Api (Kind (..), Question (..))
 import Facts.Review.Api (
     BodyKind (CodeContext, PrBody, RepoRules, Risk, SimilarPrs),
+    Depth (..),
     DiffFacts (..),
+    LockedReviewer (..),
     Outcome (ReviewPlanDone),
     RaisedIn (ThisRound),
     ReviewEvent (..),
@@ -71,7 +73,6 @@ import Facts.Review.Api (
     wholeDiff,
  )
 import Facts.Review.Data.Stored.Raise qualified as Log (Raise (At))
-import Facts.Review.Data.Stored.Reviewer (Depth (..), LockedReviewer (..))
 import Facts.Review.Testlib.Fixtures (findingAt, line, path)
 import Facts.Workgraph.Api (
     Outcome (SliceDone),

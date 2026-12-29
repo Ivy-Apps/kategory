@@ -41,7 +41,7 @@ import Engine.Store.Report (
  )
 import Engine.Store.Table (Value (..))
 import Engine.Store.Tsv (Cell (..), Result (..))
-import Facts.Gaps.View.Report (StoredGap)
+import Facts.Gaps.Api (StoredGap)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
 import Shared.Json (jsonText)

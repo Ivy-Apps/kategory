@@ -304,7 +304,12 @@ import Engine.Store.Testlib.Doubles.Log (
  )
 import Engine.Store.Upcast (Upcasts, shipped)
 import Facts.Delivery.Api (Readiness (..))
-import Facts.Review.Api (Hunk (..), ReviewEvent (..), gatherQuery)
+import Facts.Review.Api (
+    DiffFolder (..),
+    Hunk (..),
+    ReviewEvent (..),
+    gatherQuery,
+ )
 import Facts.Review.Data.Stored.BodyKind qualified as Log (BodyKind (..))
 import Facts.Review.Data.Stored.Conversation qualified as Conversation (
     Conversation (..),
@@ -321,7 +326,6 @@ import Facts.Review.Data.Stored.Source qualified as Log (
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Conversation qualified as Conversation
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Numeric.Natural (Natural)
@@ -339,7 +343,7 @@ import Processes.Chief.Testlib.LineageGen qualified as LineageGen (
     running,
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (repo)
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Hooks.Api (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
  )

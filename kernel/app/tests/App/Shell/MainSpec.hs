@@ -29,10 +29,7 @@ import Facts.Workgraph.Api (
 import Hedgehog (cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Hooks.Data.Stored.Observation (
-    ErrorKind (..),
-    Observation (..),
- )
+import Processes.Hooks.Api (ErrorKind (..), Observation (..))
 import Run.Event (
     Envelope (..),
     Event (Observed, OfEngine, OfQuestion, OfWorkgraph),

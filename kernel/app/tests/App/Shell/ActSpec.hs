@@ -17,19 +17,20 @@ import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
-import Processes.Chief.Api (Activity (Resting), Stage (InDraft))
-import Processes.Chief.Data.Stored.Event (
+import Processes.Chief.Api (
     ActCase (..),
+    Activity (Resting),
     AnswerBy (UsersWords),
     AnswerGiven (..),
     ChiefEvent (ItemsShown),
     Deed (Answered, Archived, Revived),
     ItemKey (..),
+    Outcome (Failed),
     Shown (..),
+    Stage (InDraft),
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Deed (Merged))
 import Processes.Chief.Effects.Sessions (SessionState (CannotTell, Dead, Idle))
-import Processes.Chief.Logic.Pull (Outcome (Failed))
 import Processes.Chief.Testlib.LineageGen (live)
 import Processes.Chief.Testlib.PullGen (approvedSha, blocked, check)
 import Run.Event (Envelope (..), Event (Chief, OfQuestion))

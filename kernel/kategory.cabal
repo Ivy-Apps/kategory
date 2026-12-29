@@ -325,7 +325,6 @@ library app
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
     , kategory:processes-handover
-    , kategory:processes-handover-stored
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:processes-poster
@@ -1247,7 +1246,7 @@ library app-testlib
     , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
-    , kategory:processes-hooks-stored
+    , kategory:processes-hooks
     , kategory:processes-hooks-testlib
     , kategory:run
     , kategory:run-testlib
@@ -1784,9 +1783,7 @@ library app-tests
     , kategory:processes-chief-testlib
     , kategory:processes-handbacks
     , kategory:processes-handover
-    , kategory:processes-handover-stored
     , kategory:processes-hooks
-    , kategory:processes-hooks-stored
     , kategory:processes-poster
     , kategory:processes-poster-testlib
     , kategory:processes-steps
@@ -2657,7 +2654,6 @@ test-suite state-e2e
     , kategory:flows-upgrader
     , kategory:flows-upgrader-testlib
     , kategory:processes-chief
-    , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:run
     , kategory:run-testlib

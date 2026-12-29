@@ -85,6 +85,7 @@ import Facts.Questions.Api (
  )
 import Facts.Questions.Api qualified as Ask (deliver)
 import Facts.Review.Api (
+    LockedReviewer (..),
     Outcome (..),
     Placed (..),
     RaisedIn (ThisRound),
@@ -104,7 +105,6 @@ import Facts.Review.Api (
     placedSlot,
  )
 import Facts.Review.Data.Stored.Raise qualified as Raise (Raise (At))
-import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..))
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Logic.Seed qualified as Seed
 import Facts.Review.Testlib.Fixtures (findingAt, findingId, path, reason)

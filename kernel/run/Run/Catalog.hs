@@ -78,20 +78,14 @@ import Engine.Graph.Step qualified as Step
 import Engine.Graph.Stored.Step.Fuel (FuelStep, Sing (Skip), skipOutcomes)
 import Engine.Graph.Stored.Step.Pick (PickStep, Sing (Pick), pickOutcomes)
 import Engine.Graph.Ty (KnownTy, TyOf (Ctx))
-import Facts.Delivery.Data.Stored.Step.Ship (
-    Outcome (AwaitCiDeferred),
-    ShipStep,
- )
-import Facts.Planning.Data.Stored.Step.Gather (GatherStep)
-import Facts.Planning.Data.Stored.Step.Plan (PlanStep)
-import Facts.Planning.Data.Stored.Step.Ticket (TicketStep)
-import Facts.Review.Data.Stored.Step.Review (ReviewStep, Sing (Review))
-import Facts.Review.Data.Stored.Step.ReviewRun (
+import Facts.Delivery.Api (Outcome (AwaitCiDeferred), ShipStep)
+import Facts.Planning.Api (GatherStep, PlanStep, TicketStep)
+import Facts.Review.Api (
     ReviewRunStep,
-    Sing (GatherSources, VerifyPlan),
+    ReviewStep,
+    Sing (GatherSources, Review, VerifyPlan),
  )
-import Facts.Workgraph.Data.Stored.Step.Build (BuildStep)
-import Facts.Workgraph.Data.Stored.Step.Fan (FanStep)
+import Facts.Workgraph.Api (BuildStep, FanStep)
 import Shared.Stored.Fuel (PerFuel, SkipWhen)
 
 -- | A layer of steps, by the kind of its steps.

@@ -52,6 +52,10 @@ import Effectful.Error.Static (Error)
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
 import Engine.Store.Open (OpenRefusal (..))
 import Processes.Chief.Api (
+    Act (..),
+    ChiefEvent (Acted, ItemsShown),
+    Handle (..),
+    ItemKey,
     Lineage (..),
     itemNamed,
     launchedItself,
@@ -66,12 +70,6 @@ import Processes.Chief.Api qualified as InboxText (handleText)
 import Processes.Chief.Api qualified as Lineage
 import Processes.Chief.Api qualified as ProvenAnswer
 import Processes.Chief.Api qualified as Reads
-import Processes.Chief.Data.Stored.Event (
-    Act (..),
-    ChiefEvent (Acted, ItemsShown),
-    Handle (..),
-    ItemKey,
- )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.Runs (Root (..), Runs (..))

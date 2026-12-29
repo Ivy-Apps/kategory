@@ -97,11 +97,7 @@ import Processes.Handover.Api (
     usefulTier,
  )
 import Processes.Handover.Api qualified as Packet
-import Processes.Hooks.Api (Called (..))
-import Processes.Hooks.Data.Stored.Observation (
-    Observation (..),
-    observationType,
- )
+import Processes.Hooks.Api (Called (..), Observation (..), observationType)
 import Run.Catalog (AnyOutcome (..), Layer (..))
 import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (reopenInit, resumeInit)

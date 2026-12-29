@@ -69,12 +69,7 @@ import Engine.Run.Stored.Principal (
     Principal (ByRole),
  )
 import Facts.Gaps.Api (gapShown)
-import Facts.Questions.Api (
-    Question (..),
-    byWeight,
-    pendingLine,
-    rulingLine,
- )
+import Facts.Questions.Api (Question (..), byWeight, pendingLine, rulingLine)
 import Facts.Questions.Api qualified as Question
 import Facts.Review.Api (
     Slot,
@@ -88,24 +83,18 @@ import Facts.Review.Api (
     verifierKind,
  )
 import Facts.Review.Api qualified as Reviewer
-import Facts.Workgraph.Api (
-    Epic,
-    TaskWork,
-    briefWith,
-    sliceHead,
-    taskLine,
- )
+import Facts.Workgraph.Api (Epic, TaskWork, briefWith, sliceHead, taskLine)
 import Facts.Workgraph.Api qualified as Fan
 import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Chief.Api (LaterWords (..), laterWords, replacedNote)
 import Processes.Handbacks.Api qualified as Handback
-import Processes.Handover.Api (engineerDir)
-import Processes.Handover.Data.Stored.SelfResume (selfResumeLine)
-import Processes.Hooks.Api (Begin (..), hookLines)
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Handover.Api (engineerDir, selfResumeLine)
+import Processes.Hooks.Api (
+    Begin (..),
     Observation (WakeArmed),
+    hookLines,
     observationLine,
  )
 import Run.Catalog (AnyStep (..))
@@ -143,13 +132,7 @@ import Shared.Stored.FlowName (
     namedFlowText,
  )
 import Shared.Stored.Fuel (fuelLabel)
-import Shared.Stored.Id (
-    RunId,
-    SliceId,
-    SpanId,
-    numberedText,
-    runIdText,
- )
+import Shared.Stored.Id (RunId, SliceId, SpanId, numberedText, runIdText)
 import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
     Branch,

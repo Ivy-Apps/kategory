@@ -31,10 +31,7 @@ import Facts.Questions.Api (
  )
 import Facts.Review.Testlib.Fixtures (path)
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (
-    AnswerBy (PlanPermission),
-    AnswerGiven (by),
- )
+import Processes.Chief.Api (AnswerBy (PlanPermission), AnswerGiven (by))
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (
     Deed (Answered),
  )

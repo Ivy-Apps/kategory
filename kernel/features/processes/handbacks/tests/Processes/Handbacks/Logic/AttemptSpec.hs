@@ -24,13 +24,15 @@ import Facts.Gaps.Api (
     Gap (..),
     GapArea (..),
     GapEvent (Gapped),
+    GapKind (..),
     GapSource (..),
     parseGapText,
  )
 import Facts.Gaps.Api qualified as Gap
-import Facts.Gaps.Data.Stored.Gap (GapKind (..))
 import Facts.Review.Api (
+    BlockError (..),
     Decision (Dropped),
+    DiffFolder (..),
     Discard (..),
     DiscardReason (OutsideDiff),
     DropReason (Discarded),
@@ -46,6 +48,7 @@ import Facts.Review.Api (
     Raise (..),
     RaisedIn (..),
     Reach (..),
+    ReadVerdict (..),
     Remaining (..),
     Repair (..),
     ReviewEvent (
@@ -56,11 +59,13 @@ import Facts.Review.Api (
         RequirementJudged
     ),
     ReviewerId (..),
+    Section (..),
     Severity (..),
     ShardRef (..),
     Slot (..),
     Stated (..),
     VerdictBlock (..),
+    VerdictRead (..),
     Verification (..),
     VerifyRefusal (..),
     atLine,
@@ -68,13 +73,6 @@ import Facts.Review.Api (
     renderBlockError,
     sectionsOf,
     spanning,
- )
-import Facts.Review.Logic.Gather (DiffFolder (..))
-import Facts.Review.Logic.Handback (
-    BlockError (..),
-    ReadVerdict (..),
-    Section (..),
-    VerdictRead (..),
  )
 import Facts.Review.Testlib.Fixtures (
     blockerNoReach,

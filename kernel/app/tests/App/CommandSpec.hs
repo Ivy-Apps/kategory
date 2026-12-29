@@ -70,6 +70,7 @@ import Facts.Review.Api (
     ReviewerId (GroupId),
     ShardRef (WholeDiff),
     Slot (..),
+    Sweep (..),
     Tier (..),
     Tiered (..),
     noFacts,
@@ -79,7 +80,6 @@ import Facts.Review.Data.Stored.Shard qualified as Log (
     Shard (..),
     ShardScope (..),
  )
-import Facts.Review.Data.Stored.Tier (Sweep (..))
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (forAll, (===))

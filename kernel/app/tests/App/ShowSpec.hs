@@ -36,13 +36,14 @@ import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Notes.Api (NoteEvent (Noted))
 import Facts.Review.Api (
+    Depth (..),
+    LockedReviewer (..),
     Repair (..),
     ReviewEvent (ReviewerPlanted),
     Reviewer (..),
     placedSlot,
     wholeDiff,
  )
-import Facts.Review.Data.Stored.Reviewer (Depth (..), LockedReviewer (..))
 import Facts.Review.Testlib.Fixtures (findingId)
 import Facts.Workgraph.Api (
     Outcome (SliceDone),
@@ -55,9 +56,10 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handbacks.Api (tokenWords)
 import Processes.Handover.Api (Tokens (..))
-import Processes.Hooks.Api (Begin (..), LeadSkill (..))
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Hooks.Api (
+    Begin (..),
     ErrorKind (..),
+    LeadSkill (..),
     Observation (..),
     SessionEndReason (..),
  )

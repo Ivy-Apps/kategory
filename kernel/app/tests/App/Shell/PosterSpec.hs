@@ -19,11 +19,12 @@ import Effectful.State.Static.Local (runState)
 import Facts.Review.Api (
     PostPlan (..),
     Progress (..),
+    Stage (..),
+    oneLine,
     partFileLevel,
     partInline,
     postPlanJson,
  )
-import Facts.Review.Data.Stored.Finding (Stage (..), oneLine)
 import Facts.Review.Testlib.Fixtures (known, line)
 import GHC.Stack (HasCallStack)
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))

@@ -9,16 +9,14 @@ import Data.IORef (IORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text qualified as Text
 import Facts.Review.Api (
+    Depth (Deep),
+    LockedReviewer (Blockers, Tests),
     ReviewEvent (ReviewerDropped, ReviewerPlanted),
     Reviewer (..),
     ReviewerId (GroupId),
     ShardRef (WholeDiff),
     Slot (..),
     wholeDiff,
- )
-import Facts.Review.Data.Stored.Reviewer (
-    Depth (Deep),
-    LockedReviewer (Blockers, Tests),
  )
 import Run.Event (Event (OfReview))
 import Shared.Testlib.Spelled (requirementId)

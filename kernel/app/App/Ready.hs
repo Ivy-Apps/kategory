@@ -37,7 +37,7 @@ import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api qualified as Slice
 import Numeric.Natural (Natural)
-import Processes.Handover.Data.Stored.SelfResume (SpawnRefusal (..))
+import Processes.Handover.Api (SpawnRefusal (..))
 import Processes.Hooks.Api (Origin (..))
 import Run.Event (Envelope)
 import Run.Fold (Budget (..), budgets, loopOf, respawnsLeft, standingRoles)

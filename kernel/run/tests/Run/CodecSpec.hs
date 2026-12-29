@@ -124,6 +124,7 @@ import Facts.Review.Api (
     Hunk (..),
     Lane (..),
     Location (..),
+    LockedReviewer (..),
     Outcome (..),
     Placed (..),
     Repair (..),
@@ -173,7 +174,6 @@ import Facts.Review.Api qualified as Verification (
 import Facts.Review.Data.Stored.Conversation qualified as Conversation (
     Conversation (..),
  )
-import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..))
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review

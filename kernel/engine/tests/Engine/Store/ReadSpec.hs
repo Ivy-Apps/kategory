@@ -26,10 +26,10 @@ import Facts.Gaps.Api (
     Format (Tsv),
     GapEvent (GapMoved, GapSame, Gapped),
     GapMove (..),
+    ReportedGap (..),
     Tracked (..),
     isOpen,
  )
-import Facts.Gaps.Data.Derived.Report (ReportedGap (..))
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (evalIO, forAll, (===))
 import Run.Event (Envelope (..), Event (OfEngine, OfFeedback, OfGap))

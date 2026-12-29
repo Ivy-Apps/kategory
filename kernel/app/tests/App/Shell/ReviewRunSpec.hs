@@ -29,8 +29,10 @@ import Engine.Run.Stored.Span (SpanEnding (WithHandback), SpanStart (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Table (Insert (..), Value (..))
 import Facts.Review.Api (
+    DiffFolder (..),
     Exposure (Stored),
     Finding (..),
+    FindingId (..),
     Hunk (..),
     Location (InFile),
     Outcome (ReviewPlanDone),
@@ -52,7 +54,6 @@ import Facts.Review.Data.Stored.Conversation qualified as Conversation (
     ReviewThread (file),
     ThreadFile (AtPath),
  )
-import Facts.Review.Data.Stored.Finding (FindingId (..))
 import Facts.Review.Data.Stored.Raise qualified as Log (
     Raise (..),
     RaisedIn (..),
@@ -62,7 +63,6 @@ import Facts.Review.Data.Stored.Source qualified as Log (
     Source (..),
     SourceOrigin (..),
  )
-import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
