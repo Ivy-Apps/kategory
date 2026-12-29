@@ -10,11 +10,13 @@ import Facts.Review.Data.Stored.Reviewer (
     laneOf,
     spawnable,
  )
-import Facts.Review.Logic.Seed (
+import Facts.Review.Data.Stored.Tier (
     DiffFacts (..),
-    GroupCount (..),
     Sweep (..),
     Tier (..),
+ )
+import Facts.Review.Logic.Seed (
+    GroupCount (..),
     lockedReviewers,
     noFacts,
  )
