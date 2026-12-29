@@ -355,13 +355,87 @@ outsidePlanStep ::
 outsidePlanStep absent state = \case
     OfReview (Event.CauseOwned _ _)
         | not (atPlan || atStepOf ownersDone state.at) -> Just OwnerOutsidePlan
+        | otherwise -> Nothing
     OfReview (Event.ShardPlanned shard) ->
         outside
             <|> refusedBy (ReviewLog.plannable (`notElem` absent) shard state.review)
     OfReview (Event.ShardDropped _) -> outside
     OfReview (Event.FileDeferred path _) ->
         outside <|> refusedBy (ReviewLog.deferrable path state.review)
-    _ -> Nothing
+    Took _ _ -> Nothing
+    OfEngine Event.Started {} -> Nothing
+    OfEngine Event.Extended {} -> Nothing
+    OfGap Event.Gapped {} -> Nothing
+    OfEngine Event.Stopped {} -> Nothing
+    OfEngine Event.Reopened {} -> Nothing
+    OfEngine Event.Overridden {} -> Nothing
+    OfEngine Event.Refused {} -> Nothing
+    OfQuestion Event.Asked {} -> Nothing
+    OfQuestion Event.RetaggedSecurity {} -> Nothing
+    OfQuestion Event.RuledOn {} -> Nothing
+    OfQuestion Event.Forwarded {} -> Nothing
+    OfQuestion Event.Answered {} -> Nothing
+    OfQuestion Event.QuestionParked {} -> Nothing
+    OfWorkgraph Event.Spawning {} -> Nothing
+    OfWorkgraph Event.Spawned {} -> Nothing
+    OfWorkgraph Event.Resumed {} -> Nothing
+    OfWorkgraph Event.Gone {} -> Nothing
+    OfWorkgraph Event.HandedBack {} -> Nothing
+    OfWorkgraph Event.TaskMoved {} -> Nothing
+    OfWorkgraph Event.Held {} -> Nothing
+    OfWorkgraph Event.ActedOn {} -> Nothing
+    OfWorkgraph Event.TaskAdded {} -> Nothing
+    OfWorkgraph Event.TaskChanged {} -> Nothing
+    OfWorkgraph Event.TaskDropped {} -> Nothing
+    OfEngine Event.Restarted {} -> Nothing
+    OfEngine Event.WorkerHandedBack {} -> Nothing
+    OfEngine Event.AgentEnded {} -> Nothing
+    OfEngine Event.Voided {} -> Nothing
+    OfEngine Event.WorktreeMoved {} -> Nothing
+    OfNote Event.ArtifactLogged {} -> Nothing
+    OfNote Event.Noted {} -> Nothing
+    OfNote Event.Retiered {} -> Nothing
+    Event.HandedOver {} -> Nothing
+    OfEngine Event.SessionStarted {} -> Nothing
+    OfGap Event.GapMoved {} -> Nothing
+    OfGap Event.GapSourced {} -> Nothing
+    OfGap Event.GapSame {} -> Nothing
+    OfEngine Event.SpanStarted {} -> Nothing
+    OfEngine Event.SpanEnded {} -> Nothing
+    OfEngine Event.SpanBound {} -> Nothing
+    OfWorkgraph Event.EpicMoved {} -> Nothing
+    OfWorkgraph Event.TaskHead {} -> Nothing
+    OfWorkgraph Event.TaskBaseChanged {} -> Nothing
+    OfNote Event.Instructed {} -> Nothing
+    OfEngine Event.Launched {} -> Nothing
+    OfQuestion Event.UserNeeded {} -> Nothing
+    OfQuestion Event.UserNeededDone {} -> Nothing
+    OfNote Event.StopgapSet {} -> Nothing
+    OfNote Event.StopgapUnset {} -> Nothing
+    OfWorkgraph Event.SliceAdded {} -> Nothing
+    OfWorkgraph Event.SliceChanged {} -> Nothing
+    OfWorkgraph Event.SliceDropped {} -> Nothing
+    OfWorkgraph Event.SliceMoved {} -> Nothing
+    OfRequirement Event.RequirementAdded {} -> Nothing
+    OfRequirement Event.RequirementChanged {} -> Nothing
+    OfRequirement Event.RequirementDropped {} -> Nothing
+    OfFeedback Event.FedBack {} -> Nothing
+    OfReview Event.ReviewerMoved {} -> Nothing
+    OfReview Event.ReviewerPlanted {} -> Nothing
+    OfReview Event.ReviewerDropped {} -> Nothing
+    OfReview Event.ReviewGathered {} -> Nothing
+    OfReview Event.CausesListed {} -> Nothing
+    OfReview Event.FileReviewed {} -> Nothing
+    OfReview Event.ConcernDropped {} -> Nothing
+    OfReview Event.FindingRaised {} -> Nothing
+    OfReview Event.FindingTriaged {} -> Nothing
+    OfReview Event.FindingVerified {} -> Nothing
+    OfReview Event.VerifierPlanted {} -> Nothing
+    OfReview Event.VerifiersPastCap {} -> Nothing
+    OfReview Event.RequirementJudged {} -> Nothing
+    Event.Observed {} -> Nothing
+    Event.SelfResumed {} -> Nothing
+    Event.Chief {} -> Nothing
   where
     atPlan = atStepOf reviewPlanDone state.at
     outside = if atPlan then Nothing else Just ShardOutsidePlan
