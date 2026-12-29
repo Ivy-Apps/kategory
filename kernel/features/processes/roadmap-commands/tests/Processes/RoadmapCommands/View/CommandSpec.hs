@@ -64,7 +64,7 @@ spec = describe "a printed command of the roadmap" $ do
     for_
         [ (OnRoadmap (RequestDeploy lower), "chief roadmap deploy lower requested")
         , (OnRoadmap (DropItem lower), "state roadmap drop lower")
-        , (StartItem lower, "chief start item lower --fuel \"<fuel>\"")
+        , (StartItem lower, "chief start item lower --repo \"<dir>\" --fuel \"<fuel>\"")
         , (MergePr onePr, "chief merge 'https://github.com/acme/widgets/pull/1'")
         , (AskAlive (SessionId "one"), "chief sessions alive one")
         ]

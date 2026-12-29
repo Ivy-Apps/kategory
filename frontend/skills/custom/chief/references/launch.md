@@ -173,7 +173,7 @@ An item of `state roadmap` has its brief already: the prompt stored with it.
 Write none. Start it on its draft PR:
 
 ```bash
-chief start item <item> --fuel <f>
+chief start item <item> --repo ~/repos/<repo> --fuel <f>
 ```
 
 - Always pass `--fuel`: the level the item's prompt names, `max` for a

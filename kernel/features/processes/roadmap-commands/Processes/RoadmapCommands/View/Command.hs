@@ -91,7 +91,9 @@ chiefText :: ChiefCommand -> Text
 chiefText =
     Text.unwords . \case
         OnRoadmap command -> spelled ["chief"] command
-        StartItem item -> ["chief", "start", "item", itemWord (Known item), "--fuel", blank "<fuel>"]
+        StartItem item ->
+            ["chief", "start", "item", itemWord (Known item)]
+                <> ["--repo", blank "<dir>", "--fuel", blank "<fuel>"]
         MergePr pr -> ["chief", "merge", shellWord (urlText (prUrl pr))]
         AskAlive (SessionId session) -> ["chief", "sessions", "alive", shellWord session]
 

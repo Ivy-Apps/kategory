@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 # chief end to end, with the real kernel, git, tmux and claude-sessions: a
-# launch, a revive, a round and four refusals, then the admin session opened and
-# closed, with a fake Claude Code as the agent and a fake gh that knows one pull
-# request. Called with the chief to test, ../test-support/bind.sh and the folder
-# that chief opens its admin session in; `state`, `state-hook`, claude-sessions,
-# run-id, git, tmux and jq on PATH.
+# launch, a revive, a round, the start of a roadmap item and four refusals, then
+# the admin session opened and closed, with a fake Claude Code as the agent and a
+# fake gh that knows two pull requests. Called with the chief to test,
+# ../test-support/bind.sh and the folder that chief opens its admin session in;
+# `state`, `state-hook`, claude-sessions, run-id, git, tmux and jq on PATH.
 set -euo pipefail
 chief=$1
 # shellcheck disable=SC1090 # an argument
@@ -82,19 +82,32 @@ git -C repo remote add origin git@github.com:some-org/some-app.git
 git -C repo push -q origin main
 main=$(cd repo && pwd -P)
 
-# Given: a gh that shows one open pull request, by its URL alone: a branch's
-# own lookup finds none, so no other run here holds it.
+# Given: a gh that shows two open pull requests, a round's by its URL alone: a
+# branch's own lookup finds none, so no other run here holds it. The other is a
+# roadmap item's draft, whose branch holds main's head already.
 pr=https://github.com/some-org/some-app/pull/7
 pr_branch=fix/quotes
+item_pr=https://github.com/some-org/some-app/pull/8
+item_branch=roadmap-escapes
 base_sha=$(git -C "$main" rev-parse main)
+base_tree=$(git -C "$main" rev-parse 'main^{tree}')
 mkdir bin
 cat >bin/gh <<GH
 #!$BASH
-case "\$1 \$2 \${3-}" in
+case "\$*" in
+  "api graphql "*"query ItemBranch("*)
+    echo '{"data":{"repository":{"nameWithOwner":"some-org/some-app","defaultBranchRef":{"name":"main","target":{"oid":"$base_sha","tree":{"oid":"$base_tree"}}},"ref":{"target":{"message":"init","tree":{"oid":"$base_tree"},"parents":{"nodes":[]}}},"pullRequests":{"nodes":[{"number":8,"state":"OPEN","baseRefName":"main","isCrossRepository":false}]}}}}'
+    ;;
+  "api graphql "*"number=8"*)
+    echo '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"$item_branch","baseRefName":"main","headRepository":{"nameWithOwner":"some-org/some-app"}}}}}'
+    ;;
   "api graphql "*)
     echo '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"$pr_branch","baseRefName":"main","headRepository":{"nameWithOwner":"some-org/some-app"}}}}}'
     ;;
-  "pr view $pr")
+  "api -i --method POST "*" repos/some-org/some-app/merges "*)
+    printf 'HTTP/2.0 204 No Content\n\r\n'
+    ;;
+  "pr view $pr "*)
     echo '{"url":"$pr","baseRefName":"main","baseRefOid":"$base_sha","headRefName":"$pr_branch","isDraft":false,"state":"OPEN"}'
     ;;
   *)
@@ -275,6 +288,34 @@ after=$(everything_made)
 
 tmux -L "chief-${third:0:8}" kill-server
 tmux -L "chief-$run" kill-server
+
+# Given: a ready item on chief's roadmap, its draft pull request set.
+git -C "$main" push -q origin "main:refs/heads/$item_branch"
+state roadmap add escapes --brief "$brief" --role engineer >/dev/null
+state roadmap change escapes --pr "$item_pr" >/dev/null
+
+# When: chief runs the start that `state next` prints, its blanks filled.
+hub=$(state next)
+start_line=$(sed -n 's/^ *chief start //p' <<<"$hub")
+start_line=${start_line/<dir>/"$main"}
+eval "item_start=(${start_line/<fuel>/low})"
+chief_starts "${item_start[@]}"
+
+# Then: the session starts in the locked worktree of the item's branch.
+[ "$code" = 0 ] || fail "chief start $start_line exited $code"
+item_worktree=$main/.claude/worktrees/chief-$item_branch
+[[ $out =~ ^'chief: started "Item escapes", session '([0-9a-f-]{36})", in $item_worktree"$ ]] || fail "chief start item printed: $out"
+item_session=${BASH_REMATCH[1]}
+worktree_is "$item_worktree" "$item_branch"
+[ "$(<"$STARTED/$item_session/cwd")" = "$item_worktree" ] || fail "the item's agent started in $(<"$STARTED/$item_session/cwd")"
+
+# And: its launch and the item's building were in chief's log before it started.
+jq -se --arg session "$item_session" \
+  'any(.[]; .type == "launched" and any(.data[]; . == $session))
+    and any(.[]; .type == "roadmap_item_building" and .data.item == "escapes" and .data.session_id == $session)' \
+  "$STARTED/$item_session/chief-log" >/dev/null || fail "the item's agent started before its launch and building were logged"
+
+tmux -L "chief-${item_session:0:8}" kill-server
 
 # admin_notes: how many notes on the admin session chief's log holds.
 admin_notes() {

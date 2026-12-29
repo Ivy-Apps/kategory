@@ -341,7 +341,7 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
         [ "  roadmap: 1 waiting, 1 ready"
         , "  ready: lower"
         , "    on main"
-        , "    chief start item lower --fuel \"<fuel>\""
+        , "    chief start item lower --repo \"<dir>\" --fuel \"<fuel>\""
         , "  waiting: upper"
         , "    waits for lower"
         ]

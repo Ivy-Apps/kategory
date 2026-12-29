@@ -398,7 +398,7 @@ spec = describe "how the roadmap reads" $ do
     thenAsk = "  then state next says whether it can start"
     retryLower =
         "  once what stopped it changed: chief roadmap retry lower --changed \"<why>\""
-    start item = "chief start item " <> item <> " --fuel \"<fuel>\""
+    start item = "chief start item " <> item <> " --repo \"<dir>\" --fuel \"<fuel>\""
     openDraft item = "chief roadmap draft " <> item <> " --repo \"<owner>/<repo>\""
     closed base = "  " <> base <> " was closed without a merge, and its code is in the branch"
     rebuild base =

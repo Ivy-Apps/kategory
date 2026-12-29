@@ -70,7 +70,7 @@ spec = stateSpec $ \bin hookBin -> describe "chief's hub" $ do
         off `shouldSatisfy` (not . mentions "references/autonomous.md")
         on `shouldContain` ["  mode: autonomous", "    read references/autonomous.md"]
   where
-    start item = ["    chief start item " <> item <> " --fuel \"<fuel>\""]
+    start item = ["    chief start item " <> item <> " --repo \"<dir>\" --fuel \"<fuel>\""]
 
 -- | A fleet run with a goal, led by session @s1@: its id, and a brief it stored.
 chiefsRun :: FilePath -> FilePath -> Repo -> IO (Text, Text)
