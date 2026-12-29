@@ -3,9 +3,12 @@ module Facts.Notes.Testlib.NotesGen (
     genNotes,
     genMovables,
     genNoteEvent,
+    genRetierOf,
 ) where
 
+import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Facts.Notes.Data.Derived.State (Movable (..), Notes (..), Stopgap (..))
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (Instruction (..))
@@ -50,6 +53,13 @@ genNoteEvent =
         , StopgapSet <$> genAt <*> genIJson <*> genNonBlank
         , StopgapUnset <$> genAt <*> genNonBlank
         ]
+
+-- | A retier of one of these lines to any tier, or of any seq where there are none.
+genRetierOf :: Map Natural Movable -> Gen NoteEvent
+genRetierOf movables =
+    Retiered
+        <$> maybe genSeq Gen.element (nonEmpty (Map.keys movables))
+        <*> Gen.enumBounded
 
 -- | A line's seq, 1 to 6.
 genSeq :: Gen Natural

@@ -4651,7 +4651,7 @@ leavingOf :: Resume.Input -> Text -> Leaving
 leavingOf input typed =
     Leaving
         { run = input.state.run
-        , coreTokens = Relay.tokensText (Resume.coreSize input)
+        , coreTokens = Resume.coreSize input
         , corePages =
             length . resumePages input.state.run (LogPoint (NonEmpty.last input.logged).seq) $
                 Resume.coreSections input
@@ -4683,7 +4683,7 @@ leavingName ref = flattened $ case ref of
     FileItem _ file ->
         fileKindText file.kind
             <> " "
-            <> Resume.shortName (Text.pack (takeFileName (absPathText file.ref.path)))
+            <> Resume.shortName (Resume.itemName ref)
     UrlItem _ kind uri -> urlKindText kind <> " " <> Resume.shortName (uriText uri)
     InstructionItem _ _ -> Resume.itemName ref
     SpanItem _ -> Resume.itemName ref

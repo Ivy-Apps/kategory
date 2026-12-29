@@ -17,6 +17,8 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Stored.SelfResume (Tokens)
+import Processes.Handover.View.Packet (tokensText)
 import Processes.Handover.View.Page (Bytes (..), pageLimit)
 import Shared.Show (counted, utf8Bytes)
 import Shared.Stored.Id (RunId, runIdText)
@@ -26,8 +28,7 @@ import Shared.Stored.Words (breaksLine, tshow)
 
 data Leaving = Leaving
     { run :: RunId
-    , coreTokens :: Text
-    -- ^ The core's size as the packet prints tokens, such as @~14k@.
+    , coreTokens :: Tokens
     , corePages :: Int
     -- ^ The page of the packet its core ends on: what a successor reads to have it all.
     , rows :: [LeavingRow]
@@ -75,7 +76,7 @@ leavingLines leaving shown =
         <> tierChoice
         <> "`, then run the last line."
     , "core: "
-        <> leaving.coreTokens
+        <> tokensText leaving.coreTokens
         <> " tok, "
         <> counted leaving.corePages "page" "pages"
     ]

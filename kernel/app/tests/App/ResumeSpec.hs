@@ -762,6 +762,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                         <> " /work/intent.md: the goal above, word for word"
                    , ""
                    ]
+        coreSizeOf out `shouldBe` coreSizeOf without
 
     it "prints a core file that differs from the goal in full" $ \world -> do
         _ <- startedIn world ["--goal", "ship the fix"]
@@ -1564,6 +1565,10 @@ tier, the lines that open the packet included.
 -}
 coreOf :: [Text] -> [Text]
 coreOf = takeWhile (not . Text.isPrefixOf "useful [")
+
+-- | The line that says how large a packet's core is.
+coreSizeOf :: [Text] -> [Text]
+coreSizeOf = filter ("- Core is printed above: " `Text.isPrefixOf`)
 
 {- | The first two words of each line that opens a part of a packet: no
 indented line, none of a table and no blank one.

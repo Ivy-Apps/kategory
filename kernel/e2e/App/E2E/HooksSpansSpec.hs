@@ -1065,37 +1065,33 @@ spec = stateSpec $ \bin hookBin -> do
                         `shouldBe` (1, before', True)
                     loaded `shouldBe` [["v2"]]
 
-            it
-                "load a moved rule's whole text by its line, and void it by the printed fix after two moves"
-                $ \repo -> do
-                    _ <- drive bin repo []
-                    _ <- called bin repo ["record", "instructed", "goal", "fix the build"]
-                    _ <-
-                        called
-                            bin
-                            repo
-                            ["record", "instructed", "rule", "ask \"first\", it's main\nthen push"]
-                    n <- show <$> logLines bin repo
-                    for_ ["core", "useful"] $ \tier -> called bin repo ["retier", n, "--tier", tier]
+            it "load a moved rule's whole text by its line" $ \repo -> do
+                n <- withRule bin repo
+                _ <- called bin repo ["retier", n, "--tier", "useful"]
 
-                    resumed <- called bin repo ["resume"]
-                    let loads =
-                            [ load
-                            | line <- resumed
-                            , "  rule " `Text.isPrefixOf` line
-                            , let load = snd (Text.breakOn "state show" line)
-                            ]
-                    loaded <- traverse (succeeded <=< shellLine bin repo) loads
-                    refused <- state bin repo ["void", n, "misheard"]
-                    let fixes = mapMaybe (Text.stripPrefix "fix: ") refused.err
-                    for_ (take 1 fixes) (succeeded <=< shellLine bin repo)
-                    left <- called bin repo ["resume"]
-                    let saysRule line = any (`Text.isInfixOf` line) ["it's main", "then push"]
+                resumed <- called bin repo ["resume"]
+                let loads =
+                        [ snd (Text.breakOn "state show" line)
+                        | line <- resumed
+                        , "  rule " `Text.isPrefixOf` line
+                        ]
+                loaded <- traverse (succeeded <=< shellLine bin repo) loads
 
-                    loaded `shouldBe` [["ask \"first\", it's main", "then push"]]
-                    resumed `shouldSatisfy` any saysRule
-                    (refused.code, length fixes, filter saysRule left)
-                        `shouldBe` (2, 1, [])
+                loaded `shouldBe` [["ask \"first\", it's main", "then push"]]
+
+            it "void a rule moved twice by the printed fix" $ \repo -> do
+                n <- withRule bin repo
+                for_ ["useful", "core"] $ \tier -> called bin repo ["retier", n, "--tier", tier]
+                before' <- called bin repo ["resume"]
+
+                refused <- state bin repo ["void", n, "misheard"]
+                let fixes = mapMaybe (Text.stripPrefix "fix: ") refused.err
+                for_ (take 1 fixes) (succeeded <=< shellLine bin repo)
+
+                left <- called bin repo ["resume"]
+                let saysRule = any ("then push" `Text.isInfixOf`)
+                (refused.code, length fixes, saysRule before', saysRule left)
+                    `shouldBe` (2, 1, True, False)
 
             it "let a typed /engineer edit and commit once its state init bound it" $ \repo -> do
                 _ <- hooked hookBin repo "begin" (typed repo "engineer")
@@ -1247,6 +1243,18 @@ spec = stateSpec $ \bin hookBin -> do
 
                 replyField "context" said
                     `shouldSatisfy` any ("`state init ...`" `Text.isInfixOf`)
+
+-- | Logs a goal and a rule of two lines in a new run: the rule's seq.
+withRule :: FilePath -> Repo -> IO String
+withRule bin repo = do
+    _ <- drive bin repo []
+    _ <- called bin repo ["record", "instructed", "goal", "fix the build"]
+    _ <-
+        called
+            bin
+            repo
+            ["record", "instructed", "rule", "ask \"first\", it's main\nthen push"]
+    show <$> logLines bin repo
 
 -- | These fields of each ended span's payload, in log order.
 endFields :: [Aeson.Key] -> [(Text, Value)] -> [[Maybe Value]]

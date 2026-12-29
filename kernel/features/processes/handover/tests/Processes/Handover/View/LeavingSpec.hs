@@ -12,6 +12,7 @@ import Processes.Handover.Api (
     LastCommand (..),
     Leaving (..),
     LeavingRow (..),
+    Tokens (..),
     leavingList,
     newestOnes,
  )
@@ -147,7 +148,7 @@ leaving :: [LeavingRow] -> Leaving
 leaving rows =
     Leaving
         { run = Spelled.run
-        , coreTokens = "~14k"
+        , coreTokens = Tokens 14_000
         , corePages = 2
         , rows
         , archived = 168

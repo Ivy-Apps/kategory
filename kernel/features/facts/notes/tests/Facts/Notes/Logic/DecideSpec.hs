@@ -15,12 +15,18 @@ import Facts.Notes.Data.Stored.Instruction (
  )
 import Facts.Notes.Logic.Decide (decide)
 import Facts.Notes.Logic.Tiers (tiersFor)
-import Facts.Notes.Testlib.NotesGen (genMovables, genNoteEvent, genNotes)
+import Facts.Notes.Testlib.NotesGen (
+    genMovables,
+    genNoteEvent,
+    genNotes,
+    genRetierOf,
+ )
 import Hedgehog (cover, forAll, (===))
+import Hedgehog.Gen qualified as Gen
 import Shared.Stored.Tier (Tier (..))
 import Shared.Testlib.Spelled (verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = describe "a note's event" $ do
@@ -41,13 +47,15 @@ spec = describe "a note's event" $ do
             (Instructed rule (Just 4))
             `shouldBe` Left (NoActiveInstruction 4 RuleInstruction [3, 6])
 
-    it
-        "refusal: only a retier of no item or to a tier it may not take and a replace of no instruction in force are refused"
+    -- 100 runs miss a cover on some seeds.
+    modifyMaxSuccess (const 400)
+        . it
+            "refusal: only a retier of no item or to a tier it may not take and a replace of no instruction in force are refused"
         . hedgehog
         $ do
             notes <- forAll genNotes
             movables <- forAll genMovables
-            event <- forAll genNoteEvent
+            event <- forAll (Gen.frequency [(2, genNoteEvent), (1, genRetierOf movables)])
             let inForce = Map.keys notes.instructions
                 refused = case event of
                     Retiered n tier -> case Map.lookup n movables of

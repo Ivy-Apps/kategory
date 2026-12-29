@@ -330,7 +330,7 @@ import Shared.Testlib.TaskFixtures (
 import Shared.Testlib.TaskGen (genRunFlow)
 import Shared.Testlib.TextGen (genNonBlank, genOneLine, genText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = describe "Run.Fold" $ do
@@ -3976,12 +3976,17 @@ userFacts = describe "the user's instructions and needs" $ do
                 cover 50 "the same tier taken twice" (isRight twice)
                 for_ twice $ \after -> unseen after === unseen once
 
-    it
-        "a_printed_void_fix_replays: each void it names is taken in turn, and the target is gone"
+    -- 100 runs miss a cover on some seeds.
+    modifyMaxSuccess (const 400)
+        . it
+            "a_printed_void_fix_replays: each void it names is taken in turn, and the target is gone"
         . hedgehog
         $ do
             (flow, events) <- forAll genMoved
-            target <- forAll (Gen.integral (Range.linear 1 (fromIntegral (length events))))
+            target <-
+                forAll . Gen.choice $
+                    Gen.integral (Range.linear 1 (fromIntegral (length events)))
+                        : [pure 3 | chained `isPrefixOf` events]
             let gone = printedVoids flow events target
             cover 10 "one line in the way" (length gone == 2)
             cover 5 "more lines in the way" (length gone > 2)
