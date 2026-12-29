@@ -55,8 +55,6 @@ module Facts.Review.Logic.Log (
     ReadOf (..),
     researchOrigin,
     locationCode,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Data.Either (partitionEithers, rights)

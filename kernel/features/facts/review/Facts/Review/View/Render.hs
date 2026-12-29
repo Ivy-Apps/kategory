@@ -34,8 +34,6 @@ module Facts.Review.View.Render (
     Fold (..),
     fitParts,
     partsText,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Control.Arrow ((&&&))

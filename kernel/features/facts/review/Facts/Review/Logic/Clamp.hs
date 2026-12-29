@@ -12,8 +12,6 @@ module Facts.Review.Logic.Clamp (
     codeCap,
     exposureCap,
     categoryCap,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Data.List.NonEmpty (NonEmpty)

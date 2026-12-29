@@ -61,8 +61,6 @@ module Facts.Workgraph.Logic.Task (
     finishedPrs,
     mergesAwaited,
     ciAwaited,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Data.Bifunctor (first)

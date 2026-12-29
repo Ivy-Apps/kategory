@@ -3,8 +3,6 @@ place in the plan, never stored.
 -}
 module Facts.Review.Logic.Post (
     partMarkers,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Data.Containers.ListUtils (nubOrd)

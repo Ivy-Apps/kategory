@@ -15,8 +15,6 @@ its own. No finding is dropped.
 module Processes.Poster.Workflows.Step (
     Action (..),
     post,
-
-    -- * For task owners: import this from its home, then drop it here
 ) where
 
 import Control.Monad (guard)

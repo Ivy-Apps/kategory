@@ -17,8 +17,6 @@ module Facts.Workgraph.Logic.Epic (
     epicRepo,
     epicBranch,
     epicPr,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Data.Foldable (traverse_)
