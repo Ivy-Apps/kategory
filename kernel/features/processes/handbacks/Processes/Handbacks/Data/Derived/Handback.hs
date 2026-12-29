@@ -28,14 +28,14 @@ data Handback = Handback
     , reviewedHead :: Maybe Sha
     , simplified :: Maybe Sha
     , touches :: Maybe (Set Area)
-    {- ^ 'Nothing' when no @Touches:@ line came: 'typeHandback' reads it as
+    {- ^ 'Nothing' when no @Touches:@ line came: 'Processes.Handbacks.Logic.Typing.typeHandback' reads it as
     every area from an implementer and none from a fixer, the safe default.
     -}
     , brief :: Maybe Natural
     -- ^ The version of its brief an implementer hands back for, its @Brief: v<n>@ line.
     , remaining :: Maybe Text
     {- ^ What an implementer left undone, its @Remaining:@ line as its commit
-    has it: a successor takes it on. A line that says none ('nonNone') is
+    has it: a successor takes it on. A line that says none ('Shared.Stored.StepArtifact.nonNone') is
     no line: nothing is left.
     -}
     , gaps :: [GapLine]
@@ -52,7 +52,7 @@ data Token
       Await Waiting OneLine
     | {- | A tasked child's handover, its run named on the @Run:@ line: its
       parent waits on nothing, it resumes the child with a fresh agent
-      ('childGone'). Any other run refuses it as 'NotAwaitable'.
+      ('Processes.Handbacks.Logic.Child.childGone'). Any other run refuses it as 'NotAwaitable'.
       -}
       AwaitHandover Event.HandoverReason
     | Blocked OneLine

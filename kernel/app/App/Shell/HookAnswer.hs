@@ -274,7 +274,7 @@ markLead call skill =
         writeWhole (leadFile slot) (leadSkillName skill <> "\n")
 
 {- | Keeps the goal typed with a lead skill in the caller's slot, for the
-bind of its @state init@ to log ('sessionBound'). A take-over, or no words,
+bind of its @state init@ to log ('App.Shell.HookStart.sessionBound'). A take-over, or no words,
 removes an older one, so a stale goal never reaches a run. A disk error is
 told.
 -}
@@ -286,7 +286,7 @@ stashGoal call typed =
         Nothing -> FileSystem.removeFile (goalFile slot)
 
 {- | Keeps the model a session started with in the caller's slot, for the
-bind of its @state init@ to log ('sessionBound'): the session starts before
+bind of its @state init@ to log ('App.Shell.HookStart.sessionBound'): the session starts before
 its run does. A start that names none removes an older one. A disk error is
 told.
 -}
@@ -363,7 +363,7 @@ wantAt steps name call want bound linked = case want of
     StartsSpan _ -> atRun steps name call want bound
     ContextGrew {} -> atRun steps name call want bound
 
-{- | Ends the span so, logged once ('spanEndedSource') and only while it is
+{- | Ends the span so, logged once ('Processes.Hooks.Logic.Source.spanEndedSource') and only while it is
 open ('Fold.endSpan'): what was recorded, or why not.
 -}
 endLinked ::
@@ -608,7 +608,7 @@ agentEnded steps session under agent =
             [Hook.agentReturnedSource run.state.run agent]
             (noted (maybeToList (Fold.agentEndedIn run.state child agent)))
 
--- | Whether the run's @state next@ hands it back now, read with no GitHub facts: what it delivers ('handsBack').
+-- | Whether the run's @state next@ hands it back now, read with no GitHub facts: what it delivers ('App.Next.handsBack').
 handsBackNow :: Steps -> Stamp -> Loaded -> Bool
 handsBackNow steps stamp run = handsBackOn settled.state.start advice.action
   where
@@ -617,7 +617,7 @@ handsBackNow steps stamp run = handsBackOn settled.state.start advice.action
 {- | The hand-back, then the stop, stashed in a subagent's slot, recorded
 where its binding and span are now, each then removed; nothing when none is.
 Recorded twice when two hooks replay them at once, each is logged once
-('loggedAlready', 'spanEndedSource'), and a stop after its hand-back ends no
+("Processes.Hooks.Logic.Source"'s 'loggedAlready' and 'spanEndedSource'), and a stop after its hand-back ends no
 span.
 -}
 replayStash :: (Shell es) => Steps -> HookName -> Slot -> Eff es Text

@@ -226,7 +226,7 @@ parseNeed payload =
     labelled label = lessSpace <$> Text.stripPrefix label payload
     lessSpace after = fromMaybe after (Text.stripPrefix " " after)
 
--- | A question in 'questionLine''s shape: @<Kind> <qid>: <question>@.
+-- | A question in 'Facts.Questions.View.Lines.questionLine''s shape: @<Kind> <qid>: <question>@.
 parseAsked :: Text -> Maybe Question
 parseAsked payload = do
     let (kindWord, afterKind) = tokenSplit payload

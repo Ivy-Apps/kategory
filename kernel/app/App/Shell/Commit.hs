@@ -190,7 +190,7 @@ heldAlready move =
     Plan [] (\_ _ -> printed (move <> " already: nothing written\n" <> nextLine))
 
 {- | A worker's hand-back as the run records it, or why it records nothing
-('handbackFailure' tells it). One with no kind on its question, or a
+('Processes.Handbacks.View.Refusal.handbackFailure' tells it). One with no kind on its question, or a
 worker's BLOCKED or FAILED, is the run's to triage.
 -}
 handbackPlan ::

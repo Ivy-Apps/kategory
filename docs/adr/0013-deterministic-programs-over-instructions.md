@@ -42,6 +42,6 @@ many times. But a program can also get in the way of an agent.
 - **A read-guard on `CLAUDE.md`.** Agents re-read the root `CLAUDE.md`
   though it is already in their context. A guard would be deterministic, but
   it would block the read `Edit` needs and reads of another revision. So it is
-  one line in `programs/agents/instructions/lead.md` with those exceptions.
+  one line in `frontend/instructions/lead.md` with those exceptions.
 - **Instructions only.** Rejected: agents retype the same mechanical commands
   every run and drift on them.

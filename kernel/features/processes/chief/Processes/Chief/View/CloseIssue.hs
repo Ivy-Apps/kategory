@@ -33,7 +33,7 @@ import Shared.Stored.StepArtifact (NonBlank, parseRepo, sameRepo, shellWord)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Words (tshow)
 
--- | 'issueQuery''s reply to this reference.
+-- | 'Processes.Chief.Logic.CloseIssue.issueQuery''s reply to this reference.
 parseIssue :: IssueRef -> Value -> Either Unusable Issue
 parseIssue ref reply = do
     errors <- first unreadable (errorsOf reply)
@@ -75,7 +75,7 @@ standingOf archived o = do
             | otherwise -> pure NoRightToClose
         other -> fail ("no issue state: " <> Text.unpack other)
 
--- | 'closeMutation''s reply. Only an issue it shows as closed is closed.
+-- | 'Processes.Chief.Logic.CloseIssue.closeMutation''s reply. Only an issue it shows as closed is closed.
 parseCloseReply :: Value -> CloseReply
 parseCloseReply reply = case (parseEither stateAfter reply, errorsOf reply) of
     (Right "CLOSED", _) -> Closed

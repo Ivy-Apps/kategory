@@ -576,7 +576,7 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
             <$> refusedAs (Fold.taskIn state task)
     HeadOf task sha -> onTask task (OfWorkgraph . (`TaskHead` sha))
     OnTasks ids event -> event <$> traverse taskRef ids
-    -- Never met: the shell appends a need's done in the need's own run first ('closeNeed').
+    -- Never met: the shell appends a need's done in the need's own run first ('App.Shell.Links.closeNeed').
     NeedDone ref note -> Right (OfQuestion (UserNeededDone ref.seq note))
     MovesTask task moved ->
         onTask task (OfWorkgraph . (`TaskMoved` moved))

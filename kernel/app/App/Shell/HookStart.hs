@@ -177,7 +177,7 @@ spawnRefusalIn session run spawned toolCall
 
 {- | Where a spawned agent works ('Work.workDir'), read before its span is
 logged: its slice's worktree in the run replayed, else the @Worktree:@ its
-prompt names, else the run's own, the directory 'atRun' runs a hook in.
+prompt names, else the run's own, the directory 'App.Shell.HookAnswer.atRun' runs a hook in.
 -}
 spawnCheckout :: (Shell es) => Steps -> RunId -> Spawn -> Eff es Checkout
 spawnCheckout steps run spawn = do
@@ -282,10 +282,10 @@ spawnBrief slot =
 
 {- | The caller's session started on the run its @state init@ bound it to,
 logged once, by the session's own facts and the model its start asked for
-('stashModel', 'initSession'). A new session lost
+('App.Shell.HookAnswer.stashModel', 'initSession'). A new session lost
 every agent the run had at work, as a fresh start does ('restartOf'): a resume
 from a session whose start hook read another worktree's run still sends them
-again. The goal the caller typed with its lead skill ('stashGoal'), else the
+again. The goal the caller typed with its lead skill ('App.Shell.HookAnswer.stashGoal'), else the
 brief it was spawned with ('spawnBrief'), is the run's instructed goal, as
 @init --goal@ logs it, unless the run has one: a goal given to init, or a
 resumed run's own, wins.
@@ -468,7 +468,7 @@ job ('Job.starting'), its spawn's span by its prompt, and logs its
 'SpanBound' in that same append, so two agents starting at once never take
 one span. The spans others hold are the log's binds. Then its slot is linked
 to that span and bound to the run, as its spawner's bind would
-('BindSpawned'), which never moves it.
+('Processes.Hooks.Data.Derived.Job.BindSpawned'), which never moves it.
 -}
 bindStarting ::
     (Shell es) =>
@@ -569,7 +569,7 @@ spawnSettled steps harness hooked reads' locked@(LockedRun stamp run) =
     case spawnRefusalIn stamp.session run hooked.role toolCall
         <|> notReady steps reads'.advice.facts hooked.origin spawned locked of
         {- The route hook denies a relay's refusal, the spawn hook the ready list's
-        ('spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
+        ('App.Shell.HookAnswer.spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
         Just why -> Says <$> spawnRefused hooked.role toolCall why locked
         {- No agent runs a call an earlier hook denied, and no event tells of it
         again: a span or step logged for it would stay open for good. -}

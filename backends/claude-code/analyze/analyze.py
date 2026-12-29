@@ -3070,7 +3070,7 @@ STUCK = "stuck"  # the question kind the stuck guard asks
 
 
 def default_store() -> Path | None:
-    """The kernel's run store, as `runStore` in Processes/Hooks/Logic/Binding.hs resolves it.
+    """The kernel's run store, as `runStore` in Engine/Store/Path.hs resolves it.
     None: there is no state home."""
     home = state_home(os.environ)
     return None if home is None else home / "state" / "kernel-v2.db"

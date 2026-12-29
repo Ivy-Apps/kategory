@@ -1428,7 +1428,7 @@ partItems parts = concat [items | Section {items} <- parts]
 partComments :: [Part] -> [Comment]
 partComments = foldMap (.comments) . sortOn (.priority) . partItems
 
--- | The comments on lines alone: 'commentsPerReview' bounds them, as 'postPart' does.
+-- | The comments on lines alone: 'commentsPerReview' bounds them, as 'Facts.Review.Data.Derived.PostPlan.postPart' does.
 partInline :: [Part] -> [InlineComment]
 partInline parts = [comment | OnLines comment <- partComments parts]
 

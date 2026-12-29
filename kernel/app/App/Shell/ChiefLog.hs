@@ -99,8 +99,8 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 
-{- | Who answers or parks a question, read without the lock as 'reviewingHere'
-reads; for any other command, no run is read. A fleet run that does not read
+{- | Who answers or parks a question, read without the lock as
+'App.Shell.Reads.reviewingHere' reads; for any other command, no run is read. A fleet run that does not read
 proves nothing, so it never keeps an agent from answering.
 -}
 answererHere ::

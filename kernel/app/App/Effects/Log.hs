@@ -642,7 +642,7 @@ usageRow row =
     (fiveMinutes, oneHour) = case row.cacheWrite of
         Unsplit _ -> (Nothing, Nothing)
         Split {fiveMinutes = m5, oneHour = h1} -> (Just m5, Just h1)
-    -- Never wraps: 'parseUsageRow' refuses a count past a SQLite INTEGER.
+    -- Never wraps: 'Facts.Usage.Data.Stored.Usage.parseUsageRow' refuses a count past a SQLite INTEGER.
     int64 :: Natural -> Int64
     int64 = fromIntegral
 

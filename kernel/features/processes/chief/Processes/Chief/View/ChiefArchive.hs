@@ -27,7 +27,7 @@ import Shared.Stored.Artifact (pathText)
 import Shared.Stored.Id (sessionText)
 import Shared.Stored.StepArtifact (parseSha)
 
--- | 'prStateQuery''s reply. One that shows no PR is unknown, never closed.
+-- | 'Processes.Chief.Logic.ChiefArchive.prStateQuery''s reply. One that shows no PR is unknown, never closed.
 parsePrState :: Value -> PrState
 parsePrState =
     either (PrUnknown . ("its reply shows no PR: " <>) . Text.pack) id

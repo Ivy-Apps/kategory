@@ -321,8 +321,8 @@ resnapshotted stamp again run planned =
 and its sessions' new transcripts registered, ahead of them when they hand the run over or end it, as it leaves its flow
 or stops (R8); and the lines naming the files skipped. 'ArtifactLogged'
 moves no run, so whether the events end it does not depend on them. Only
-the writes an agent asks for run it: @state next@, a hook and 'handedUp'
-read no file, so a flow they end re-snapshots none (a known gap).
+the writes an agent asks for run it: @state next@, a hook and
+'App.Shell.OnRun.handedUp' read no file, so a flow they end re-snapshots none (a known gap).
 -}
 resnapshotting ::
     Stamp -> Reread -> Loaded -> [Event] -> ([Event], Text)

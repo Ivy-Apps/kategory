@@ -45,7 +45,7 @@ with the lead's decision. The counts the summary shows derive from these.
 -}
 data ReviewView = ReviewView
     { flow :: ReviewedFlow
-    -- ^ The review's flow, which decides how each kept finding is treated ('keptFinding').
+    -- ^ The review's flow, which decides how each kept finding is treated ('Facts.Review.View.Render.keptFinding').
     , round :: Round
     , pr :: Url
     -- ^ The PR under review, whose diff the summary's bullets link into.
@@ -71,13 +71,13 @@ data ReviewView = ReviewView
     , filesRead :: Coverage
     -- ^ How many of the diff's files to review the reviewers read.
     , shortfalls :: [Shortfall]
-    -- ^ Each way the run, as logged, falls short of the data a verdict needs; 'shortfallsOf' adds the findings' own.
+    -- ^ Each way the run, as logged, falls short of the data a verdict needs; 'Facts.Review.View.Render.shortfallsOf' adds the findings' own.
     , verifications :: Map FindingId Verification
     -- ^ The latest verifier's verdict on each finding: none for one not checked yet.
     , standings :: Map FindingId GroupStanding
     -- ^ The standing of the verifier group each grouped finding sits in.
     , testMarks :: Map Path TestMarks
-    -- ^ What marks each diff file's test code, by its path: whether a finding's location is test code ('codeIn').
+    -- ^ What marks each diff file's test code, by its path: whether a finding's location is test code ('Facts.Review.Logic.TestCode.codeIn').
     }
     deriving stock (Eq, Show)
 
