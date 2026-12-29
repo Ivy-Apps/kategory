@@ -86,7 +86,9 @@ import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
 import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Api (Relayed (..))
-import Processes.Chief.Api qualified as Command (ChiefStep (ListActs, SwitchMode))
+import Processes.Chief.Api qualified as Command (
+    ChiefStep (ListActs, SwitchMode),
+ )
 import Processes.Chief.Logic.ProvenAnswer (
     Claim (..),
     ClaimedSource (..),

@@ -783,8 +783,10 @@ itemDeploy =
         )
             <$> textArgument (choices Roadmap.deployStepText)
 
-onItem :: Optparse.Parser (Either Failure Roadmap.ChiefAct) -> Optparse.Parser (Either Failure ChiefStep)
-onItem act = (\item -> fmap (ActOnItem item)) <$> textArgument "<item>" <*> act
+onItem ::
+    Optparse.Parser (Either Failure Roadmap.ChiefAct) ->
+    Optparse.Parser (Either Failure ChiefStep)
+onItem act = fmap . ActOnItem <$> textArgument "<item>" <*> act
 
 itemWords :: Text -> (Text -> Maybe a) -> Text -> Either Failure a
 itemWords flag parse = parsedOr flag "its text is not blank" . parse
