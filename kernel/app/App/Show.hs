@@ -42,7 +42,6 @@ import App.Render qualified as Render
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
 import Data.Bifunctor qualified as Bifunctor
-import Data.Bool (bool)
 import Data.Foldable (find, fold, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -117,10 +116,8 @@ import Facts.Workgraph.Api (
     Slice (..),
     SliceJob (..),
     TaskWork,
-    epicBranch,
-    epicPr,
-    epicRepo,
-    stageName,
+    briefWith,
+    epicRow,
  )
 import Facts.Workgraph.Api qualified as Fan
 import Facts.Workgraph.Api qualified as Task
@@ -195,25 +192,18 @@ import Shared.Stored.Problem (problemText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
-    Base (..),
     Branch,
     DraftPr (..),
     EpicName,
     Repo (..),
     RunFlow (..),
-    Shape (..),
     Task (..),
     TaskId,
-    baseText,
     branchText,
-    epicNameText,
     nonBlankText,
-    repoText,
     runFlowName,
     shaText,
-    shellPathText,
     taskIdText,
-    topicText,
     urlText,
  )
 import Shared.Stored.Text (verbatimText)
@@ -869,48 +859,6 @@ taskBrief state fan found = case waitingChild of
 rejoinBrief :: Map EpicName Epic -> Task -> RunId -> Text
 rejoinBrief epics found child = briefWith epics found (resumeInit child <> "\n")
 
-{- | The task's fields, then this init line, in the task's worktree when the
-breakdown names one. The base names the epic's branch, the one the child's
-PR targets: a child given @on_epic:<name>@ opened its PR on @main@.
--}
-briefWith :: Map EpicName Epic -> Task -> Text -> Text
-briefWith epics found taskInit =
-    Text.unlines taskLines
-        <> "\n"
-        <> maybe
-            ""
-            (\path -> "cd " <> Text.pack (shellPathText path) <> " && ")
-            found.worktree
-        <> taskInit
-  where
-    taskLines =
-        [ "Task: " <> taskIdText found.id
-        , "Title: " <> nonBlankText found.title
-        , "Fuel: " <> fuelLabel found.fuel
-        , "Base: " <> baseBranchText epics found.base
-        , "Branch: " <> branchText found.branch
-        , "Depends on: " <> listed (map taskIdText found.deps)
-        , "QA: " <> yesNo found.qa
-        , "Heavy: " <> yesNo found.heavy
-        , "Security-sensitive: " <> listed (map topicText (Set.toList found.security))
-        ]
-            <> case found.shape of
-                OwnPr -> []
-                RoundOn url -> ["Round on PR: " <> urlText url]
-    listed = \case
-        [] -> "none"
-        items -> Text.intercalate ", " items
-    yesNo = bool "no" "yes"
-
-{- | A base as a brief names it: an epic's by its branch, which the epic
-holds from its opening on, any other as 'baseText' spells it.
--}
-baseBranchText :: Map EpicName Epic -> Base -> Text
-baseBranchText epics base = case base of
-    OnEpic name -> maybe (baseText base) (branchText . epicBranch) (Map.lookup name epics)
-    OnDefault -> baseText base
-    OnTask _ -> baseText base
-
 -- | The line that starts a child run under this one: on this flow, in these notes, taking this task, if at a fan-out.
 initLine :: RunState -> FlowName -> Text -> Maybe Text -> Text
 initLine state flow notesText taskText =
@@ -1096,17 +1044,3 @@ forkedFlowOf g at agent =
     mfilter ((== agent) . runnerRole) (Fold.forkingRunner g at) >>= \case
         ChildRuns flow -> Just flow
         Agents _ -> listToMaybe (ledBy agent)
-
-{- | An epic as a row: its name, repo, branch, stage and its final PR once
-it has one, as the resume packet's @epics@ section lists it.
--}
-epicRow :: EpicName -> Epic -> Text
-epicRow name epic =
-    Text.unwords
-        ( [ epicNameText name
-          , repoText (epicRepo epic)
-          , branchText (epicBranch epic)
-          , stageName epic
-          ]
-            <> foldMap (pure . urlText) (epicPr epic)
-        )

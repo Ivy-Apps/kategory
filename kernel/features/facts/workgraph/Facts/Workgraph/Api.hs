@@ -109,6 +109,15 @@ module Facts.Workgraph.Api (
     handbackMissing,
     sliceLine,
 
+    -- * The run's work, as text
+    briefWith,
+    childRuns,
+    epicRow,
+    epics,
+    heldWakes,
+    owedMerges,
+    tasks,
+
     -- * Task
     Adding (..),
     Notes (..),
@@ -287,6 +296,15 @@ import Facts.Workgraph.Logic.Task (
     taskRef,
     unmerged,
     unnamed,
+ )
+import Facts.Workgraph.View.Brief (briefWith)
+import Facts.Workgraph.View.Lines (
+    childRuns,
+    epicRow,
+    epics,
+    heldWakes,
+    owedMerges,
+    tasks,
  )
 import Facts.Workgraph.View.Slices (
     atSlicesLine,
