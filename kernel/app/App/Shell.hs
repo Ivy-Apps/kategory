@@ -882,7 +882,7 @@ data Told
     | {- | The first on stdout, for a program that parses it, and on stderr what
       the caller should know beside it. Exit 0.
       -}
-      Noted Text Text
+      SaidWith Text Text
 
 -- | A command's text, said.
 saying :: (Functor f) => f (Either Failure Text) -> f (Either Failure Told)
@@ -912,7 +912,7 @@ toldOut = \case
     Unwatched why -> Console.err why $> ExitFailure 1
     Unfinished out why -> Console.out out *> Console.err why $> ExitFailure 3
     Partly exit out why -> Console.out out *> Console.err why $> exitOf exit
-    Noted out note -> Console.out out *> Console.err note $> ExitSuccess
+    SaidWith out note -> Console.out out *> Console.err note $> ExitSuccess
 
 -- | A failure's exit code.
 exitOf :: Exit -> ExitCode
@@ -6890,7 +6890,7 @@ chiefStartsItem asked = runExceptT $ do
     -- The repair of the name is logged for a start that went on, and shown for one refused.
     repaired <- ExceptT . onChiefLog $ \stamp run _ ->
         roadmapSaved stamp run (foldMap (toList . (.repair)) named) ([] <$ started)
-    (`Noted` repaired) <$> except started
+    (`SaidWith` repaired) <$> except started
 
 {- | The start of this item's agent, as its launcher reads it. Every fact is
 read, and every refusal made that can be, before the first merge on GitHub.
