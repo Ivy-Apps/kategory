@@ -45,7 +45,7 @@ terminalTsv :: Result -> Text
 terminalTsv = controlsEscaped . tsv
 
 {- | Rows that share no header, for a reader's terminal: each row's line,
-'Nothing' as NULL. A control character COPY text leaves raw prints as the @\x@
+'Nothing' as NULL. A control character COPY text leaves raw prints as the @\\x@
 hex of its UTF-8 bytes, which COPY reads back: text from outside, such as an
 agent's question, must not drive the terminal.
 -}
