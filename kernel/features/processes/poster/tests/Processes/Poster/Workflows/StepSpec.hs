@@ -14,9 +14,8 @@ import Facts.Review.Api (
     PostPlan (..),
     partInline,
     renderMarker,
-    spanning,
  )
-import Facts.Review.Testlib.Fixtures (known, line, round')
+import Facts.Review.Testlib.Fixtures (known, round')
 import Hedgehog (
     Gen,
     annotate,
@@ -60,6 +59,7 @@ import Processes.Poster.Testlib.Fixtures (
     midnight,
     notPostedCounts,
     number,
+    onLine,
     onePart,
     partComments,
     partMarker,
@@ -111,20 +111,20 @@ spec = do
         it
             "posts the part's review with its line comments first, then its file-level comments"
             $ do
-                let plan = planOf ([("a.hs", spanning (line 2) (line 2))], ["a.hs"]) []
+                let plan = planOf ([("a.hs", onLine 2)], ["a.hs"]) []
                     run = posting Map.empty plan
                 run.end `shouldBe` Finished
                 writes run
-                    `shouldBe` [ partReview plan 1 [inlineAt 1 "a.hs" (spanning (line 2) (line 2))]
+                    `shouldBe` [ partReview plan 1 [inlineAt 1 "a.hs" (onLine 2)]
                                , FileComment (fileAt 2 "a.hs")
                                ]
         it "keeps every other comment inline and posts the one off the diff file-level" $ do
             let plan =
                     planOf
                         (
-                            [ ("a.hs", spanning (line 2) (line 2))
-                            , ("a.hs", spanning (line 12) (line 12))
-                            , ("b.hs", spanning (line 3) (line 3))
+                            [ ("a.hs", onLine 2)
+                            , ("a.hs", onLine 12)
+                            , ("b.hs", onLine 3)
                             ]
                         , []
                         )
@@ -134,13 +134,13 @@ spec = do
             map (placed run.pr . findingBody) [1, 2, 3]
                 `shouldBe` [Just Inline, Just File, Just Inline]
         it "posts a comment on a path off the diff as a review of its own" $ do
-            let plan = planOf ([("gone.hs", spanning (line 1) (line 1))], ["gone.hs"]) []
+            let plan = planOf ([("gone.hs", onLine 1)], ["gone.hs"]) []
                 run = posting Map.empty plan
             run.end `shouldBe` Finished
             map (placed run.pr . findingBody) [1, 2]
                 `shouldBe` [Just OwnReview, Just OwnReview]
         it "lists and stops when the plan is already posted" $ do
-            let plan = planOf ([("a.hs", spanning (line 2) (line 2))], []) [([], ["b.hs"])]
+            let plan = planOf ([("a.hs", onLine 2)], []) [([], ["b.hs"])]
                 again = posting' Map.empty (posting Map.empty plan).pr plan
             again.end `shouldBe` Finished
             again.events `shouldBe` [Listed]
@@ -182,7 +182,7 @@ spec = do
             writes run
                 `shouldBe` [ Review
                                 ("Summary 1\n\n" <> stoppedNote 0 0)
-                                [inlineAt 1 "a.hs" (spanning (line 2) (line 2))]
+                                [inlineAt 1 "a.hs" (onLine 2)]
                            ]
             placed run.pr (findingBody 1) `shouldBe` Just Inline
             stoppedNotes run.pr `shouldBe` [(0, 0)]
@@ -190,7 +190,7 @@ spec = do
             "gives up on a server wait over 15 minutes after a last try of part 1's review, inline first"
             $ do
                 let plan = onePart
-                    inline = [inlineAt 1 "a.hs" (spanning (line 2) (line 2))]
+                    inline = [inlineAt 1 "a.hs" (onLine 2)]
                     run =
                         posting
                             (Map.singleton 3 (Throttle (RetryAfterSeconds TooManyRequests) 1000))
@@ -243,8 +243,8 @@ spec = do
             $ do
                 let plan =
                         planOf
-                            ([("a.hs", spanning (line 2) (line 2))], [])
-                            [([("b.hs", spanning (line 3) (line 3))], [])]
+                            ([("a.hs", onLine 2)], [])
+                            [([("b.hs", onLine 3)], [])]
                     -- Part 2's review fails once; a backoff of a minute ends past the deadline's margin.
                     run =
                         postingBy
@@ -260,8 +260,8 @@ spec = do
         it "keeps the line comments of a plan past the parts cap and says what it cut" $ do
             let plan =
                     planOf
-                        ([("a.hs", spanning (line 2) (line 2))], [])
-                        (replicate partsCap ([("b.hs", spanning (line 3) (line 3))], []))
+                        ([("a.hs", onLine 2)], [])
+                        (replicate partsCap ([("b.hs", onLine 3)], []))
                 run = posting Map.empty plan
             run.end `shouldBe` Finished
             map (placed run.pr . findingBody) [1 .. fromIntegral partsCap + 1]

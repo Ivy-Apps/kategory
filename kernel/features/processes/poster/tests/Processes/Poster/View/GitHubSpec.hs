@@ -23,7 +23,7 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Poster.Logic.Ledger (Posted (..))
-import Processes.Poster.Testlib.Fixtures (aSha, body, number, repo)
+import Processes.Poster.Testlib.Fixtures (aSha, body, number, onLine, repo)
 import Processes.Poster.View.GitHub (
     Listing (..),
     Write (..),
@@ -181,7 +181,7 @@ login :: Text -> Value
 login name = object ["login" .= name]
 
 single, range :: PartInline
-single = PartInline (path "a.hs") (spanning (line 4) (line 4)) (body "one")
+single = PartInline (path "a.hs") (onLine 4) (body "one")
 range = PartInline (path "a.hs") (spanning (line 10) (line 12)) (body "range")
 
 aShaText :: Text
