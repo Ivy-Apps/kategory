@@ -33,10 +33,12 @@ import Processes.Chief.Api (
     Stage (UpForMerge),
  )
 import Processes.Chief.Effects.Sessions (SessionState (..))
+import Processes.Chief.Logic.Pull (Outcome (Failed, Unfinished))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (
     approvable,
     approver,
+    check,
     pull,
     says,
     wantsChanges,
@@ -77,6 +79,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
         drafted world "lower" "engineer" lowerBranch
         succeeds world (starting "lower")
         run <- agentAtWork world "s2" lowerTop "lower" []
+        mainGained world
 
         refusedStart world (starting "lower")
             `shouldReturn` ( "state chief: item lower - its agent is still at work"
@@ -131,6 +134,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
     describe "an item whose agents failed three times" $ do
         it "at the fourth start" $ \world -> do
             failedThrice world
+            mainGained world
 
             refusedStart world (starting "lower") `shouldReturn` outOfStarts
 
@@ -138,6 +142,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
             failedThrice world
             exported world "STATE_SESSION" "s9"
             takenOverBy world "s9" Null =<< runOf world
+            mainGained world
 
             refusedStart world (starting "lower") `shouldReturn` outOfStarts
 
@@ -148,17 +153,24 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
                 ["chief", "roadmap", "retry", "lower", "--changed", "the token has access now"]
 
             failedStart world "s5"
+            mainGained world
 
             refusedStart world (starting "lower") `shouldReturn` outOfStarts
 
     describe "an item with nothing new to merge, a needed one still open" $ do
-        it "where its PR only conflicts with main, naming the open item" $ \world -> do
-            upperConflicts world id
+        for_
+            [ ("where its PR only conflicts with main, naming the open item", id)
+            , ("where a check nobody requires failed too", unapproved . lintFailed)
+            , ("where a required check still runs too", ciOkIs Unfinished)
+            ]
+            $ \(name, facts) ->
+                it name $ \world -> do
+                    upperConflicts world facts
 
-            refusedStart world (starting "upper")
-                `shouldReturn` ( "state chief: item upper - its PR only conflicts with main, which goes in once lower merged: a start changes nothing until then"
-                               , [seeRoadmap]
-                               )
+                    refusedStart world (starting "upper")
+                        `shouldReturn` ( "state chief: item upper - its PR only conflicts with main, which goes in once lower merged: a start changes nothing until then"
+                                       , [seeRoadmap]
+                                       )
 
         it "but not where a review asks for changes" $ \world -> do
             builtOnLower world
@@ -167,7 +179,12 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
             succeeds world (starting "upper")
 
         for_
-            [ ("such a review waits", changesAsked, "a review asks for changes on the PR.")
+            [
+                ( "a required check failed"
+                , ciOkIs Failed
+                , "You take over: an earlier agent ended before the PR was finished."
+                )
+            , ("such a review waits", changesAsked, "a review asks for changes on the PR.")
             ,
                 ( "the approver's comment waits"
                 , commented
@@ -185,6 +202,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
 
     it "an item in conflict where GitHub does not tell of the changes asked for" $ \world -> do
         upperConflicts world changesAsked
+        lowerGained world
         change world (\hub -> hub {down = Just "HTTP 502"})
 
         ran <- unchanged world (state world (starting "upper"))
@@ -201,6 +219,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
     describe "an item that needs one whose PR is in another repository" $ do
         it "while that one is open" $ \world -> do
             lowerElsewhere world
+            mainGained world
             logsHere world (PrSeen lower onePrInOtherRepo lowerHead (blockedBy NotApproved))
 
             refusedStart world (starting "upper")
@@ -231,6 +250,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
 
     it "a 10x at another Fuel than its own" $ \world -> do
         drafted world "log" "10x-engineer" (Branch "epic-log")
+        mainGained world
 
         refusedStart world (replacing "--fuel" "low" (starting "log"))
             `shouldReturn` ( "state chief: --fuel low - the Fuel of a 10x-engineer is always max"
@@ -249,6 +269,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
     it "a 10x whose PR's branch is no epic's" $ \world -> do
         drafted world "lower" "engineer" lowerBranch
         succeeds world ["roadmap", "change", "lower", "--role", "10x-engineer"]
+        mainGained world
 
         refusedStart world (starting "lower")
             `shouldReturn` ( "state chief: item lower - a 10x-engineer builds an epic, and its PR's branch roadmap-lower names none, as epic-<name> does"
@@ -261,7 +282,10 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
         )
     seeRoadmap = "state roadmap  # where each item stands"
     changesAsked open = open {opinions = [wantsChanges]}
-    commented open = open {opinions = [], said = [says approver 100]}
+    commented open = (unapproved open) {said = [says approver 100]}
+    unapproved open = open {opinions = []}
+    ciOkIs outcome open = open {checks = [check "ci-ok" outcome]}
+    lintFailed open = open {checks = check "lint" Failed : open.checks}
     onLowerPr why = "state chief: item lower, its PR " <> lowerPrUrl <> " - " <> why
     lowerPrUrl = urlText (Artifact.prUrl firstPull)
 

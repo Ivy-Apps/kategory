@@ -1,9 +1,8 @@
 -- | Where a PR stands: one state per row of the table, and nothing unknown is approved.
 module Processes.Chief.Logic.PullSpec (spec) where
 
-import Data.Foldable (for_)
+import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Facts.Roadmap.Api qualified as Roadmap
 import Hedgehog (Gen, annotate, annotateShow, assert, cover, forAll, (===))
@@ -217,24 +216,34 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
             [open approvable {saidSince = Just (at time)} | time <- [100, 101]]
                 `shouldBe` [open approvable, Commented (at 101)]
 
-    describe "what the approver wrote" $
-        it "waits for an answer just the same behind a conflict" . hedgehog $ do
+    describe "a PR with its conflict taken off" $
+        it "is where it would stand without the conflict" . hedgehog $ do
             (facts, green) <- forAll genApprovable
             opinions <- forAll (Gen.element [green.opinions, [wantsChanges], []])
             late <- forAll (Gen.subsequence [says approver 400])
-            let asked = green {opinions, said = late <> green.said, checks = []}
-                waiting = case settledBy facts asked of
-                    ChangesRequested wrote -> Just (ChangesWait wrote)
-                    Commented wrote -> Just (WordsWait wrote)
-                    _ -> Nothing
-            cover 10 "changes" (opinions == [wantsChanges] && isJust waiting)
-            cover 10 "words" (opinions /= [wantsChanges] && isJust waiting)
-            cover 10 "neither" (isNothing waiting)
-            unansweredOn
-                (Approver approver)
-                facts
-                (pull (UpForMerge asked {mergeability = Conflicted}))
-                === waiting
+            ci <- forAll (Gen.maybe Gen.enumBounded)
+            let others = filter ((/= "ci-ok") . (.name)) green.checks
+                -- GitHub refuses a merge while a required check has not passed.
+                barred = not (null facts.required) && ci /= Just Passed
+                free =
+                    green
+                        { opinions
+                        , said = late <> green.said
+                        , checks = map (check "ci-ok") (toList ci) <> others
+                        , mergeability = if barred then Barred ByRule else Mergeable
+                        }
+                judged gate = gate (Approver approver) facts . pull . UpForMerge
+                kind = case settledBy facts free of
+                    ChangesRequested _ -> "changes"
+                    Commented _ -> "words"
+                    Red _ -> "red"
+                    _ -> "neither" :: String
+            cover 5 "changes" (kind == "changes")
+            cover 5 "words" (kind == "words")
+            cover 5 "red" (kind == "red")
+            cover 5 "neither" (kind == "neither")
+            judged gatesBehindConflict free {mergeability = Conflicted}
+                === judged gates free
 
     describe "the sighting of the roadmap" $ do
         for_ sightings $ \(state, seen) ->

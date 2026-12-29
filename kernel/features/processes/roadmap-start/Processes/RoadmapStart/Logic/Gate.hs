@@ -5,7 +5,7 @@ module Processes.RoadmapStart.Logic.Gate (
     mayStart,
     Planned (..),
     Cause (..),
-    obstructedBy,
+    behindConflict,
     onlyConflicts,
     mayBringNothing,
     leadOn,
@@ -25,11 +25,15 @@ import Facts.Roadmap.Api (
     Item (..),
     ItemId,
     Obstacle (..),
+    Pending (..),
     Review (..),
     Roadmap,
     Role (..),
+    Seen (..),
     Standing (..),
     Stopped,
+    UnmergedPr (..),
+    Why (..),
     Worker (..),
     basesOf,
  )
@@ -113,11 +117,27 @@ mayStart pr = \case
     planned cause lowers =
         maybe (Left HasNoPr) (\own -> Right (Planned own lowers cause)) pr
 
-{- | The start for this obstacle. The watch sights a pull request that conflicts
-as conflicting alone, whatever else keeps it from its merge.
+{- | The start of a pull request in conflict, for what it is seen as with the
+conflict taken off, where that is work for an agent. The watch sights such a
+pull request as conflicting alone.
 -}
-obstructedBy :: Obstacle -> Planned -> Planned
-obstructedBy obstacle start = start {cause = Obstructed obstacle}
+behindConflict :: Seen -> Planned -> Planned
+behindConflict seen start = maybe start (\cause -> start {cause}) $ case seen of
+    Merged -> Nothing
+    SeenUnmerged pr -> case pr of
+        Unfinished NeedsWork -> Just EndedEarly
+        Unfinished ChecksRunning -> Nothing
+        CanMerge -> Nothing
+        Closed -> Nothing
+        Cannot (LacksHeadOf _) -> Nothing
+        Cannot (HasObstacle obstacle) -> case obstacle of
+            ChangesRequested -> Just (Obstructed obstacle)
+            Commented -> Just (Obstructed obstacle)
+            Blocked -> Just (Obstructed obstacle)
+            OtherBase -> Just (Obstructed obstacle)
+            NotApproved -> Nothing
+            Conflicting -> Nothing
+            AgentAtWork -> Nothing
 
 -- | Whether the conflict with main is all the log names as the cause.
 onlyConflicts :: Cause -> Bool
