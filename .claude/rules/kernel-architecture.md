@@ -18,7 +18,7 @@ A module imports its own rank and the ranks below it, highest first here:
 | Folder | Modules | Holds |
 |---|---|---|
 | `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief, the autonomous mode |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief, the autonomous mode, the roadmap's commands |
 | `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
@@ -67,20 +67,21 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- Of the processes only `autonomous` has an `Api.hs`: callers import the modules
-  inside the others. Each fact and flow has one. Some callers still import an inner module, as when two
-  modules of a feature export the same name.
-- No feature has a `Logic/Decide`, only `facts/review` has a `Logic/Evolve`,
-  and only `facts/questions` a `Data/Derived/`: `Run.Fold` still does that work.
-- A few modules import a rank above their own, such as
-  `Processes.Hooks.Logic.Hook`.
-- No `Workflows/` module names an effect: `Step` returns the next action and
-  `posting` in `App.Shell` runs it.
-- Folders that import each other in a loop share one Cabal library.
-  `joined-app` holds `app` and every process but handbacks and autonomous.
-  Inside it, Cabal refuses no import.
-
-Never add an import that needs a new folder in a joined library.
+- Of the processes only autonomous, handover, hooks and roadmap-commands have
+  an `Api.hs`: callers of the others import the modules inside. Each fact and
+  flow has one.
+  Some callers still import an inner module, as when two modules of a feature
+  export the same name.
+- Only `facts/roadmap` has a `Logic/Decide`, with its `Logic/Evolve` and
+  `Data/Derived/`. Of the others only `facts/planning`, `facts/review` and
+  `facts/workgraph` have a `Logic/Evolve`, and only `facts/delivery`,
+  `facts/questions` and `facts/workgraph` a `Data/Derived/`: `Run.Fold` still
+  does that work for them.
+- Some specs and test helpers import a rank above their own, such as
+  `Run.Testlib.Projected`.
+- Only one `Workflows/` module names an effect: `MergeGuard` of
+  `facts/roadmap` uses `Shared.Effects.Git`. The others name none: the
+  poster's `Step` returns the next action and `posting` in `App.Shell` runs it.
 
 ### What holds it
 
@@ -102,7 +103,7 @@ Never add an import that needs a new folder in a joined library.
    needs, with an `Api.hs` for its callers. A process's saved types go in
    `features/processes/<name>/stored/`, their own library
    `processes-<name>-stored`, which `run` imports.
-3. Add `library <rank>-<name>` to `kategory.cabal`, never to a joined library.
+3. Add `library <rank>-<name>` to `kategory.cabal`.
    `kernel/default.nix` reads the libraries from there. In
    `App.ArchitectureSpec` add its `Library` case with its folder and what it
    may import, and each new module to its list in `inLayer`.

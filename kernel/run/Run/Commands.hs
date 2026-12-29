@@ -18,6 +18,9 @@ module Run.Commands (
     failedHandback,
     failedCommand,
     slot,
+    questionInRun,
+    relayForm,
+    relayOtherForm,
 ) where
 
 import Data.Text (Text)
@@ -127,6 +130,29 @@ voidCommand line = "state void " <> line <> " " <> slot WhySlot
 -- | @state answer@ to this question, the answer a slot.
 answerCommand :: QId -> Text
 answerCommand qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
+
+-- | A question and the root run it goes to, where a code alone does not tell it.
+questionInRun :: QId -> RunId -> Text
+questionInRun qid root = qidText qid <> " in run " <> runIdText root
+
+-- | An answer through chief to the question named so, as a fix line shows it.
+relayForm :: Text -> Text
+relayForm question =
+    "state answer \""
+        <> question
+        <> " "
+        <> slotName AnswerSlot
+        <> "\""
+        <> saidWords
+
+-- | 'relayForm' for a reply taken whole: what looks like another question's name is part of it.
+relayOtherForm :: Text -> Text
+relayOtherForm question =
+    ("state answer " <> question <> " --other " <> slot AnswerSlot <> saidWords)
+        `commented` "when the name is part of the answer"
+
+saidWords :: Text
+saidWords = " --said \"<the user's words>\""
 
 -- | @state forward@ of this question, up to whoever started the run.
 forwardCommand :: QId -> Text

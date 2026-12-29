@@ -41,13 +41,13 @@ import Processes.Chief.Testlib.LineageGen (
     stopped,
     tenX,
  )
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     SelfResume (SuccessorLaunched),
     Successor (..),
+    parseTitle,
  )
-import Processes.Handover.Data.Stored.SelfResume qualified as SelfResume
-import Processes.Handover.Logic.Relay (parseTitle)
-import Processes.Hooks.Logic.Hook (Typed (..), typedOf)
+import Processes.Handover.Api qualified as SelfResume
+import Processes.Hooks.Api (Typed (..), typedOf)
 import Run.Caller (OwnRun (..))
 import Run.Event (Event (OfEngine, OfQuestion, OfWorkgraph, SelfResumed))
 import Run.Event qualified as Envelope (Envelope (..))

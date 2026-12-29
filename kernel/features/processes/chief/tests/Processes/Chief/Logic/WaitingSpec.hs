@@ -68,7 +68,7 @@ import Processes.Chief.Testlib.LineageGen (
     tenX,
  )
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen
-import Processes.Handover.Data.Stored.SelfResume (SelfResume (Revived))
+import Processes.Handover.Api (SelfResume (Revived))
 import Processes.Hooks.Data.Stored.Observation (
     Observation (WakeArmed),
     Quiet (..),

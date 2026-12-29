@@ -188,6 +188,7 @@ import Facts.Workgraph.Testlib.SliceGen (genTaskState, sliceOf)
 import Flows.Blocks.Api qualified as Block
 import Flows.Blocks.Testlib.Collect (Sing (Collect))
 import Flows.Engineer.Api (engineer)
+import Flows.Review.Api (prReview)
 import Hedgehog (
     Gen,
     PropertyT,
@@ -676,7 +677,7 @@ spec = describe "Run.Fold" $ do
                 )
                     <$> replayed events
             -- The pr-review graph, each write as the shell logs it.
-            prGraph = graphed Block.prReview
+            prGraph = graphed prReview
             prReplayed = replayRun prGraph . gatheredOn prGraph
             skepticSpawn = tookIn (scopePath "risk") DeriskResearchSpawned
             -- The skeptic spawned at seq 10, its span 11, handing back after the plan or before it.

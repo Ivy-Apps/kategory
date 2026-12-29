@@ -1,6 +1,5 @@
 module Processes.Hooks.Logic.HookSpec (spec) where
 
-import App.Next (Readiness (..))
 import Data.Aeson (
     Object,
     Value (..),
@@ -47,6 +46,7 @@ import Engine.Run.Stored.Span (
     unreported,
  )
 import Engine.Testlib.ChildGen (childOf)
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Usage.Data.Stored.Usage (Reported (..))
 import Facts.Usage.Data.Stored.Usage qualified as Usage
@@ -61,7 +61,7 @@ import Processes.Handbacks.Data.Stored.Refusal (
     RefusalCase (..),
  )
 import Processes.Handbacks.Logic.Handback (tokenWords)
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     SelfResume (DrainFinished),
     Tokens (..),
  )

@@ -4,9 +4,10 @@ module Flows.Upgrader.Logic.AdrSpec (spec) where
 import Data.Bifunctor (first)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Flows.Upgrader.Logic.Adr (checkAdrs, renderProblem)
+import Flows.Upgrader.Logic.Adr (checkAdrs)
 import Flows.Upgrader.Logic.Detect.Item (adrDirs)
 import Flows.Upgrader.Testlib.Fixtures (pathOf)
+import Flows.Upgrader.View.Adr (renderProblem)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

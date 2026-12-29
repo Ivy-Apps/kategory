@@ -26,8 +26,6 @@ import App.Command (
     ChiefStep (..),
     Command (..),
     CommandRefusal (..),
-    Exit (..),
-    Failure (..),
     InitArgs (..),
     LaunchSite (..),
     Location (..),
@@ -39,7 +37,6 @@ import App.Command (
     Review (..),
     RunCommand (..),
     Until (..),
-    Usage (..),
     WakeStep (..),
     Worked (..),
     answeredQid,
@@ -59,14 +56,12 @@ import App.Command (
     notStarted,
     noteLines,
     openQid,
-    optparseText,
     outsideRunTree,
     parseCommand,
     parseHook,
     pathWord,
     refusalCode,
     refusedNote,
-    relayForm,
     reopenedAlready,
     rerunWith,
     retryOf,
@@ -115,7 +110,24 @@ import App.Record (
 import App.Recorded qualified as Recorded
 import App.Render qualified as Render
 import App.Render.Mermaid (mermaid)
+import App.Resume (
+    Missing (..),
+    keptOf,
+    missingFix,
+    missingOf,
+ )
+import App.Resume qualified as Resume
 import App.ReviewReport qualified as Review
+import App.Route (
+    Lead (..),
+    StateCall (..),
+    Target (..),
+    cdThen,
+    leadOf,
+    route,
+    stateCalls,
+ )
+import App.Route qualified as Route
 import App.Show (
     BriefRefusal (..),
     Holding (..),
@@ -425,6 +437,8 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handover.Api (ContextLimits, utf8Bytes)
+import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
@@ -433,45 +447,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     Successor (..),
     Tokens,
  )
-import Processes.Handover.Logic.Relay (ContextLimits)
-import Processes.Handover.Logic.Relay qualified as Relay
-import Processes.Handover.View.Packet qualified as Packet
-import Processes.Handover.View.Resume (
-    Missing (..),
-    keptOf,
-    missingFix,
-    missingOf,
- )
-import Processes.Handover.View.Resume qualified as Resume
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
-import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
-import Processes.Hooks.Effects.Listener (Ended (..), Listener)
-import Processes.Hooks.Effects.Listener qualified as Listener
-import Processes.Hooks.Logic.Binding (
-    Lookup (..),
-    Slot,
-    SpanLink (..),
-    bindingFile,
-    bindingIn,
-    goalFile,
-    leadFile,
-    ledFile,
-    modelFile,
-    modelIn,
-    renderBinding,
-    renderModel,
-    renderSpanLink,
-    resolve,
-    sessionDir,
-    slotOf,
-    slottedAgents,
-    spanFile,
-    spanLinkIn,
-    stashFile,
-    stopFile,
-    storeRoot,
- )
-import Processes.Hooks.Logic.Hook (
+import Processes.Hooks.Api (
     Bind (..),
     Call (..),
     Called (..),
@@ -483,63 +459,79 @@ import Processes.Hooks.Logic.Hook (
     HookName (..),
     Job (..),
     LeadSkill (..),
+    Lookup (..),
     ParentChild (..),
     Reply (..),
     Requests (..),
+    Slot,
+    SpanLink (..),
     Spawn (..),
     ToolCallId,
     Want (..),
     aboutKnown,
     aboutRun,
+    bindingFile,
+    bindingIn,
     callOf,
     delivery,
     drainOf,
     encodeReply,
     flowSkill,
     followedAt,
+    goalFile,
     handbackRefusedSource,
     handbackVerdict,
     hookName,
     hookSources,
     initSession,
     keyOf,
+    leadFile,
     leadSkill,
     leadSkillName,
+    ledFile,
     loggedAlready,
+    modelFile,
+    modelIn,
     observedSource,
     offAdvice,
     parseHookEvent,
+    renderBinding,
+    renderModel,
+    renderSpanLink,
     replyOf,
+    resolve,
     restartOf,
     resumePrompt,
     runsNoStep,
     selfResumeSource,
+    sessionDir,
     sessionOf,
     silent,
     sliceSentSource,
     sliceStoppedSource,
+    slotOf,
+    slottedAgents,
     spanContinuedSource,
     spanEndedSource,
+    spanFile,
+    spanLinkIn,
     spanOfCall,
     spanReplacedSource,
     spanStartOf,
     spanStartedSource,
     spawnedAt,
+    stashFile,
+    stopFile,
+    storeRoot,
     toldOf,
     wantRun,
     wants,
  )
-import Processes.Hooks.Logic.Hook qualified as Hook
-import Processes.Hooks.Logic.Route (
-    Lead (..),
-    StateCall (..),
-    Target (..),
-    cdThen,
-    leadOf,
-    route,
-    stateCalls,
- )
-import Processes.Hooks.Logic.Route qualified as Route
+import Processes.Hooks.Api qualified as Hook
+import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
+import Processes.Hooks.Effects.Listener (Ended (..), Listener)
+import Processes.Hooks.Effects.Listener qualified as Listener
 import Processes.Hooks.Workflows.Listener (Port, portText)
 import Processes.Poster.Logic.Ledger (PrNumber, capPlan)
 import Processes.Poster.Logic.Ledger qualified as Ledger
@@ -584,6 +576,7 @@ import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (
     commented,
     failedHandback,
+    relayForm,
     reopenInit,
     resumeInit,
     reviveForm,
@@ -625,6 +618,7 @@ import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
 import Run.Wake qualified as Wake
 import Shared.Backoff (fractionOf)
+import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console (Console)
@@ -8500,7 +8494,7 @@ noSuchRun run =
         (pure "state show names the worktree's run")
 
 {- | @state resume [<run>] [--until <seq>]@: the packet a fresh agent takes
-the run up from ("Processes.Handover.View.Resume"), of the run named, else the run the
+the run up from ("App.Resume"), of the run named, else the run the
 session (@STATE_SESSION@) is bound to, else the worktree's. Read in one
 statement without the lock, and cut at @--until@ before any line is read: a
 line this state cannot read refuses the packet only when the cut keeps it.
@@ -8566,7 +8560,7 @@ packetInput beside rows state logged =
                 | (n, file) <- Resume.coreFiles state logged
                 , Just blob <- [Map.lookup file.ref.sha256 beside.blobs]
                 ]
-        , logBytes = Packet.utf8Bytes (dumpText rows)
+        , logBytes = utf8Bytes (dumpText rows)
         }
 
 -- | The run the session is bound to, else the worktree's run, if any.

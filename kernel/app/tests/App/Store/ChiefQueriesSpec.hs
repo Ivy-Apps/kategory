@@ -2,7 +2,7 @@
 real store. The runs its summary marks as launched by chief are the ones the
 kernel's own rule ('launchedBy') names, and it dates a run as 'lastActivity' does.
 -}
-module Processes.Chief.QueriesSpec (spec) where
+module App.Store.ChiefQueriesSpec (spec) where
 
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log

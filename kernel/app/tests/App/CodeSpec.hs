@@ -7,13 +7,13 @@ module App.CodeSpec (spec) where
 import App.Command (
     Command (OnRun),
     CommandRefusal (..),
-    Failure (..),
     RunCommand (Record),
     explainRefusal,
     hatchOf,
     refusalCode,
  )
 import App.Record (Recording (Plain), ownersDone, reviewPlanDone)
+import App.Route (stateCommands)
 import App.Testlib.Continues (continues)
 import App.Testlib.SlotFill (fill)
 import Data.Char (isAsciiLower)
@@ -84,7 +84,6 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Hooks.Logic.Route (stateCommands)
 import Processes.RoadmapCommands.Api qualified as Roadmap (
     BriefFault (..),
     BriefTaker (..),
@@ -102,6 +101,7 @@ import Run.Strictness (Hatch (..), Strictness (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (flowGraph, g, loadSteps, runAt)
+import Shared.Console (Failure (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (FlowName (ReviewFlow))

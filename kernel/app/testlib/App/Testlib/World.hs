@@ -242,7 +242,7 @@ module App.Testlib.World (
     ownWorktreeNamed,
 ) where
 
-import App.Next (PullRequest (..), Readiness (..))
+import App.Next (PullRequest (..))
 import App.Record (fillWith)
 import App.Shell qualified as Shell
 import App.Store.Log qualified as RunLog
@@ -306,6 +306,7 @@ import Engine.Store.Testlib.Doubles.Log (
     withAccess,
  )
 import Engine.Store.Upcast (shipped)
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Notes.Api (NoteEvent (Instructed))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),

@@ -1,6 +1,7 @@
 -- | How @show@, @resume@ and a child review tell an answer chief relayed.
-module Processes.Chief.View.RelayedAnswerSpec (spec) where
+module App.Show.RelayedAnswerSpec (spec) where
 
+import App.Resume qualified as Resume
 import App.Show (showRun)
 import App.Testlib.World (sectionOf)
 import Data.Char (isControl)
@@ -25,7 +26,6 @@ import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Handover.View.Resume qualified as Resume
 import Run.Event
 import Run.Table (Steps)
 import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
