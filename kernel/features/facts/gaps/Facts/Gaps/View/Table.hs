@@ -30,23 +30,24 @@ import Engine.Store.Table (
     nullable,
     strictTable,
  )
+import Facts.Gaps.Data.Derived.State (
+    GapStatus (..),
+    StatusCase (..),
+    Tracked (..),
+ )
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     Evidence (..),
     Gap (..),
-    GapStatus (..),
-    StatusCase (..),
-    Tracked (..),
     gapAreaText,
     gapKindText,
     gapSourceMeaning,
     gapSourceText,
     gapTextText,
-    openCase,
     severityMeaning,
     severityText,
-    statusCase,
  )
+import Facts.Gaps.Logic.Status (openCase, statusCase)
 import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (parseUri, uriText)
 import Shared.Stored.Fuel (parseByName)

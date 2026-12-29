@@ -4,29 +4,21 @@ and the lead's latest decision on each. The fold's transitions over it, and
 the view the posted review shows ("Facts.Review.View.Render").
 -}
 module Facts.Review.Logic.Log (
-    ReviewLog (..),
     empty,
-    Logged (..),
     currentRound,
-    Triage (..),
     Refusal (..),
     gathered,
     gatherComplete,
     planned,
-    plannable,
-    maxShardFiles,
     shardDropped,
     deferred,
-    deferrable,
     skip,
     toPlan,
     toCover,
     slotShards,
     slotReadsText,
-    planHolds,
-    unassigned,
     covers,
-    Remaining (..),
+    shardFiles,
     remaining,
     uncovered,
     freshFindingIds,
@@ -34,25 +26,17 @@ module Facts.Review.Logic.Log (
     handedBack,
     shardPath,
     shardOrder,
-    OrderedShard (..),
     reviewed,
     raised,
     raisedBy,
     raiseFrom,
-    LoggedConcern (..),
-    ConcernState (..),
     concerned,
     concernDropped,
     causeOwned,
     openConcerns,
     triaged,
     verified,
-    TriageRefusal (..),
-    LineAtHead (..),
-    discards,
-    falsePositives,
     outsideDiff,
-    triageRefusal,
     reviewedHead,
     triagedDecisions,
     Settled,
@@ -75,6 +59,15 @@ module Facts.Review.Logic.Log (
     BodyKind (..),
     bodyKindText,
     locationCode,
+
+    -- * For task owners: import these from their home, then drop them here
+    ReviewLog (..),
+    Logged (..),
+    Triage (..),
+    Remaining (..),
+    OrderedShard (..),
+    LoggedConcern (..),
+    ConcernState (..),
 ) where
 
 import Data.Either (partitionEithers, rights)
@@ -82,40 +75,53 @@ import Data.Foldable (maximumBy, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe)
 import Data.Ord (comparing)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Concern (Concern)
+import Facts.Review.Data.Derived.ReviewLog (
+    ConcernState (..),
+    Logged (..),
+    LoggedConcern (..),
+    OrderedShard (..),
+    Remaining (..),
+    ReviewLog (..),
+    Triage (..),
+ )
+import Facts.Review.Data.Derived.ReviewLog qualified as ReviewLog (
+    ReviewLog (..),
+ )
+import Facts.Review.Data.Derived.ReviewView (
+    Hunks,
+    ReviewView (..),
+    RunFacts,
+    Skip (..),
+ )
+import Facts.Review.Data.Derived.Verification (GroupStanding)
 import Facts.Review.Data.Stored.BodyKind (
     BodyKind (..),
     bodyKindText,
     requiredAtGather,
  )
-import Facts.Review.Data.Stored.Cause (CauseId, Listing, Owner, noListing)
+import Facts.Review.Data.Stored.Cause (CauseId, Owner, noListing)
 import Facts.Review.Data.Stored.Finding (
-    Category (Requirement),
     ConcernId (..),
     Coverage (..),
     Decision (..),
     Discard (..),
-    DiscardReason (..),
-    DropReason (..),
     Finding (..),
     FindingId (..),
-    LineCount (..),
     Location,
     Round,
     Shortfall (..),
     Undecided (..),
-    dropsOutside,
     enoughCoverage,
     findingNoPast,
     findingNosPast,
     firstRound,
-    lineAt,
     newDecision,
     nextRound,
     parseNewDecision,
@@ -128,7 +134,6 @@ import Facts.Review.Data.Stored.Slot (
     ShardRef (..),
     Slot (..),
     shardRefText,
-    slotReads,
     slotText,
  )
 import Facts.Review.Data.Stored.Source (
@@ -141,46 +146,18 @@ import Facts.Review.Data.Stored.Source (
     TestMarks,
     sourceKind,
  )
+import Facts.Review.Data.Stored.Tier (Tiered)
 import Facts.Review.Data.Stored.Verification (Verification)
 import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Seed (Tiered, reachOf)
-import Facts.Review.Logic.Skip (Skip (..))
+import Facts.Review.Logic.Place qualified as Place (Place (Outside), place)
+import Facts.Review.Logic.Seed (reachOf, slotReads)
 import Facts.Review.Logic.TestCode (Code, codeIn)
-import Facts.Review.Logic.Verification (GroupStanding)
-import Facts.Review.View.Render (Hunks, ReviewView (..), RunFacts)
-import Facts.Review.View.Render qualified as Render (Place (Outside), place)
-import Shared.Stored.FilePath (FileAt (..), Line, Path, pathText)
+import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel)
-import Shared.Stored.Id (ShardId, seamsShard, shardIdText)
+import Shared.Stored.Id (ShardId, shardIdText)
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (Judgement, NonBlank, RunFlow (..), Sha, Url)
-
--- | A review run's log of its review: empty before its first review event.
-data ReviewLog = ReviewLog
-    { sources :: Map SourceKind (SourceOrigin, Source)
-    -- ^ Each kind gathered once a round: only 'gathered' writes it, so a key matches its source's kind.
-    , plan :: Map ShardId Shard
-    -- ^ The shards the lead split the diff into: none when it reviews the diff whole.
-    , deferred :: Map Path NonBlank
-    -- ^ The paths whose files of the diff the lead left out of the plan, and why ('skip').
-    , coverage :: Map Slot (Set Path)
-    -- ^ The files each reviewer read in each shard it reviewed.
-    , rejected :: Map Slot NonBlank
-    -- ^ Why the kernel rejected each slot's latest hand-back: none once a later one is taken ('handedBack').
-    , found :: Map FindingId Logged
-    , verifications :: Map FindingId Verification
-    -- ^ The latest verifier's verdict on each finding 'found' holds ('verified').
-    , concerns :: Map ConcernId LoggedConcern
-    -- ^ What reviewers' hand-backs said that the kernel did not read: apart from 'found', as a concern has no place nor severity.
-    , judged :: Map RequirementId (Judgement, NonBlank)
-    -- ^ The latest reviewer's judgement of each requirement, and its reason.
-    , causes :: Listing
-    -- ^ The causes the risk's skeptics listed: none in a log older than causes.
-    , owners :: Map CauseId Owner
-    -- ^ The latest owner the lead gave each listed cause ('causeOwned').
-    }
-    deriving stock (Eq, Show)
 
 empty :: ReviewLog
 empty =
@@ -197,24 +174,6 @@ empty =
         , causes = noListing
         , owners = Map.empty
         }
-
--- | A reviewer's concern as its hand-back left it, in the slot it came from, and how the lead settled it.
-data LoggedConcern = LoggedConcern {slot :: Slot, concern :: Concern, settling :: ConcernState}
-    deriving stock (Eq, Show)
-
-{- | Where the lead stands on a concern: not settled yet, settled by the
-findings it raised from it, or discarded for a reason, as a new finding is.
--}
-data ConcernState = Open | RaisedAs (NonEmpty FindingId) | DroppedFor Discard
-    deriving stock (Eq, Show)
-
--- | A finding as raised, where it was raised, and the lead's call on it.
-data Logged = Logged {finding :: Finding FindingId, place :: RaisedIn, triage :: Triage}
-    deriving stock (Eq, Show)
-
--- | The latest call on a finding, the lead's or the kernel's drop ('outsideDiff'): a re-triage replaces it.
-data Triage = Untriaged | Triaged Decision
-    deriving stock (Eq, Show)
 
 data Refusal
     = -- | A decision on a finding the review never raised.
@@ -238,8 +197,8 @@ data Refusal
     | -- | A 'seamsShard' planned tests-only: it reviews where shards meet, whole.
       SeamsTests Shard
     | {- | A read of these files of the diff to plan ('toPlan'), more than
-      'maxShardFiles': a shard's, or the whole diff's while no shard is
-      planned. Its reviewers could not read them all.
+      'Facts.Review.Logic.Decide.maxShardFiles': a shard's, or the whole
+      diff's while no shard is planned. Its reviewers could not read them all.
       -}
       ShardTooLarge ReadOf (NonEmpty Path)
     | -- | A shard porting code from these paths, neither in the checkout nor deleted by the diff.
@@ -317,40 +276,9 @@ planned shard log'
         ThisRound ref _ -> ref == WholeDiff
         PostedIn _ -> False
 
-{- | Refused for a shard @state shard add@ must not plan: a tests-only
-'seamsShard', one covering more than 'maxShardFiles' files of the diff to
-plan ('shardFiles'), or one porting from a path neither in the checkout,
-as the caller read it (@onDisk@), nor covering a file the diff deletes.
-Checked as the shard is added, never in the fold, so an older log, whose
-shards held any number of files, replays.
--}
-plannable :: (Path -> Bool) -> Shard -> ReviewLog -> Either Refusal ()
-plannable onDisk shard log'
-    | shard.id == seamsShard, TestsOnly <- shard.scope = Left (SeamsTests shard)
-    | Just missing <- nonEmpty (filter (not . ported) shard.ports) =
-        Left (PortsMissing shard missing)
-    | otherwise = readable (ReadShard shard) (shardFiles log' shard)
-  where
-    ported path = onDisk path || any (covers path) deleted
-    deleted = [file.path | file <- diffFiles log', file.change == Deleted]
-
-{- | Refused when a read holds more than 'maxShardFiles' files. A deferral
-only shrinks a read, as none is undone, so a read that fits stays so.
--}
-readable :: ReadOf -> [Path] -> Either Refusal ()
-readable read' files = case nonEmpty files of
-    Just some | length some > maxShardFiles -> Left (ShardTooLarge read' some)
-    _ -> Right ()
-
 -- | What one reviewer reads whole: the diff while no shard is planned, or a shard.
 data ReadOf = ReadWhole | ReadShard Shard
     deriving stock (Eq, Show)
-
-{- | The most files of the diff a shard covers: a reviewer reads its whole
-shard within its tool-call budget and still follows related code.
--}
-maxShardFiles :: Int
-maxShardFiles = 12
 
 {- | The shard leaves the plan, refused while any of these live reviewers'
 slots sits on it. Dropping one the plan lacks holds already.
@@ -369,15 +297,6 @@ deferred :: Path -> NonBlank -> ReviewLog -> Either Refusal ReviewLog
 deferred path reason log' =
     (\deferred' -> log' {deferred = deferred'})
         <$> loggedOnce (DeferredTwice path) id path reason log'.deferred
-
-{- | Refused for a deferral @state shard defer@ must not log: of a path that
-covers no file a reviewer would read ('toCover'). Checked as it is recorded,
-never in the fold, so every log replays.
--}
-deferrable :: Path -> ReviewLog -> Either Refusal ()
-deferrable path log'
-    | any (covers path) (toCover log') = Right ()
-    | otherwise = Left (NothingToDefer path)
 
 {- | Why the file is out of the plan, if it is: a filter's mark first, else
 the reason of the longest deferred path covering it ('covers'). Paths that
@@ -448,48 +367,6 @@ slotReadsText slot reads' =
                 <> Text.intercalate " and " (map shardIdText (toList shards))
                 <> ")"
 
-{- | The laws a plan of shards keeps as its reviewers are planted: every
-file of the diff in some shard, every path assigned covering a file of it,
-and a plan of two or more holding 'seamsShard'. A plan of no shard
-reviews the whole diff, so it holds while one reviewer reads it whole
-('maxShardFiles'); a review that gathered no diff index has no file to
-cover. Checked as @review_plan.done@ is recorded, never in the fold, so
-every log replays.
--}
-planHolds :: ReviewLog -> Either Refusal ()
-planHolds log' = case Map.elems log'.plan of
-    [] -> readable ReadWhole (toPlan log')
-    shards@(first : rest) -> diffCovered shards *> seamsPlanned (first :| rest)
-  where
-    diffCovered shards = case diffOf log' of
-        Just diff ->
-            refusedFor Unmatched (unmatched diff.files shards)
-                *> refusedFor Unassigned (unassigned (toPlan log') shards)
-        Nothing -> Right ()
-    seamsPlanned shards = case shards of
-        _ :| _ : _ | seamsShard `notElem` fmap (.id) shards -> Left (SeamsMissing shards)
-        _ -> Right ()
-    refusedFor refusal = maybe (Right ()) (Left . refusal) . nonEmpty
-
-{- | The files of the diff to plan ('toPlan') that no shard's assigned path
-covers ('covers'). Shards may overlap.
--}
-unassigned :: [Path] -> [Shard] -> [Path]
-unassigned files shards =
-    [ path
-    | path <- files
-    , not (any (any (`covers` path) . (.assigned)) shards)
-    ]
-
--- | The paths assigned that cover no file of the diff, generated or not.
-unmatched :: [DiffFile] -> [Shard] -> [Path]
-unmatched files shards =
-    [ assigned
-    | shard <- shards
-    , assigned <- toList shard.assigned
-    , not (any (covers assigned . (.path)) files)
-    ]
-
 {- | An assigned path covers a file: the file itself, or a directory
 holding it, at a @/@ boundary as a git pathspec does, so @api@ covers
 @api/x.hs@ and never @apix.hs@.
@@ -518,13 +395,6 @@ shardOrder log' =
         ] of
         Nothing -> OrderedShard WholeDiff Whole :| []
         Just ordered -> ordered
-
--- | A shard as 'shardOrder' lists it: its slot reference and scope.
-data OrderedShard = OrderedShard
-    { ref :: ShardRef
-    , shardScope :: ShardScope
-    }
-    deriving stock (Eq, Show)
 
 {- | The round this review is: one past the latest round that posted on the
 PR, its summary or an earlier finding, else the first. An older kernel's log
@@ -568,15 +438,6 @@ reviewed reviewer shard path log' =
                 log'.coverage
         }
         <$ inPlan shard log'.plan
-
-{- | Whether a slot's next attempt is told the files left to read: a locked
-lane's slot on a planned shard reads every file assigned it, so a successor
-takes what its attempts left ('remaining'). A requirement group's slot and a
-lane reading the whole diff never hand over: they read what their calls
-allow, and their coverage is taken as they claim it.
--}
-data Remaining = NeverHandsOver | Remaining (Set Path)
-    deriving stock (Eq, Show)
 
 {- | The files the slot's attempts have left to read, if it hands over
 ('Remaining'): each file to plan of its shards ('shardFiles'), less every
@@ -789,111 +650,19 @@ verified fid verification log'
     | Map.member fid log'.found =
         Right
             log'
-                { Facts.Review.Logic.Log.verifications =
+                { ReviewLog.verifications =
                     Map.insert fid verification log'.verifications
                 }
     | otherwise = Left (UnknownFinding fid)
 
-{- | Why a triage's decisions do not hold, checked by the command before it
-logs them: the fold takes any, so every log replays.
--}
-data TriageRefusal
-    = -- | A finding kept as showing this requirement not met, which is no live requirement the review checks.
-      NoLiveRequirement Undecided RequirementId
-    | -- | A duplicate of this finding, which neither this triage nor an earlier one keeps.
-      DuplicateNotKept Undecided FindingId
-    | -- | Any decision but @outside_diff@ on a finding this location puts outside the diff ('outsideDiff').
-      NotInDiff FindingId Location
-    | -- | A false positive whose path holds no file at the reviewed head.
-      NoFileAtHead Undecided Path
-    | -- | A false positive whose line is past the end of its file, this long at the reviewed head.
-      PastFileEnd Undecided Path Line LineCount
-    deriving stock (Eq, Show)
-
--- | A false positive's evidence, beside its file at the reviewed head as git reads it.
-data LineAtHead = LineAtHead {target :: Undecided, path :: Path, line :: Line, file :: FileAt}
-    deriving stock (Eq, Show)
-
--- | Each discard of a triage's decisions on findings and its drops of concerns, in order.
-discards ::
-    [(FindingId, Decision)] -> [(ConcernId, Discard)] -> [(Undecided, Discard)]
-discards findings concerns =
-    [(OnFinding fid, discard) | (fid, Dropped (Discarded discard)) <- findings]
-        <> [(OnConcern cid, discard) | (cid, discard) <- concerns]
-
--- | Each false positive's evidence the discards name, which the command reads at the reviewed head.
-falsePositives :: [(Undecided, Discard)] -> [(Undecided, Path, Line)]
-falsePositives given =
-    [(target, path, line) | (target, Discard (FalsePositive path line) _) <- given]
-
-{- | The first decision of a triage that does not hold, if any: any but
-@outside_diff@ on this round's finding outside the diff ('outsideDiff'),
-which would bring back one the kernel dropped; a keep whose requirement is
-not one of the live ones the review checks, as a verdict's must be; a
-duplicate whose finding the triage's own decisions, the last on it winning,
-or else the log, do not keep; or a false positive whose line is not at the
-reviewed head. As a kept finding is never a duplicate, no chain of
-duplicates cycles.
--}
-triageRefusal ::
-    RunFlow ->
-    -- | The live requirements the review checks, by id.
-    [RequirementId] ->
-    ReviewLog ->
-    [(FindingId, Decision)] ->
-    [(ConcernId, Discard)] ->
-    [LineAtHead] ->
-    Maybe TriageRefusal
-triageRefusal flow live log' findings concerns atHead =
-    listToMaybe
-        ( [ NotInDiff fid logged.finding.location
-          | (fid, decision) <- findings
-          , not (dropsOutside decision)
-          , Just logged@Logged {place = ThisRound _ _} <- [Map.lookup fid log'.found]
-          , outsideDiff flow (gatheredHunks log') logged.finding.location
-          ]
-            <> [ NoLiveRequirement (OnFinding fid) rid
-               | (fid, Kept _ (Requirement rid)) <- findings
-               , rid `notElem` live
-               ]
-            <> [ DuplicateNotKept target original
-               | (target, Discard (Duplicate original) _) <- discards findings concerns
-               , not (kept original)
-               ]
-            <> mapMaybe missingLine atHead
-        )
-  where
-    kept fid = case lookup fid (reverse findings) of
-        Just decision -> keeps decision
-        Nothing -> case (.triage) <$> Map.lookup fid log'.found of
-            Just (Triaged decision) -> keeps decision
-            Just Untriaged -> False
-            Nothing -> False
-    keeps = \case
-        Kept _ _ -> True
-        Dropped _ -> False
-
--- | The refusal a cited line meets at the PR head: its file is not there, or ends before it.
-missingLine :: LineAtHead -> Maybe TriageRefusal
-missingLine checked = case checked.file of
-    Absent -> Just (NoFileAtHead checked.target checked.path)
-    Present ls -> case lineAt checked.line ls of
-        Just _ -> Nothing
-        Nothing ->
-            Just
-                . PastFileEnd checked.target checked.path checked.line
-                . LineCount
-                . fromIntegral
-                $ length ls
-
 {- | Whether the run drops a finding raised now at this location, given the
 hunks its review gathered, if any: a pr-review does outside the diff
-('Render.place'), and never before its diff is logged. A review keeps it
+('Place.place'), and never before its diff is logged. A review keeps it
 wherever it is.
 -}
 outsideDiff :: RunFlow -> Maybe Hunks -> Location -> Bool
 outsideDiff flow gathered' location = case (flow, gathered') of
-    (Reviews PrReview _, Just files) -> Render.place files location == Render.Outside
+    (Reviews PrReview _, Just files) -> Place.place files location == Place.Outside
     (Reviews PrReview _, Nothing) -> False
     (Reviews Review _, _) -> False
     (Leads _, _) -> False

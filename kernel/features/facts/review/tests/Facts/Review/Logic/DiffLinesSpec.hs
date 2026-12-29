@@ -7,6 +7,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Derived.ReviewView (Hunks)
 import Facts.Review.Data.Stored.Finding (
     LineCount (..),
     Location (..),
@@ -23,7 +24,6 @@ import Facts.Review.Logic.DiffLines (
  )
 import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Testlib.Fixtures (line, path)
-import Facts.Review.View.Render (Hunks)
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

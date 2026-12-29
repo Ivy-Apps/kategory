@@ -15,13 +15,16 @@ module Processes.Poster.Logic.Wait (
     maxServerWait,
     Wait (..),
     Reason (..),
+    Stopped (..),
     next,
 ) where
 
+import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Numeric.Natural (Natural)
 import Shared.Backoff (Backoff (..), Fraction, delay)
 import Shared.Github.Answer (Hint, leastWait, serverWait)
+import Shared.Github.Rest (RestResponse)
 
 -- | When the poster must stop waiting: the job's end, as @--deadline@ says.
 newtype Deadline = Deadline UTCTime
@@ -60,6 +63,16 @@ data Reason
       ServerWaitTooLong NominalDiffTime
     | -- | The wait would end past the deadline less its margin.
       PastDeadline NominalDiffTime
+    deriving stock (Eq, Show)
+
+-- | Why the poster stopped short.
+data Stopped
+    = -- | A write was throttled or unanswered for too long.
+      WaitedOut Reason
+    | -- | A list failed until its tries or the deadline ran out: why the last one failed.
+      Unlisted Text Reason
+    | -- | A write was refused for good: GitHub's answer.
+      Refused RestResponse
     deriving stock (Eq, Show)
 
 {- | The wait after a write failed, as of @now@, with @share@ the backoff's

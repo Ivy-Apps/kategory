@@ -9,7 +9,6 @@ module Processes.Chief.Logic.ChiefStart (
     Building (..),
     buildingEvent,
     buildingOf,
-    startingJson,
     Ask (..),
     NewAgent (..),
     Round (..),
@@ -30,7 +29,6 @@ module Processes.Chief.Logic.ChiefStart (
     PullRequest (..),
     PrState (..),
     prQuery,
-    parsePullRequest,
     RoundRefusal (..),
     ofRepository,
     RoundBranches (..),
@@ -61,8 +59,6 @@ module Processes.Chief.Logic.ChiefStart (
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
-import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -75,11 +71,10 @@ import Data.Text.Encoding (encodeUtf8)
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason)
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
-import Facts.Review.Api (repoNamed)
 import Facts.Roadmap.Api (RoadmapEvent (ItemBuilding))
 import Facts.Workgraph.Api (OpenEpic (..))
 import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
-import Processes.Chief.Data.Stored.Event (Handle, ItemKey (..))
+import Processes.Chief.Data.Stored.Event (Handle, ItemKey)
 import Processes.Chief.Logic.Lineage (
     HeldPr (..),
     Lineage (..),
@@ -89,7 +84,7 @@ import Processes.Chief.Logic.Lineage (
  )
 import Processes.Chief.Logic.Lineage qualified as Lineage (unread)
 import Processes.Chief.Logic.Waiting (repoOf)
-import Processes.Handover.Api (Title, engineerDir, titleText)
+import Processes.Handover.Api (Title, engineerDir)
 import Processes.Handover.Api qualified as SelfResume
 import Processes.Hooks.Api (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
@@ -101,17 +96,14 @@ import Run.Place (claudeWorktreeIn)
 import Run.State (RunState (..), standingOf)
 import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
-import Shared.Stored.Artifact (AbsPath, absPathText)
+import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import Shared.Stored.Fuel (Fuel, fuelName)
 import Shared.Stored.Id (
-    Digest (..),
     EventRef,
     RunId,
     SessionId (..),
     eventRefText,
-    runIdText,
-    sessionText,
  )
 import Shared.Stored.ItemId (ItemId, itemIdText)
 import Shared.Stored.StepArtifact (
@@ -124,8 +116,6 @@ import Shared.Stored.StepArtifact (
     Url,
     branchSlug,
     branchText,
-    named,
-    nonBlankText,
     prAddress,
     repoText,
     sameRepo,
@@ -175,40 +165,6 @@ buildingOf session logged =
         | Roadmap (ItemBuilding item by bases) <- logged
         , by == session
         ]
-
--- | The start as the launcher reads it (@backends/claude-code/chief/chief.sh@), every key always there.
-startingJson :: Starting -> Value
-startingJson start =
-    object
-        [ "session" .= sessionText start.session
-        , "title" .= nonBlankText (titleText start.title)
-        , "worktree" .= absPathText start.worktree
-        , "prompt" .= promptText start.prompt
-        , "dead" .= map sessionText start.dead
-        , "tmux_gone" .= tmuxGone
-        , "item" .= ((\(ItemKey (Digest key)) -> key) <$> start.item)
-        , "case" .= caseJson
-        ]
-  where
-    (tmuxGone, caseJson) = case start.kind of
-        Launch repo branch building ->
-            ( []
-            , object
-                [ "kind" .= ("launch" :: Text)
-                , "repo" .= repoText repo
-                , "branch" .= branchText branch
-                , "roadmap" .= (buildingJson <$> building)
-                ]
-            )
-        TakesOver run successors ->
-            ( map nonBlankText successors
-            , object ["kind" .= ("revive" :: Text), "run" .= runIdText run]
-            )
-    buildingJson building =
-        object
-            [ "item" .= itemIdText building.item
-            , "bases" .= map itemIdText (toList building.bases)
-            ]
 
 -- | What chief says of every agent it starts for work.
 data Ask = Ask
@@ -395,30 +351,6 @@ prQuery pr =
                 ]
         , variables = repoVariables pr.repo <> [("number", IntVariable pr.number)]
         }
-
-{- | 'prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
-show, which it says by a null beside its errors. Another shape is 'Left'.
--}
-parsePullRequest :: Value -> Either String (Maybe PullRequest)
-parsePullRequest = parseEither . withObject "reply" $ \reply -> do
-    repository <- reply .: "data" >>= (.:? "repository")
-    shown <- maybe (pure Nothing) (.:? "pullRequest") repository
-    traverse pullRequest shown
-  where
-    pullRequest :: Value -> Parser PullRequest
-    pullRequest = withObject "pull request" $ \pr ->
-        PullRequest
-            <$> (pr .: "state" >>= named "pull request state" prState)
-            <*> (Branch <$> pr .: "headRefName")
-            <*> (Branch <$> pr .: "baseRefName")
-            <*> ( pr .:? "headRepository"
-                    >>= traverse (withObject "repository" repoNamed)
-                )
-    prState = \case
-        "OPEN" -> Just OpenPr
-        "CLOSED" -> Just ClosedPr
-        "MERGED" -> Just MergedPr
-        _ -> Nothing
 
 data RoundRefusal
     = -- | The PR is of another repository than this one.

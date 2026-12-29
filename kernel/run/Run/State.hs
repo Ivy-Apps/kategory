@@ -75,6 +75,7 @@ import Facts.Notes.Api (
     Stopgap (..),
     StopgapAt,
  )
+import Facts.Notes.Api qualified as Note
 import Facts.Planning.Api (Correction)
 import Facts.Questions.Api (
     Above,
@@ -605,19 +606,13 @@ goalsOf state =
     | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
     ]
 
--- | The seq of the autonomous mode's one line in force ('Run.Fold.instructed'): none while the mode is off.
+-- | 'Note.autonomousNow' of the run.
 autonomousNow :: RunState -> Maybe Natural
-autonomousNow state =
-    fst
-        <$> Map.lookupMax
-            (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
+autonomousNow state = Note.autonomousNow state.instructions
 
-{- | The instructions in force but the autonomous mode's line: its words name no
-repository, and only a line of the mode or a rule replaces it.
--}
+-- | 'Note.besidesMode' of the run.
 besidesMode :: RunState -> Map Natural Instruction
-besidesMode state =
-    Map.filter ((/= AutonomousInstruction) . (.kind)) state.instructions
+besidesMode state = Note.besidesMode state.instructions
 
 -- | The run without the instructions it archived: only a fleet run's goal can be.
 unarchived :: RunState -> RunState
