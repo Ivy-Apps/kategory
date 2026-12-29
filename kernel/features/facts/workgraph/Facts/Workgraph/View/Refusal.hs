@@ -18,7 +18,7 @@ import Facts.Workgraph.Data.Stored.TaskState (TaskState (Kept))
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Slice (sliceText)
 import Facts.Workgraph.Logic.Task (Refusal (..))
-import Facts.Workgraph.View.Lines (recordGone)
+import Facts.Workgraph.View.FixLines (recordGone)
 import Shared.Console (Failure, choose, refused)
 import Shared.FixLine (
     Slot (..),

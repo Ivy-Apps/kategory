@@ -86,6 +86,7 @@ module Facts.Workgraph.Api (
     briefVersion,
     briefedAt,
     dropCommand,
+    handbackMissing,
     liveFixes,
     liveVersion,
     parseVersion,
@@ -100,6 +101,29 @@ module Facts.Workgraph.Api (
     sliceWorked,
     standing,
     worktreeOf,
+
+    -- * Slices, as text
+    atSlicesLine,
+    capSpentText,
+    closedOn,
+    drawnSliceLine,
+    sliceLine,
+
+    -- * A task, as text
+    agentLost,
+    orphanedText,
+    recordTask,
+    taskLine,
+
+    -- * The run's work, as text
+    briefWith,
+    sliceHead,
+    childRuns,
+    epicRow,
+    epics,
+    heldWakes,
+    owedMerges,
+    tasks,
 
     -- * Task
     Adding (..),
@@ -248,6 +272,7 @@ import Facts.Workgraph.Logic.Slice (
     briefVersion,
     briefedAt,
     dropCommand,
+    handbackMissing,
     liveFixes,
     liveVersion,
     parseVersion,
@@ -303,6 +328,7 @@ import Facts.Workgraph.Logic.Task (
     unmerged,
     unnamed,
  )
+import Facts.Workgraph.View.Brief (briefWith, sliceHead)
 import Facts.Workgraph.View.Command (
     EpicEdit (..),
     Retrial (..),
@@ -316,15 +342,36 @@ import Facts.Workgraph.View.Command (
     taskInfo,
     taskNamed,
  )
-import Facts.Workgraph.View.Lines (
+import Facts.Workgraph.View.FixLines (
     fixSliceAddUsage,
     goneCommand,
     recordGone,
     sliceAddUsage,
+ )
+import Facts.Workgraph.View.Lines (
+    childRuns,
+    epicRow,
+    epics,
+    heldWakes,
+    owedMerges,
+    tasks,
  )
 import Facts.Workgraph.View.Refusal (
     explainEpic,
     explainSlice,
     explainTask,
     noSlice,
+ )
+import Facts.Workgraph.View.Slices (
+    atSlicesLine,
+    capSpentText,
+    closedOn,
+    drawnSliceLine,
+    sliceLine,
+ )
+import Facts.Workgraph.View.Tasks (
+    agentLost,
+    orphanedText,
+    recordTask,
+    taskLine,
  )

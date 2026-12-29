@@ -47,6 +47,8 @@ module Facts.Gaps.Api (
     Verdict (..),
     decide,
     evolve,
+    gapShown,
+    openGaps,
 
     -- * Cluster
     LinkDecision (..),
@@ -126,4 +128,5 @@ import Facts.Gaps.Logic.Line (
 import Facts.Gaps.Logic.Report (ofRepo, schemaName)
 import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..), similar)
 import Facts.Gaps.Logic.Status (isOpen, statusGapChange)
-import Facts.Gaps.View.Lines (gapSourceUsage, recordGapCommand)
+import Facts.Gaps.View.FixLines (gapSourceUsage, recordGapCommand)
+import Facts.Gaps.View.Lines (gapShown, openGaps)

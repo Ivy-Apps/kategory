@@ -21,6 +21,7 @@ module Facts.Questions.Api (
 
     -- * Need
     Need (..),
+    needLine,
 
     -- * Question
     Above (..),
@@ -38,6 +39,7 @@ module Facts.Questions.Api (
     Rule (..),
     Ruling,
     answerCommand,
+    answerLine,
     authority,
     byWeight,
     deliver,
@@ -48,6 +50,7 @@ module Facts.Questions.Api (
     parseKind,
     pass,
     passOn,
+    questionHead,
     questionLine,
     replyText,
     replyWords,
@@ -59,6 +62,9 @@ module Facts.Questions.Api (
     -- * Pending
     Pending (..),
     Waits (..),
+    openQuestions,
+    owedAnswers,
+    pendingLine,
 
     -- * The run's questions
     EventRefusal (..),
@@ -125,6 +131,14 @@ import Facts.Questions.Logic.Decide (
 import Facts.Questions.Logic.Evolve (evolve, evolveNeeds)
 import Facts.Questions.Logic.Route (deliver, route, sendUp)
 import Facts.Questions.Logic.Triage (pass, passOn, rule)
+import Facts.Questions.View.Asked (
+    answerLine,
+    needLine,
+    openQuestions,
+    owedAnswers,
+    pendingLine,
+    questionHead,
+ )
 import Facts.Questions.View.Lines (
     answerCommand,
     byWeight,

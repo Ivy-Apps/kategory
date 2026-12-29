@@ -80,6 +80,7 @@ library shared
     Shared.Github.PrView
     Shared.Github.Rest
     Shared.Json
+    Shared.Layout
     Shared.List
     Shared.ShellCommand
     Shared.Show
@@ -367,6 +368,7 @@ library facts-gaps
     Facts.Gaps.Logic.Report
     Facts.Gaps.Logic.Similar
     Facts.Gaps.Logic.Status
+    Facts.Gaps.View.FixLines
     Facts.Gaps.View.Lines
     Facts.Gaps.View.Report
     Facts.Gaps.View.Table
@@ -390,6 +392,7 @@ library facts-notes
     Facts.Notes.Data.Stored.Stopgap
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
+    Facts.Notes.View.Lines
     Facts.Notes.View.Refusal
 
   build-depends:
@@ -434,6 +437,7 @@ library facts-questions
     Facts.Questions.Logic.Evolve
     Facts.Questions.Logic.Route
     Facts.Questions.Logic.Triage
+    Facts.Questions.View.Asked
     Facts.Questions.View.Lines
     Facts.Questions.View.Proof
     Facts.Questions.View.Table
@@ -518,15 +522,18 @@ library facts-review
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
+    Facts.Review.View.Brief
     Facts.Review.View.Command
     Facts.Review.View.Decision
     Facts.Review.View.Github
     Facts.Review.View.Lines
     Facts.Review.View.Packet
+    Facts.Review.View.Plan
     Facts.Review.View.PostPlan
     Facts.Review.View.Refusal
     Facts.Review.View.Render
     Facts.Review.View.Table
+    Facts.Review.View.Workers
 
   build-depends:
     , aeson
@@ -580,10 +587,14 @@ library facts-workgraph
     Facts.Workgraph.Logic.Evolve
     Facts.Workgraph.Logic.Slice
     Facts.Workgraph.Logic.Task
+    Facts.Workgraph.View.Brief
     Facts.Workgraph.View.Command
+    Facts.Workgraph.View.FixLines
     Facts.Workgraph.View.Lines
     Facts.Workgraph.View.Refusal
+    Facts.Workgraph.View.Slices
     Facts.Workgraph.View.Table
+    Facts.Workgraph.View.Tasks
 
   build-depends:
     , aeson
@@ -737,6 +748,7 @@ library processes-chief
     Processes.Chief.View.Command
     Processes.Chief.View.Command.Answer
     Processes.Chief.View.Inbox
+    Processes.Chief.View.LaterWords
     Processes.Chief.View.Open
     Processes.Chief.View.Pull.OpenPrs
     Processes.Chief.View.Pull.Query
@@ -848,6 +860,7 @@ library processes-handover
     Processes.Handover.Logic.Title
     Processes.Handover.View.Context
     Processes.Handover.View.Drain
+    Processes.Handover.View.Packet
     Processes.Handover.View.Relay
 
   build-depends:
@@ -902,6 +915,7 @@ library processes-hooks
     Processes.Hooks.Logic.Spawn
     Processes.Hooks.View.Event
     Processes.Hooks.View.Listener
+    Processes.Hooks.View.Recorded
     Processes.Hooks.View.Reply
     Processes.Hooks.Workflows.Listener
 
@@ -1749,6 +1763,7 @@ library facts-gaps-tests
     Facts.Gaps.Logic.ReportSpec
     Facts.Gaps.Logic.SimilarSpec
     Facts.Gaps.Logic.StatusSpec
+    Facts.Gaps.View.LinesSpec
     Facts.Gaps.View.ReportSpec
     Facts.Gaps.View.TableSpec
 
@@ -1816,6 +1831,7 @@ library facts-questions-tests
     Facts.Questions.Logic.EvolveSpec
     Facts.Questions.Logic.RouteSpec
     Facts.Questions.Logic.TriageSpec
+    Facts.Questions.View.AskedSpec
     Facts.Questions.View.LinesSpec
     Facts.Questions.View.TableSpec
 
@@ -1941,7 +1957,11 @@ library facts-workgraph-tests
     Facts.Workgraph.Logic.EvolveSpec
     Facts.Workgraph.Logic.SliceSpec
     Facts.Workgraph.Logic.TaskSpec
+    Facts.Workgraph.View.BriefSpec
+    Facts.Workgraph.View.LinesSpec
+    Facts.Workgraph.View.SlicesSpec
     Facts.Workgraph.View.TableSpec
+    Facts.Workgraph.View.TasksSpec
 
   build-depends:
     , containers

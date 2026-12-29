@@ -5,13 +5,8 @@ module App.Show (
     showRun,
     reviewerLines,
     labelled,
-    section,
     pendingLines,
     answerLine,
-    replacedNote,
-    LaterWords (..),
-    laterWords,
-    gapHeadline,
     BriefRefusal (..),
     briefPart,
     brief,
@@ -38,31 +33,27 @@ import App.Next (
     missedStepHook,
     nothingRead,
     requirementsPath,
-    taskLine,
  )
 import App.Render qualified as Render
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
 import Data.Bifunctor qualified as Bifunctor
-import Data.Bool (bool)
 import Data.Foldable (find, fold, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe, mapMaybe, maybeToList)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, diffUTCTime)
-import Engine.Graph.Flow (AgentRole (..), Runner (..), qualifyEvent, roleText)
+import Engine.Graph.Flow (AgentRole (..), Runner (..), roleText)
 import Engine.Graph.Graph (Edge (..), Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Step (
     EventName (..),
     SomeStep (..),
     StateName,
-    eventText,
-    handedBackOutcome,
     spawnedOutcome,
     stateNameText,
     stepName,
@@ -78,90 +69,43 @@ import Engine.Run.Stored.Principal (
     Parent (..),
     Principal (ByRole),
  )
-import Facts.Gaps.Api (
-    Closure (..),
-    Evidence (..),
-    Gap (..),
-    GapStatus (Closed, FixProposed, Open),
-    Tracked (..),
-    gapAreaText,
-    gapKindText,
-    gapSourceText,
-    gapTextText,
-    severityText,
- )
-import Facts.Gaps.Api qualified as Gap
-import Facts.Notes.Api (Instruction (..))
+import Facts.Gaps.Api (gapShown)
 import Facts.Questions.Api (
-    Asker (..),
-    Asking (..),
-    Decider (..),
-    Pending (..),
-    Proof (..),
     Question (..),
-    Waits (..),
     byWeight,
-    kindName,
-    otherNote,
-    proofSourceText,
-    replyText,
-    replyWords,
+    pendingLine,
     rulingLine,
  )
+import Facts.Questions.Api qualified as Question
 import Facts.Review.Api (
-    Decision (..),
-    Finding (..),
-    Placed (..),
-    Reader (Verifier),
-    ReviewerId (..),
-    Slot (..),
+    Slot,
     Tiered (..),
     VerifierGroup,
-    fenced,
-    findingIdText,
-    locationPath,
-    locationText,
-    originText,
+    lastRejection,
     packet,
     quoteText,
-    readerSources,
-    slotText,
-    verifierText,
+    reviewerHead,
+    verifierHead,
+    verifierKind,
  )
-import Facts.Review.Api qualified as Finding
-import Facts.Review.Api qualified as Log
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api qualified as Reviewer
 import Facts.Workgraph.Api (
     Epic,
-    Slice (..),
-    SliceJob (..),
     TaskWork,
-    epicBranch,
-    epicPr,
-    epicRepo,
-    stageName,
+    briefWith,
+    epicRow,
+    sliceHead,
+    taskLine,
  )
 import Facts.Workgraph.Api qualified as Fan
+import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
-import Processes.Chief.Logic.RelayedAnswer (
-    Decided (..),
-    askerBelow,
-    askingOf,
-    newestDecided,
-    replacedBefore,
- )
-import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Chief.Api (LaterWords (..), laterWords, replacedNote)
+import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api (engineerDir)
 import Processes.Handover.Data.Stored.SelfResume (selfResumeLine)
-import Processes.Hooks.Api (
-    Begin (..),
-    HookName (HandbackHook, SpawnHook),
-    hookName,
-    opensChild,
- )
+import Processes.Hooks.Api (Begin (..), hookLines)
 import Processes.Hooks.Data.Stored.Observation (
     Observation (WakeArmed),
     observationLine,
@@ -177,11 +121,10 @@ import Run.Role (leads, ledBy, runnerRole)
 import Run.Stall (Stall (..), Subject (..))
 import Run.State (Answer (..), RunState (..), askedAt, fanAt, fanIn)
 import Run.State qualified as State
-import Run.Strictness (Strictness, strictness)
+import Run.Strictness (strictness)
 import Run.Table (
     Row (..),
     Steps,
-    agentRoles,
     ciFixer,
     familyOf,
     prDescriber,
@@ -192,12 +135,11 @@ import Run.Table (
     securityReferences,
     stepsRunBy,
  )
-import Shared.Show (quoted)
-import Shared.Stored.Artifact (AbsPath, absPathText, uriText)
+import Shared.Layout (section)
+import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (Fleet),
-    ReviewedFlow (..),
     fixedFuel,
     flowText,
     namedFlowText,
@@ -207,36 +149,23 @@ import Shared.Stored.Id (
     RunId,
     SliceId,
     SpanId,
-    eventRefText,
     numberedText,
     runIdText,
  )
-import Shared.Stored.Problem (problemText)
-import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
-    Base (..),
     Branch,
     DraftPr (..),
     EpicName,
     Repo (..),
     RunFlow (..),
-    Shape (..),
     Task (..),
     TaskId,
-    baseText,
     branchText,
-    epicNameText,
-    nonBlankText,
-    repoText,
     runFlowName,
-    shaText,
-    shellPathText,
     taskIdText,
-    topicText,
     urlText,
  )
-import Shared.Stored.Text (oneLineText, verbatimText)
 import Shared.Stored.Words (timeText, tshow)
 
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
@@ -291,7 +220,7 @@ showRun steps g state logged =
                 | e <- kept
                 , SelfResumed step <- [e.event]
                 ]
-            <> section "hooks:" (hookLines steps g (strictness state.start))
+            <> section "hooks:" (hookLines steps g missed)
   where
     (kept, _) = Fold.unvoided (toList logged)
     observed = [(e.seq, seen) | e <- kept, Observed seen <- [e.event]]
@@ -300,6 +229,7 @@ showRun steps g state logged =
             drop 1 (reverse [n | (n, WakeArmed _) <- observed])
         | otherwise = []
     later = laterWords state logged
+    missed = missedShown (strictness state.start) (Just (missedStepHook id))
     ruled ruling = rulingLine ruling : later.under ruling.qid
     answered answer =
         answerLine answer
@@ -328,46 +258,6 @@ reviewerLines state =
         (Reviewer.reviewerLine (State.fuelOf state) state.reviewers)
         (Work.nodesOf Reviewer.kind state.reviewers)
 
-{- | A gap by its seq, typed, with where it was met, who saw it, its
-evidence and where its fix stands.
--}
-gapShown :: Natural -> Tracked -> Text
-gapShown n tracked =
-    tshow n
-        <> " "
-        <> gapHeadline gap
-        <> " (area "
-        <> gapAreaText gap.area
-        <> ", by "
-        <> roleText gap.reporter
-        <> foldMap (", evidence " <>) (nonEmptyWords (map evidenceText gap.evidence))
-        <> "): "
-        <> case tracked.status of
-            Open -> "open"
-            FixProposed pr -> "fix proposed " <> uriText pr
-            Closed (Fixed pr) -> "fixed " <> uriText pr
-            Closed (WontFix why) -> "won't fix: " <> oneLineText why
-            -- View's own 'Linked' takes the bare name.
-            Gap.Linked root -> "same as " <> eventRefText root
-  where
-    gap = tracked.gap
-    nonEmptyWords = \case
-        [] -> Nothing
-        evidence -> Just (Text.unwords evidence)
-    evidenceText = \case
-        OfEvent ref -> eventRefText ref
-        OfUrl uri -> uriText uri
-
--- | A gap's source, kind, severity and quoted text: how @show@ and @resume@ list it.
-gapHeadline :: Gap -> Text
-gapHeadline gap =
-    Text.unwords
-        [ gapSourceText gap.source
-        , gapKindText gap.kind
-        , severityText gap.severity
-        , "\"" <> gapTextText gap.text <> "\""
-        ]
-
 -- | The seqs of the lines that carry each label, oldest first: notes, questions and artifacts.
 labelled :: [Envelope] -> Map RunLabel (NonEmpty Natural)
 labelled logged =
@@ -375,144 +265,10 @@ labelled logged =
         (flip (<>))
         [(label, e.seq :| []) | e <- logged, label <- Set.toList (labelsOf e.event)]
 
--- | A titled section, its items indented under it; none when it has no items.
-section :: Text -> [Text] -> [Text]
-section title = \case
-    [] -> []
-    items -> title : map ("  " <>) items
-
-{- | A forwarded question and the answer that came down, and who decided it
-when chief relayed it.
--}
+-- | An answer that came down, as 'Question.answerLine' tells it.
 answerLine :: Answer -> Text
 answerLine answered =
-    questionHead answered.about
-        <> " - "
-        <> case answered.decider of
-            InAgentSession -> replyText kind answered.given
-            UserSaid words' ->
-                relayed ("the user, through chief: " <> quoted (verbatimText words'))
-            ByProof proof ->
-                relayed
-                    ( "chief, on its own: "
-                        <> quoted (quoteText proof.quote)
-                        <> ", "
-                        <> proofSourceText proof
-                    )
-  where
-    kind = answered.about.kind
-    relayed who =
-        Text.unwords
-            ( quoted (replyWords answered.given)
-                : map
-                    (\note -> "(" <> note <> ")")
-                    (maybeToList (otherNote kind answered.given) <> [who])
-            )
-
-{- | The line under an answer that replaced another one of chief's own: work
-may stand on the old one. A question a child run asked had its answer handed
-down, so that child is told too. None when nothing was replaced.
--}
-replacedNote :: RunId -> NonEmpty Envelope -> QId -> [Text]
-replacedNote run logged qid =
-    [ "  replaced: chief had answered "
-        <> quoted (replyWords old.reply)
-        <> ". Check what you did with it"
-        <> foldMap
-            (\child -> " and tell run " <> runIdText child)
-            (askerBelow run logged qid)
-    | old <- maybeToList (replacedBefore logged qid)
-    ]
-
-{- | The user's words chief logged beside a question, as they came after its
-answer or ruling and could not replace it.
--}
-data LaterWords = LaterWords
-    { under :: QId -> [Text]
-    -- ^ The line to print under the question's answer or ruling, if there is one.
-    , alone :: [(QId, Text)]
-    -- ^ The same for each question with neither, as its task was parked.
-    }
-
-laterWords :: RunState -> NonEmpty Envelope -> LaterWords
-laterWords state logged =
-    LaterWords
-        { under = \qid ->
-            [ "  the user also said, " <> said one | one <- maybeToList (Map.lookup qid later)
-            ]
-        , alone =
-            [ (qid, asked qid <> " - the user said, " <> said one)
-            | (qid, one) <- Map.toList (Map.withoutKeys later closed)
-            ]
-        }
-  where
-    -- An answer newer than the words settled them: its line is no instruction.
-    later =
-        Map.mapMaybe
-            (\one -> (one.reply,) <$> Map.lookup one.line state.instructions)
-            (newestDecided state logged)
-    closed =
-        Set.fromList (map (.qid) state.rulings <> map (.about.qid) state.answers)
-    said (reply, instruction) =
-        "through chief: "
-            <> quoted (replyWords reply)
-            <> " ("
-            <> quoted (verbatimText instruction.text)
-            <> ")"
-    asked qid =
-        maybe
-            (qidText qid)
-            (questionHead . (.question))
-            (askingOf logged qid)
-
-questionHead :: Question -> Text
-questionHead question =
-    qidText question.qid
-        <> " "
-        <> kindName question.kind
-        <> ": "
-        <> oneLineText question.text
-
-{- | What the hooks record of the flow's events, so no agent records them
-by hand: the spawn and the hand-back of each step a subagent runs as a child
-of a choice, the only steps whose spawn a hook sees ('opensChild'), at each
-place this flow takes it, named in its scopes. A hook is best effort: the
-last line names the commands that record a missed line by hand, but in a
-strict run, which records by hook alone ('missedShown').
--}
-hookLines :: Steps -> OpenGraph -> Strictness -> [Text]
-hookLines steps g strict = case hooked of
-    [] -> []
-    _ ->
-        hooked
-            <> missedShown strict (Just (missedStepHook id))
-  where
-    hooked =
-        [ line
-        | role <- agentRoles steps
-        , AnyStep l (SomeStep s) <- stepsRunBy steps role
-        , opensChild l s
-        , spawned <-
-            Set.toList
-                ( Set.fromList
-                    [ event
-                    | (place, event) <- Map.keys g.edges
-                    , place.name == stepName s
-                    , event == qualifyEvent place.scope (EventName (stepName s) spawnedOutcome)
-                    ]
-                )
-        , line <-
-            [ eventText spawned
-                <> ": the "
-                <> hookName SpawnHook
-                <> " hook, as the lead spawns a "
-                <> roleText role
-            , eventText spawned {outcome = handedBackOutcome}
-                <> ": the "
-                <> hookName HandbackHook
-                <> " hook, at its hand-back"
-            ]
-        ]
+    Question.answerLine quoteText answered.about answered.decider answered.given
 
 -- | Whole minutes from then to now: @5m@.
 minutesSince :: UTCTime -> UTCTime -> Text
@@ -539,26 +295,7 @@ limitLine at =
 
 -- | One line per open question, oldest first.
 pendingLines :: RunState -> [Text]
-pendingLines state = map line state.pending
-  where
-    line p =
-        qidText p.asking.question.qid
-            <> " "
-            <> kindName p.asking.question.kind
-            <> " "
-            <> waiting p.waits
-            <> " from "
-            <> askerText p.asking.from
-            <> ": "
-            <> oneLineText p.asking.question.text
-    waiting = \case
-        ForTriage -> "to triage"
-        ForAnswer -> "forwarded"
-        ForLater why -> "parked (" <> oneLineText why <> ")"
-    askerText = \case
-        Itself -> "this run"
-        Subagent (AgentRole role) -> role
-        ChildRun run -> runIdText run
+pendingLines state = map pendingLine state.pending
 
 {- | Why a brief is not printed: the breakdown lacks the task, the plan
 the slice, reviewer or verifier group, the role runs no step so named, or none where the
@@ -624,10 +361,8 @@ brief steps g state worktree agent task = case (leads agent <|> forkedFlowOf g s
             Right
             (stepBrief steps g state agent)
 
-{- | A slice worker's brief: the slice and its live version, which its
-hand-back names on a @Brief:@ line, its worktree once the lead cut one, a fix
-slice's problems, the slice's own brief, then the step's where the run is.
-Refused for a slice the plan lacks.
+{- | A slice worker's brief: its 'sliceHead', then the step's where the run
+is. Refused for a slice the plan lacks.
 -}
 sliceBrief ::
     Steps ->
@@ -640,43 +375,17 @@ sliceBrief steps g state agent slice = do
     found <-
         Bifunctor.first
             (NoNode . State.SliceRefused . Work.SpanGraph)
-            (Work.known Slice.kind slice state.slices)
+            (Work.known Slice.sliceKind slice state.slices)
     pure
-        ( Text.unlines
-            ( Slice.briefHead slice version
-                <> map Work.worktreeLine (maybeToList (Slice.worktreeOf state.slices slice))
-                <> fixesLine found.job
-                <> [ "Hand back with the line `"
-                        <> Slice.briefLine version
-                        <> "`: it says which brief you built."
-                   , ""
-                   , nonBlankText found.brief
-                   , ""
-                   ]
-            )
+        ( sliceHead
+            (Slice.liveVersion state.slices slice)
+            (Slice.worktreeOf state.slices slice)
+            found
             <> fold (stepBrief steps g state agent)
         )
-  where
-    version = Slice.liveVersion state.slices slice
-    fixesLine = \case
-        Builds -> []
-        Fixes problems -> ["Fixes: " <> Text.intercalate ", " (map problemText (toList problems))]
 
-{- | A verifier's brief for a planted group: the @Verifier:@ line its spawn
-and hand-back hooks read, where it reads the diff, the security references
-(above the findings, so a cut paste keeps them), on a retry why the last
-hand-back was rejected, then each finding of the group with no verdict yet. A
-finding's id, place and kept severity stay outside the fence; its title, why and fix are a reviewer's words, so they sit in an
-@untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
-quotes the verifier's own lines and quotes, which can carry PR text. Then the
-gathered sources a verifier reads, fenced as a reviewer's
-('Facts.Review.View.Packet.readerSources'): the description when its author is
-trusted, and the conversation with its threads on the group's files before
-its timeline, our and app bots' comments labelled unverified automated
-claims and fitted to its share ('Facts.Review.Logic.Conversation.forVerifier',
-'Facts.Review.Logic.Conversation.fitView'). Then the step's brief where the run
-is.
-Refused for a group the run never planted.
+{- | A verifier's brief for a planted group: its 'verifierHead', then the
+step's where the run is. Refused for a group the run never planted.
 -}
 verifierBrief ::
     Steps ->
@@ -689,97 +398,20 @@ verifierBrief steps g state agent group = do
     found <-
         Bifunctor.first
             (const (NoGroup group))
-            (Work.known Verifier.kind group state.verifiers)
-    let groupFindings = mapMaybe (`Map.lookup` state.review.found) (toList found.findings)
-        -- GitHub's thread path and a finding's are both repo-relative: they match exactly.
-        groupPaths = Set.fromList (map (locationPath . (.finding.location)) groupFindings)
+            (Work.known verifierKind group state.verifiers)
     pure
-        ( Text.unlines
-            ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
-                <> reviewDirLine (Log.diffOf state.review)
-                <> ( "For a security finding, read the reference whose \"read when\" matches before you rule on it:"
-                        : securityReferences steps
-                   )
-                <> concat
-                    [ "The last hand-back was rejected:"
-                        : Text.lines (fenced "rejection" (nonBlankText why))
-                    | Just why <- [Verifier.lastRejection group state.verifiers]
-                    ]
-                <> [ ""
-                   , Verifier.briefMarker
-                   , -- A verdict line has no Exposure slot: an extra word there fails its parse.
-                     "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
-                   ]
-                <> foldMap
-                    findingLines
-                    ( filter
-                        ((`Map.notMember` state.review.verifications) . (.finding.id))
-                        groupFindings
-                    )
-                <> case readerSources Verifier state.run (verifierText groupPaths state.review) of
-                    [] -> []
-                    gathered -> "" : gathered
-            )
+        ( verifierHead
+            (securityReferences steps)
+            state.run
+            (lastRejection group state.verifiers)
+            state.review
+            found
             <> fold (stepBrief steps g state agent)
         )
 
--- | One finding as its verifier reads it: the kernel's facts, then the reviewer's words in a fence.
-findingLines :: Log.Logged -> [Text]
-findingLines logged =
-    [ ""
-    , Text.unwords
-        [ findingIdText logged.finding.id
-        , locationText logged.finding.location
-        , Finding.severityText keptSeverity
-        ]
-    , exposureLine logged.finding.exposure
-    ]
-        <> proofLine
-        <> Text.lines
-            ( fenced
-                "finding"
-                ( Text.unlines
-                    [ nonBlankText logged.finding.title
-                    , nonBlankText logged.finding.why
-                    , "Fix: " <> nonBlankText logged.finding.fix
-                    ]
-                )
-            )
-  where
-    -- Only kept findings are planted: the raised severity stands for no other call.
-    keptSeverity = case logged.triage of
-        Log.Triaged (Kept severity _) -> severity
-        Log.Triaged (Dropped _) -> logged.finding.severity
-        Log.Untriaged -> logged.finding.severity
-    -- From the parsed enum, never the reviewer's raw word: it sits outside the fence.
-    exposureLine = \case
-        Finding.Stated exposure -> "Exposure: " <> Finding.exposureText exposure
-        Finding.Unstated -> "Exposure: unstated"
-    -- A Potential finding is proven only with the line its assumption holds at, so the verifier must know it is one.
-    proofLine =
-        [ "Proof: Potential"
-        | Log.Triaged (Kept _ category) <- [logged.triage]
-        , Just Finding.Potential <- [Finding.categoryConfidence category]
-        ]
-
--- | Where a reviewer or verifier reads the diff, once the review recorded it.
-reviewDirLine :: Maybe Log.Diff -> [Text]
-reviewDirLine = \case
-    Just Log.Diff {base = Just base, headSha = Just head'} ->
-        [ "The review directory `$D`: line 1 of what `ctx diff "
-            <> branchText base
-            <> " "
-            <> shaText head'
-            <> "` prints."
-        ]
-    _ -> []
-
-{- | A reviewer's brief for a reviewer of the plan: the @Reviewer:@ line its
-spawn and hand-back hooks read, what it reviews, where it reads the diff, in
-a pr-review which lines a finding may name, a group's requirements file, the
-duties it carries for lanes the plan left out ('Reviewer.duties'), its slot's
-packet, then the step's where the run is. Whole without the lead's prompt.
-Refused for a reviewer the plan lacks.
+{- | A reviewer's brief for a reviewer of the plan: its 'reviewerHead', its
+slot's packet, then the step's where the run is. Whole without the lead's
+prompt. Refused for a reviewer the plan lacks.
 -}
 reviewerBrief ::
     Steps ->
@@ -798,51 +430,16 @@ reviewerBrief steps g state agent slot = do
             (NoNode . State.ReviewRefused)
             (packet state.run state.review slot)
     pure
-        ( Text.unlines
-            ( [ Reviewer.briefPrefix <> " " <> slotText slot
-              , "Reviews: " <> originText found.reviewer
-              ]
-                <> reviewDirLine (Log.diffOf state.review)
-                <> onDiffLine state.start.flow
-                <> requirementsLine slot.reviewer
-                <> map
-                    dutyLine
-                    ( foldMap
-                        (\tiered -> Reviewer.duties tiered.tier origin live slot)
-                        state.tiered
-                    )
-                <> [""]
-            )
+        ( reviewerHead
+            state.start.flow
+            (Text.pack (requirementsPath state.start.notes))
+            ((.tier) <$> state.tiered)
+            state.review
+            state.reviewers
+            found
             <> packed
             <> fold (stepBrief steps g state agent)
         )
-  where
-    live = Reviewer.liveSlots state.reviewers
-    origin = Log.researchOrigin state.review
-    requirementsLine = \case
-        GroupId _ ->
-            [ "The requirements file: " <> Text.pack (requirementsPath state.start.notes)
-            ]
-        LaneId _ -> []
-    -- A pr-review drops a finding placed outside the diff's hunks.
-    onDiffLine = \case
-        Reviews PrReview _ ->
-            [ "Give each finding a line of the new file the diff shows; for a deleted line, the nearest line left in its hunk. When the diff breaks code elsewhere, give the changed line and name the broken place in the why."
-            ]
-        Reviews Review _ -> []
-        Leads _ -> []
-
--- | What a reviewer is told of a duty it carries for a lane the plan left out.
-dutyLine :: Reviewer.Duty -> Text
-dutyLine = \case
-    Reviewer.RegressionsSteps ->
-        "No regressions reviewer runs: you cover the `regressions` lane too. Follow the Regressions steps in your instructions and put those findings in your one `## Findings` list, never a `## Regressions` section."
-    Reviewer.RedFirstTest ->
-        "No tests reviewer runs: also ask whether each bug fix comes with a test that was red before it."
-    -- The categories follow Google's code review guide, "Complexity" and
-    -- "Comments": https://google.github.io/eng-practices/review/reviewer/looking-for.html
-    Reviewer.UnaskedScope ->
-        "Unasked scope: open the plan file the `plan:` line at the head of the requirements file names, then read the goal and decisions under that line and every requirement in the file, not only yours. Then read the whole `$D/diff`. Raise a Minor finding for each hunk that no goal, decision, requirement or ruling asks for and that adds an extra feature or option, unneeded back-compat, dead code, handling of one odd case, or a comment that narrates the change. Name the hunk and say why. Never flag tests of in-scope code, a generalization the plan chose, or what the repo's rules require. These findings may pass your word cap."
 
 {- | A brief for a child that takes no task, to fill in: the fields a task
 would give it, the request in the user's words, the plan it carries out and
@@ -984,48 +581,6 @@ taskBrief state fan found = case waitingChild of
 -- | The brief head that rejoins the task's child run where it stands, in the task's worktree.
 rejoinBrief :: Map EpicName Epic -> Task -> RunId -> Text
 rejoinBrief epics found child = briefWith epics found (resumeInit child <> "\n")
-
-{- | The task's fields, then this init line, in the task's worktree when the
-breakdown names one. The base names the epic's branch, the one the child's
-PR targets: a child given @on_epic:<name>@ opened its PR on @main@.
--}
-briefWith :: Map EpicName Epic -> Task -> Text -> Text
-briefWith epics found taskInit =
-    Text.unlines taskLines
-        <> "\n"
-        <> maybe
-            ""
-            (\path -> "cd " <> Text.pack (shellPathText path) <> " && ")
-            found.worktree
-        <> taskInit
-  where
-    taskLines =
-        [ "Task: " <> taskIdText found.id
-        , "Title: " <> nonBlankText found.title
-        , "Fuel: " <> fuelLabel found.fuel
-        , "Base: " <> baseBranchText epics found.base
-        , "Branch: " <> branchText found.branch
-        , "Depends on: " <> listed (map taskIdText found.deps)
-        , "QA: " <> yesNo found.qa
-        , "Heavy: " <> yesNo found.heavy
-        , "Security-sensitive: " <> listed (map topicText (Set.toList found.security))
-        ]
-            <> case found.shape of
-                OwnPr -> []
-                RoundOn url -> ["Round on PR: " <> urlText url]
-    listed = \case
-        [] -> "none"
-        items -> Text.intercalate ", " items
-    yesNo = bool "no" "yes"
-
-{- | A base as a brief names it: an epic's by its branch, which the epic
-holds from its opening on, any other as 'baseText' spells it.
--}
-baseBranchText :: Map EpicName Epic -> Base -> Text
-baseBranchText epics base = case base of
-    OnEpic name -> maybe (baseText base) (branchText . epicBranch) (Map.lookup name epics)
-    OnDefault -> baseText base
-    OnTask _ -> baseText base
 
 -- | The line that starts a child run under this one: on this flow, in these notes, taking this task, if at a fan-out.
 initLine :: RunState -> FlowName -> Text -> Maybe Text -> Text
@@ -1212,17 +767,3 @@ forkedFlowOf g at agent =
     mfilter ((== agent) . runnerRole) (Fold.forkingRunner g at) >>= \case
         ChildRuns flow -> Just flow
         Agents _ -> listToMaybe (ledBy agent)
-
-{- | An epic as a row: its name, repo, branch, stage and its final PR once
-it has one, as the resume packet's @epics@ section lists it.
--}
-epicRow :: EpicName -> Epic -> Text
-epicRow name epic =
-    Text.unwords
-        ( [ epicNameText name
-          , repoText (epicRepo epic)
-          , branchText (epicBranch epic)
-          , stageName epic
-          ]
-            <> foldMap (pure . urlText) (epicPr epic)
-        )
