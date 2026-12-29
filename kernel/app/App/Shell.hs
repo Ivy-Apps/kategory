@@ -566,12 +566,14 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     hubLines,
     listLines,
     parksRefused,
+    readItem,
     takeEvents,
     takeOfOwnRun,
     takeRefused,
     takenLines,
     typedBrief,
  )
+import Processes.RoadmapStart.Api qualified as RoadmapStart
 import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Claim (Claim (..), latestClaim)
@@ -638,6 +640,7 @@ import Shared.Effects.Impl.Git (runGitIO)
 import Shared.Effects.Impl.Github (runGhIO)
 import Shared.Effects.Impl.Random (runRandomIO)
 import Shared.Effects.Random (Random, randomBytes)
+import Shared.Github.Answer (classify)
 import Shared.Github.GraphQl qualified as Gather (GraphQl)
 import Shared.Github.PrView (PrRef (BranchPr))
 import Shared.Github.Rest (
@@ -646,7 +649,7 @@ import Shared.Github.Rest (
     RestResponse (..),
     RestResult (..),
  )
-import Shared.Repaired (Repair (..), repairLine)
+import Shared.Repaired (Repair (..), Repaired (..), repairLine)
 import Shared.Show (jsonText, onOneLine)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -3279,6 +3282,7 @@ executeChief = \case
     ArchiveRun run ended -> saying $ chiefArchive run ended
     ArchiveDead -> chiefArchiveDead
     ActOnItem item act -> saying $ chiefActedOnItem item act
+    DraftItem item repo -> saying $ chiefDraftedItem item repo
 
 -- | A worker's hand-back piped in by hand: what its command line names, and its message.
 data PipedIn = PipedIn
@@ -3456,6 +3460,105 @@ chiefActedOnItem item act = runExceptT $ do
                     run
                     repairs
                     (pure <$> Bifunctor.first (roadmapStopped run) made)
+
+{- | @state chief roadmap draft@: the item's empty draft pull request, opened on
+GitHub and set on the item. A run again makes only what is missing. An item
+that has a pull request is left as it is.
+-}
+chiefDraftedItem :: (Shell es) => Text -> Repo -> Eff es (Either Failure Text)
+chiefDraftedItem name repo = runExceptT $ do
+    before' <- ExceptT (onChiefLog (\_ run _ -> ([], Right run)))
+    let roadmap = before'.state.roadmap
+        named = Roadmap.readItem roadmap name
+        -- A dropped item reads too: refuse it here, before GitHub makes anything.
+        found = do
+            item <- Bifunctor.first (roadmapStopped before' . Roadmap.NotRead) named
+            Bifunctor.first (notThere before') (Work.known Roadmap.kind item.value roadmap)
+    drafted <- lift . runErrorNoCallStack $ draftOf repo =<< orStop found
+    ExceptT . onChiefLog $ \stamp run _ ->
+        fmap (<> foldMap shownPr drafted)
+            <$> roadmapSaved
+                stamp
+                run
+                (foldMap (toList . (.repair)) named)
+                (snd <$> drafted)
+  where
+    notThere run = explainIn run.g run.state . State.RoadmapRefused . Roadmap.ItemGraph
+    shownPr (pr, _) = "its pull request: " <> urlText (Artifact.prUrl pr) <> "\n"
+
+-- | The item's pull request, and what to log of it: nothing when the item has it already.
+draftOf ::
+    (Error Failure :> es, Shell es) =>
+    Repo -> Roadmap.Item -> Eff es (PrAddress, [Roadmap.RoadmapEvent])
+draftOf repo item = case item.pr of
+    Just pr -> pure (pr, [])
+    Nothing -> do
+        branch <- allowed =<< RoadmapStart.draftBranch Git.branchNamed item.role item.id
+        shown <-
+            orStop . Bifunctor.first unread
+                =<< gitHubTells (RoadmapStart.shownQuery repo branch) RoadmapStart.parseShown
+        pr <-
+            goOn branch shown =<< allowed (RoadmapStart.firstStep item.id branch shown)
+        pure (pr, [Roadmap.ItemPrSet item.id pr])
+  where
+    allowed ::
+        (Error Failure :> es') => Either RoadmapStart.DraftRefusal a -> Eff es' a
+    allowed = orStop . Bifunctor.first (draftRefused repo again)
+    goOn branch shown = \case
+        RoadmapStart.LogPull pr -> pure pr
+        RoadmapStart.Send post -> do
+            result <- uncurry Gh.restPost (RoadmapStart.postOf item branch shown post)
+            case classify result of
+                Left notDone -> do
+                    at <- Clock.now
+                    throwError (stopped (RoadmapStart.notDoneText at notDone))
+                Right response ->
+                    goOn branch shown
+                        =<< orStop
+                            (Bifunctor.first stopped (RoadmapStart.stepAfter shown.repo post response))
+    unread why = stopped ("not read, nothing made: " <> why)
+    stopped why =
+        Failure
+            Outage
+            ("the draft of " <> Roadmap.itemIdText item.id)
+            why
+            (pure (again `commented` "it makes only what is missing"))
+    again =
+        Text.unwords
+            [ "chief roadmap draft"
+            , shellWord (Roadmap.itemIdText item.id)
+            , "--repo " <> Artifact.repoText repo
+            ]
+
+-- | Why no draft is opened, with the command to run again. Nothing was made in either case.
+draftRefused :: Repo -> Text -> RoadmapStart.DraftRefusal -> Failure
+draftRefused repo again = \case
+    RoadmapStart.NoBranchName name ->
+        Failure
+            BadInput
+            ("branch " <> name)
+            "git takes no branch of this name, or a 10x item's name makes no epic of it"
+            ( ("state roadmap add --help" `commented` "add the item again under a plainer id")
+                :| ["state roadmap drop --help" `commented` "then drop this one"]
+            )
+    RoadmapStart.BranchTaken branch closed ->
+        Failure
+            BadInput
+            ("branch " <> Artifact.branchText branch)
+            "it holds other work than the item's empty commit, and has no open pull request"
+            (openedFrom branch closed :| [again `commented` "once the pull request is open"])
+  where
+    openedFrom branch = \case
+        Just pr ->
+            ("gh pr reopen " <> urlText (Artifact.prUrl pr))
+                `commented` "only if that work is the item's"
+        Nothing ->
+            Text.unwords
+                [ "gh pr create --draft"
+                , "--head " <> shellWord (Artifact.branchText branch)
+                , "--repo " <> Artifact.repoText repo
+                ]
+                `commented` "only if that work is the item's"
 
 -- | The worktree's run, locked for a command of the session that leads it.
 onLedRun ::

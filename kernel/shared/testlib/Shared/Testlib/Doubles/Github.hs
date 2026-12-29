@@ -77,8 +77,8 @@ import Shared.Testlib.Spelled (httpStatus)
 detached HEAD for 'Nothing'. A branch read on a detached HEAD fails as gh
 does. A read by URL gets the PR only when it is that PR's, else gh's
 not-found; a view that names no PR (a failure, a timeout) is what any read
-gets. A GraphQL query gets its scripted reply, or the tracker's for its
-issues; any other is an outage. Of REST it has the POSTs that change the
+gets. A GraphQL query gets its scripted reply, which may be read off the
+tracker, or the tracker's for its issues; any other is an outage. Of REST it has the POSTs that change the
 tracker: a comment on its issue, a commit, a branch, a PR and a merge.
 It scripts no @gh pr merge@ and no rate limit: such a call fails.
 -}
@@ -86,11 +86,12 @@ runGhScripted ::
     (State Tracker :> es) =>
     Maybe Branch ->
     PrView ->
-    [(GraphQl, Value)] ->
+    (Tracker -> GraphQl -> Maybe Value) ->
     Eff (Gh : es) a ->
     Eff es a
 runGhScripted branch reply replies = interpret $ \_ -> \case
-    GraphQlQuery query -> maybe (askTracker query) pure (lookup query replies)
+    GraphQlQuery query ->
+        gets (`replies` query) >>= maybe (askTracker query) pure
     PrView BranchPr -> pure $ maybe onDetachedHead (const reply) branch
     PrView (PrAt url) -> pure $ if any (/= url) (printedUrl reply) then notFound url else reply
     RestPost path payload ->

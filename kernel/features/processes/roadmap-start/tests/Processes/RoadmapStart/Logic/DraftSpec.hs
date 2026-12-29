@@ -1,10 +1,7 @@
 module Processes.RoadmapStart.Logic.DraftSpec (spec) where
 
-import Data.Aeson (Value (Null), object, (.=))
 import Data.Functor.Identity (Identity (..))
 import Data.Maybe (isNothing)
-import Data.Text (Text)
-import Data.Text qualified as Text
 import Effectful (runPureEff)
 import Effectful.State.Static.Local (runState)
 import Facts.Roadmap.Api (Role (..))
@@ -13,6 +10,7 @@ import Hedgehog (Gen, annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.RoadmapStart.Api
+import Processes.RoadmapStart.Testlib.DraftReads (acme, replyFrom, repository)
 import Shared.Effects.Github (restPost)
 import Shared.Github.Answer (classify)
 import Shared.Github.PrView (PrView (..))
@@ -20,16 +18,11 @@ import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
-    Repo (..),
     Sha (..),
-    branchText,
-    repoText,
-    shaText,
  )
 import Shared.Testlib.Doubles.Github (
     Fault (..),
     Tracker (..),
-    noTracker,
     runGhScripted,
  )
 import Shared.Testlib.Doubles.Github qualified as Double
@@ -165,7 +158,7 @@ GitHub does not take. Its pull request, if it got through, and the repository af
 drafted :: Tracker -> (Maybe PrAddress, Tracker)
 drafted tracker = go tracker (known (firstStep lower branch shown))
   where
-    shown = known (parseShown (replyFrom tracker))
+    shown = known (parseShown (replyFrom branch tracker))
     go now = \case
         LogPull pr -> (Just pr, now)
         Send post -> case sent post now of
@@ -177,62 +170,12 @@ drafted tracker = go tracker (known (firstStep lower branch shown))
     sent post now =
         runPureEff
             . runState now
-            . runGhScripted Nothing (PrViewFailed "") []
+            . runGhScripted Nothing (PrViewFailed "") (\_ _ -> Nothing)
             . uncurry restPost
             $ postOf (itemOf lower) branch shown post
 
 known :: (Show e) => Either e a -> a
 known = either (error . show) id
-
--- | What GitHub replies to 'shownQuery' for the item's branch.
-replyFrom :: Tracker -> Value
-replyFrom tracker =
-    object
-        [ "data"
-            .= object
-                [ "repository"
-                    .= object
-                        [ "nameWithOwner" .= repoText tracker.repo
-                        , "defaultBranchRef"
-                            .= object
-                                [ "name" .= branchText tracker.defaultBranch
-                                , "target" .= tipAt tracker.defaultBranch
-                                ]
-                        , "ref"
-                            .= maybe
-                                Null
-                                (const (object ["target" .= tipAt branch]))
-                                (Double.tipOf branch tracker)
-                        , "pullRequests"
-                            .= object ["nodes" .= map pullJson (Double.pullsOf branch tracker)]
-                        ]
-                ]
-        ]
-  where
-    tipAt name = maybe Null tipJson (Double.tipOf name tracker)
-    tipJson tip =
-        object
-            [ "oid" .= shaText tip.sha
-            , "message" .= tip.commit.message
-            , "tree" .= treeJson tip.commit.tree
-            , "parents"
-                .= object
-                    [ "nodes"
-                        .= [ object ["tree" .= treeJson parent.tree]
-                           | Just parent <- map (`lookup` tracker.commits) tip.commit.parents
-                           ]
-                    ]
-            ]
-    treeJson tree = object ["oid" .= shaText tree]
-    pullJson (number, pull) =
-        object
-            [ "number" .= number
-            , "state" .= stateText pull.state
-            , "baseRefName" .= branchText pull.base
-            , "isCrossRepository" .= False
-            ]
-    stateText :: Double.PullState -> Text
-    stateText = Text.toUpper . Text.drop (Text.length "Pull") . Text.pack . show
 
 {- | What meets each POST in turn. The first ones go through, up to two, so that
 each of a run's three POSTs is the first to fail about as often.
@@ -255,19 +198,5 @@ genFault =
   where
     throttled = Responded (RestResponse (httpStatus 429) (headers []) "")
 
--- | @main@ alone, at one commit.
-repository :: Tracker
-repository =
-    noTracker
-        { repo = acme
-        , refs = [(Branch "main", root)]
-        , commits = [(root, Double.Commit sha [] "Root")]
-        }
-  where
-    root = Sha "1111111111111111111111111111111111111111"
-
 branch :: Branch
 branch = Branch "roadmap-lower"
-
-acme :: Repo
-acme = Repo "acme" "widgets"
