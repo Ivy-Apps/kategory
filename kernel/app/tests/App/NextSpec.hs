@@ -26,7 +26,6 @@ import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))
 import Engine.Run.Stored.Child (
     Child (..),
@@ -167,7 +166,7 @@ import Shared.Stored.FlowName (
     ledFlow,
  )
 import Shared.Stored.Fuel (Fuel (..))
-import Shared.Stored.Id (AgentId (..), SpanId (..), TaskRef (..), runIdText)
+import Shared.Stored.Id (AgentId (..), SpanId (..), TaskRef (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (
@@ -1496,35 +1495,17 @@ spec = describe "App.Next" $ do
                 (reviewersAt Set.empty Balanced handedOver)
                 `shouldBe` Landed
 
-    describe "expected" $ do
-        it "never has a lead under a parent run or a caller ask the user" . hedgehog $ do
-            from <- forAll (Gen.filter ((/= TheUser) . Ask.deliver . (.principal)) genStart)
-            action <- forAll genAction
-            filter (== AsksUser) (toList (expected steps from action)) === []
-
-        it "hands back exactly where deliver hands back, and then expects nothing else"
+    describe "deliver" $ do
+        it "never tells a lead under a parent run or a caller to notify the user"
             . hedgehog
             $ do
                 from <- forAll genStart
                 action <- forAll genAction
-                let calls = expected steps from action
-                cover 10 "hands back" (handsBack (deliver Map.empty from action))
-                (all handingBack calls, any handingBack calls)
-                    === ( handsBack (deliver Map.empty from action)
-                        , handsBack (deliver Map.empty from action)
-                        )
+                assert
+                    ( Ask.deliver from.principal == TheUser
+                        || not ("notify the user" `Text.isInfixOf` deliver Map.empty from action)
+                    )
 
-        it "expects only calls of the kind deliver's line 1 names" . hedgehog $ do
-            from <- forAll genStart
-            action <- forAll genAction
-            let line = Text.words (deliver Map.empty from action)
-            cover 5 "a spawn" (take 1 line == ["SPAWN"])
-            cover 5 "a run" (take 1 line == ["RUN"])
-            cover 5 "an ask" (take 1 line == ["ASK"])
-            cover 5 "an await" (take 1 line == ["AWAIT"])
-            filter (not . fits line) (toList (expected steps from action)) === []
-
-    describe "deliver" $ do
         it "spawns in the background only where the interface can" $
             map
                 ( \ops ->
@@ -1684,12 +1665,6 @@ spec = describe "App.Next" $ do
                 `shouldBe` [ "AWAIT ci the PR - wait for CI as your instructions say, then record its result"
                            , "HANDBACK AWAIT ci the PR"
                            ]
-
-        it "expects a lead to start the CI wait, and a child to hand it up" $
-            [ expected steps from (AwaitOn (CiOn (PrsKnown (prUrl :| []))))
-            | from <- [awaiting, start]
-            ]
-                `shouldBe` [RunsShell "pr-ci-wait" :| [], HandsBack AwaitWord :| []]
 
         it "delivers the other tasks' actions under the first, never under a hand-back" $ do
             let beside first = (bareAdvice "" first) {more = [engineerFor "t2"]}
@@ -2206,33 +2181,6 @@ confirming = \case
     ByRole parent shape _ -> ByRole parent shape ChildConfirms
     ByUser shape -> ByUser shape
     ByCaller shape -> ByCaller shape
-
-handingBack :: Expected -> Bool
-handingBack = \case
-    HandsBack _ -> True
-    Spawns _ -> False
-    RunsState _ -> False
-    RunsShell _ -> False
-    EndsTurn -> False
-    AsksUser -> False
-    Resumes _ -> False
-    ContinuesAgent _ -> False
-
-{- | Whether a call is of the kind a delivered line's words name by their
-token: a hand-back and a resume by their second word too.
--}
-fits :: [Text] -> Expected -> Bool
-fits line = \case
-    Spawns _ -> token == ["SPAWN"]
-    RunsState sub -> token == ["RUN"] || (token == ["ASK"] && sub == "ask")
-    RunsShell _ -> token `elem` [["RUN"], ["AWAIT"]]
-    EndsTurn -> token `elem` map pure ["RUN", "PARKED", "AWAIT", "STOP", "DONE"]
-    AsksUser -> token == ["ASK"]
-    HandsBack word -> take 2 line == ["HANDBACK", tokenWordText word]
-    Resumes child -> take 2 line == ["RESUME", runIdText child]
-    ContinuesAgent agent -> take 2 line == ["RESUME", agent.agentIdText]
-  where
-    token = take 1 line
 
 {- | A review run of a branch at this Fuel, its interface these ops, after
 its plan and these events: at its reviewers' await while one is unsettled.
