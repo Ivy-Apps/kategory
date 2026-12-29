@@ -38,7 +38,8 @@
   # skills/custom/upgrader: the suite holds each detector stack to its
   # reference table there, and each table to its stack.
   upgraderSkill,
-  # skills/custom/chief: the suite runs each `state sql` line of its files.
+  # skills/custom/chief: the suite runs each `state sql` line of its files and
+  # holds a roadmap start's rule lines to them.
   chiefSkill,
 }:
 let

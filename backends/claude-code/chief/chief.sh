@@ -3,6 +3,7 @@
 # session that calls it, in a tmux server of its own under Remote Control.
 #
 #   lock     one chief command at a time, held until the session is seen running
+#   clone    for an item, its clone is trusted, or fail before anything merges
 #   decide   `state chief start`: the kernel checks the caller, places and
 #            locks the worktree, and prints the start as one JSON object
 #   guard    no session that may still hold the run or the branch is running
@@ -195,6 +196,7 @@ start() {
     *) ;;
   esac
   take_lock
+  if [ "${1-}" = item ]; then trust_clone "$@"; fi
 
   local planned
   # A refusal's exit and words are the kernel's. A process git leaves behind
@@ -250,6 +252,23 @@ start() {
     fi
     printf 'chief: started "%s", session %s, in %s\n' "$title" "$session" "$worktree"
   fi
+}
+
+# trust_clone <flags of start item>: the kernel merges into the item's branch
+# before it answers, so an untrusted clone is refused ahead of it. A --repo that
+# is missing or no repository is the kernel's to refuse.
+trust_clone() {
+  local dir="" main
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --repo) dir=${2-} ;;
+      --repo=*) dir=${1#*=} ;;
+      *) ;;
+    esac
+    shift
+  done
+  main=$([ -z "$dir" ] || main_checkout "$dir" 2>/dev/null)
+  [ -z "$main" ] || trust_or_refuse "$main" "run the same command again"
 }
 
 close_issue() {
