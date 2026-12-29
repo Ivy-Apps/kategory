@@ -1169,7 +1169,6 @@ library run-testlib
     , aeson
     , bytestring
     , containers
-    , effectful
     , filepath
     , hedgehog
     , kategory:app
@@ -1221,6 +1220,7 @@ library app-testlib
     App.Testlib.Printed
     App.Testlib.PrintedPr
     App.Testlib.ReviewReport.Fixtures
+    App.Testlib.RunStore
     App.Testlib.SimilarGaps
     App.Testlib.SlotFill
     App.Testlib.World
@@ -1578,6 +1578,7 @@ library engine-tests
     , hspec
     , hspec-hedgehog
     , kategory:app
+    , kategory:app-testlib
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-feedback

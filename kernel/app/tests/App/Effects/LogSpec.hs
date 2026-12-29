@@ -20,6 +20,7 @@ import App.Effects.Log (
  )
 import App.Effects.Log qualified as Log
 import App.Testlib.Doubles.Log (runLogInMemory)
+import App.Testlib.RunStore (atStore, atStoreWith, record)
 import Control.Exception (IOException)
 import Control.Exception qualified as Exception
 import Control.Monad (replicateM_, void)
@@ -87,7 +88,6 @@ import Run.Testlib.LogLines (inSession)
 import Run.Testlib.Payload.Fixtures (dropping, retiring)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genStart, sessionBegun)
-import Run.Testlib.Store.Fixtures (atStore, atStoreWith, record)
 import Shared.Stored.Artifact (Blob (..), blobKey, sha256Of, sha256Text)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
 import Shared.Stored.Id (
