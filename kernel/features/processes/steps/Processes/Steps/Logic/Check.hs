@@ -437,6 +437,7 @@ outsidePlanStep absent state = \case
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
     Event.Chief {} -> Nothing
+    Event.Roadmap {} -> Nothing
   where
     atPlan = atStepOf reviewPlanDone state.at
     outside = if atPlan then Nothing else Just ShardOutsidePlan

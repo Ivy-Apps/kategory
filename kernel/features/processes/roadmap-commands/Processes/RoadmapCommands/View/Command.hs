@@ -22,7 +22,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Roadmap.Api
+import Facts.Roadmap.Api hiding (Failure (..))
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
 import Options.Applicative.Help.Pretty (vsep)

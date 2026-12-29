@@ -899,6 +899,7 @@ library processes-chief
     , process
     , text
     , time
+    , transformers
 
 library processes-chief-stored
   import:          shared-properties
