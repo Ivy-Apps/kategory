@@ -23,7 +23,7 @@ read git and GitHub, append, print     effect shell
   does are pure: no clock, no file, no network. Reading git and GitHub, the
   clock, the store and printing are effects, each an `effectful` effect run
   by the shell. IO is only in the `Effects/Impl` modules and in `app`, where
-  `App/Store/Log.hs` holds the log's effect. Which layer may know an effect
+  `App/Effects/Log.hs` holds the log's effect. Which layer may know an effect
   is [ADR 0032](0032-kernel-ranks-and-layers.md).
 - **Algebraic data, total functions.** Events, states and advice are sum
   types. Untrusted text is parsed into them once, at the edge. Every

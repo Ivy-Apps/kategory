@@ -375,14 +375,14 @@ below).
 ## Laws and tests
 
 A test path is its module's. It is in `tests/` of the folder its name starts
-with, such as `kernel/engine/tests/` for `Engine/Graph/FlowSpec.hs`. Names
+with, such as `kernel/run/tests/` for `Run/Graph/FlowSpec.hs`. Names
 are the current test names.
 
 ### Flow
 
 | Law | Plain meaning | Test |
 |---|---|---|
-| Typed gluing | a wrong wiring, an uncaught exit, an `Exit` of a sum or an unhandled effect does not compile | `Engine/Graph/FlowSpec.hs`: should-not-typecheck cases, such as "a block whose out is not the next block's in", "a whole flow with an uncaught exit", "an exit of a sum", "a pick no handler takes" |
+| Typed gluing | a wrong wiring, an uncaught exit, an `Exit` of a sum or an unhandled effect does not compile | `Run/Graph/FlowSpec.hs`: should-not-typecheck cases, such as "a block whose out is not the next block's in", "a whole flow with an uncaught exit", "an exit of a sum", "a pick no handler takes" |
 | Identity | `Id :> f = f = f :> Id` | `App/CategoryLawsSpec.hs` `identity_is_a_unit_of_series` |
 | Associativity | `(f :> g) :> h = f :> (g :> h)` | `CategoryLawsSpec` `series_is_associative` |
 | Case beta | a step's edge `l` into a sum walks as branch `l` | `CategoryLawsSpec` `case_beta_each_summand_walks_as_its_branch` |
@@ -402,7 +402,7 @@ are the current test names.
 
 | Law | Plain meaning | Test |
 |---|---|---|
-| Series is glue | the graph of `f :> g` holds both sides' edges and loops; a walk goes through `f`, then `g`; either exit is the whole's | `Engine/Graph/GraphSpec.hs` "graph_of_seq_is_glue_of_graphs" (4 cases) |
+| Series is glue | the graph of `f :> g` holds both sides' edges and loops; a walk goes through `f`, then `g`; either exit is the whole's | `Run/Graph/GraphSpec.hs` "graph_of_seq_is_glue_of_graphs" (4 cases) |
 | Deterministic | from a state, an event names at most one edge | `GraphSpec` `graph_has_one_target_per_state_event` |
 | Reachable | every state is reached from the start and reaches the end | `GraphSpec` `every_state_is_reached_from_the_start_and_reaches_the_end` |
 | Bounded | every loop is bounded between overrides: a loop whose body caps no step a round reaches is refused, and no run spends past a cap the kernel counts | `GraphSpec` "refuses a loop whose body caps no step: nothing bounds it", "refuses a loop whose only cap is past its exit: no round reaches it"; `CategoryLawsSpec` `a_loop_that_graphs_caps_a_step_of_its_own_outside_nested_loops`; `Run/FoldSpec.hs` `never_spends_past_a_cap` |
@@ -414,7 +414,7 @@ are the current test names.
 
 | Law | Plain meaning | Test |
 |---|---|---|
-| Skip is endo | a skip is a real edge `A -> A`, never the identity; it goes where running the step goes | `Engine/Graph/PathSpec.hs` `skipped_maps_to_identity` (despite its name, it fails unless the skip is a real edge), "takes a skip to where running the skipped step goes" |
+| Skip is endo | a skip is a real edge `A -> A`, never the identity; it goes where running the step goes | `Run/Graph/PathSpec.hs` `skipped_maps_to_identity` (despite its name, it fails unless the skip is a real edge), "takes a skip to where running the skipped step goes" |
 | ty unit | the empty walk gives the empty path | `PathSpec` `ty_maps_the_empty_walk_to_the_empty_path` |
 | ty prefixes | a prefix of a walk gives a prefix of its path | `PathSpec` `ty_maps_a_prefix_of_a_walk_to_a_prefix_of_its_path` |
 | Trace soundness | every log the fold accepts is a composable path of `Cap` | `FoldSpec` `every_accepted_log_is_a_path` (engineer), `every_accepted_log_of_a_scoped_flow_is_a_path` (generated flows) |
@@ -458,8 +458,8 @@ are the current test names.
 | Dense seq | a run's seqs run densely from 1 | the store throws on a gap or duplicate ([Events.hs][store]) |
 | Round trip | an event's row decodes to what was encoded, for every event type | `Run/CodecSpec.hs` `envelope_row_round_trips`, `dump_line_round_trips` (through `state dump`'s line), each labelled by event type |
 | No duplicate key | no object of a payload repeats a key, at any depth (RFC 7493 s2.3) | `CodecSpec` `writes_no_duplicate_key`, over aeson's token stream, since a decoded value hides a repeat |
-| Total decode | any row decodes to `Known`, `Retired` or `Unknown`, never a throw; any object under a known type reads as that type's event or `Unknown`; a key more, at any depth, is ignored (RFC 7493 s4.2); a row at or below a `Dropped` step is `Unknown` with the drop's reason; an `Unknown` refuses the append, naming its seq and type, and that reason | `CodecSpec` "decode_is_total: any row decodes, its type and data kept when not known", `decodes_any_object_under_its_type`, `ignores_an_extra_key`; `Engine/Store/UpcastSpec.hs` for a drop; `App/Store/LogSpec.hs` "gives a decision the row it cannot read, naming its seq and type" |
-| Append-only | no stored row is changed or deleted | `Engine/Store/Effects/Impl/MigrationSpec.hs` "aborts every change to a row with its table's trigger" (UPDATE, DELETE, `INSERT OR REPLACE` and an upsert on each table) |
+| Total decode | any row decodes to `Known`, `Retired` or `Unknown`, never a throw; any object under a known type reads as that type's event or `Unknown`; a key more, at any depth, is ignored (RFC 7493 s4.2); a row at or below a `Dropped` step is `Unknown` with the drop's reason; an `Unknown` refuses the append, naming its seq and type, and that reason | `CodecSpec` "decode_is_total: any row decodes, its type and data kept when not known", `decodes_any_object_under_its_type`, `ignores_an_extra_key`; `Engine/Store/UpcastSpec.hs` for a drop; `App/Effects/LogSpec.hs` "gives a decision the row it cannot read, naming its seq and type" |
+| Append-only | no stored row is changed or deleted | `App/Store/MigrationSpec.hs` "aborts every change to a row with its table's trigger" (UPDATE, DELETE, `INSERT OR REPLACE` and an upsert on each table) |
 | The log only grows | each read of a run's log holds the one before it as a prefix | `LogSpec` "only grows: each decision's log holds the one before it, its seqs dense from 1", over the store and the double |
 | One writer | only the kernel appends to a run's log | Assumed: only `Engine.Store.Effects.Impl.*` inserts events ([Events.hs][store]) |
 | Blob key | a blob's key is the SHA-256 of its content, so one content is one blob | `Shared/Stored/ArtifactSpec.hs` "keys a blob by the digest of its content"; `LogSpec` "keeps one blob per content, however often a decision carries it", over the store and the double, and "throws on a stored blob whose content does not hash to its key" |
@@ -533,14 +533,14 @@ work graph a fork schedules).
 [ty]: ../../kernel/engine/Engine/Graph/Ty.hs
 [step]: ../../kernel/engine/Engine/Graph/Step.hs
 [flowgen]: ../../kernel/run/testlib/Run/Testlib/FlowGen.hs
-[pathspec]: ../../kernel/engine/tests/Engine/Graph/PathSpec.hs
+[pathspec]: ../../kernel/run/tests/Run/Graph/PathSpec.hs
 [flow]: ../../kernel/engine/Engine/Graph/Flow.hs
 [join]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Flow.hs#L72
 [laws]: ../../kernel/app/tests/App/CategoryLawsSpec.hs
 [combinator]: ../../kernel/engine/Engine/Graph/Combinator.hs
 [meter]: ../../kernel/engine/Engine/Graph/Meter.hs
 [effect]: ../../kernel/engine/Engine/Graph/Effect.hs
-[flowspec]: ../../kernel/engine/tests/Engine/Graph/FlowSpec.hs
+[flowspec]: ../../kernel/run/tests/Run/Graph/FlowSpec.hs
 [golden-engineer]: ../../kernel/golden/engineer.mmd
 [graph]: ../../kernel/engine/Engine/Graph/Graph.hs
 [path]: ../../kernel/engine/Engine/Graph/Path.hs
@@ -555,6 +555,6 @@ work graph a fork schedules).
 [part]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L311
 [glue]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L337
 [whole]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L193
-[graphspec]: ../../kernel/engine/tests/Engine/Graph/GraphSpec.hs
+[graphspec]: ../../kernel/run/tests/Run/Graph/GraphSpec.hs
 [store]: ../../kernel/engine/Engine/Store/Effects/Impl/Events.hs
 [configcheck]: ../../backends/claude-code/config-check.nix

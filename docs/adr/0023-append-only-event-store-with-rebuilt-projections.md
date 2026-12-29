@@ -170,8 +170,9 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   - `Engine/Store/Effects/Impl/` runs SQL on rows. It holds no row type and
     no mapping.
 
-  `ArchitectureSpec` holds the rule, as it holds the kernel's other
-  layers. Every mapping is pure, so round trips are property tests with
+  Deslop's `the-store-knows-no-run` holds the store's imports, `Upcast` left
+  out. `ArchitectureSpec` holds that `Effects/Impl/` declares no row type.
+  Every mapping is pure, so round trips are property tests with
   no database.
 - **Reading out never decodes a payload, but for one report.**
   - `state dump <run>` prints the raw rows: JSON Lines, one object per

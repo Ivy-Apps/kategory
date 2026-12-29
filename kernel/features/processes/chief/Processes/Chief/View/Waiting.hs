@@ -2,7 +2,7 @@
 lines of 'Processes.Chief.View.Open' share. A line's first cell is its kind and the rest that
 kind's own columns, as git's porcelain v2 status prints. It is no TSV table:
 rows of several kinds have no one header, so a help names the columns. A cell
-is plain text here, 'Nothing' for an absent value: 'App.Effects.Log.terminalLines'
+is plain text here, 'Nothing' for an absent value: 'Engine.Store.Tsv.terminalLines'
 escapes and prints it.
 
 <https://git-scm.com/docs/git-status#_porcelain_format_version_2>

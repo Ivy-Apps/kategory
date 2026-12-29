@@ -35,19 +35,25 @@ A module imports its own rank and the ranks below it, highest first here:
 
 - **A fact imports no other fact**, not even its `Api`. A caller passes the
   value in, or a process joins the two.
-- **A flow uses facts and other flows by their `Api`.** `blocks` holds the
-  parts that flows share.
+- **A flow uses facts and other flows by their `Api`.** It may also import a
+  fact's saved steps, `Data/Stored/Step`, as it is built from them. `blocks`
+  holds the parts that flows share.
 - **`run` sits between flows and processes.** Processes read the joined
   state. `run` reads only what they save, so a process's saved types are a
   library of their own, `processes-<name>-stored`. This keeps the libraries
   free of a loop.
 - **A process may use another by its `Api`, never in a loop.** It may also
-  read another process's `Data/Stored`, as going through the `Api` there would
-  close a loop.
+  read another process's `Data/Stored`, where going through the `Api` would
+  close a loop or bring two things of one name.
 - **A feature has one door, its `Api`.** It only re-exports pure things of its
   own feature. `app` may also import a feature's `Workflows` and `Effects`.
-  Outside a fact, only a process's `Data/Stored` may import the fact's
-  `Data/Stored`, as a saved type is built from saved types only.
+  Apart from a flow's steps, only a process's `Data/Stored` may import a
+  fact's `Data/Stored`, as a saved type is built from saved types only.
+- **The engine's store stands alone.** It keeps rows and reaches no run word,
+  flow graph or plan. Only `Upcast` reads an event's name with the flow core.
+  The rest of the engine imports no store.
+- **A command that only reads a repository reaches no run.** Of the
+  executables, only `state`, `state-hook` and `poster` work on a run.
 
 ### Layers in a feature
 
@@ -67,12 +73,12 @@ A feature has only the layers it needs. Highest first:
 - **Saved is visible.** A type under `Stored` is in old logs, so a change to
   its shape must still read them. In a feature, a type elsewhere is free to
   change. `engine` and `shared` mark saved types the same way:
-  `Engine.Run.Stored.Span`, `Shared.Stored.Id`. But `engine` also saves types
-  with no such mark: `EventRow` in `Engine/Store/`, and `StateName`,
-  `AgentRole` and `Waiting` in `Engine.Graph`.
-- **Effects stay at the edge.** Only `Workflows`, `Effects` and `app` know an
-  effect. Only `app` picks an `Impl`, so everything else runs in a test
-  without the world.
+  `Engine.Run.Stored.Span`, `Shared.Stored.Id`. The store's own row type,
+  `EventRow` in `Engine/Store/`, has no such mark.
+- **Effects stay at the edge.** Only `Workflows`, `Effects` and the `app`
+  modules that Deslop's rules name know an effect. The rest of `app` is pure.
+  Only `app` picks an `Impl`, so everything else runs in a test without the
+  world.
 - **A workflow is not a flow.** A workflow is run by the kernel and has side
   effects. A flow is a pure graph an agent follows, a term in
   `Logic/Flow`. Neither holds the other.
@@ -95,9 +101,9 @@ Each rule is held by the tool that can see it:
 | Tool | Holds |
 |---|---|
 | Cabal, one library per feature | what a library may import at all, and no loop between libraries |
-| Deslop, `kernel/deslop/rules/` | ranks, the one door, layers, saved types, effects, test code |
-| hlint, `.hlint.yaml` | Prelude's IO, which needs no import |
-| `App.ArchitectureSpec` | the libraries each library may depend on, and laws over all a module reaches, such as no flow reaching `Principal` |
+| Deslop, `kernel/deslop/rules/` | ranks, the one door, layers, saved types, effects, the store, test code |
+| hlint, `.hlint.yaml` | Prelude's IO, which needs no import, in `app` too |
+| `App.ArchitectureSpec` | what the others cannot see: every feature's specs run, no flow reaches `Principal`, no file names a principal mode, the store declares no row type |
 
 How Deslop runs and its planted faults are in
 [ADR 0008](0008-deslop-enforces-the-architecture.md).
@@ -110,10 +116,8 @@ How Deslop runs and its planted faults are in
 - Paths are long and repeat the name:
   `features/facts/gaps/Facts/Gaps/Logic/Cluster.hs`. Deslop reads module
   names and not folders, so the rank must be in the name.
-- `kategory.cabal` has many small libraries. A new feature adds its own, and
-  a row to `App.ArchitectureSpec`.
-- Some test libraries depend on a rank above their own. `liftedSpecs` in
-  `App.ArchitectureSpec` lists them and only shrinks.
+- `kategory.cabal` has many small libraries. A new feature adds its own.
+- No break is accepted. A spec that needs a higher rank lives in that rank.
 - No rule limits the size of `app` or of a process. A review must watch it.
 
 ## Considered options

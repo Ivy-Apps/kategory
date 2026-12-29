@@ -88,16 +88,17 @@ built on the [`effectful`](https://hackage.haskell.org/package/effectful)
 library. An effect is two files: `Effects/X` is its interface, and
 `Effects/Impl/X` is its real code, which only `App/` and tests import. The
 base ones, such as `Clock`, `Git` or `Github`, are in
-[`Shared/Effects/`][effects]. `App/Store/Log.hs` is the typed log, over the
+[`Shared/Effects/`][effects]. `App/Effects/Log.hs` is the typed log, over the
 row effect `Engine/Store/Effects/Log.hs`. Tests run the shell on in-memory
 doubles, each in its folder's testlib, such as
 [`Shared/Testlib/Doubles/`][doubles]. A few `Workflows/` modules call effects
-by their interface. The rest is pure, and a test holds that too
-([`ArchitectureSpec.hs`][archio]). The run store is one SQLite file,
+by their interface. The rest is pure, and Deslop's rules hold that too
+([`kernel.yaml`][kernelrules]). The run store is one SQLite file,
 `kernel-v2.db`
 ([ADR 0023](../adr/0023-append-only-event-store-with-rebuilt-projections.md)).
 
-The store has three layers of its own, and the same test holds them:
+The store has three layers of its own. The same rules hold its imports, and
+[`ArchitectureSpec.hs`][archio] that it declares no row type:
 
 ```text
 Domain  <-  Rows  <-  Effects/Impl

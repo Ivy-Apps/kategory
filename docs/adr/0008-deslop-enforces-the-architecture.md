@@ -15,12 +15,13 @@ repo as an import edge and checks the resulting graph against rules.
   CI's `rest` job run it, so CI fails on a violation.
 - **The kernel has its own rule set.** The same recipe runs `deslop check
   kernel` against `kernel/deslop/rules/`: its ranks, layers and test code
-  ([ADR 0032](0032-kernel-ranks-and-layers.md)).
+  ([ADR 0032](0032-kernel-ranks-and-layers.md)). It accepts no break: the
+  recipe fails if `kernel/deslop/baseline.yaml` exists.
   Prelude's IO needs no import, so an hlint rule covers it.
 - **Each rule has a planted fault**, in the `faults.yaml` beside its `rules/`.
   The same recipe runs `rules-check faults`, which fails on a rule that has no
-  fault or stays green on it. For the root rules, `rules-check alive` also
-  fails on a pattern that names no module.
+  fault or stays green on it. `rules-check alive` fails on a pattern that
+  names no module. Both cover the root rules and the kernel's.
 - **Each folder lists all it may import**, in
   [`architecture.yaml`](../../deslop/rules/architecture.yaml). An entry point
   is a part's `default.nix`. A part that needs more takes it as an argument
