@@ -13,6 +13,7 @@ module Processes.Chief.Logic.ChiefStart (
     Ask (..),
     NewAgent (..),
     Round (..),
+    ItemStart (..),
     Role (..),
     roleName,
     Lead,
@@ -231,6 +232,10 @@ data Round = Round
     , item :: Maybe Handle
     -- ^ The item it is for.
     }
+    deriving stock (Eq, Show)
+
+-- | A start on an item of the roadmap, by its name as typed: its brief, role and PR are the item's own.
+data ItemStart = ItemStart {item :: Text, dir :: AbsPath, fuel :: Fuel}
     deriving stock (Eq, Show)
 
 -- | A lead chief starts for the user.

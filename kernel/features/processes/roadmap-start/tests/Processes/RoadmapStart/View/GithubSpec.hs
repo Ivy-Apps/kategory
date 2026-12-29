@@ -95,6 +95,16 @@ spec = do
 
         it "is none when GitHub names no commit" $
             after MakeCommit "{\"sha\":\"short\"}" `shouldSatisfy` isLeft
+
+    describe "merging a head into the item's branch" $
+        it "names the branch as the base and the head by its commit" $
+            mergeOf (Repo "acme" "widgets") branch otherSha
+                `shouldBe` ( ApiPath "repos/acme/widgets/merges"
+                           , object
+                                [ "base" .= text "roadmap-fixes"
+                                , "head" .= text "89abcdef0123456789abcdef0123456789abcdef"
+                                ]
+                           )
   where
     after post = stepAfter shown.repo post . RestResponse (httpStatus 201) (headers [])
     pullRequest body =

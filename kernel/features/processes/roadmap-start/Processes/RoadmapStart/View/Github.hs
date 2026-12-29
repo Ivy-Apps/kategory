@@ -1,11 +1,13 @@
-{- | What a draft says to GitHub and hears from it: the read of a branch, and
-the three POSTs that open an item's draft pull request.
+{- | What a draft and a start say to GitHub and hear from it: the read of a
+branch, the three POSTs that open an item's draft pull request, and the merge
+of a head into its branch.
 -}
 module Processes.RoadmapStart.View.Github (
     shownQuery,
     parseShown,
     postOf,
     stepAfter,
+    mergeOf,
 ) where
 
 import Control.Monad (void, (>=>))
@@ -151,6 +153,13 @@ stepAfter repo post response = case post of
     reading fields =
         first (("GitHub's response is not understood: " <>) . Text.pack) $
             eitherDecodeStrict response.body >>= parseEither (withObject "response" fields)
+
+-- | Where to POST and the body, to merge this head into the branch.
+mergeOf :: Repo -> Branch -> Sha -> (ApiPath, Value)
+mergeOf repo branch head' =
+    ( ApiPath ("repos/" <> repoText repo <> "/merges")
+    , object ["base" .= branchText branch, "head" .= shaText head']
+    )
 
 title :: Item -> Text
 title item = "Roadmap item " <> itemIdText item.id

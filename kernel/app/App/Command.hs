@@ -275,6 +275,7 @@ import Processes.Chief.Logic.ChiefMerge (Judged (..))
 import Processes.Chief.Logic.ChiefStart (
     Ask (Ask),
     Building (Building),
+    ItemStart (ItemStart),
     NewAgent (NewAgent),
     Revive (Revive),
     Round (Round),
@@ -641,6 +642,8 @@ data ChiefStep
     | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
     | StartRound Round
+    | -- | On the roadmap's item of the name typed.
+      StartItem ItemStart
     | StartRevive Revive
     | StartAdmin ChiefAdmin.Ask
     | CloseIssue Closing
@@ -2099,7 +2102,7 @@ commandInfo steps scope argv =
         sub
             "start"
             "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
-            (Optparse.hsubparser (chiefStartNew <> chiefStartRound <> chiefStartRevive))
+            (Optparse.hsubparser (chiefStartNew <> chiefStartRound <> chiefStartItem <> chiefStartRevive))
     chiefStartNew =
         sub
             "new"
@@ -2137,6 +2140,22 @@ commandInfo steps scope argv =
                 <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
                 <*> runFuel
                 <*> itemOption "this round"
+            )
+    chiefStartItem =
+        sub
+            "item"
+            "An agent on an item of the roadmap, on its draft PR: what the item builds on is merged into the PR's branch first"
+            ( ( \item dir fuel ->
+                    helpedBy
+                        "chief start item --help"
+                        (Chief . StartItem <$> (ItemStart item <$> repoDir dir <*> levelOf fuel))
+              )
+                <$> textArgument "<item>"
+                <*> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+                <*> textOption
+                    "fuel"
+                    (choices fuelName)
+                    "its run's Fuel: a 10x-engineer's is fixed, so name that"
             )
     chiefStartRevive =
         sub
@@ -2213,14 +2232,12 @@ commandInfo steps scope argv =
                 (choices fuelName)
                 "its run's Fuel: without it the agent asks the user"
             )
-    fuelAt =
-        traverse
-            ( \raw ->
-                parsedOr
-                    ("--fuel " <> raw)
-                    ("Fuel is one of " <> choices fuelName)
-                    (parseFuel raw)
-            )
+    fuelAt = traverse levelOf
+    levelOf raw =
+        parsedOr
+            ("--fuel " <> raw)
+            ("Fuel is one of " <> choices fuelName)
+            (parseFuel raw)
     leadAt roleRaw fuelRaw = do
         role <-
             parsedOr
