@@ -73,6 +73,9 @@ records --join-->    status s
   parked it or left its PR open, and what its watch saw of a PR, are logged
   in chief's own run alone. `loggedBy` in `Facts/Roadmap/Logic/Writer.hs`
   names the writer of each event, and the run's fold refuses the others.
+- **A run takes another run's items by copying them.** `take` adds each new
+  item to the roadmap here, all or none. An item already here stays as it is.
+  The other run's log is only read.
 - **Tombstones.** A dropped node's id stays in `dropped`, so it is never
   reused. A node is not dropped while a worker is at work on it or a live
   node builds on it.
@@ -82,6 +85,11 @@ records --join-->    status s
   record twice equals once, and a hook's record and the lead's are one.
   The 10x task's revision is its round. Merged is still absorbing: a
   later move is a refused edit, not a join rule.
+- **A roadmap item has no recorded status.** Its graph's status type is
+  `Void`. Where an item stands is derived from the log and from how its
+  sessions ended, by `standings` in `Facts/Roadmap/Logic/Standing.hs`. Chief's
+  autonomous mode is no input of it, so the mode never changes which items are
+  ready.
 - **Ready and settled are pure.** `ready` is the live nodes not settled,
   not `Awaited` past a finished worker, free of a worker, and each node
   they wait on enabled (GitHub Actions' `needs`). `settled` holds when

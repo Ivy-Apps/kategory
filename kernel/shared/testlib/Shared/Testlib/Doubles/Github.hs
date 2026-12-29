@@ -13,6 +13,7 @@ module Shared.Testlib.Doubles.Github (
     Commit (..),
     Tip (..),
     tipOf,
+    isWithin,
     OnClose (..),
     Fault (..),
     noTracker,

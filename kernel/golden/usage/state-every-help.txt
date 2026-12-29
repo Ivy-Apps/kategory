@@ -1858,7 +1858,9 @@ the rest its columns:
   user's permission.
 - told: time, run or receiver, text. The message was printed or sent. That does
   not say it arrived.
-- merged: time, PR url, head.
+- merged: time, PR url, head, item, decided by. Decided by the user or
+  autonomous mode. An item alone \N: the PR is outside the roadmap. Both \N: an
+  old merge, logged without them.
 - archived, revived: time, run.
 - issue_closed: time, issue url.
 - launched: time, title, branch. An agent or a round chief started.

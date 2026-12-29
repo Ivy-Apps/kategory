@@ -6,7 +6,7 @@ import Data.Bifunctor (bimap)
 import Data.Either (isLeft, isRight)
 import Data.Foldable (for_, toList)
 import Data.Functor ((<&>))
-import Data.List (find, genericLength, inits, intercalate)
+import Data.List (find, genericLength, inits, intercalate, mapAccumL)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -3982,6 +3982,22 @@ userFacts = describe "the user's instructions and needs" $ do
                 void (replayedAs flow (map Roadmap events))
                     === if edits then Right () else Left NotChiefsRun
 
+        it
+            "mode_leaves_the_roadmap: chief's log folds to one roadmap with the mode's lines and without them"
+            . hedgehog
+            $ do
+                events <- forAll ((.events) <$> Roadmap.genAccepted)
+                logged <- forAll (chiefsLog <$> genSwitching events)
+                let ofRoadmap told = case told.event of Roadmap _ -> True; _ -> False
+                    begun = NonEmpty.head logged
+                    lines' = NonEmpty.tail logged
+                    foldedRoadmap = fmap (.roadmap) . replay g . (begun :|)
+                cover 40 "an item's line after one of the mode's" $
+                    any ofRoadmap (dropWhile ofRoadmap lines')
+                switched <- evalEither (foldedRoadmap lines')
+                -- Each line keeps its seq, which the roadmap holds of an item's first.
+                foldedRoadmap (filter ofRoadmap lines') === Right switched
+
         it "takes no event after a stop" $
             void (replayed [OfEngine (Stopped halt), Roadmap Roadmap.added])
                 `shouldBe` Left (Barred run (AfterStop halt))
@@ -4177,6 +4193,21 @@ userFacts = describe "the user's instructions and needs" $ do
       where
         replaces = Gen.choice [pure Nothing, traverse genNamed (nonEmpty inForce)]
         genNamed seqs = Gen.frequency [(2, pure (NonEmpty.last seqs)), (1, Gen.element seqs)]
+    -- Chief's events with the user's switches of the mode, on then off in turn, at any place among them.
+    genSwitching events = do
+        switches <-
+            Gen.list (Range.singleton (length events + 1)) (Gen.integral (Range.linear 0 2))
+        let slots =
+                zipWith
+                    (<>)
+                    (map (`replicate` Nothing) switches)
+                    (map (pure . Just) events <> [[]])
+        pure . snd . mapAccumL switchedBy Nothing . zip [1 ..] . concat $ slots
+    -- The line of this seq, a switch where it is no roadmap event, and the mode's line in force after it.
+    switchedBy mode (n, told) = case (told, mode) of
+        (Just event, _) -> (mode, Roadmap event)
+        (Nothing, Nothing) -> (Just n, OfNote (Instructed autonomous Nothing))
+        (Nothing, Just on) -> (Nothing, OfNote (Instructed rule (Just on)))
     modeLines :: RunState -> [Natural]
     modeLines state =
         Map.keys (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)

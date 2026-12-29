@@ -33,6 +33,9 @@ module App.Testlib.ChiefWorld (
     inRepo,
     modeWords,
     switchedOn,
+    switchedOff,
+    byMode,
+    answersIn,
     change,
     plan,
     onPull,
@@ -62,8 +65,9 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
-import Facts.Questions.Api (QuestionEvent (Forwarded))
+import Facts.Questions.Api (QuestionEvent (Answered, Forwarded))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
+import Facts.Questions.Data.Stored.Decider (Decider)
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Facts.Roadmap.Api (RoadmapEvent (ItemPrSet, PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
@@ -104,6 +108,7 @@ import Shared.Effects.Clock (Clock (..), now)
 import Shared.Github.GraphQl (GraphQl)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply)
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
@@ -349,6 +354,23 @@ switchedOn :: IORef World -> IO Natural
 switchedOn world = do
     succeeds world ["chief", "autonomous", "on", modeWords]
     (.seq) . last <$> logged world
+
+-- | The user is back: the autonomous mode is off.
+switchedOff :: IORef World -> IO ()
+switchedOff world = succeeds world ["chief", "autonomous", "off", "I'm back"]
+
+-- | The words after @answer@ that answer this question A on the mode's line.
+byMode :: Text -> [Text]
+byMode qid = [qid <> " A", "--quote", "autonomous mode"]
+
+-- | The answers the run of these notes logged, and who decided each.
+answersIn :: IORef World -> FilePath -> IO [(Reply, Decider)]
+answersIn world dir = do
+    run <- loggedIn world dir
+    pure
+        [ (reply, decider)
+        | Envelope {event = OfQuestion (Answered _ reply _ decider)} <- run
+        ]
 
 -- | GitHub changes so, now.
 change :: IORef World -> (GitHub -> GitHub) -> IO ()

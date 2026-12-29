@@ -3,6 +3,7 @@ merges on GitHub first and the worktree it places.
 -}
 module App.Shell.RoadmapStartSpec (spec) where
 
+import App.Testlib.ChiefWorld (approverSet, change)
 import App.Testlib.ItemDrafts
 import App.Testlib.Starts
 import App.Testlib.World
@@ -14,15 +15,24 @@ import Data.IORef (IORef, modifyIORef')
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Roadmap.Api (RoadmapEvent (PrSeen))
+import Facts.Roadmap.Api (Obstacle (Conflicting), RoadmapEvent (PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
-import Facts.Roadmap.Testlib.Fixtures (lower)
+import Facts.Roadmap.Testlib.Fixtures (itemId, lower)
+import Processes.Chief.Api (
+    Mergeability (Conflicted),
+    OpenFacts (..),
+    Stage (UpForMerge),
+ )
 import Processes.Chief.Effects.Sessions (SessionState (Dead))
+import Processes.Chief.Testlib.GithubPulls (GitHub (..))
+import Processes.Chief.Testlib.PullGen (approvable, pull)
 import Processes.RoadmapStart.Testlib.DraftReads (acme)
 import Shared.Effects.Git (HeadAt (..), LockReason (..))
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
+    PrAddress (..),
+    Sha (..),
     repoText,
     shaText,
     urlText,
@@ -123,15 +133,7 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
 
         ran.code `shouldBe` 0
         take 2 (drop 1 (promptOf ran))
-            `shouldBe` [ "GitHub could not merge "
-                            <> shaText lowerHead
-                            <> " into your branch: it conflicts. After the pull below, merge these in yourself, in this order: "
-                            <> shaText lowerHead
-                            <> ", "
-                            <> shaText newMain
-                            <> ". For each: git fetch origin <sha>, then git merge <sha>."
-                       , pullsFirst "roadmap-upper"
-                       ]
+            `shouldBe` [couldNotMerge lowerHead [newMain], pullsFirst "roadmap-upper"]
 
     for_
         [ ("fails", 502, [], "Run the same command again.")
@@ -187,6 +189,25 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
                                 <> ": keep both and make no others."
                             ]
 
+    it
+        "has a fresh 10x lead take over a finished PR that conflicts with main, on its branch"
+        $ \world -> do
+            tenXConflicts world
+            tracking world (\t -> t {conflicts = [(logBranch, newMain)]})
+
+            ran <- state world (starting "log")
+
+            shouldSucceedCleanly ran
+            (printed "worktree" ran, branchOfStart ran)
+                `shouldBe` (Just logTop, Just "epic-log")
+            take 1 (promptOf ran) `shouldBe` ["/10x-engineer Base: main"]
+            take 3 (drop 1 (promptOf ran))
+                `shouldBe` [ couldNotMerge newMain []
+                           , pullsFirst "epic-log"
+                           , "This item was started before. Why again: the PR conflicted with main."
+                           ]
+            mergedInto logBranch <$> trackerNow world `shouldReturn` []
+
     it "tells and logs a repaired item name, its stdout still the start alone" $ \world -> do
         drafted world "lower" "engineer" lowerBranch
         before' <- loggedEvents world
@@ -209,12 +230,65 @@ restartable world = do
     tracking world (pushed (Branch "main") newMain . pushed lowerBranch lowerHead)
     logsHere world (PrSeen lower firstPull lowerHead Seen.Merged)
 
+{- | The item @log@, whose 10x lead finished the PR and ended its run. Main then gained
+a commit the PR conflicts with, and the watch saw it.
+-}
+tenXConflicts :: IORef World -> IO ()
+tenXConflicts world = do
+    drafted world "log" "10x-engineer" logBranch
+    succeeds world (starting "log")
+    succeeds world $
+        ( replacing "--repo" (repoText acme)
+            . replacing "--branch" "epic-log"
+            . replacing "--worktree" (Text.pack logTop)
+            . replacing "--session" "s2"
+            $ launchOf "Item log"
+        )
+            <> ["--roadmap-item", "log"]
+    bySession world "s2" logTop $ do
+        _ <- runOpened world "s2" ["--flow", "10x"]
+        succeeds world ["override", "gaps", "the", "epic", "is", "merged"]
+        succeeds world ["record", "gaps.done"]
+    tracking world (pushed logBranch finishedHead)
+    mainGained world
+    logsHere
+        world
+        (PrSeen (itemId "log") firstPull finishedHead (blockedBy Conflicting))
+    approverSet world
+    change world $ \hub ->
+        hub
+            { repo = acme
+            , pulls =
+                Map.singleton firstPull.number . pull . UpForMerge $
+                    approvable {mergeability = Conflicted}
+            }
+  where
+    finishedHead = Sha (Text.replicate 40 "6")
+
+logTop :: FilePath
+logTop = worktreeOn logBranch
+
+logBranch :: Branch
+logBranch = Branch "epic-log"
+
+branchOfStart :: Ran -> Maybe Text
+branchOfStart = parseMaybe (.: "branch") <=< printed "case"
+
 -- | The open items the start says it builds on.
 basesOfStart :: Ran -> Maybe [Text]
 basesOfStart = parseMaybe ((.: "roadmap") >=> (.: "bases")) <=< printed "case"
 
 promptOf :: Ran -> [Text]
 promptOf = foldMap Text.lines . printed "prompt"
+
+-- | The line on the head that conflicts, with those left after it, in order.
+couldNotMerge :: Sha -> [Sha] -> Text
+couldNotMerge first left =
+    "GitHub could not merge "
+        <> shaText first
+        <> " into your branch: it conflicts. After the pull below, merge these in yourself, in this order: "
+        <> Text.intercalate ", " (map shaText (first : left))
+        <> ". For each: git fetch origin <sha>, then git merge <sha>."
 
 -- | The line that has an agent pull this branch.
 pullsFirst :: Text -> Text

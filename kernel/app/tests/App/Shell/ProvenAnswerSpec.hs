@@ -1,7 +1,14 @@
 -- | @state answer --quote@ by chief over the doubles: its own answer, on proof.
 module App.Shell.ProvenAnswerSpec (spec) where
 
-import App.Testlib.ChiefWorld (deeds, modeWords, switchedOn)
+import App.Testlib.ChiefWorld (
+    answersIn,
+    byMode,
+    deeds,
+    modeWords,
+    switchedOff,
+    switchedOn,
+ )
 import App.Testlib.World
 import Control.Monad (void)
 import Data.Aeson (Value (Null))
@@ -18,7 +25,7 @@ import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Testlib.Doubles.Log (Access (Writable), withAccess)
 import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Questions.Api (QuestionEvent (Answered, Asked))
+import Facts.Questions.Api (QuestionEvent (Asked))
 import Facts.Questions.Data.Stored.Asking (Asker (ChildRun), Asking (..))
 import Facts.Questions.Data.Stored.Decider (
     Decider (..),
@@ -677,12 +684,6 @@ onPermission qid = ["answer", qid <> " A", "--quote", "small plans"]
 switching :: Text -> [Text] -> [Text]
 switching turn = (["chief", "autonomous", turn] <>)
 
-switchedOff :: IORef World -> IO ()
-switchedOff world = succeeds world (switching "off" ["I'm back"])
-
-byMode :: Text -> [Text]
-byMode qid = [qid <> " A", "--quote", "autonomous mode"]
-
 -- | The user's rule "stop acting alone" replaced the mode's line: the rule's seq.
 toldToStopActingAlone :: IORef World -> IO Natural
 toldToStopActingAlone world = do
@@ -825,15 +826,6 @@ lastSeq world holds =
     logged world >>= \run -> case [line.seq | line <- run, holds line.event] of
         [] -> fail "no such line in chief's run"
         seqs -> pure (last seqs)
-
--- | The answers the run of these notes logged, and who decided each.
-answersIn :: IORef World -> FilePath -> IO [(Reply, Decider)]
-answersIn world dir = do
-    run <- loggedIn world dir
-    pure
-        [ (reply, decider)
-        | Envelope {event = OfQuestion (Answered _ reply _ decider)} <- run
-        ]
 
 -- | The answer is refused because the run holds its question as this kind ('refusesAll').
 refusesKind :: IORef World -> Text -> [Text] -> IO ()

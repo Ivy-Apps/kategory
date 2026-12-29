@@ -45,6 +45,7 @@ module App.Testlib.World (
     chiefOf,
     chiefElsewhere,
     besideChief,
+    onlyRunning,
     addRequirements,
     requirementAdded,
     requirementsAdded,
@@ -867,12 +868,12 @@ chiefElsewhere world = do
 
 -- | Only these sessions run, and chief's own.
 besideChief :: IORef World -> [LiveSession] -> IO ()
-besideChief world beside = modifyIORef' world $ \w ->
-    w
-        { live =
-            Whole . LineageGen.running "/home/u/.claude" $
-                LineageGen.live "s1" Resting : beside
-        }
+besideChief world = onlyRunning world . (LineageGen.live "s1" Resting :)
+
+-- | Only these sessions run.
+onlyRunning :: IORef World -> [LiveSession] -> IO ()
+onlyRunning world sessions = modifyIORef' world $ \w ->
+    w {live = Whole (LineageGen.running "/home/u/.claude" sessions)}
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.
 cdInto :: IORef World -> FilePath -> IO ()
@@ -1318,17 +1319,18 @@ byOthersAgent :: IORef World -> [Text] -> IO [Text]
 byOthersAgent world argv =
     byOthersSession world "/other" (called world argv)
 
--- | These calls at this worktree in session @s2@; later calls run at @/work@ in @s1@ again.
+-- | These calls at this worktree in session @s2@; later calls run at @/work@ in the session exported before.
 byOthersSession :: IORef World -> FilePath -> IO a -> IO a
 byOthersSession world = bySession world "s2"
 
 -- | 'byOthersSession', in this session.
 bySession :: IORef World -> String -> FilePath -> IO a -> IO a
 bySession world session top calls = do
+    before' <- (Map.!? "STATE_SESSION") . (.env) <$> readIORef world
     atWorktree world top
     exported world "STATE_SESSION" session
     done <- calls
-    sessionExported world
+    modifyIORef' world $ \w -> w {env = Map.alter (const before') "STATE_SESSION" w.env}
     done <$ atWorktree world "/work"
 
 -- | The run of this worktree hands 'prUrl' over and finishes.

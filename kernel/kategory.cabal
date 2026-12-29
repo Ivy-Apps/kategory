@@ -1349,6 +1349,7 @@ library app-testlib
     App.Testlib.Continues
     App.Testlib.Doubles.Log
     App.Testlib.ItemDrafts
+    App.Testlib.Night
     App.Testlib.Printed
     App.Testlib.PrintedPr
     App.Testlib.ReviewReport.Fixtures
@@ -1917,6 +1918,7 @@ library app-tests
     App.Shell.ReviewerSpec
     App.Shell.ReviewRunSpec
     App.Shell.RoadmapDraftSpec
+    App.Shell.RoadmapNightSpec
     App.Shell.RoadmapSpec
     App.Shell.RoadmapStartRefusalSpec
     App.Shell.RoadmapStartSpec

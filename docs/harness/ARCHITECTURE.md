@@ -45,7 +45,7 @@ flowchart BT
   facts["facts: one feature per kind of state, such as review or questions"]
   flows["flows: the named flows and the blocks they share"]
   run["run: the event log, its fold, the step table, the roles"]
-  processes["processes: join facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-watch, chief, poster"]
+  processes["processes: join facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, poster"]
   app["app: commands, advice, the effect shell, render"]
   shared --> engine
   engine --> facts
@@ -76,17 +76,17 @@ for ranks, layers and libraries, and what the code does not follow yet:
 |---|---|---|
 | `Shared/` | what every rank uses: Fuel, ids, JSON, the base effects | [`Fuel.hs`][fuelhs] |
 | `Engine/` | the model: artifact types, typed steps, the `Flow` term, its graph, meters and combinators (`Graph/`); the generic work graph (`Plan/`); the store (`Store/`) | [`Flow.hs`][flowhs], [`Combinator.hs`][combinator], [CATEGORY-THEORY](CATEGORY-THEORY.md) |
-| `Facts/` | one feature per kind of state, with its saved types and concrete steps (`Data/Stored/`), its rules (`Logic/`) and its text (`View/`): questions and the authority table, reviews, the kinds of work (epic, tasks, slices) | [`Question.hs`][question], [`Evolve.hs`][evolve] |
+| `Facts/` | one feature per kind of state, with its saved types and concrete steps (`Data/Stored/`), its rules (`Logic/`) and its text (`View/`): questions and the authority table, reviews, the kinds of work (epic, tasks, slices), the roadmap | [`Question.hs`][question], [`Evolve.hs`][evolve] |
 | `Flows/` | the blocks every flow shares and the named flows, each in `Logic/Flow.hs` (engineer, 10x, architect, upgrader, and chief for the fleet) | [`Block.hs`][block], [`flows/`][flows], [FLOWS](FLOWS.md) |
 | `Run/` | the log's events, their codec, the fold that turns a log into state, the catalog of steps, the step table, the roles that lead the flows | [`Fold.hs`][fold], [`Catalog.hs`][catalog], [RUN-LOOP](RUN-LOOP.md) |
-| `Processes/` | what joins several facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-watch, chief, the poster | [`Hook.hs`][hook] |
+| `Processes/` | what joins several facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, the poster | [`Hook.hs`][hook] |
 | `App/` | the command line, the effect shell, the next action, the record grammar, the Mermaid render | [`Command.hs`][command], [`Next.hs`][advice] |
 
 IO lives only in `App/`, mostly its effect shell, [`App/Shell.hs`][shell] and
 the modules in `App/Shell/`, and in the effect modules (the base ones in [`Shared/Effects/`][effects]), built on
 the [`effectful`](https://hackage.haskell.org/package/effectful) library. An
-effect is one file with its IO interpreter, such as `Clock`, `Git` or
-`Github`. The log's is `App/Store/Log.hs`, over the store's
+effect is an interface, such as `Clock`, `Git` or `Github`, and its IO
+interpreter is the file of the same name in `Impl/` beside it. The log's is `App/Store/Log.hs`, over the store's
 `Engine/Store/Effects/Impl/`. Tests run the shell on in-memory doubles, each
 in its folder's testlib, such as
 [`Shared/Testlib/Doubles/`][doubles]. The rest is
@@ -106,7 +106,7 @@ Domain  <-  Rows  <-  Effects/Impl
   (`Shared/Stored/Field.hs`), the DDL and row types the tables share
   (`Engine/Store/Table.hs`), each permanent table's row type, DDL and insert
   (such as `Engine/Store/EventRow.hs`), and the mapping between events and
-  rows (`Run/EventCodec.hs`).
+  rows (`Run/Codec.hs`).
 - `Engine/Store/Effects/Impl/` runs SQL on rows: `Connection.hs`,
   `Migration.hs`, `Events.hs`. It holds no row type and no mapping.
 

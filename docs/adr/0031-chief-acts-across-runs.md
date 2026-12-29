@@ -35,7 +35,7 @@ covers the act.**
 | Open the admin session | a line of the user is in force, the folder is the one the host set, none is open. On the autonomous mode's line: the prompt ends as a roadmap deploy, and that item's deploy is requested, not live and not parked | that the line asks for it |
 | Close the admin session | it is idle | that its work is done |
 | Open a roadmap item's draft PR | the item is on chief's roadmap; what exists already is kept | which repository it belongs to |
-| Start a roadmap item | it has an open PR, what it needs is far enough, no run of it goes on, and at most 3 starts ended without a finished PR, plus one per logged change | how many items run at once, and whether to change the roadmap |
+| Start a roadmap item | it has an open PR, what it needs is far enough, no run of it goes on, and it is not parked, such as [out of starts](../harness/GUARDRAILS.md#fuel-and-caps) | how many items run at once, and whether to change the roadmap |
 
 - **Only chief acts.** Every command first checks that its session leads a
   live `fleet` run. A hook stops a subagent (ADR 0016).

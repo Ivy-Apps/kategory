@@ -2,7 +2,7 @@
 module App.Shell.RoadmapSpec (spec) where
 
 import App.Testlib.ChiefWorld (switchedOn)
-import App.Testlib.ItemDrafts (logsHere)
+import App.Testlib.ItemDrafts (itemsIn, logsHere)
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
@@ -410,11 +410,6 @@ prOfItem world =
 -- | @state chief roadmap@: this act on @lower@.
 onItem :: Text -> [Text] -> [Text]
 onItem act flags = ["chief", "roadmap", act, "lower"] <> flags
-
--- | The items of a listing, in its order: each starts a line that is not indented.
-itemsIn :: [Text] -> [Text]
-itemsIn listed =
-    [fst (Text.breakOn ":" line) | line <- listed, not (" " `Text.isPrefixOf` line)]
 
 lineOf :: Text -> [Text] -> [Text]
 lineOf item = filter ((item <> ":") `Text.isPrefixOf`)
