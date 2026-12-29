@@ -1,0 +1,144 @@
+diff --git a/src/Run/End.hs b/src/Run/End.hs
+index bece1f4..c47a17a 100644
+--- a/src/Run/End.hs
++++ b/src/Run/End.hs
+@@ -3,14 +3,16 @@ module Run.End (endRun) where
+ 
+ import Data.Text (Text)
+ import Run.Place (Run (..), RunId (..), Status (..))
++import Run.Worktrees (relayWorktreeRemoved)
+ 
+-{- | The run marked over, saved through the given writer, and the text the
+-command prints.
++{- | The run marked over, saved through the given writer, its relay worktree
++removed, and the text the command prints.
+ -}
+ endRun :: ([Run] -> IO ()) -> [Run] -> Run -> IO Text
+ endRun save runs run = do
+     save (map ended runs)
+-    pure ("DONE " <> idText run.runId <> "\n")
++    left <- relayWorktreeRemoved runs run
++    pure ("DONE " <> idText run.runId <> "\n" <> left)
+   where
+     ended other
+         | other.runId == run.runId = other {status = Over}
+diff --git a/src/Run/Git.hs b/src/Run/Git.hs
+index 531a2d3..7720ba2 100644
+--- a/src/Run/Git.hs
++++ b/src/Run/Git.hs
+@@ -4,9 +4,10 @@ module Run.Git (
+     toplevel,
+     worktreeAdd,
+     worktreePrune,
++    worktreeRemove,
+ ) where
+ 
+-import Data.Functor (void)
++import Data.Functor (void, (<&>))
+ import Data.Text (Text)
+ import Data.Text qualified as Text
+ import System.Exit (ExitCode (..))
+@@ -24,6 +25,45 @@ worktreeAdd :: FilePath -> FilePath -> Sha -> IO (Either Text ())
+ worktreeAdd repo path (Sha sha) =
+     void <$> git repo ["worktree", "add", "--detach", path, Text.unpack sha]
+ 
++{- | The worktree at the path removed, even from inside it; or why git
++refused, as for a path that is no worktree or one with changes.
++A modified, untracked or ignored file is a change, and so is a commit only
++its HEAD reaches: plain git counts neither of the last two.
++-}
++worktreeRemove :: FilePath -> IO (Either Text ())
++worktreeRemove path =
++    lostOnRemoval path >>= \case
++        Just why -> pure (Left why)
++        Nothing -> void <$> git path ["worktree", "remove", path]
++
++{- | Why removing the worktree would lose work: a file, ignored ones too, or
++a commit only its HEAD reaches. An edit git was told to skip (skip-worktree,
++assume-unchanged) shows in no status, so such a file keeps it too. A git failure is a why too, so a worktree it
++cannot read stays.
++
++A commit HEAD moved away from is not work: whoever moved it dropped it.
++-}
++lostOnRemoval :: FilePath -> IO (Maybe Text)
++lostOnRemoval path =
++    git path ["status", "--ignored", "--untracked-files=normal", "--porcelain"] >>= \case
++        Left why -> pure (Just why)
++        Right files
++            | not (Text.null files) -> pure (Just ("it holds files: " <> firstLine files))
++            | otherwise ->
++                git path ["ls-files", "-v"] >>= \case
++                    Left why -> pure (Just why)
++                    Right tracked
++                        | hidden : _ <- filter (not . Text.isPrefixOf "H ") (Text.lines tracked) ->
++                            pure (Just ("git was told to skip changes in " <> Text.drop 2 hidden))
++                        | otherwise -> unreachedCommit
++  where
++    unreachedCommit =
++        git path ["rev-list", "HEAD", "--not", "--branches", "--tags", "--remotes"] <&> \case
++            Left why -> Just why
++            Right commits
++                | Text.null commits -> Nothing
++                | otherwise -> Just ("no branch, tag or remote reaches its commit " <> firstLine commits)
++
+ -- | The repo's record of each worktree whose directory is gone, dropped.
+ worktreePrune :: FilePath -> IO (Either Text ())
+ worktreePrune repo = void <$> git repo ["worktree", "prune"]
+@@ -34,4 +74,7 @@ git at args = do
+     (code, out, err) <- readCreateProcessWithExitCode ((proc "git" args) {cwd = Just at}) ""
+     pure $ case code of
+         ExitSuccess -> Right (Text.pack out)
+-        ExitFailure _ -> Left (Text.takeWhile (/= '\n') (Text.pack err))
++        ExitFailure _ -> Left (firstLine (Text.pack err))
++
++firstLine :: Text -> Text
++firstLine = Text.takeWhile (/= '\n')
+diff --git a/src/Run/Worktrees.hs b/src/Run/Worktrees.hs
+index 270297f..7f04b5b 100644
+--- a/src/Run/Worktrees.hs
++++ b/src/Run/Worktrees.hs
+@@ -2,11 +2,15 @@
+ module Run.Worktrees (
+     NotAdded (..),
+     worktreeAdded,
++    relayWorktreeRemoved,
+ ) where
+ 
++import Data.Functor ((<&>))
+ import Data.Text (Text)
++import Data.Text qualified as Text
+ import Run.Git (Sha)
+ import Run.Git qualified as Git
++import Run.Place (Run (..), RunId (..), heldBy)
+ import System.Directory (doesDirectoryExist)
+ 
+ -- | Why git added no worktree: no commit to start it at, or git refused, and why.
+@@ -28,6 +32,28 @@ worktreeAdded repo at sha =
+                     Left why -> pure (Left (GitRefused why))
+                     Right () -> either (Left . GitRefused) Right <$> Git.worktreeAdd repo at commit
+ 
++{- | The relay worktree of a run that is over removed, only while it has no
++changes, as a session the relay started there may have left work in it.
++Nothing for one already gone, or a path git knows as no worktree. It stays while another live run works there, as
++one started in it after this run ended does. That and what git refused are
++told, never failing the command that ended the run. Git runs inside the
++worktree, as it removes one only from a repo that has it.
++
++The live runs are read without the lock: a run taking the worktree over
++during the removal is a race too rare to lock git's removal for.
++-}
++relayWorktreeRemoved :: [Run] -> Run -> IO Text
++relayWorktreeRemoved runs over = maybe (pure "") removed over.relay
++  where
++    removed at =
++        isWorktree at >>= \case
++            False -> pure ""
++            True -> case heldBy over.runId at runs of
++                Just other -> pure (stays at ("run " <> idText other.runId <> " works there"))
++                Nothing -> Git.worktreeRemove at <&> either (stays at) (const "")
++    stays at why = "worktree " <> Text.pack at <> " stays: " <> why <> "\n"
++    idText (RunId text) = text
++
+ -- | Whether a worktree's top is at this path.
+ isWorktree :: FilePath -> IO Bool
+ isWorktree at =

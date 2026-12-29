@@ -68,6 +68,8 @@ rules:
       - "apps/playwright/qa-frames.sh"
       - "apps/playwright/qa-mp4.sh"
       - "apps/harness-dry-run/evals/**/seed.sh"
+      - "apps/harness-dry-run/evals/reviewer/*/proof.sh"
+      - "apps/harness-dry-run/evals/reviewer/check.sh"
 
       # A flake check's own script: it is the test.
       - "apps/harness-dry-run/evals/check.sh"
@@ -127,6 +129,20 @@ rules:
     exists:
       - module: "apps/harness-dry-run/evals/check.sh"
     fix: Restore evals/check.sh.
+
+  - id: eval-proofs-have-their-check
+    description: Each reviewer pair's proof is run on both its sides by evals/reviewer/check.sh.
+    target: "apps/harness-dry-run/evals/reviewer/*/proof.sh"
+    exists:
+      - module: "apps/harness-dry-run/evals/reviewer/check.sh"
+    fix: Restore evals/reviewer/check.sh.
+
+  - id: reviewer-pairs-check-is-run
+    description: The reviewer pairs' check is itself a test, which checks.harness-evals runs through evals/check.sh.
+    target: "apps/harness-dry-run/evals/reviewer/check.sh"
+    exists:
+      - module: "apps/harness-dry-run/evals/check.sh"
+    fix: Restore evals/check.sh, and call evals/reviewer/check.sh from it.
 
   - id: qa-evidence-tools-have-their-check
     description: qa-mp4 and qa-frames are exercised by checks.qa through qa-check-tools.ts.

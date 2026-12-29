@@ -1,0 +1,171 @@
+diff --git a/runs.cabal b/runs.cabal
+new file mode 100644
+index 0000000..992d451
+--- /dev/null
++++ b/runs.cabal
+@@ -0,0 +1,22 @@
++cabal-version: 3.4
++name:          runs
++version:       0.1.0
++build-type:    Simple
++
++library
++  default-language:   GHC2021
++  ghc-options:        -Wall -Werror
++  default-extensions: DerivingStrategies LambdaCase OverloadedRecordDot OverloadedStrings
++  hs-source-dirs:     src
++  exposed-modules:
++    Run.End
++    Run.Git
++    Run.Place
++    Run.Worktrees
++
++  build-depends:
++    , base       >=4.18 && <5
++    , directory
++    , filepath
++    , process
++    , text
+diff --git a/src/Run/End.hs b/src/Run/End.hs
+new file mode 100644
+index 0000000..bece1f4
+--- /dev/null
++++ b/src/Run/End.hs
+@@ -0,0 +1,18 @@
++-- | Ending a run: what the command that ends it prints.
++module Run.End (endRun) where
++
++import Data.Text (Text)
++import Run.Place (Run (..), RunId (..), Status (..))
++
++{- | The run marked over, saved through the given writer, and the text the
++command prints.
++-}
++endRun :: ([Run] -> IO ()) -> [Run] -> Run -> IO Text
++endRun save runs run = do
++    save (map ended runs)
++    pure ("DONE " <> idText run.runId <> "\n")
++  where
++    ended other
++        | other.runId == run.runId = other {status = Over}
++        | otherwise = other
++    idText (RunId text) = text
+diff --git a/src/Run/Git.hs b/src/Run/Git.hs
+new file mode 100644
+index 0000000..531a2d3
+--- /dev/null
++++ b/src/Run/Git.hs
+@@ -0,0 +1,37 @@
++-- | The git commands a run needs, each run in a directory of the repo.
++module Run.Git (
++    Sha (..),
++    toplevel,
++    worktreeAdd,
++    worktreePrune,
++) where
++
++import Data.Functor (void)
++import Data.Text (Text)
++import Data.Text qualified as Text
++import System.Exit (ExitCode (..))
++import System.Process (CreateProcess (cwd), proc, readCreateProcessWithExitCode)
++
++newtype Sha = Sha Text
++    deriving stock (Eq, Show)
++
++-- | The worktree's absolute top directory, or why git found none.
++toplevel :: FilePath -> IO (Either Text FilePath)
++toplevel at = fmap (Text.unpack . Text.strip) <$> git at ["rev-parse", "--show-toplevel"]
++
++-- | A worktree at the path, detached at the commit.
++worktreeAdd :: FilePath -> FilePath -> Sha -> IO (Either Text ())
++worktreeAdd repo path (Sha sha) =
++    void <$> git repo ["worktree", "add", "--detach", path, Text.unpack sha]
++
++-- | The repo's record of each worktree whose directory is gone, dropped.
++worktreePrune :: FilePath -> IO (Either Text ())
++worktreePrune repo = void <$> git repo ["worktree", "prune"]
++
++-- | Stdout, or the first line of why git failed.
++git :: FilePath -> [String] -> IO (Either Text Text)
++git at args = do
++    (code, out, err) <- readCreateProcessWithExitCode ((proc "git" args) {cwd = Just at}) ""
++    pure $ case code of
++        ExitSuccess -> Right (Text.pack out)
++        ExitFailure _ -> Left (Text.takeWhile (/= '\n') (Text.pack err))
+diff --git a/src/Run/Place.hs b/src/Run/Place.hs
+new file mode 100644
+index 0000000..4c89c38
+--- /dev/null
++++ b/src/Run/Place.hs
+@@ -0,0 +1,28 @@
++-- | Where runs work, and which live run holds a directory.
++module Run.Place (RunId (..), Run (..), Status (..), heldBy) where
++
++import Data.List (find)
++import Data.Text (Text)
++
++newtype RunId = RunId Text
++    deriving stock (Eq, Ord, Show)
++
++data Status = Active | Over
++    deriving stock (Eq, Show)
++
++data Run = Run
++    { runId :: RunId
++    , status :: Status
++    , worktree :: FilePath
++    -- ^ Where the run works, absolute.
++    , relay :: Maybe FilePath
++    -- ^ The worktree the relay made for a session of this run, detached at a commit,
++    -- by the path git prints for its top.
++    }
++    deriving stock (Eq, Show)
++
++-- | The live run, other than this one, that works in the directory.
++heldBy :: RunId -> FilePath -> [Run] -> Maybe Run
++heldBy self at = find holds
++  where
++    holds run = run.status == Active && run.runId /= self && run.worktree == at
+diff --git a/src/Run/Worktrees.hs b/src/Run/Worktrees.hs
+new file mode 100644
+index 0000000..270297f
+--- /dev/null
++++ b/src/Run/Worktrees.hs
+@@ -0,0 +1,36 @@
++-- | The worktrees runs work in: added when one starts, gone when it is over.
++module Run.Worktrees (
++    NotAdded (..),
++    worktreeAdded,
++) where
++
++import Data.Text (Text)
++import Run.Git (Sha)
++import Run.Git qualified as Git
++import System.Directory (doesDirectoryExist)
++
++-- | Why git added no worktree: no commit to start it at, or git refused, and why.
++data NotAdded = NoCommit | GitRefused Text
++    deriving stock (Eq, Show)
++
++{- | A worktree of the repo at its path, detached at the commit, where git
++has none: a retry finds the one it added. A worktree removed by hand, which
++git still records, is pruned first, as git refuses its path.
++-}
++worktreeAdded :: FilePath -> FilePath -> Maybe Sha -> IO (Either NotAdded ())
++worktreeAdded repo at sha =
++    isWorktree at >>= \case
++        True -> pure (Right ())
++        False -> case sha of
++            Nothing -> pure (Left NoCommit)
++            Just commit ->
++                Git.worktreePrune repo >>= \case
++                    Left why -> pure (Left (GitRefused why))
++                    Right () -> either (Left . GitRefused) Right <$> Git.worktreeAdd repo at commit
++
++-- | Whether a worktree's top is at this path.
++isWorktree :: FilePath -> IO Bool
++isWorktree at =
++    doesDirectoryExist at >>= \case
++        False -> pure False
++        True -> (== Right at) <$> Git.toplevel at

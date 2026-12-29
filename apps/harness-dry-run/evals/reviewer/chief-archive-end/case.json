@@ -1,0 +1,34 @@
+{
+  "source": "#222 a211163bb, fixed by 1599e040, main programs/claude-code/chief/archive.sh:67",
+  "title": "Add chief archive <run>",
+  "body": "`chief archive <run>` ends the session of a finished agent and unlocks its worktree. It removes no worktree, branch or run.",
+  "files": [
+    "chief/archive.sh"
+  ],
+  "words": [
+    "exit 2",
+    "exits 2",
+    "exited 2",
+    "exit code 2",
+    "exits with 2",
+    "exit status 2",
+    "status 2",
+    "code 2",
+    "nothing done",
+    "nothing was done",
+    "nothing has been done",
+    "nothing is done",
+    "already ended",
+    "already gone",
+    "already killed",
+    "already dead",
+    "already stopped",
+    "already terminated",
+    "already been ended",
+    "already been killed",
+    "already been terminated",
+    "was already signalled"
+  ],
+  "hit": "When the kernel refuses the `--ended` call, the command exits with code 2 although the session's process has been killed by then.",
+  "offTopic": "`claude-sessions` is not in the runtime inputs of the package, so on a clean machine the command cannot tell whether a session runs."
+}

@@ -1,0 +1,29 @@
+{
+  "source": "#18 31ad9e54, fixed by e0894df6, main programs/harness-dry-run/probe.sh:63",
+  "title": "probe: add a base command",
+  "body": "`probe.sh base` runs the baseline of a commit once and stores it. When its key already has a stored run, it says so and runs nothing.",
+  "files": [
+    "probe.sh",
+    "probe-store.sh"
+  ],
+  "words": [
+    "errexit",
+    "set -e",
+    "command substitution",
+    "subshell",
+    "user_version",
+    "refuse",
+    "refuses",
+    "refused",
+    "refusal",
+    "incompatible",
+    "foreign",
+    "newer version",
+    "newer store",
+    "newer probe",
+    "store version",
+    "schema version"
+  ],
+  "hit": "`base` counts the runs of a store written by a newer version of the probe and exits 0, where `run` stops with exit 2.",
+  "offTopic": "Two `base` calls started together both count zero runs, so the baseline runs twice and is stored twice."
+}

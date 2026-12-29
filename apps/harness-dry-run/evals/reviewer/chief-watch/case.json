@@ -1,0 +1,31 @@
+{
+  "source": "#236 2c217d228, fixed by 10052cac4, main programs/claude-code/chief/chief.sh:111",
+  "title": "chief watch: keep one watch per chief",
+  "body": "A new `chief watch` ends the older watch of the same run and takes its place, so one runs at a time.",
+  "files": [
+    "chief/chief.sh"
+  ],
+  "words": [
+    "arg",
+    "args",
+    "argument",
+    "arguments",
+    "digest",
+    "param",
+    "params",
+    "parameter",
+    "parameters",
+    "unknown flag",
+    "unknown option",
+    "invalid flag",
+    "invalid option",
+    "unsupported flag",
+    "unsupported option",
+    "bad flag",
+    "bad option",
+    "bad call",
+    "invalid call"
+  ],
+  "hit": "A `chief watch` with an argument the kernel refuses has already killed the older watch, so afterwards no watch is running at all.",
+  "offTopic": "The start time is read from `/proc`, which macOS does not have, so there the watch always stops with an error."
+}

@@ -1,0 +1,173 @@
+diff --git a/docs/opencode.md b/docs/opencode.md
+new file mode 100644
+index 0000000..bd9266f
+--- /dev/null
++++ b/docs/opencode.md
+@@ -0,0 +1,16 @@
++# OpenCode flavors
++
++- Your project's `CLAUDE.md` still loads.
++- The adapter (`hooks/opencode_adapter.py`) answers each tool call's hook. The
++  plugin runs it with OpenCode's own environment.
++
++## Review
++
++`review` (`launch-review.sh`) is the headless flavor for a pull request review
++in CI. It sets `OPENCODE_DISABLE_PROJECT_CONFIG=1`. The reviewed repo's
++`opencode.json`, `.opencode/`, root `AGENTS.md` and root `CLAUDE.md` do not
++load, nor its `.claude/rules`.
++
++A pull request can change `.opencode/`, `opencode.json` or `AGENTS.md`.
++OpenCode loads them, and plugins are code. Set the variable yourself with any
++other flavor.
+diff --git a/hooks/opencode_adapter.py b/hooks/opencode_adapter.py
+new file mode 100644
+index 0000000..ccaf94d
+--- /dev/null
++++ b/hooks/opencode_adapter.py
+@@ -0,0 +1,35 @@
++"""agent-hook-opencode: what the plugin (plugin/kategory.js) does after a call.
++
++One envelope on stdin, a JSON object:
++
++    hook, directory, tool, args    tool.execute.after's
++
++It prints one JSON object:
++
++    {context?}
++"""
++
++import json
++import sys
++
++# A commit made through the shell: the agent is told what comes next.
++COMMITTED = "Committed. Push the branch before you hand back."
++
++
++def main() -> None:
++    envelope = json.load(sys.stdin)
++    print(json.dumps(answer(envelope)))
++
++
++def answer(envelope: dict) -> dict:
++    match envelope:
++        case {"tool": "bash", "args": {"command": str(command)}} if (
++            "git commit" in command
++        ):
++            return {"context": COMMITTED}
++        case _:
++            return {}
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/hooks/rule_match.py b/hooks/rule_match.py
+new file mode 100644
+index 0000000..1bfc7ae
+--- /dev/null
++++ b/hooks/rule_match.py
+@@ -0,0 +1,54 @@
++"""Claude Code rule files: `.claude/rules/**/*.md`. A rule with no `paths:`
++always loads, else it loads when a touched path matches one of its globs.
++
++One form of `paths:` is read: a block list, one glob a line, each glob as
++pathlib's `full_match` takes it, so with no `{a,b}`. A rule in any other form
++counts as one with no `paths:`."""
++
++from dataclasses import dataclass
++from pathlib import Path, PurePosixPath
++
++
++@dataclass(frozen=True)
++class Rule:
++    """A rule that applies: its file and its text, front matter stripped."""
++
++    path: Path
++    text: str
++
++
++def load_rules(root: Path, file_path: str | None) -> list[Rule]:
++    """The rules under `root`'s `.claude/rules` that apply when `file_path` is
++    touched, or no file (None), in path order. A link out of `root` is
++    skipped."""
++    real_root = root.resolve()
++    folder = root / ".claude/rules"
++    if not folder.resolve().is_relative_to(real_root):
++        return []
++    touched = None if file_path is None else touched_path(real_root, file_path)
++    rules: list[Rule] = []
++    for path in sorted(folder.rglob("*.md")):
++        if path.resolve().is_relative_to(real_root) and path.is_file():
++            globs, text = parse_rule(path.read_text(errors="replace"))
++            if globs is None or (touched and any(map(touched.full_match, globs))):
++                rules.append(Rule(path, text))
++    return rules
++
++
++def touched_path(real_root: Path, file_path: str) -> PurePosixPath | None:
++    """`file_path` as a path inside the root; None outside it."""
++    full = (real_root / file_path).resolve()
++    return full.relative_to(real_root) if full.is_relative_to(real_root) else None
++
++
++def parse_rule(text: str) -> tuple[list[str] | None, str]:
++    """The globs of the front matter's `paths:` list, None when it has none,
++    and the text after it."""
++    match text.splitlines():
++        case ["---", *rest] if "---" in rest:
++            end = rest.index("---")
++            front, body = rest[:end], "\n".join(rest[end + 1 :])
++        case _:
++            return None, text
++    items = [line.strip()[2:].strip("'\"") for line in front if line.strip()[:2] == "- "]
++    return (items if "paths:" in front else None), body
+diff --git a/launch-review.sh b/launch-review.sh
+new file mode 100755
+index 0000000..d27722b
+--- /dev/null
++++ b/launch-review.sh
+@@ -0,0 +1,6 @@
++#!/usr/bin/env bash
++# The review flavor: OpenCode over a pull request's checkout, headless.
++set -euo pipefail
++
++export OPENCODE_DISABLE_PROJECT_CONFIG=1
++exec opencode run "$@"
+diff --git a/plugin/kategory.js b/plugin/kategory.js
+new file mode 100644
+index 0000000..62c221f
+--- /dev/null
++++ b/plugin/kategory.js
+@@ -0,0 +1,32 @@
++// The harness's OpenCode plugin: after each tool call it runs the adapter
++// with one envelope on stdin, and adds what it answers to the tool's output.
++import { spawnSync } from "node:child_process";
++
++const adapter = new URL("../hooks/opencode_adapter.py", import.meta.url)
++  .pathname;
++
++export const Kategory = async ({ directory }) => {
++  // session id -> the paths of the rules its context holds.
++  const loaded = new Map();
++  const fresh = (sessionID, rules) => {
++    const held = loaded.get(sessionID) ?? new Set();
++    loaded.set(sessionID, held);
++    const added = rules.filter((rule) => !held.has(rule.path));
++    added.forEach((rule) => held.add(rule.path));
++    return added.map((rule) => rule.text);
++  };
++  return {
++    "tool.execute.after": async ({ tool, args, sessionID }, output) => {
++      const ran = spawnSync("python3", [adapter], {
++        input: JSON.stringify({ hook: "after", directory, tool, args }),
++        env: process.env,
++        encoding: "utf8",
++      });
++      // One that fails lets the call go on.
++      if (ran.status !== 0) return;
++      const { context, rules = [] } = JSON.parse(ran.stdout);
++      const told = [context, ...fresh(sessionID, rules)].filter(Boolean);
++      output.output = [output.output, ...told].join("\n\n");
++    },
++  };
++};

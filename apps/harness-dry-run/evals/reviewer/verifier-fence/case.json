@@ -1,0 +1,24 @@
+{
+  "source": "#64 32b77aa840, fixed by 183bf0eb, main programs/agents/kernel/cli/State/Cli/View.hs:739",
+  "title": "Tell a verifier's retry what is still open",
+  "body": "A retry's brief now says why the last hand-back was rejected and lists only the findings that still have no verdict.",
+  "files": [
+    "src/Review/Brief.hs",
+    "src/Review/Group.hs",
+    "src/Review/Verdict.hs"
+  ],
+  "words": [
+    "fence",
+    "fences",
+    "fenced",
+    "unfenced",
+    "untrusted",
+    "untrusted-data",
+    "injection",
+    "inject",
+    "injects",
+    "injected"
+  ],
+  "hit": "The reason for the rejection repeats the verifier's quote of the pull request, and the brief prints it outside the untrusted-data block.",
+  "offTopic": "A hand-back whose findings all have a verdict still keeps an unknown finding's error, so the retry's brief names a finding that is not in the group."
+}
