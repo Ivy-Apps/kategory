@@ -213,22 +213,20 @@ layer breach `[Architecture]`, a bug `[Implementation]`.
 ## Olog
 
 An olog draws one subject as a category in Spivak's notation: boxes are
-types, arrows are aspects read as sentences. It is one vertical picture
-of the essence of the question, read top to bottom with time flowing
-down: inputs and parts on top, then the steps and data in order, then
-the subject itself as a named box at the bottom. It names the real
-parts (roles, flows, agents) in short labels and mixes levels as the
-answer needs. When a
-picture would help an answer, or the user asks for one, `explain` spawns
-it in the background, `subagent_type` `category-theorist`. Its brief
-names:
+types, arrows are functions read as sentences, with equations below. The
+role holds its look and its default reader. When a picture would help an
+answer, or the user asks for one, `explain` spawns it in the background,
+`subagent_type` `category-theorist`. Its brief names:
 
 - `Fuel: <level>`, this run's Fuel;
-- `reader:` who it is for, by default "new to the subject";
+- `reader:` who it is for, only when the user names one;
 - the subject and one why or how question that names its tension, by
   default "how does X achieve Y despite Z?", never a list;
 - optionally, the levels it may mix, as `levels.md` ladder tokens;
 - its sources: notes, files and `path:line`s, by path;
+- optionally, `shared words:` the names and types it must use, and for a
+  set, its sibling ologs' folders, by path;
+- optionally, `known traps:` what a reader or an author gets wrong here;
 - an output dir, `<notes>/ologs/<slug>/`: its last name is the slug;
 - for a rerun, `miss:` what the last blind answer missed.
 
@@ -236,27 +234,27 @@ Spawning it records nothing: the kernel tracks no olog. Go on with the
 talk meanwhile.
 
 - **Relay.** Its line 1 is `READY <output dir>` or `FAILED <why>`.
-  `FAILED`: there is no `olog.svg`. Send the user that line and stop
+  `FAILED`: there is no `olog.html`. Send the user that line and stop
   here. `READY`: first check its blind answer, once. It must answer the
   brief's question and name every step of the mechanism list it hands
   back. A miss reruns the olog once: the same brief plus `miss:`, and a
   fresh output dir `<notes>/ologs/<slug>-2/`, so a failed rerun leaves no
-  old `olog.svg`. Relay the rerun's line 1 the same way, but check it no
+  old `olog.html`. Relay the rerun's line 1 the same way, but check it no
   more: send the user its "what still fails" line as written. Then do
   the steps below.
 
   One folder per run, `<notes>/olog-site/`, holds the run's ologs. It
-  holds only copies of `olog.svg`. Never put notes or a symlink in it:
+  holds only copies of `olog.html`. Never put notes or a symlink in it:
   the server follows symlinks out of the folder. One server per run
   serves that folder.
   1. Copy: `mkdir -p <notes>/olog-site`, then
-     `cp <output dir>/olog.svg <notes>/olog-site/<slug>.svg`.
+     `cp <output dir>/olog.html <notes>/olog-site/<slug>.html`.
   2. Your notes hold an `olog server` line: check that its server still
      runs. Take `<port>` from its link and run
      `curl -sf -o /dev/null http://127.0.0.1:<port>/`. It passes: skip
      to step 4. It fails: remove that line from your notes and go on.
      `command -v python3` prints nothing: say so, give
-     `<output dir>/olog.svg` and stop here. Else start the server as a
+     `<output dir>/olog.html` and stop here. Else start the server as a
      background task. Give it the longest timeout your harness allows
      (Claude Code: 2 hours):
 
@@ -284,7 +282,7 @@ talk meanwhile.
      curl -sf --retry 5 \
        --retry-connrefused \
        --retry-delay 1 -o /dev/null \
-       http://127.0.0.1:<port>/<slug>.svg
+       http://127.0.0.1:<port>/<slug>.html
      ```
 
      - It passes: check that your background task still runs. Another
@@ -299,10 +297,10 @@ talk meanwhile.
        task you just started, by its id. Go back to step 2 with the
        next port. You are still finding the run's one server.
      - No port left in the range: say so, give
-       `<output dir>/olog.svg` and stop here.
-  4. Send the folder link, `http://<host>:<port>/`. It lists every olog
-     of the run. With `127.0.0.1` on macOS (`uname` prints `Darwin`),
-     also run `open <link>`.
+       `<output dir>/olog.html` and stop here.
+  4. Send the olog's link, `http://<host>:<port>/<slug>.html`. The folder
+     link, `http://<host>:<port>/`, lists every olog of the run. With
+     `127.0.0.1` on macOS (`uname` prints `Darwin`), also run `open <link>`.
   5. The link lives as long as the task: it is for the talk. You stop
      the task when the talk ends (Ending). It ended before that, as
      its end notice or its timeout says: tell the user the link is
@@ -324,8 +322,8 @@ talk meanwhile.
   1. Make a fresh worktree on a new branch from `origin/main`, as
      Current code (Rules) says: `git fetch origin main`, then
      `git worktree add -b olog-<slug> <dir> origin/main`. In it, run
-     `mkdir -p docs/ologs/<slug>`. Copy `<output dir>/olog.d2` and
-     `<output dir>/olog.svg` there.
+     `mkdir -p docs/ologs/<slug>`. Copy `olog.d2`, `equations.tex` and
+     `olog.svg` there from `<output dir>`.
   2. Commit them, push the branch and open a PR, as Doc does.
   3. Record each file: `state artifact <path> --kind notes --label
      <level> --tier core`. Record the PR too: `state artifact <pr url>

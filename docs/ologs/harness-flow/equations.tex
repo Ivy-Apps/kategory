@@ -1,0 +1,17 @@
+\begin{array}{c}
+\text{solid box: a type} \\[6pt]
+\texttt{::}\ \text{ its Haskell type} \qquad =\ \text{ how it is computed} \\[6pt]
+\text{under an arrow: its function} \\[24pt]
+\textbf{Asked for: the work} \\[8pt]
+\text{the kernel sees only what is recorded} \\[24pt]
+\textbf{Enforced: the record, for a flow graph } G \\[8pt]
+\mathrm{append}_G : \mathrm{RunState} \times \mathrm{Event} \to \mathrm{Refusal} + \mathrm{RunState} \\[10pt]
+(\mathrm{step}, \mathrm{outcome}) \notin G \;\Rightarrow\; \text{refused} \\[8pt]
+\mathrm{spent} + \mathrm{cost} > \mathrm{limit} \;\Rightarrow\; \text{refused} \\[24pt]
+\textbf{Law: a run moves only along edges of } G \\[8pt]
+\mathrm{append}_G(s, e) = \mathrm{Right}\ s' \;\Rightarrow\; \exists\, p : \mathrm{at}(s) \to \mathrm{at}(s') \ \text{in}\ \mathrm{Free}(G) \\[10pt]
+\text{for every event } e \text{ but an override} \\[6pt]
+\text{in Free}(G)\text{ the objects are steps and the end,} \\[4pt]
+\text{the arrows are paths of edges} \\[6pt]
+\text{an event that moves nothing gives the path } \mathrm{id}
+\end{array}

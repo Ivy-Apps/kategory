@@ -1,6 +1,6 @@
 {- | What @olog check@ reports on an olog: every arrow as its sentence, the
 label checks, the duplicate labels and every pair of parallel paths. Each
-pair must be a fact, a composition of facts or read as unequal on purpose:
+pair must be an equation, follow from equations or read as unequal on purpose:
 that call is the author's, so the report only lists.
 -}
 module Olog.Check (
@@ -22,9 +22,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Olog.D2 (
     Arrow (..),
-    ArrowKind (..),
     Box (..),
     BoxKey (..),
+    Label (..),
     Olog,
     ologArrows,
     ologBoxes,
@@ -33,7 +33,7 @@ import Olog.D2 (
  )
 
 {- | The longest path a pair compares. A longer one rarely shows a missed
-fact in an olog small enough to read, and the pairs grow fast with it.
+equation in an olog small enough to read, and the pairs grow fast with it.
 -}
 maxPathArrows :: Int
 maxPathArrows = 4
@@ -57,10 +57,10 @@ report olog =
         [ "boxes "
             <> tshow (length boxes)
             <> ", arrows "
-            <> tshow (length aspects)
+            <> tshow (length arrows)
         , "## arrow sentences"
         ]
-            <> map sentence aspects
+            <> map sentence arrows
             <> ["## labels"]
             <> map labelChecks boxes
             <> ["## duplicate labels"]
@@ -68,10 +68,10 @@ report olog =
             <> [ "## parallel path pairs up to length "
                     <> tshow maxPathArrows
                ]
-            <> foldMap pair (parallelPairs maxPathArrows aspects)
+            <> foldMap pair (parallelPairs maxPathArrows arrows)
   where
     boxes = ologBoxes olog
-    aspects = filter isAspect (ologArrows olog)
+    arrows = ologArrows olog
     sentence arrow =
         "- "
             <> name arrow.source
@@ -81,20 +81,20 @@ report olog =
             <> name arrow.target
     pair (a, b) = ["- " <> showPath a, "  vs " <> showPath b]
 
--- | A box's label on one line.
+{- | A box's name on one line: its label before the first line that gives a
+Haskell type or a formula, one that starts with @::@ or @=@.
+-}
 name :: Box -> Text
-name box = oneLine box.label
+name Box {label = Label text} =
+    Text.unwords (takeWhile (not . typeOrFormula) (Text.lines text))
+  where
+    typeOrFormula line = any (`Text.isPrefixOf` Text.stripStart line) ["::", "="]
 
-isAspect :: Arrow -> Bool
-isAspect arrow = case arrow.kind of
-    Aspect -> True
-    Fact -> False
-
-{- | Whether a label starts with "a" or "an", and whether it ends with
+{- | Whether a name starts with "a" or "an", and whether it ends with
 punctuation. Shown for every box, as True or False.
 -}
 labelChecks :: Box -> Text
-labelChecks Box {key = BoxKey key, label} =
+labelChecks box@Box {key = BoxKey key} =
     "- "
         <> key
         <> ": starts a/an="
@@ -102,14 +102,14 @@ labelChecks Box {key = BoxKey key, label} =
         <> " ends-punct="
         <> tshow (any (punctuation . snd) (Text.unsnoc text))
   where
-    text = oneLine label
+    text = name box
     punctuation c = c `elem` (".,;:!?)" :: String)
 
--- | Each label two or more boxes share, once, sorted.
+-- | Each name two or more boxes share, once, sorted.
 duplicates :: [Text] -> [Text]
-duplicates labels = Map.keys (Map.filter (> 1) counts)
+duplicates names = Map.keys (Map.filter (> 1) counts)
   where
-    counts = Map.fromListWith (+) [(label, 1 :: Int) | label <- labels]
+    counts = Map.fromListWith (+) [(shared, 1 :: Int) | shared <- names]
 
 showPath :: Path -> Text
 showPath path =

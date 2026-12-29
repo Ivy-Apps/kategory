@@ -1,0 +1,18 @@
+\begin{array}{c}
+\text{solid box: a type} \\[6pt]
+\texttt{::}\ \text{ its Haskell type} \qquad =\ \text{ how it is computed} \\[6pt]
+\text{under an arrow: its function} \\[24pt]
+\textbf{What the start packet prints} \\[8pt]
+\begin{array}{rcl}
+\mathrm{Core} & \mapsto & \text{the full text} \\[4pt]
+\mathrm{Useful} & \mapsto & \text{one line and the command that loads it} \\[4pt]
+\mathrm{Archive} & \mapsto & \text{only a count}
+\end{array} \\[40pt]
+\textbf{The next action needs only the log and the facts} \\[8pt]
+\mathrm{nextAction}_{\mathit{facts}} = \mathrm{advise}_{\mathit{facts}} \circ \mathrm{replay} \\[24pt]
+\textbf{Law: a new agent gets the same next action} \\[8pt]
+\mathrm{nextAction}_{\mathit{facts}}(\mathit{log} \mathbin{\texttt{<>}} [\mathit{handover}, \mathit{takeover}]) = \mathrm{nextAction}_{\mathit{facts}}(\mathit{log}) \\[10pt]
+\text{Same facts, and no worker was at work.} \\[4pt]
+\text{After a crash there is no } \mathit{handover} \text{ line. The law still holds.} \\[4pt]
+\text{If the crash lost workers, } \mathit{Restarted} \text{ is logged and they are sent again.}
+\end{array}

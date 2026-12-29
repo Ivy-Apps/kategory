@@ -314,6 +314,14 @@ let
         ${lib.concatStringsSep "\n" deepSecurity.lines}
       ''}";
     };
+    # Built, not written: the folder is the drawn olog's store path.
+    "category-theorist/example.md" = mkFragment {
+      layer = "role";
+      file = "${pkgs.writeText "example.md" ''
+        The shipped example: `${olog.example}`, a folder with `olog.d2`,
+        `equations.tex` and `olog.png`.
+      ''}";
+    };
     "shared/data-model.md" = mkFragment {
       layer = "role";
       file = ./roles/shared/data-model.md;
