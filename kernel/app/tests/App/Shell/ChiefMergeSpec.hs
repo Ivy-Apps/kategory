@@ -483,6 +483,26 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             sessionsAre world [("s3", Dead)]
             mergeOutcome world [] `shouldReturn` (0, True)
 
+        it "is refused while its item's run goes on, led on after a clear" $ \world -> do
+            unheld world ofLowerStarted
+            run <- itemRunRevived world
+            clearedTo world "s5"
+            sessionsAre world [("s2", Dead), ("s3", Dead), ("s5", AtWork "busy")]
+            refusedFor
+                world
+                [ "run " <> run <> " of its roadmap item lower goes on"
+                , "session s5 leads it and is at work"
+                , "fix: chief merge " <> prUrl
+                , "once run " <> run <> " is over or session s5 has ended"
+                ]
+
+        it "merges while its item's run goes on, dead before and after a clear" $ \world -> do
+            unheld world ofLowerStarted
+            _ <- itemRunRevived world
+            clearedTo world "s5"
+            sessionsAre world [("s3", Dead), ("s5", Dead)]
+            mergeOutcome world [] `shouldReturn` (0, True)
+
         it "merges while its engineer's session is idle and opened no run" $ \world -> do
             unheld world ofLowerStarted
             modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}

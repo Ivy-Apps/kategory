@@ -5100,9 +5100,9 @@ itemsShowing handed found = case handed.by of
 
 {- | The PR as its live item on chief's roadmap hands it over. Refused when any
 run holds it, whoever started that one, has its branch open as an epic, or may
-hold it unread, while a run of the item goes on whose leader is not proven dead,
-and while the item is parked, by chief or by what its log tells. Merged already,
-no park of its deploy matters.
+hold it unread, while a run of the item goes on that a session may lead which is
+not proven dead, and while the item is parked, by chief or by what its log tells.
+Merged already, no park of its deploy matters.
 -}
 handedOverByItem ::
     (Error Failure :> es, Shell es) => PrAddress -> Runs -> Eff es HandedPr
@@ -5184,11 +5184,13 @@ unreadHolders pr runs =
     mayHave root =
         (Reads.namesPr pr root ||) . any (/= Dead) <$> traverse sessionState root.leads
 
--- | A run that goes on, the session that leads it, and how that one stands.
+-- | A run that goes on, a session that may lead it, and how that one stands.
 data GoingOn = GoingOn {run :: RunId, leader :: SessionId, how :: Text}
 
-{- | The runs that the sessions of this item's starts opened, still going on, whose
-leader is not proven dead. One may be about to log the item's PR.
+{- | The runs that the sessions of this item's starts opened, still going on, each
+with every session that may lead it and is not proven dead. One may be about to
+log the item's PR. Known gap: a run opened after a @/clear@, by a session that no
+start names, is not found here.
 -}
 itemRunsGoingOn ::
     (Sessions :> es) => Runs -> Roadmap.ItemId -> Eff es [GoingOn]
@@ -5204,7 +5206,7 @@ itemRunsGoingOn runs item =
         , Read root <- membersOf runs
         , (NonEmpty.head root.logged).session == Just session
         , not (State.over root.state)
-        , leader <- toList (Lineage.leaderOf root.logged)
+        , leader <- maybe [session] toList (nonEmpty (DeadRuns.leadSessions root.logged))
         ]
     unlessDead = \case
         Dead -> Nothing
