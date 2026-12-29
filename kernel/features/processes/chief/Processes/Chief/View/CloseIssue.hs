@@ -2,6 +2,7 @@
 module Processes.Chief.View.CloseIssue (
     parseIssue,
     parseCloseReply,
+    repoNotNamed,
 ) where
 
 import Control.Monad (join)
@@ -20,7 +21,10 @@ import Processes.Chief.Logic.CloseIssue (
     Standing (..),
     Unusable (..),
  )
+import Shared.Console (Exit (..), Failure (..))
+import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.StepArtifact (named, parseRepo, sameRepo)
+import Shared.Stored.StepArtifact qualified as Artifact
 
 -- | 'issueQuery''s reply to this reference.
 parseIssue :: IssueRef -> Value -> Either Unusable Issue
@@ -84,3 +88,20 @@ errorsOf = parseEither . withObject "reply" $ \o ->
     (o .:? "errors") >>= traverse replyError . fromMaybe []
   where
     replyError = withObject "error" $ \e -> ReplyError <$> e .:? "type" <*> e .: "message"
+
+-- | A repository no instruction in force names: only the user can name it.
+repoNotNamed :: RunId -> Artifact.Repo -> Failure
+repoNotNamed run repo =
+    Failure
+        BadInput
+        ("repo " <> Artifact.repoText repo)
+        ( "no instruction in force in run "
+            <> runIdText run
+            <> " names it: ask the user which repository, record the answer, then run this again"
+        )
+        ( pure
+            ( "state record instructed permission '<the user's words, which name "
+                <> Artifact.repoText repo
+                <> ">'"
+            )
+        )

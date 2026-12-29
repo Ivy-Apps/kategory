@@ -318,17 +318,47 @@ import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
 import Processes.Chief.Api (
+    Change (..),
     ChiefStep (..),
+    NamedRepo (..),
     Relayed (..),
+    adminRefused,
+    archiveRefused,
+    branchUnnamed,
+    commitUnnamed,
+    foundIn,
+    gitFailed,
+    itemNamed,
+    launchText,
+    launchedItself,
+    launchedOtherwise,
+    launchesIn,
+    mergeFailed,
+    mergeRefused,
+    mergeRefusedText,
+    mergeUnexplained,
+    mergedLine,
+    messageText,
+    newRefused,
+    notChief,
     parseOpenPrs,
     parsePulls,
+    promptTooLong,
+    repoNotNamed,
+    reviveHelp,
+    reviveOnceDead,
+    revivedText,
+    roundHelp,
+    roundRefused,
+    settledBy,
+    startRefused,
+    startText,
+    wordsText,
+    worktreeFailed,
  )
 import Processes.Chief.Api qualified as ChiefAdmin (startJson)
 import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
-import Processes.Chief.Api qualified as ChiefStart (
-    parsePullRequest,
-    startingJson,
- )
+import Processes.Chief.Api qualified as ChiefStart (parsePullRequest)
 import Processes.Chief.Api qualified as CloseIssue (parseCloseReply, parseIssue)
 import Processes.Chief.Api qualified as Reads (unreadRoot)
 import Processes.Chief.Data.Stored.Event (
@@ -389,9 +419,7 @@ import Processes.Chief.Logic.Pull (
     Hold (..),
     OwnerAtWork (..),
     parseApprover,
-    settle,
  )
-import Processes.Chief.Logic.Pull qualified as Pull (Said (..), lastTouched)
 import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery)
 import Processes.Chief.Logic.Pull.Query (PullsQuery (..))
 import Processes.Chief.Logic.Pull.Reads (Pace)
@@ -403,7 +431,6 @@ import Processes.Chief.Logic.RelayedAnswer (
     newestDecided,
     toLog,
  )
-import Processes.Chief.Logic.Snapshot (Found (..), PullRead (..))
 import Processes.Chief.Logic.Waiting qualified as Waiting
 import Processes.Chief.View.Acts (actsDone)
 import Processes.Chief.View.Inbox qualified as InboxText (
@@ -412,7 +439,6 @@ import Processes.Chief.View.Inbox qualified as InboxText (
     wake,
  )
 import Processes.Chief.View.Open qualified as OpenText (fixes, row)
-import Processes.Chief.View.PullState (pullStateText)
 import Processes.Chief.View.RenderActs qualified as ActsText (row)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.RelayedAnswer qualified as RelayedAnswer
@@ -475,7 +501,6 @@ import Processes.Hooks.Api (
     delivery,
     drainOf,
     encodeReply,
-    flowSkill,
     followedAt,
     goalFile,
     handbackRefusedSource,
@@ -4916,18 +4941,9 @@ heldPullNow url runs held =
         . Bifunctor.first (mergeFailed url . ("GitHub did not tell where it stands: " <>))
         =<< readPulls runs [held]
 
-foundIn :: Reads.Replied PullNow -> Found
-foundIn = maybe NotFound (.read.found) . listToMaybe . (.pulls)
-
-mergedLine :: Artifact.Url -> Artifact.Sha -> Text
-mergedLine url head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
-
 -- | The value, or the failure ends the steps it is in.
 orStop :: (Error e :> es, Show e) => Either e a -> Eff es a
 orStop = either throwError pure
-
--- | What changed since the approval beyond main taken in, whole and per file.
-data Change = Change {patch :: Text, stat :: Text}
 
 {- | Nothing: no change. Or why it cannot be told. It is read in a worktree of
 the repository that still stands, wherever this is called.
@@ -5025,54 +5041,6 @@ noteJudged pr commits why = onChiefLog $ \stamp run _ ->
                 (OfNote (uncurry Noted note mempty Useful))
   where
     note = ("chief-merge", ChiefMerge.judgedNote pr commits why)
-
--- | What the approver wrote at the approval or later, each line quoted.
-wordsText :: [Pull.Said] -> Text
-wordsText = foldMap $ \said ->
-    "the approver wrote at "
-        <> tshow (Pull.lastTouched said)
-        <> ":\n"
-        <> Text.unlines (map ("> " <>) (foldMap Text.lines said.texts))
-
-mergeRefusedText :: ChiefMerge.Refused -> Text
-mergeRefusedText = \case
-    ChiefMerge.NotShown -> "GitHub does not show it to this account"
-    ChiefMerge.NotApproved state -> "it reads as " <> pullStateText state <> ", not as approved"
-    ChiefMerge.OnlyLogged state ->
-        "a run logged it as merged, but on GitHub it is " <> pullStateText state
-    ChiefMerge.JudgedOther head' ->
-        "its head is " <> Artifact.shaText head' <> " now, not the one judged"
-
--- | Nothing was merged, and the same call again would say the same.
-mergeRefused :: Artifact.Url -> Text -> Failure
-mergeRefused url why =
-    Failure
-        BadInput
-        (Artifact.urlText url)
-        (why <> ", so nothing was merged")
-        ( pure
-            ("chief watch" `commented` "it prints a PR that can be merged as approved")
-        )
-
--- | Nobody can tell that the PR is merged at the head asked for.
-mergeFailed :: Artifact.Url -> Text -> Failure
-mergeFailed = mergeOutage "safe to run again: it reads where the PR stands first"
-
--- | Nothing read tells why gh did not merge it: worth one more try, never a loop.
-mergeUnexplained :: Artifact.Url -> Text -> Failure
-mergeUnexplained url gh =
-    mergeOutage
-        "try once more. If it is not merged then either, show the user"
-        url
-        ("it is not merged. gh said: " <> gh)
-
-mergeOutage :: Text -> Artifact.Url -> Text -> Failure
-mergeOutage advice url why =
-    Failure
-        Outage
-        (Artifact.urlText url)
-        why
-        (pure (("chief merge " <> Artifact.urlText url) `commented` advice))
 
 {- | @state chief watch@: wait until something is open for chief to act on
 ('Inbox.openAt'), and print it. Each tick reads the store and the sessions, and
@@ -5322,23 +5290,6 @@ readPulls runs prs = do
             . orStop
             . Bifunctor.first ((Artifact.repoText repo <> ": ") <>)
             =<< gitHubTells query.request (parsePulls query.numbers)
-
--- | The PR where it stands, given who may be at work on each approved one.
-settledBy ::
-    [(Artifact.Url, OwnerAtWork)] ->
-    ((Lineage, HeldPr), Maybe Reads.Stands) ->
-    PullNow
-settledBy atWork ((owner, pr), stands) = case stands of
-    Nothing -> PullNow (PullRead owner pr.url NotFound) Nothing
-    Just found ->
-        PullNow
-            (PullRead owner pr.url (Found found.head (state found.gated)))
-            found.awaited
-  where
-    state = \case
-        Settled known -> known
-        NeedsOwner approvable ->
-            settle approvable (fromMaybe (OnHold SessionUnreadable) (lookup pr.url atWork))
 
 -- | Who may be at work on each approved PR. Its sessions are asked for only when nothing else holds it up.
 ownersAtWork ::
@@ -5643,9 +5594,6 @@ leadReach root = case nonEmpty (DeadRuns.leadsToTell root.logged) of
         Reach.ReachedAt _ -> first'
         Reach.Unreached _ -> first'
 
-messageText :: Address -> Text -> Text
-messageText address text = "address: " <> address.addressText <> "\ntext:\n" <> text <> "\n"
-
 {- | @state chief seen@ and @take@: the items these handles name, marked
 so, all or none.
 -}
@@ -5706,26 +5654,6 @@ itemWhere allowed handle = onChiefLog $ \_ run _ ->
             key <- itemNamed logged handle
             key <$ allowed logged key
         )
-
--- | The item this handle names in chief's log, or why it names none.
-itemNamed :: [Envelope] -> Handle -> Either Failure ItemKey
-itemNamed logged handle@(Handle typed) =
-    Bifunctor.first unresolved (Inbox.resolved logged handle)
-  where
-    unresolved = \case
-        Inbox.Unknown known -> refused "chief watch printed no such item" known
-        Inbox.Ambiguous meant -> refused "it is the start of several items" (toList meant)
-    refused why known =
-        Failure
-            BadInput
-            ("item " <> onOneLine (nonBlankText typed))
-            (why <> ", so nothing was logged")
-            ( pure
-                ( if null known
-                    then "chief watch"
-                    else "one of " <> Text.intercalate ", " (map InboxText.handleText known)
-                )
-            )
 
 {- | A deed that is done, logged in chief's run. One not logged undoes nothing: it
 is told on stderr, and its items show again if their cause still holds.
@@ -6186,20 +6114,6 @@ gitIn path ask =
     try (FileSystem.inDirectory (absPathText path) ask)
         <&> either (\(e :: IOException) -> Left (tshow e)) id
 
--- | Every reason chief may not end the session, the first one's as the failure's own.
-archiveRefused :: NonEmpty ChiefArchive.Refusal -> Failure
-archiveRefused refusals =
-    Showing
-        { exit = BadInput
-        , what = first'.what
-        , why = first'.why
-        , shown =
-            foldMap (\more -> "also " <> more.what <> " - " <> more.why <> "\n") others
-        , fixes = ChiefArchive.fixLines (sconcat ((.fixes) <$> said))
-        }
-  where
-    said@(first' :| others) = ChiefArchive.worded <$> refusals
-
 {- | @state chief close-issue@: the issue closed on GitHub, then its one public
 line posted, in a repository an instruction in force names in chief's run. The
 run is read under its lock, as another session may have taken it over since it
@@ -6342,56 +6256,6 @@ issueAt ref =
     anIssue =
         ("gh issue list --repo " <> Artifact.repoText ref.repo)
             `commented` "pick an issue's number"
-
--- | A repository no instruction in force names: only the user can name it.
-repoNotNamed :: RunId -> Artifact.Repo -> Failure
-repoNotNamed run repo =
-    Failure
-        BadInput
-        ("repo " <> Artifact.repoText repo)
-        ( "no instruction in force in run "
-            <> runIdText run
-            <> " names it: ask the user which repository, record the answer, then run this again"
-        )
-        ( pure
-            ( "state record instructed permission '<the user's words, which name "
-                <> Artifact.repoText repo
-                <> ">'"
-            )
-        )
-
--- | A launch that names chief's own session as the launched agent's.
-launchedItself :: AgentLaunch -> Failure
-launchedItself launch =
-    Failure
-        BadInput
-        ("session " <> sessionText launch.session)
-        "it is this session, chief's own, not the launched agent's"
-        ( pure
-            ( Text.unwords
-                [ "state chief launched"
-                , "--repo " <> Artifact.repoText launch.repo
-                , "--worktree " <> shellWord (pathText launch.worktree)
-                , "--branch " <> shellWord (Artifact.branchText launch.branch)
-                , "--title " <> shellWord (nonBlankText launch.title)
-                , "--session " <> FixLine.slot FixLine.IdSlot
-                ]
-                `commented` "the launched agent's session id"
-            )
-        )
-
--- | A launch of a session the run already logged with another repo, worktree, branch or title.
-launchedOtherwise :: RunId -> SessionId -> Failure
-launchedOtherwise run session =
-    Failure
-        BadInput
-        ("session " <> sessionText session)
-        ("run " <> runIdText run <> " logged its launch with other facts")
-        ( pure
-            ( ("state dump " <> runIdText run)
-                `commented` "its launched line: repeat those facts, or name the session launched now"
-            )
-        )
 
 {- | @state chief start new@: a new agent's session, as the JSON object its
 launcher starts it from, its worktree placed and locked. Every fact is read,
@@ -6540,9 +6404,6 @@ roundAllowed ::
     PrAddress -> Either ChiefStart.RoundRefusal a -> Eff es a
 roundAllowed pr = orStop . Bifunctor.first (roundRefused roundHelp (Artifact.prUrl pr))
 
-roundHelp :: Text
-roundHelp = "chief start round --help"
-
 {- | @state chief start revive@: a new session for a run whose own is dead, as
 'chiefStartsNew' prints one, in the worktree the run's log last names. It is
 used as it stands, on whatever branch, or made anew at the same path. A run
@@ -6591,13 +6452,6 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                 , kind = ChiefStart.TakesOver asked.run revival.successors
                 }
         )
-
--- | The repository a revive names, by a directory in it.
-data NamedRepo = NamedRepo
-    { dir :: AbsPath
-    , mainCheckout :: FilePath
-    , repo :: Repo
-    }
 
 repositoryNamed ::
     (Error Failure :> es, Git :> es, RoFileSystem :> es) =>
@@ -6722,59 +6576,6 @@ reviveAllowed ::
     RunId -> Either ChiefStart.ReviveRefusal a -> Eff es a
 reviveAllowed run = either (throwError <=< reviveRefused reviveHelp run) pure
 
-reviveHelp :: Text
-reviveHelp = "chief start revive --help"
-
--- | The run as a refusal of its revival names it.
-revivedText :: RunId -> Text
-revivedText run = "run " <> runIdText run
-
-{- | Why git placed no worktree at this commit, once its record of the gone one
-there was dropped: the fixes name the commit again, as a retry reads no record.
--}
-commitUnnamed :: RunId -> AbsPath -> AbsPath -> Sha -> Text -> Failure
-commitUnnamed run dir path sha why =
-    (worktreeFailed path (why <> dropped))
-        { fixes =
-            ( git (Text.unwords ["branch", kept, Artifact.shaText sha])
-                `commented` "first, or git's garbage collection may take it"
-            )
-                :| [placedByHand dir path kept]
-        }
-  where
-    dropped =
-        "; git's record of the gone one is dropped, and it may have been all that named its commit "
-            <> Artifact.shaText sha
-    kept = "kept-" <> runIdText run
-    git = gitCommandIn dir
-
-{- | Why git placed no worktree on this branch, once its record of the gone one
-there was dropped: the fix names the branch again, as a retry reads no record
-and may start on another.
--}
-branchUnnamed :: AbsPath -> AbsPath -> Branch -> Text -> Failure
-branchUnnamed dir path branch why =
-    (worktreeFailed path (why <> dropped))
-        { fixes = placedByHand dir path (shellWord name) :| []
-        }
-  where
-    dropped =
-        "; git's record of the gone one is dropped, and it may have been all that named its branch "
-            <> name
-    name = Artifact.branchText branch
-
--- | The fix that places the worktree on this branch, a shell word, so that a retry finds it standing.
-placedByHand :: AbsPath -> AbsPath -> Text -> Text
-placedByHand dir path branch =
-    gitCommandIn
-        dir
-        (Text.unwords ["worktree add", shellWord (pathText path), branch])
-        `commented` "once what git says is fixed: then run the same command again"
-
--- | This git command as run in the directory from anywhere.
-gitCommandIn :: AbsPath -> Text -> Text
-gitCommandIn dir command = Text.unwords ["git -C", shellWord (pathText dir), command]
-
 -- | The launch of this session, as a fleet run logged it last, if one did.
 launchOfSession :: (Log :> es) => Maybe SessionId -> Eff es (Maybe AgentLaunch)
 launchOfSession session =
@@ -6857,10 +6658,6 @@ reviveRefused asking run = \case
     ofRun = startRefused asking ("run " <> runIdText run)
     fixedBy why fix = (ofRun why) {fixes = pure fix}
 
--- | The fix for a run whose session may live.
-reviveOnceDead :: RunId -> Text
-reviveOnceDead run = reviveForm (runIdText run) Nothing `commented` "when its session is dead"
-
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
 prShown ::
     (Gh :> es) =>
@@ -6875,54 +6672,6 @@ prShown pr =
             ("--pr " <> urlText (Artifact.prUrl pr))
             why
             (pure "run the same command again once GitHub and gh work")
-
-roundRefused :: Text -> Event.Url -> ChiefStart.RoundRefusal -> Failure
-roundRefused asking pr = \case
-    ChiefStart.PrElsewhere repo ->
-        onPr
-            ( "--repo is of "
-                <> Artifact.repoText repo
-                <> ": name a directory of the PR's repository"
-            )
-    ChiefStart.NoSuchPr -> onPr "GitHub shows no such PR"
-    ChiefStart.PrIsClosed -> onPr "it is closed: a round needs an open PR"
-    ChiefStart.PrIsMerged -> onPr "it is merged: a round needs an open PR"
-    ChiefStart.HeadElsewhere at ->
-        onPr
-            ( "its head is in "
-                <> maybe "a repository that is gone" Artifact.repoText at
-                <> ": a round needs it in the PR's own repository"
-            )
-    ChiefStart.HeldByRun run ->
-        heldBy
-            run
-            ("run " <> runIdText run <> " has it and is not over: message its session")
-    ChiefStart.MaybeHeldBy run child ->
-        heldBy
-            run
-            ( "run "
-                <> runIdText run
-                <> " is not over, and its child run "
-                <> runIdText child
-                <> ", which may have it, does not read: message its session"
-            )
-    ChiefStart.InMain at ->
-        onPr
-            ( "its head is checked out in the main checkout "
-                <> pathText at
-                <> ": switch that to another branch"
-            )
-    ChiefStart.HeadMissing -> onPr "its head branch is neither here nor on origin"
-    ChiefStart.PlaceTaken ->
-        onPr
-            "something else is at the path of its worktree, or git records one there: remove it"
-  where
-    onPr = startRefused asking ("--pr " <> urlText pr)
-    heldBy run why =
-        (onPr why)
-            { fixes =
-                pure (reviveOnceDead run)
-            }
 
 {- | @state chief admin@: the start of the one admin session, as the JSON
 object its launcher starts it from. It logs nothing. Chief's run is read under
@@ -6943,53 +6692,6 @@ chiefStartsAdmin ask = runErrorNoCallStack $ do
         Bifunctor.first
             adminRefused
             (ChiefAdmin.admitted session run loaded.state.instructions ask)
-
-adminRefused :: ChiefAdmin.Refusal -> Failure
-adminRefused = \case
-    ChiefAdmin.NotInForce order ->
-        Failure
-            BadInput
-            ("--order " <> eventRefText order)
-            "no instruction in force has this seq: name the user's line that asks for the session"
-            ( pure
-                ( "state record instructed permission '<the user's words that ask for it>'"
-                    `commented` "only once the user said them: then --order its seq"
-                )
-            )
-    ChiefAdmin.TooLong tooLong ->
-        startRefused
-            "state chief admin --help"
-            "the prompt"
-            ( overLimit tooLong
-                <> ": shorten it, or log the user's line that asks for the session alone"
-            )
-
--- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.
-launchText ::
-    SessionId ->
-    Relay.Title ->
-    Repo ->
-    AbsPath ->
-    ChiefStart.Prompt ->
-    [ChiefStart.Launched] ->
-    Branch ->
-    Maybe ItemKey ->
-    Text
-launchText session title repo worktree prompt earlier branch item =
-    startText
-        ChiefStart.Starting
-            { session
-            , title
-            , worktree
-            , prompt
-            , dead = ChiefStart.maybeLive earlier
-            , item
-            , kind = ChiefStart.Launch repo branch
-            }
-
--- | The start as the one JSON line its launcher reads.
-startText :: ChiefStart.Starting -> Text
-startText start = jsonText (ChiefStart.startingJson start) <> "\n"
 
 -- | The main checkout of the repository a directory is in, and its GitHub repo.
 repositoryAt ::
@@ -7040,67 +6742,6 @@ fleetLaunches = do
   where
     isFleet run = any ((== Leads Fleet) . (.flow)) <$> startedAs run
 
-launchesIn :: [Envelope] -> [AgentLaunch]
-launchesIn = launches . map (.event) . fst . Fold.unvoided
-
-newRefused ::
-    Text -> AbsPath -> Branch -> AbsPath -> ChiefStart.NewRefusal -> Failure
-newRefused asking dir branch path = \case
-    ChiefStart.BranchTaken -> onBranch "it exists, here or on origin: name a new one"
-    ChiefStart.BranchHeld holder ->
-        onBranch
-            ("it exists, in the worktree " <> pathText holder <> ": name a new one")
-    ChiefStart.PathTaken ->
-        onPath
-            "something is there already, or git records a worktree there: name another branch"
-    ChiefStart.RunStartedThere run ->
-        onPath ("run " <> runIdText run <> " started there: name another branch")
-    ChiefStart.MaybeStartedThere session ->
-        onPath
-            ( "a run of session "
-                <> sessionText session
-                <> ", launched there, does not read: upgrade state, or name another branch"
-            )
-    ChiefStart.NotAtBase base ->
-        ( onPath
-            ( "an earlier start left it, not at the tip of origin's "
-                <> Artifact.branchText base
-                <> ": name another branch, or remove it"
-            )
-        )
-            { fixes =
-                -- No @--force@ and no @-D@: git then says so where it holds work.
-                pure
-                    ( Text.intercalate
-                        " && "
-                        [ gitCommandIn dir ("worktree unlock " <> shellWord (pathText path))
-                        , gitCommandIn dir ("worktree remove " <> shellWord (pathText path))
-                        , gitCommandIn dir ("branch -d " <> shellWord (Artifact.branchText branch))
-                        ]
-                    )
-            }
-  where
-    onBranch = startRefused asking ("--branch " <> Artifact.branchText branch)
-    onPath = startRefused asking ("worktree " <> pathText path)
-
-promptTooLong :: Text -> ChiefStart.PromptTooLong -> Failure
-promptTooLong asking tooLong =
-    startRefused
-        asking
-        "--goal"
-        (overLimit tooLong <> ": shorten it and put the rest in the brief")
-
-overLimit :: ChiefStart.PromptTooLong -> Text
-overLimit (ChiefStart.PromptTooLong size) =
-    "the prompt would be "
-        <> tshow size
-        <> " bytes, over "
-        <> tshow ChiefStart.maxPromptBytes
-
--- | A refusal whose fix is this command's help.
-startRefused :: Text -> Text -> Text -> Failure
-startRefused asking what why = Failure BadInput what why (pure asking)
-
 {- | Where git, run in the repository, finds the branch, and whether the
 worktree it is in stands.
 -}
@@ -7141,22 +6782,9 @@ onWorktree ::
 onWorktree path run =
     orStop . Bifunctor.first (worktreeFailed path) =<< run (absPathText path)
 
--- | That git failed at the worktree at this path, and why.
-worktreeFailed :: AbsPath -> Text -> Failure
-worktreeFailed path = gitFailed ("worktree " <> pathText path)
-
 -- | What git gave, or the refusal that it failed at this.
 orGitFailed :: (Error Failure :> es) => Text -> Either Text a -> Eff es a
 orGitFailed what = orStop . Bifunctor.first (gitFailed what)
-
--- | That git failed at this, and why.
-gitFailed :: Text -> Text -> Failure
-gitFailed what why =
-    Failure
-        Outage
-        what
-        why
-        (pure "fix what git says, then run the same command again")
 
 {- | The run this session leads as chief ('Caller.chiefRun'), read without the
 lock. Each run's first event tells its flow, so only a fleet run's log is
@@ -7181,74 +6809,6 @@ chiefRunOf session = do
                 events <- logged
                 (_, state) <- replayed run events
                 pure (Caller.replayed state events)
-
-{- | Why this session is not chief, and how it can be. A run is taken over by
-@state init --resume@ run alone: its bind is read off its output.
--}
-notChief :: Caller.NotChief Failure -> Failure
-notChief = \case
-    Caller.NoSession ->
-        refused
-            "no session"
-            "STATE_SESSION names none, so no run is known to be this session's"
-            (pure "run it from the agent session that leads the fleet run")
-    Caller.NoFleetRun session others ->
-        refused
-            ("session " <> sessionText session)
-            ( "it started or took over no fleet run"
-                <> case others of
-                    [] -> ""
-                    _ : _ ->
-                        ", only "
-                            <> Text.intercalate
-                                ", "
-                                [ runIdText run <> " (" <> flowText (runFlowName flow) <> ")"
-                                | (run, flow) <- others
-                                ]
-            )
-            (resumeCleared :| [startOne])
-    Caller.CannotTell unread -> unread
-    Caller.NotUsers run ->
-        ofRun run "another run or a caller started it, not the user" (pure startOne)
-    Caller.RunOver run (Caller.Halted stop) ->
-        ofRun
-            run
-            ("it stopped: " <> stopText stop)
-            (pure (reopenInit run (FixLine.slot FixLine.WhySlot) `commented` "run alone"))
-    Caller.RunOver run Caller.Finished -> ofRun run "it finished" (pure startOne)
-    Caller.Unbound run ->
-        ofRun
-            run
-            "no session took it over"
-            (pure (resumeInit run `commented` "run alone"))
-    Caller.LedBySession run other ->
-        ofRun
-            run
-            ("session " <> sessionText other <> " leads it")
-            (pure (resumeInit run `commented` "run alone, to take it over from that session"))
-    Caller.LedBySubagent run agent ->
-        ofRun
-            run
-            ("subagent " <> agent.agentIdText <> " of this session took it over")
-            ( pure
-                ( resumeInit run
-                    `commented` "run alone in a new session: in this one it changes nothing"
-                )
-            )
-  where
-    refused = Failure BadInput
-    ofRun run = refused ("run " <> runIdText run)
-    resumeCleared =
-        ("state init --resume " <> FixLine.slot FixLine.RunSlot)
-            `commented` ( "run alone, when this session was cleared while it led one: find its id with "
-                            <> fleetRunsQuery
-                        )
-    -- The log links no cleared session to the one it was, so the query lists every live fleet run.
-    fleetRunsQuery =
-        "state sql \"SELECT id, notes_dir FROM runs LEFT JOIN run_states ON run_id = id WHERE flow = '"
-            <> flowText (runFlowName (Leads Fleet))
-            <> "' AND coalesce(status, 'active') = 'active' ORDER BY created_at DESC\""
-    startOne = ("/" <> leadSkillName (flowSkill Fleet)) `commented` "starts a fleet run"
 
 {- | @state relay successor@: whether a successor session may take the
 worktree's run on ("Processes.Handover.Logic.Relay"), and the launch or refusal

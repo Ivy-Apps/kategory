@@ -749,6 +749,7 @@ library processes-chief
     Processes.Chief.Logic.Pull.OpenPrs
     Processes.Chief.Logic.Pull.Query
     Processes.Chief.Logic.Pull.Reads
+    Processes.Chief.Logic.PullNow
     Processes.Chief.Logic.RelayedAnswer
     Processes.Chief.Logic.Snapshot
     Processes.Chief.Logic.Waiting
@@ -759,14 +760,18 @@ library processes-chief
     Processes.Chief.View.CloseIssue
     Processes.Chief.View.Command
     Processes.Chief.View.Command.Answer
+    Processes.Chief.View.GitRefusal
     Processes.Chief.View.Inbox
     Processes.Chief.View.LaterWords
+    Processes.Chief.View.MergeText
+    Processes.Chief.View.NotChief
     Processes.Chief.View.Open
     Processes.Chief.View.Pull.OpenPrs
     Processes.Chief.View.Pull.Query
     Processes.Chief.View.Pull.Reads
     Processes.Chief.View.PullState
     Processes.Chief.View.RenderActs
+    Processes.Chief.View.StartRefusal
     Processes.Chief.View.Waiting
     Processes.Chief.Workflows.ProvenAnswer
     Processes.Chief.Workflows.RelayedAnswer
