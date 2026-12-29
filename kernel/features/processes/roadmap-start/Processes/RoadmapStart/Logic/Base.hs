@@ -19,7 +19,7 @@ import Facts.Roadmap.Api (
     progressOf,
     seenClosed,
  )
-import Shared.Stored.StepArtifact (Sha)
+import Shared.Stored.StepArtifact (PrAddress, Sha)
 
 {- | The heads in the order they go in, main's tip given: the final head of each
 merged item whose code the branch holds, the head of each open item it needs,
@@ -33,7 +33,8 @@ commits are not in this one to merge.
 -}
 baseHeads :: Sha -> Roadmap -> Item -> [Sha]
 baseHeads main roadmap item =
-    Map.elems (finalHeads roadmap item.id `Map.withoutKeys` elsewhere roadmap item)
+    Map.elems
+        (finalHeads roadmap item.id `Map.withoutKeys` elsewhere roadmap item.pr)
         <> Map.elems (openHeads roadmap item)
         <> [main | any (hasMerged roadmap) item.after || null (openNeeds roadmap item)]
 
@@ -52,14 +53,14 @@ openNeeds :: Roadmap -> Item -> Map ItemId Underway
 openNeeds roadmap item =
     Map.mapMaybe openOne (Map.fromSet (progressOf roadmap) here)
   where
-    here = item.after `Set.difference` elsewhere roadmap item
+    here = item.after `Set.difference` elsewhere roadmap item.pr
     openOne = \case
         Unmerged underway | not (seenClosed underway) -> Just underway
         Unmerged _ -> Nothing
         Landed _ -> Nothing
 
--- | The items whose pull request is in another repository than this one's.
-elsewhere :: Roadmap -> Item -> Set ItemId
-elsewhere roadmap item =
+-- | The items whose pull request is in another repository than this one.
+elsewhere :: Roadmap -> Maybe PrAddress -> Set ItemId
+elsewhere roadmap pr =
     Set.fromList
-        [other.id | other <- items roadmap, inOtherRepo item.pr other.pr]
+        [other.id | other <- items roadmap, inOtherRepo pr other.pr]

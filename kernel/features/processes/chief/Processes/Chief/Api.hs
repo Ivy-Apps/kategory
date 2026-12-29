@@ -215,7 +215,8 @@ module Processes.Chief.Api (
     Reported (..),
     Approver (..),
     parseApprover,
-    changesWait,
+    Unanswered (..),
+    unansweredOn,
     Gated (..),
     Approvable (branch),
     OwnerAtWork (..),
@@ -483,10 +484,11 @@ import Processes.Chief.Logic.Pull (
     Reported (..),
     Said (..),
     Stage (..),
-    changesWait,
+    Unanswered (..),
     lastTouched,
     parseApprover,
     settle,
+    unansweredOn,
  )
 import Processes.Chief.Logic.Pull.OpenPrs (
     openPrsQuery,

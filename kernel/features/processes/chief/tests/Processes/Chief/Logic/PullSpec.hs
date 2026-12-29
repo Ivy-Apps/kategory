@@ -3,6 +3,7 @@ module Processes.Chief.Logic.PullSpec (spec) where
 
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Facts.Roadmap.Api qualified as Roadmap
 import Hedgehog (Gen, annotate, annotateShow, assert, cover, forAll, (===))
@@ -216,15 +217,20 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
             [open approvable {saidSince = Just (at time)} | time <- [100, 101]]
                 `shouldBe` [open approvable, Commented (at 101)]
 
-    describe "changes the approver wants" $
-        it "wait for an answer just the same behind a conflict" . hedgehog $ do
+    describe "what the approver wrote" $
+        it "waits for an answer just the same behind a conflict" . hedgehog $ do
             (facts, green) <- forAll genApprovable
-            opinions <- forAll (Gen.element [green.opinions, [wantsChanges]])
-            let asked = green {opinions, checks = []}
-                waiting = seenAs (settledBy facts asked) == wantingChanges
-            cover 10 "waiting" waiting
-            cover 10 "answered" (opinions == [wantsChanges] && not waiting)
-            changesWait
+            opinions <- forAll (Gen.element [green.opinions, [wantsChanges], []])
+            late <- forAll (Gen.subsequence [says approver 400])
+            let asked = green {opinions, said = late <> green.said, checks = []}
+                waiting = case settledBy facts asked of
+                    ChangesRequested wrote -> Just (ChangesWait wrote)
+                    Commented wrote -> Just (WordsWait wrote)
+                    _ -> Nothing
+            cover 10 "changes" (opinions == [wantsChanges] && isJust waiting)
+            cover 10 "words" (opinions /= [wantsChanges] && isJust waiting)
+            cover 10 "neither" (isNothing waiting)
+            unansweredOn
                 (Approver approver)
                 facts
                 (pull (UpForMerge asked {mergeability = Conflicted}))
@@ -299,11 +305,6 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
 -- | Where a PR up for merge stands in this repository, with nobody at work on it.
 settledBy :: RepoFacts -> OpenFacts -> PullState
 settledBy facts = settled NobodyAtWork (Approver approver) facts . pull . UpForMerge
-
-wantingChanges :: Roadmap.Seen
-wantingChanges =
-    Roadmap.SeenUnmerged
-        (Roadmap.Cannot (Roadmap.HasObstacle Roadmap.ChangesRequested))
 
 -- | Each state, and how the roadmap keeps it.
 sightings :: [(PullState, Roadmap.Seen)]

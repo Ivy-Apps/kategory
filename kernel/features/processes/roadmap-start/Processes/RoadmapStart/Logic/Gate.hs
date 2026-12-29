@@ -5,7 +5,8 @@ module Processes.RoadmapStart.Logic.Gate (
     mayStart,
     Planned (..),
     Cause (..),
-    forChanges,
+    obstructedBy,
+    onlyConflicts,
     mayBringNothing,
     leadOn,
     Lead (..),
@@ -112,11 +113,27 @@ mayStart pr = \case
     planned cause lowers =
         maybe (Left HasNoPr) (\own -> Right (Planned own lowers cause)) pr
 
-{- | The start for the changes a review asks for. The watch sights a pull request
-that conflicts too as conflicting alone.
+{- | The start for this obstacle. The watch sights a pull request that conflicts
+as conflicting alone, whatever else keeps it from its merge.
 -}
-forChanges :: Planned -> Planned
-forChanges start = start {cause = Obstructed ChangesRequested}
+obstructedBy :: Obstacle -> Planned -> Planned
+obstructedBy obstacle start = start {cause = Obstructed obstacle}
+
+-- | Whether the conflict with main is all the log names as the cause.
+onlyConflicts :: Cause -> Bool
+onlyConflicts = \case
+    Obstructed obstacle -> case obstacle of
+        Conflicting -> True
+        NotApproved -> False
+        ChangesRequested -> False
+        Commented -> False
+        Blocked -> False
+        OtherBase -> False
+        AgentAtWork -> False
+    FirstStart -> False
+    EndedEarly -> False
+    HeldBack _ -> False
+    KeptOpen _ -> False
 
 {- | Whether the start goes on though GitHub answered that the branch held every
 head already. It does not where the conflict with main is its only cause and an
@@ -125,21 +142,9 @@ after its merges: this one finishes it.
 -}
 mayBringNothing :: Roadmap -> Item -> Planned -> Either StartRefusal ()
 mayBringNothing roadmap item start =
-    case start.cause of
-        Obstructed obstacle -> case obstacle of
-            Conflicting ->
-                when (start.onto `Set.isSubsetOf` basesOf roadmap item.id) $
-                    traverse_ (Left . NothingToBring) open
-            NotApproved -> Right ()
-            ChangesRequested -> Right ()
-            Commented -> Right ()
-            Blocked -> Right ()
-            OtherBase -> Right ()
-            AgentAtWork -> Right ()
-        FirstStart -> Right ()
-        EndedEarly -> Right ()
-        HeldBack _ -> Right ()
-        KeptOpen _ -> Right ()
+    when
+        (onlyConflicts start.cause && start.onto `Set.isSubsetOf` basesOf roadmap item.id)
+        $ traverse_ (Left . NothingToBring) open
   where
     open = nonEmpty (Map.keys (openNeeds roadmap item))
 

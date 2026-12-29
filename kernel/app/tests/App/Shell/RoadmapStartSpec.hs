@@ -14,7 +14,7 @@ import Data.IORef (IORef, modifyIORef')
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Roadmap.Api (Obstacle (NotApproved), RoadmapEvent (PrSeen))
+import Facts.Roadmap.Api (RoadmapEvent (PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
 import Facts.Roadmap.Testlib.Fixtures (lower)
 import Processes.Chief.Effects.Sessions (SessionState (Dead))
@@ -24,7 +24,6 @@ import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
-    Sha (..),
     repoText,
     shaText,
     urlText,
@@ -102,8 +101,7 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
     it "names an open item again in a restart, as its new head can bring more" $ \world -> do
         lowerInReview world
         upperBuilt world
-        tracking world (pushed lowerBranch newerHead)
-        logsHere world (PrSeen lower firstPull newerHead (blockedBy NotApproved))
+        lowerGained world
 
         ran <- state world (starting "upper")
 
@@ -220,10 +218,6 @@ basesOfStart = parseMaybe ((.: "roadmap") >=> (.: "bases")) <=< printed "case"
 
 promptOf :: Ran -> [Text]
 promptOf = foldMap Text.lines . printed "prompt"
-
--- | What @lower@ gained after 'lowerHead'.
-newerHead :: Sha
-newerHead = Sha (Text.replicate 40 "5")
 
 -- | The line that has an agent pull this branch.
 pullsFirst :: Text -> Text
