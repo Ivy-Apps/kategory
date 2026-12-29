@@ -455,6 +455,23 @@ spec = stateSpec $ \bin hookBin -> do
             again <- hooked hookBin repo "resume" (sessionFrom "startup" repo)
             again `shouldSatisfy` (not . mentions "restarted")
 
+        it "deny a lead's init of its own run's child, and let its subagent's be" $ \repo -> do
+            run <- leadRun bin hookBin repo []
+            let child =
+                    "state init --notes "
+                        <> Text.pack (repo.root </> "child")
+                        <> " --parent "
+                        <> run
+
+            lead <- hooked hookBin repo "route" (ranIn repo Null child)
+            subagent <-
+                hooked hookBin repo "route" (ranIn repo (worker "a1" "review-lead") child)
+
+            (replyField "decision" lead, subagent) `shouldBe` (Just "deny", [])
+            replyField "reason" lead
+                `shouldSatisfy` any
+                    ("fix: spawn the child's role with that line as its brief" `Text.isInfixOf`)
+
         it "exit 2 on stdin that is no hook event" $ \repo -> do
             said <- hook hookBin repo "resume" "not json"
             said.code `shouldBe` 2

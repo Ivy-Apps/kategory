@@ -3,7 +3,8 @@ to (#402). An agent's hooks fire in its spawner's directory, and so may its
 shell: a child engineer's @state next@ from its parent's checkout would read
 the parent's run. @state-hook route@ denies such a call, naming the fix, as it
 does a subagent's @state init@ that would start a user's run ('parentlessInit'),
-a subagent's chief command ('chiefOnly') and a @state init@ some later command
+a root session's @state init@ of a child of its own run ('ownChildInit'), a
+subagent's chief command ('chiefOnly') and a @state init@ some later command
 follows ('initNotLast').
 
 "Shared.ShellCommand" reads the command, and a @cd <dir>@ moves the calls
@@ -20,6 +21,7 @@ module App.Route (
     stateCommands,
     callsState,
     parentlessInit,
+    ownChildInit,
     chiefOnly,
     initNotLast,
     route,
@@ -49,6 +51,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Principal (Parent (..))
 import Processes.Hooks.Api (
     Agent (..),
     Caller (..),
@@ -179,6 +182,38 @@ parentlessInit steps command =
                 "a subagent's run is a child: it neither asks the user nor spawns in the background"
                 ( pure
                     "rerun it with --parent <run> from your brief, plus --task <id> under a fan-out; with no parent run, with --child"
+                )
+            )
+
+{- | Why a root session's command is denied: a @state init --parent@ in it
+names the run the session is bound to (#195). The init would bind the session
+to the child, so its context would drain the child, whose handover starts no
+successor for the parent. A subagent's own init starts that child as it
+should, so it is never asked. An @init --resume@ of the child passes: only the
+store knows its parent.
+-}
+ownChildInit :: Steps -> RunId -> Text -> Maybe Text
+ownChildInit steps bound command =
+    listToMaybe
+        [ denial sub written
+        | (_, sub, Init args, written) <- stateCommands steps Nothing command
+        , FromParent parent <- [args.origin]
+        , parent.run == bound
+        ]
+  where
+    denial sub written =
+        failureText
+            sub
+            ( Failure
+                BadInput
+                ( written
+                    <> " starts a child of run "
+                    <> runIdText bound
+                    <> ", which this session leads"
+                )
+                "the init would bind this session to the child, and leave its own run with no lead"
+                ( pure
+                    "spawn the child's role with that line as its brief; if no spawn is due, run state next"
                 )
             )
 

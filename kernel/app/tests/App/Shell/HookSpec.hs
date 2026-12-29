@@ -1678,6 +1678,35 @@ spec = describe "state-hook over the doubles" $ do
 
                     said.out `shouldSatisfy` any (Text.isInfixOf "starts a user's run")
 
+            it "denies a lead's init of a child of its own run, a stopped one's too" $ \world -> do
+                run <- startedRun world
+                boundTo world "main" run
+                let child = stateCall ("state init --notes /child --parent " <> run)
+
+                live <- hook world "route" child
+                succeeds world ["stop", "failed", "died"]
+                stopped <- hook world "route" child
+
+                map denialOf [live, stopped]
+                    `shouldSatisfy` all
+                        (any ("fix: spawn the child's role with that line as its brief" `Text.isInfixOf`))
+
+            it
+                "lets a spawned agent, a lead of another run and a lead of none start that child"
+                $ \world -> do
+                    parent <- reviewSpawned world
+                    let child = "state init --notes /child --parent " <> parent
+                    unbound <- hook world "route" (stateCall child)
+                    boundTo world "a1" parent
+                    subagent <- hook world "route" (stateCallFrom reviewLead child)
+                    addWorktree world "/other"
+                    cdInto world "/other"
+                    boundTo world "main" =<< startedIn world ["--notes", "/other-notes"]
+                    elsewhere <- hook world "route" (stateCall child)
+
+                    map (\said -> (said.code, said.out)) [unbound, subagent, elsewhere]
+                        `shouldBe` replicate 3 (0, [])
+
             it "denies a subagent's chief command, bound to a run or to none" $ \world -> do
                 let merges = stateCallFrom reviewLead "timeout 30 chief merge 7"
                 unbound <- hook world "route" merges
