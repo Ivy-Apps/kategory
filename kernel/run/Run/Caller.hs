@@ -1,5 +1,5 @@
 {- | Which run a harness session speaks for, decided from the runs the store
-says it started or bound (@App.Store.Log.ofSession@): the fleet run it leads as
+says it started or bound (@App.Effects.Log.ofSession@): the fleet run it leads as
 chief ('chiefRun'), and the run a launched session started for itself
 ('ownRun').
 

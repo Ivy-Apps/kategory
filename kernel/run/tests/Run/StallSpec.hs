@@ -4,7 +4,7 @@ module Run.StallSpec (spec) where
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

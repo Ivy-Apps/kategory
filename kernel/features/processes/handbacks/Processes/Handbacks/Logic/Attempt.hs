@@ -1,7 +1,7 @@
 {- | A review reviewer's attempt as its hand-back settles it: the block it
 carries read into the log's events, and the token its end records. Pure:
 the shell dry-runs the events on the run before it writes them, and a
-refusal there fails the attempt too ('Run.Event.Rejected').
+refusal there fails the attempt too ('Engine.Run.Stored.Span.Rejected').
 -}
 module Processes.Handbacks.Logic.Attempt (
     attemptCtx,
@@ -12,12 +12,6 @@ module Processes.Handbacks.Logic.Attempt (
     settleVerdicts,
     continuing,
     cover,
-
-    -- * For task owners: import these from their home, then drop them here
-    Settled (..),
-    Checked (..),
-    Cover (..),
-    Continuing (..),
     sectionsAhead,
     verifierTold,
 ) where
@@ -33,7 +27,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Continuer))
@@ -355,7 +349,7 @@ sectionsAhead = \case
     VerdictsAhead _ _ -> mempty
 
 {- | What a verifier's hand-back tells, and the verdicts it adds, by its
-group's findings and the verdicts logged before ('Attempt.settleVerdicts'):
+group's findings and the verdicts logged before ('settleVerdicts'):
 none for a group the run lacks.
 -}
 verifierTold ::

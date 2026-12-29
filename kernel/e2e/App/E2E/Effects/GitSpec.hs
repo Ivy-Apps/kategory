@@ -16,7 +16,6 @@ import Data.Text qualified as Text
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
 import Effectful.Exception (try)
 import Effectful.State.Static.Local (State, evalState)
-import Facts.Review.Logic.Adr qualified as Adr
 import Facts.Review.Testlib.Fixtures (path)
 import Shared.Effects.FileSystem (
     RoFileSystem,
@@ -65,6 +64,7 @@ import Shared.Effects.Impl.FileSystem (runFileSystemIO)
 import Shared.Effects.Impl.Git (runGitIO, runGitWithin)
 import Shared.Stored.FilePath (FileAt (..), Path)
 import Shared.Stored.GitTree (Listed (Listed), Mode (..))
+import Shared.Stored.GitTree qualified as Adr (Spec (..))
 import Shared.Stored.LineCounts (LineCounts (..), Lines (..))
 import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
 import Shared.Testlib.Doubles.FileSystem (Disk (..), runFileSystemInMemory)

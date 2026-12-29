@@ -10,8 +10,9 @@ import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (nameText, roleText)
+import Engine.Graph.Flow (nameText)
 import Engine.Graph.Step (eventText)
+import Engine.Graph.Stored.AgentRole (roleText)
 import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     LineCount (..),

@@ -25,7 +25,7 @@ import Shared.Stored.Words (tshow)
 
 -- * The query
 
--- | One request, and the PRs it asks for: 'parsePulls' takes both.
+-- | One request, and the PRs it asks for: 'Processes.Chief.View.Pull.Query.parsePulls' takes both.
 data PullsQuery = PullsQuery {numbers :: NonEmpty Natural, request :: GraphQl}
     deriving stock (Eq, Show)
 
@@ -41,8 +41,8 @@ pullsQueries repo (first :| rest) =
     batch = first :| now
     (now, later) = splitAt 19 rest
 
-{- | One alias per PR. A page that GitHub cuts short says so: 'parsePulls'
-refuses it, or marks which comments are not known. An edit can come at any
+{- | One alias per PR. A page that GitHub cuts short says so:
+'Processes.Chief.View.Pull.Query.parsePulls' refuses it, or marks which comments are not known. An edit can come at any
 time, so comments are listed by their last one.
 
 Known gap: reviews have no such order, so only the newest 30 are read, each

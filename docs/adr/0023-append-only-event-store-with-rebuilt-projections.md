@@ -163,12 +163,16 @@ usage, projections --best row, its run--> v_usage                a view, resolve
     table (such as `Engine/Store/EventRow.hs`), the shared DDL and triggers
     (`Engine/Store/Table.hs`), the alias table and upcasters
     (`Engine/Store/Upcast.hs`), the pure mapping between events and rows
-    (`Run/EventCodec.hs`), and the projections' and reports' rows.
+    (`Run/Codec.hs`, which joins each owner's `Data/Stored/Codec`), and the
+    projections' and reports' rows. A projection's rows are in the `View/Table`
+    of the fact they show, or in `App/Store/` when they show the whole run.
+    `App/Projections.hs` joins them.
   - `Engine/Store/Effects/Impl/` runs SQL on rows. It holds no row type and
     no mapping.
 
-  `ArchitectureSpec` holds the rule, as it holds the kernel's other
-  layers. Every mapping is pure, so round trips are property tests with
+  Deslop's `the-store-knows-no-run` holds the store's imports, `Upcast` left
+  out. `ArchitectureSpec` holds that `Effects/Impl/` declares no row type.
+  Every mapping is pure, so round trips are property tests with
   no database.
 - **Reading out never decodes a payload, but for one report.**
   - `state dump <run>` prints the raw rows: JSON Lines, one object per

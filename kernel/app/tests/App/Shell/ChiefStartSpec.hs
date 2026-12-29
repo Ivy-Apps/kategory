@@ -3,9 +3,9 @@ worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module App.Shell.ChiefStartSpec (spec) where
 
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Shell qualified as Shell
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import App.Testlib.ChiefWorld (gitHubShowsPr)
 import App.Testlib.Starts
 import App.Testlib.World
@@ -33,13 +33,13 @@ import Engine.Store.EventRow (EventRow (..))
 import Hedgehog (annotateShow, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.ChiefStart (
+import Processes.Chief.Api (
     Role (EngineerRole),
     leadOf,
     newPrompt,
     promptText,
  )
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
     Successor (..),

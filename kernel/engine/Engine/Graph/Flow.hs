@@ -19,8 +19,6 @@ module Engine.Graph.Flow (
     Label (..),
     Group (..),
     Runner (..),
-    AgentRole (..),
-    roleText,
     Join,
     Joins (..),
     Joined (..),
@@ -57,11 +55,12 @@ import Engine.Graph.Meter (AtCap, Limit, Meter)
 import Engine.Graph.Step (
     EventName (..),
     OutcomeName (..),
-    StateName (..),
     StepSet (..),
     handedBackOutcome,
     spawnedOutcome,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (KnownTy, NotSum, Ty, TyOf (..))
 import GHC.OverloadedLabels (IsLabel (..))
 import GHC.TypeError (ErrorMessage (..), TypeError)
@@ -195,7 +194,7 @@ data Flow (s :: Shape) (i :: Ty) (e :: Maybe Ty) (o :: Ty) where
     several states. Its exit may be a sum, which only a step's labelled
     exits ('Engine.Graph.Step.ExitsOneOf') leave by, each as its summand,
     so a 'Case' after the loop takes each to its branch. Its
-    body holds a 'Capped' step of its own, which bounds it ('graph' refuses
+    body holds a 'Capped' step of its own, which bounds it ('Engine.Graph.Graph.graph' refuses
     one that does not). Law, Elgot's fixpoint: the loop is its body unrolled
     once, @Loop n f = Catch (f :> Loop n f)@.
     -}
@@ -309,13 +308,6 @@ run, or child runs of a flow, each its own run started by its own
 -}
 data Runner = Agents AgentRole | ChildRuns FlowName
     deriving stock (Eq, Show)
-
--- | A subagent's role, as @state handback <role>@ names it: @implementer@.
-newtype AgentRole = AgentRole Text
-    deriving stock (Eq, Ord, Show)
-
-roleText :: AgentRole -> Text
-roleText (AgentRole name) = name
 
 {- | What 'Capped' may wrap: one step, as 'Do' draws it, or a 'Fork' of
 one step, whose cap counts the children it starts. No other flow has a

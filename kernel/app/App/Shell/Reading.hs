@@ -20,6 +20,8 @@ module App.Shell.Reading (
 ) where
 
 import App.Command (Block (..), NextFormat (..), Until (..), initLineOf)
+import App.Effects.Log (Log, eventsOnly)
+import App.Effects.Log qualified as Log
 import App.Next (Advice (..), deliver)
 import App.Next qualified as Advice
 import App.Render qualified as Render
@@ -46,8 +48,6 @@ import App.Shell.Replay (
  )
 import App.Shell.Settled (adviceOf, fuelSetText, gatheredText, readyOf)
 import App.Show qualified as View
-import App.Store.Log (Log, eventsOnly)
-import App.Store.Log qualified as Log
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Bifunctor qualified as Bifunctor
@@ -62,7 +62,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Effectful (Eff, (:>))
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (Start (..))
@@ -81,6 +81,7 @@ import Run.Role qualified as Role
 import Run.State (RunState (..), askedAt)
 import Run.State qualified as State
 import Run.Table (Steps)
+import Shared.Artifact (Blob (..))
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console qualified as Console
@@ -88,7 +89,6 @@ import Shared.Effects.Git qualified as Git
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (
     Artifact (..),
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     Sha256,

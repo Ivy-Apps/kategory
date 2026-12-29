@@ -291,7 +291,7 @@ notCappedIn bodies rendered = filter (not . (`Text.isInfixOf` rendered) . capped
 
 -- | A conversation of these entries and nothing more.
 emptyConversation :: [Entry] -> Conversation
-emptyConversation entries = Conversation entries [] [] [] 0 0 0 0
+emptyConversation entries = ReadConversation entries [] [] [] 0 0 0 0
 
 -- | A trusted comment on the PR by this author, this many seconds in.
 entry :: Author -> Integer -> Text -> Entry

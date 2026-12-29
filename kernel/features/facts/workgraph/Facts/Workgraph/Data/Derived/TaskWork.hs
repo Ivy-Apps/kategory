@@ -4,7 +4,7 @@
 module Facts.Workgraph.Data.Derived.TaskWork (
     TaskWork,
     Notes (..),
-    Draft (..),
+    PlanDraft (..),
 ) where
 
 import Data.Map.Strict (Map)
@@ -21,7 +21,7 @@ data Notes = Notes
     -- ^ The CI wakes held, oldest first.
     , heads :: Map TaskId Sha
     -- ^ The commit each task's branch was last seen at: a task never seen is absent.
-    , draft :: Draft
+    , draft :: PlanDraft
     }
     deriving stock (Eq, Generic, Show)
     deriving (Semigroup, Monoid) via Generically Notes
@@ -30,13 +30,13 @@ data Notes = Notes
 until @breakdown.done@ closes it. A closed plan is in force, or none is
 yet: the breakdown step's next task starts a fresh one.
 -}
-data Draft = Drafting | Closed
+data PlanDraft = Drafting | Closed
     deriving stock (Eq, Show)
 
 -- | A draft on either side keeps the plan open.
-instance Semigroup Draft where
+instance Semigroup PlanDraft where
     Drafting <> _ = Drafting
     Closed <> other = other
 
-instance Monoid Draft where
+instance Monoid PlanDraft where
     mempty = Closed

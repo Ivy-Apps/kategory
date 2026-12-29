@@ -9,6 +9,8 @@ module App.Shell.Handover (
 ) where
 
 import App.Command (NextFormat (..), WakeStep (..))
+import App.Effects.Log (Appending (..), eventsOnly)
+import App.Effects.Log qualified as Log
 import App.Next (deliver)
 import App.Next qualified as Advice
 import App.Resume (missingOf)
@@ -68,8 +70,6 @@ import App.Shell.Reading (
  )
 import App.Shell.Replay (worktreeOf)
 import App.Shell.Settled (relayEnding)
-import App.Store.Log (Appending (..), eventsOnly)
-import App.Store.Log qualified as Log
 import Control.Exception (IOException)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
@@ -107,8 +107,11 @@ import Processes.Handbacks.Api (failedPipe)
 import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api (
     GoneUp (..),
+    Handover (..),
     LaunchSite (..),
     Review (..),
+    SelfResume (..),
+    Successor (..),
     drainPace,
     relayBase,
     relayOutcome,
@@ -117,14 +120,9 @@ import Processes.Handover.Api (
     unreviewed,
  )
 import Processes.Handover.Api qualified as Relay
-import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.Handover.Data.Stored.SelfResume (
-    SelfResume (..),
-    Successor (..),
- )
 import Processes.Hooks.Api (drainOf, loggedAlready)
 import Processes.Hooks.Api qualified as Hook
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Api qualified as Observation
 import Run.Commands (failedHandback, resumeInit)
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Fold qualified as Fold
@@ -136,19 +134,14 @@ import Run.State qualified as State
 import Run.Strictness (strictness)
 import Run.Table (Steps)
 import Run.Wake qualified as Wake
+import Shared.Artifact (blobsByKey)
 import Shared.Console (Failure (..))
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
-import Shared.Stored.Artifact (
-    AbsPath,
-    absPath,
-    absPathText,
-    blobsByKey,
-    pathText,
- )
+import Shared.Stored.Artifact (AbsPath, absPath, absPathText, pathText)
 import Shared.Stored.Id (RunId, SpanId (..), numberedText, runIdText)
 import Shared.Stored.StepArtifact (mainBranch, runFlowName)
 import Shared.Stored.StepArtifact qualified as Artifact

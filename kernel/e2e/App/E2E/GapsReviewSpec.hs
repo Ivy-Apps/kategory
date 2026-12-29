@@ -16,7 +16,7 @@ import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Logic.Handback (ReviewBlock (..), exampleBlock, parseBlock)
+import Facts.Review.Api (ReviewBlock (..), exampleBlock, parseBlock)
 import Shared.Testlib.Golden (golden)
 import System.FilePath ((</>))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldContain, shouldSatisfy)

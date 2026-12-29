@@ -34,16 +34,6 @@ module Facts.Review.View.Render (
     Fold (..),
     fitParts,
     partsText,
-
-    -- * For task owners: import these from their home, then drop them here
-    Hunks,
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
-    Place (..),
-    place,
 ) where
 
 import Control.Arrow ((&&&))
@@ -159,7 +149,7 @@ import Facts.Review.Data.Stored.Verification (
     verificationCaseText,
  )
 import Facts.Review.Logic.Clamp (cappedSeverity)
-import Facts.Review.Logic.Place (Place (..), overlaps, place)
+import Facts.Review.Logic.Place (overlaps)
 import Facts.Review.Logic.TestCode (codeIn)
 import Facts.Review.Logic.Verification (
     checking,
@@ -171,8 +161,9 @@ import Facts.Review.Logic.Verification (
     treatment,
  )
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
+import Shared.Artifact (sha256Of)
 import Shared.Show (counted)
-import Shared.Stored.Artifact (sha256Of, sha256Text)
+import Shared.Stored.Artifact (sha256Text)
 import Shared.Stored.FilePath (
     Line,
     Path,
@@ -625,7 +616,7 @@ summaryParts commentsOf view =
             view.findings
             (length view.discardedConcerns)
             view.verifications
-            <$ guard (NotTerminal Untriaged `notElem` view.shortfalls)
+            <$ guard (NotTerminal UntriagedStage `notElem` view.shortfalls)
 
 -- | The verdict, its impact, and each way an incomplete review fell short.
 verdictParts :: Verdict -> [Severity] -> [Judgement] -> [Part]
@@ -889,9 +880,9 @@ shortfallText kind n = case kind of
             <> tshow coveragePercent
             <> "%."
     StoppedAt stage -> case stage of
-        Untriaged -> "The review stopped before the lead triaged its findings."
-        Triaged -> "The review stopped before its verifiers checked every kept finding."
-        Verified -> "The review stopped after its verifiers, before it finished."
+        UntriagedStage -> "The review stopped before the lead triaged its findings."
+        TriagedStage -> "The review stopped before its verifiers checked every kept finding."
+        VerifiedStage -> "The review stopped after its verifiers, before it finished."
     UnverifiedFindings findings ->
         counted findings "blocker or major finding" "blocker or major findings"
             <> " went unverified, so "
@@ -1437,7 +1428,7 @@ partItems parts = concat [items | Section {items} <- parts]
 partComments :: [Part] -> [Comment]
 partComments = foldMap (.comments) . sortOn (.priority) . partItems
 
--- | The comments on lines alone: 'commentsPerReview' bounds them, as 'postPart' does.
+-- | The comments on lines alone: 'commentsPerReview' bounds them, as 'Facts.Review.Data.Derived.PostPlan.postPart' does.
 partInline :: [Part] -> [InlineComment]
 partInline parts = [comment | OnLines comment <- partComments parts]
 
@@ -1710,9 +1701,9 @@ checkingLabel stage shown = \case
         Just (evidenceLine shown evidence <> proofLine proof)
     Treatment.CountsPending _ -> Nothing
     Treatment.CountsUnchecked _ why -> case stage of
-        Verified -> Just (notVerifiedLabel why)
-        Triaged -> Nothing
-        Untriaged -> Nothing
+        VerifiedStage -> Just (notVerifiedLabel why)
+        TriagedStage -> Nothing
+        UntriagedStage -> Nothing
     Treatment.Flagged _ -> Just unverifiedLabel
     Treatment.Collapsed _ -> Nothing
 

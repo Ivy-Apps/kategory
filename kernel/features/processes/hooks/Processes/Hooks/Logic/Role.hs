@@ -12,9 +12,10 @@ module Processes.Hooks.Logic.Role (
 ) where
 
 import Control.Monad (mfilter)
-import Engine.Graph.Flow (AgentRole)
 import Engine.Graph.Graph (Node (..), OpenGraph, Place (..), places)
-import Engine.Graph.Step (SomeStep (..), StateName, stepName)
+import Engine.Graph.Step (SomeStep (..), stepName)
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (StateName)
 import Facts.Review.Api qualified as Roles
 import Facts.Workgraph.Api qualified as Fan
 import Processes.Hooks.Data.Derived.Call (Agent (..))

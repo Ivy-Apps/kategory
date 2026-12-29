@@ -17,6 +17,12 @@ module Facts.Usage.Api (
     parseUsageRow,
     reasoningTokens,
     requestIdText,
+
+    -- * Tables
+    UsageTableRow (..),
+    table,
+    triggers,
+    usageInsert,
 ) where
 
 import Facts.Usage.Data.Stored.Codec (decodeOtlpLogs)
@@ -38,3 +44,4 @@ import Facts.Usage.Data.Stored.Usage (
     reasoningTokens,
     requestIdText,
  )
+import Facts.Usage.View.Row (UsageTableRow (..), table, triggers, usageInsert)

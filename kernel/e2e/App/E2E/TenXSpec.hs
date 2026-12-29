@@ -5,7 +5,7 @@ module App.E2E.TenXSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.Store.Log (projected)
+import App.Effects.Log (projected)
 import Control.Monad (void)
 import Data.Foldable (for_)
 import Data.Text (Text)

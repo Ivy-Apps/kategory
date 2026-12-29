@@ -24,7 +24,7 @@ import Data.Aeson (Object, Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Text (Text)
 import Data.Time (DiffTime, UTCTime (..), fromGregorian)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (
     Harness (..),
     Model (..),

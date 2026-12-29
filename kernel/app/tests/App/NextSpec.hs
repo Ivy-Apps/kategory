@@ -19,10 +19,12 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, addUTCTime)
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..), scopePath)
+import Engine.Graph.Flow (scopePath)
 import Engine.Graph.Graph (Node (..), Place (..), placeName, places)
-import Engine.Graph.Step (SomeStep (..), StateName (..), StepSet (stepName))
+import Engine.Graph.Step (SomeStep (..), StepSet (stepName))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))
@@ -84,34 +86,38 @@ import Facts.Questions.Api (
     Route (..),
  )
 import Facts.Questions.Api qualified as Ask (deliver)
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.Finding (Severity (Major), atLine)
-import Facts.Review.Data.Stored.Raise (RaisedIn (ThisRound))
-import Facts.Review.Data.Stored.Raise qualified as Raise (Raise (At))
-import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..), Reviewer (..))
-import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (Whole))
-import Facts.Review.Data.Stored.Slot (
+import Facts.Review.Api (
+    LockedReviewer (..),
+    Outcome (..),
     Placed (..),
+    RaisedIn (ThisRound),
+    ReviewEvent (..),
+    Reviewer (..),
+    ReviewerMove (..),
+    Severity (Major),
+    Shard (..),
     ShardRef (WholeDiff),
+    ShardScope (Whole),
     Slot,
-    placedSlot,
- )
-import Facts.Review.Data.Stored.Slot qualified as Slot
-import Facts.Review.Data.Stored.Step.Review (Outcome (..))
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Data.Stored.Verification (
+    Tier (Code),
+    Tiered (..),
     Verification (Unproven),
     VerifierGroup (..),
+    atLine,
+    placedSlot,
  )
-import Facts.Review.Logic.Seed (Tier (Code), Tiered (..))
-import Facts.Review.Logic.Seed qualified as Seed
+import Facts.Review.Api qualified as Raise (Raise (At))
+import Facts.Review.Api qualified as Seed
+import Facts.Review.Api qualified as Slot
 import Facts.Review.Testlib.Fixtures (findingAt, findingId, path, reason)
 import Facts.Review.Testlib.Fixtures qualified as Review (line)
-import Facts.Workgraph.Api (WorkgraphEvent (..), awaitedNamed)
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Api (
+    Outcome (..),
+    TaskState (..),
+    WorkgraphEvent (..),
+    awaitedNamed,
+ )
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -152,6 +158,7 @@ import Run.Testlib.RunGen (
  )
 import Run.Testlib.SessionGen (genStart)
 import Run.Testlib.SpanLines (childSpawned)
+import Shared.Github.PrView (PrRef (..), PrView (..))
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (..),
@@ -567,6 +574,26 @@ spec = describe "App.Next" $ do
                     (replanned . runAt)
                     [adjusted, adjusted <> take 7 happyPath, adjusted <> take 8 happyPath]
                     `shouldBe` [[shownFewer], [shownFewer], []]
+
+    describe "the propose block" $ do
+        let settledRun task events =
+                runUnder
+                    start
+                        { Event.principal =
+                            ByRole (Parent (runId "p1") (InFan task)) OwnPr ParentDecided
+                        , Event.interface = Set.empty
+                        }
+                    (fuelSet Balanced : take 8 happyPath <> events)
+        it
+            "runs a settled plan's refine passes at Balanced, for an architect's and a 10x's child"
+            $ [ ( due nothingRead (settledRun task [])
+                , State.nodeName (settledRun task [Took mempty (runOf "refine")]).at
+                )
+              | task <- [Untasked, Tasked (TaskId "t1")]
+              ]
+                `shouldBe` replicate
+                    2
+                    (Just (Took mempty (runOf "refine")), StateName "simplify_plan")
 
     describe "the architect" $ do
         let architectRun = architectOf . (knobs Balanced <>)

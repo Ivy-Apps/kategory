@@ -39,8 +39,11 @@ import Shared.Stored.Artifact (
 import Shared.Stored.Codec (
     childTaskRefOf,
     ijsonNatural,
+    ijsonOf,
+    ijsonValue,
     labelsData,
     labelsOf,
+    named,
     nonBlankAt,
     pathOf,
     qidData,
@@ -48,16 +51,17 @@ import Shared.Stored.Codec (
     replyData,
     replyOf,
     spanIdOf,
+    tag,
+    tagged,
     taskRefData,
     tierData,
     tierNamed,
     tierOf,
+    unknownCase,
     verbatimAt,
  )
 import Shared.Stored.Fuel (parseByName)
-import Shared.Stored.IJson (ijsonOf, ijsonValue)
 import Shared.Stored.Id (SpanId (..))
-import Shared.Stored.StepArtifact (named, tag, tagged, unknownCase)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (verbatimText)
 

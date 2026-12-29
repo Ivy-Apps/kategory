@@ -14,7 +14,7 @@ import Run.Event (Envelope (..), Event (OfEngine))
 import Shared.Stored.Id (AgentId, SessionId)
 import Shared.Stored.Trigger (Trigger (..))
 
-{- | A bind of a session to the run ('Processes.Hooks.Logic.Hook.initSession'):
+{- | A bind of a session to the run ('Processes.Hooks.Logic.Session.initSession'):
 the session, the seq and time that logged it, and the subagent that made it,
 none when the session's lead did. A session that only started in the run's
 worktree, unbound, claims nothing.

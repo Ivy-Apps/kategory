@@ -11,15 +11,10 @@ import Data.Foldable (fold, traverse_)
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole, ScopePath, roleText)
-import Engine.Graph.Step (
-    Outcome,
-    Sing,
-    SomeStep (..),
-    StepSet,
-    stateNameText,
-    stepName,
- )
+import Engine.Graph.Flow (ScopePath)
+import Engine.Graph.Step (Outcome, Sing, SomeStep (..), StepSet, stepName)
+import Engine.Graph.Stored.AgentRole (AgentRole, roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Plan.Work (Kind (..))
 import Engine.Plan.Work qualified as Work
 import Facts.Delivery.Api (Outcome (..))

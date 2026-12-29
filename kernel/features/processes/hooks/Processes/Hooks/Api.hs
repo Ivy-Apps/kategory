@@ -173,6 +173,15 @@ module Processes.Hooks.Api (
 
     -- * Spans bound to others
     boundToOthers,
+
+    -- * Observation
+    ErrorKind (..),
+    Observation (..),
+    Quiet (..),
+    SessionEndReason (..),
+    WakeDecision (..),
+    observationLine,
+    observationType,
 ) where
 
 import Processes.Hooks.Data.Derived.Call (
@@ -216,6 +225,15 @@ import Processes.Hooks.Data.Derived.Port (
     parsePort,
     portRangeText,
     portText,
+ )
+import Processes.Hooks.Data.Stored.Observation (
+    ErrorKind (..),
+    Observation (..),
+    Quiet (..),
+    SessionEndReason (..),
+    WakeDecision (..),
+    observationLine,
+    observationType,
  )
 import Processes.Hooks.Logic.Binding (
     Lookup (..),

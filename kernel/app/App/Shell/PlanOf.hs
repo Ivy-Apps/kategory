@@ -69,7 +69,6 @@ import App.Shell.Replay (worktreeOf)
 import App.Show (
     BriefRefusal (..),
     briefPart,
-    epicRow,
     pendingLines,
     rejoinBrief,
     showRun,
@@ -86,9 +85,9 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..), roleText)
 import Engine.Graph.Graph (OpenGraph (..))
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Child qualified as Event (Said (..), StopCause (..))
@@ -110,7 +109,12 @@ import Facts.Requirements.Api (RequirementEvent (..), Requirements)
 import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api qualified as Adr
 import Facts.Review.Api qualified as Verifier
-import Facts.Workgraph.Api (EpicMove (..), Retrying (..), WorkgraphEvent (..))
+import Facts.Workgraph.Api (
+    EpicMove (..),
+    Retrying (..),
+    WorkgraphEvent (..),
+    epicRow,
+ )
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
@@ -130,16 +134,10 @@ import Run.State (RunState (..), askedAt)
 import Run.State qualified as State
 import Run.Strictness (Strictness (..), strictness)
 import Run.Table (Steps)
+import Shared.Artifact (Contents (..), Snapshot (..), register)
 import Shared.Console (Exit (..), Failure (..))
 import Shared.FixLine (commented)
-import Shared.Stored.Artifact (
-    AbsPath,
-    Artifact (..),
-    Contents (..),
-    Snapshot (..),
-    pathText,
-    register,
- )
+import Shared.Stored.Artifact (AbsPath, Artifact (..), pathText)
 import Shared.Stored.Fuel (Area)
 import Shared.Stored.Id (
     EventRef (..),
@@ -578,7 +576,7 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
             <$> refusedAs (Fold.taskIn state task)
     HeadOf task sha -> onTask task (OfWorkgraph . (`TaskHead` sha))
     OnTasks ids event -> event <$> traverse taskRef ids
-    -- Never met: the shell appends a need's done in the need's own run first ('closeNeed').
+    -- Never met: the shell appends a need's done in the need's own run first ('App.Shell.Links.closeNeed').
     NeedDone ref note -> Right (OfQuestion (UserNeededDone ref.seq note))
     MovesTask task moved ->
         onTask task (OfWorkgraph . (`TaskMoved` moved))

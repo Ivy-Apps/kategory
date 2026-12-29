@@ -60,7 +60,6 @@ import Data.Time (
  )
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (reinterpret)
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, gets, modify, runState)
@@ -77,6 +76,7 @@ import Shared.Github.Rest (
  )
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Doubles.Github (reinterpretingGh)
 import Shared.Testlib.Spelled (httpStatus)
 
 -- | The pull request: the lines its diff touches, and what was posted on it, oldest first.
@@ -184,9 +184,9 @@ runGitHubFake ::
     Eff es (Either Crashed a, PullRequest)
 runGitHubFake faults start =
     fmap (fmap (.pr))
-        . reinterpret
+        . reinterpretingGh
             (runState (Run start 0 Open) . runErrorNoCallStack @Crashed)
-            ( \_ -> \case
+            ( \case
                 RestPost path payload -> met faults >>= servePost path payload
                 RestList path -> met faults >>= serveList path
                 PrView _ -> restOnly

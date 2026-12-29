@@ -17,7 +17,7 @@ module Processes.Hooks.Data.Derived.Job (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (Model, Response)
 import Engine.Run.Stored.Span qualified as Event (Response (..))
 import Numeric.Natural (Natural)
@@ -77,7 +77,7 @@ data Want
       SpawnRole (Maybe AgentRole) (Maybe Spawn) Origin Earlier
     | -- | A subagent's spawn: only the span it starts.
       StartsSpan Spawn
-    | {- | A step runner's hand-back ('trackedRole'): its message, who sent it,
+    | {- | A step runner's hand-back ('Processes.Hooks.Logic.Role.trackedRole'): its message, who sent it,
       its role, and what its own requests got back.
       -}
       HandedBack Text Agent AgentRole Response
@@ -193,7 +193,7 @@ data GrownContext = GrownContext
     , tokens :: Tokens
     }
 
--- | A step runner's hand-back, as its hook told it ('Hook.HandedBack').
+-- | A step runner's hand-back, as its hook told it ('HandedBack').
 data HookHandback = HookHandback
     { message :: Text
     , agent :: Hook.Agent

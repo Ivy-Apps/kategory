@@ -1,7 +1,7 @@
 module Processes.Hooks.Logic.HandbackSpec (spec) where
 
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (unreported)
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen

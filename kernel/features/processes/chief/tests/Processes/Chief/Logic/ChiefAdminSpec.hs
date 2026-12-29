@@ -169,4 +169,4 @@ spec = describe "the admin session's start" $ do
             run
             roadmap
             inForce
-            Ask {order, opening = fromJust (parseOpening words')}
+            AdminAsk {order, opening = fromJust (parseOpening words')}

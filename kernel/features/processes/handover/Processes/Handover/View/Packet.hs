@@ -21,7 +21,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
-import Engine.Graph.Flow (roleText)
+import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Run.Codec (handoverReasonText)
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Packet (
@@ -48,10 +48,10 @@ import Processes.Handover.Logic.Packet (
     overBudget,
  )
 import Processes.Handover.View.Context (tokensText)
+import Shared.Artifact (Blob (..))
 import Shared.Layout (block, table)
 import Shared.Show (quoted, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     absPathText,

@@ -8,14 +8,12 @@ import Data.Foldable (traverse_)
 import Data.IORef (IORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text qualified as Text
-import Facts.Review.Api (ReviewEvent (ReviewerDropped, ReviewerPlanted))
-import Facts.Review.Data.Stored.Reviewer (
+import Facts.Review.Api (
     Depth (Deep),
     LockedReviewer (Blockers, Tests),
+    ReviewEvent (ReviewerDropped, ReviewerPlanted),
     Reviewer (..),
     ReviewerId (GroupId),
- )
-import Facts.Review.Data.Stored.Slot (
     ShardRef (WholeDiff),
     Slot (..),
     wholeDiff,

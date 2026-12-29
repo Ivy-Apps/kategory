@@ -29,12 +29,13 @@ import Processes.Chief.Workflows.AtWork (ownersAtWork)
 import Processes.Chief.Workflows.Failing (orStop)
 import Processes.Chief.Workflows.GitHub (gitHubTells)
 import Processes.Chief.Workflows.Runs (Runs (..))
+import Shared.Artifact (Contents (..), sha256Of)
 import Shared.Effects.Environment (Environment, lookupEnv)
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Github (Gh)
 import Shared.Effects.Github qualified as Gh
-import Shared.Stored.Artifact (AbsPath, Contents (..), sha256Of)
+import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.PlanFile qualified as ChiefEvent (PlanFile (..))
 import Shared.Stored.StepArtifact (prAddress)
 import Shared.Stored.StepArtifact qualified as Artifact

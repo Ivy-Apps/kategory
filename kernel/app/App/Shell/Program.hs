@@ -13,8 +13,8 @@ module App.Shell.Program (
 ) where
 
 import App.Command (argvText, failureText)
-import App.Store.Log (Log, runLogIO)
-import App.Store.Log qualified as Log
+import App.Effects.Impl.Log (appendedIO, runLogIO)
+import App.Effects.Log (Log)
 import Control.Exception (IOException)
 import Control.Monad ((<=<))
 import Data.Functor (($>))
@@ -123,12 +123,12 @@ runShellIO durability =
             . runSessionsIO
             . runGhIO
             . runGitIO
-            . runListenerIO (Log.appendedIO durability) Listener.idleAfter
+            . runListenerIO (appendedIO durability) Listener.idleAfter
             . runErrorNoCallStack
             . runLogIO Refresh durability
             . runRandomIO
   where
-    -- 'main' and 'hook' tell each refusal themselves: one past them is a bug.
+    -- 'App.Shell.main' and 'App.Shell.hook' tell each refusal themselves: one past them is a bug.
     told refusal = ioError (userError ("an untold store refusal: " <> show refusal))
 
 {- | The run store's durability and the rest of argv: 'Unsynced' when argv

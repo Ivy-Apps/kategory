@@ -4,7 +4,7 @@ module Processes.Handbacks.Data.Derived.Up (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Principal (Parent (..))
 import Shared.Stored.Id (RunId)
 

@@ -3,8 +3,8 @@ module Processes.Handbacks.Logic.ChildSpec (spec) where
 import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text qualified as Text
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Stored.Child (Said (..))
 import Engine.Run.Stored.Child qualified as Event (
     Stop (..),

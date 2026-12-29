@@ -25,7 +25,7 @@ import Facts.Review.Data.Stored.Verification (
  )
 
 -- | Where a verifier group stands: still working, done, or never run as the cap was spent.
-data GroupStanding = Open | Settled | PastCap
+data GroupStanding = Open | GroupSettled | GroupPastCap
     deriving stock (Eq, Show, Enum, Bounded)
 
 -- | Whether a finding has a verdict, will get one, or never will, and why.
@@ -64,9 +64,9 @@ data Proof = ProvenConfirmed | ProvenPotential Reach
     deriving stock (Eq, Show)
 
 {- | Why a kept finding collapses, and the severity it shows at, so every
-'Treatment' shows one ('shownSeverity'): triage's for an Unproven or
+'Treatment' shows one ('Facts.Review.Logic.Verification.shownSeverity'): triage's for an Unproven or
 Disproven one. An unsettled one, which no verifier gave a verdict in a
-pr-review, shows triage's under the caps of its own facts ('clamp'), and
+pr-review, shows triage's under the caps of its own facts ('Facts.Review.Logic.Clamp.clamp'), and
 whether a verifier may still give one.
 -}
 data Dropped

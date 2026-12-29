@@ -10,14 +10,9 @@ its labels, and each skip. Their events carry no data, so each outcome is
 its own reader.
 -}
 module Run.Role (
-    FlowName (..),
-    defaultFlow,
-    flowText,
     RoleDef (..),
     SomeFlow (..),
     flowOut,
-    Rung (..),
-    AgentRole (..),
     role,
     graphOf,
     roles,
@@ -29,7 +24,6 @@ module Run.Role (
     leadName,
     leadFlows,
     runnerRole,
-    roleText,
     drawnSteps,
     drawnOutcomes,
     drawnDecoders,
@@ -47,31 +41,22 @@ import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Engine.Graph.Effect (Handler (..), Unhandled)
-import Engine.Graph.Flow (
-    AgentRole (..),
-    Effects,
-    Flow (..),
-    Runner (..),
-    roleText,
- )
+import Engine.Graph.Flow (Effects, Flow (..), Runner (..))
 import Engine.Graph.Graph (OpenGraph (..), Place (..), graph)
-import Engine.Graph.Step (
-    EventName (..),
-    SomeStep (..),
-    StateName (..),
-    StepSet (stepName),
- )
+import Engine.Graph.Step (EventName (..), SomeStep (..), StepSet (stepName))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (Running, Skipping), Sing (Skip))
 import Engine.Graph.Ty (KnownTy (..), NotSum, TyOf (..), TyVal)
 import Engine.Run.Rung (Rung (..))
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Flows.Architect.Logic.Flow (architect)
-import Flows.Blocks.Logic.Block (reviewRun)
-import Flows.Chief.Logic.Flow (fleet)
-import Flows.Engineer.Logic.Flow (engineer)
+import Facts.Workgraph.Api qualified as Fan
+import Flows.Architect.Api (architect)
+import Flows.Blocks.Api (reviewRun)
+import Flows.Chief.Api (fleet)
+import Flows.Engineer.Api (engineer)
 import Flows.Review.Api (prReview)
-import Flows.Tenx.Logic.Flow (tenX)
-import Flows.Upgrader.Logic.Flow (upgrader)
+import Flows.Tenx.Api (tenX)
+import Flows.Upgrader.Api (upgrader)
 import Run.Catalog (
     AnyOutcome,
     AnyStep (..),
@@ -82,7 +67,7 @@ import Run.Catalog (
     outcomeEvent,
     termSteps,
  )
-import Shared.Stored.FlowName (FlowName (..), defaultFlow, flowText, ledOf)
+import Shared.Stored.FlowName (FlowName (..), flowText, ledOf)
 import Shared.Stored.Fuel (Fuel, PerFuel, SkipWhen (..), atFuel)
 
 -- | A role that leads a flow: its wire name, its flow, and its rung.

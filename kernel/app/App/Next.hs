@@ -10,10 +10,7 @@ module App.Next (
     known,
     requirementsPath,
     PullRequest (..),
-    PrView (..),
-    PrRef (..),
     prRef,
-    prViewFields,
     pullRequestOf,
     Advice (..),
     Action (..),
@@ -102,10 +99,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
-import Engine.Graph.Effect (KnownOps, Waiting (..))
+import Engine.Graph.Effect (KnownOps)
 import Engine.Graph.Effect qualified as Op
 import Engine.Graph.Flow (
-    AgentRole (..),
     FanEvent (Leaves),
     Name,
     enoughOutcome,
@@ -113,7 +109,6 @@ import Engine.Graph.Flow (
     nameText,
     namedState,
     qualify,
-    roleText,
  )
 import Engine.Graph.Graph (
     Arrow (..),
@@ -143,16 +138,17 @@ import Engine.Graph.Step (
     OutcomeName (..),
     Sing,
     SomeStep (..),
-    StateName,
     StepSet (..),
     confirmText,
     eventText,
     opsOf,
     outcomeNames,
     spawnedOutcome,
-    stateNameText,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
+import Engine.Graph.Stored.StateName (StateName, stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Sing (Fuel))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Graph.Ty (TyOf (..), TyVal)
 import Engine.Plan.Work (ChildRun (..), Work (..))
 import Engine.Plan.Work qualified as Work
@@ -370,8 +366,9 @@ import Run.Table (
     row,
  )
 import Shared.FixLine (Slot (..), slotName)
-import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
+import Shared.Github.PrView (PrRef (..), PrView (..))
 import Shared.Show (firstLine)
+import Shared.Stored.Codec (named)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
 import Shared.Stored.Fuel (
@@ -409,7 +406,6 @@ import Shared.Stored.StepArtifact (
     VerdictKey (..),
     epicOnBranch,
     judgementText,
-    named,
     parseSha,
     runFlowName,
     taskIdText,
@@ -1376,7 +1372,7 @@ atOnce at ended state =
         , spawn = take (room - length resumes) (readySpawns (askingChildren state) here)
         }
   where
-    -- A resume or a spawn starts a child lead: at most 'maxChildLeads' work at once.
+    -- A resume or a spawn starts a child lead: at most 'Processes.Handover.Logic.Spawn.maxChildLeads' work at once.
     room = fromIntegral (childLeadRoom state)
     resumes = answeredResumes (given state) here <> orphanResumes here
     here = fanIn state.fans at
@@ -2501,7 +2497,7 @@ data Expected
 
 {- | What 'deliver' tells this lead to do first, for each way it offers. It
 makes each choice 'deliver' makes, so the two cannot part: a spawn of the
-advised role or one of its family ('Processes.Hooks.Logic.Hook.offAdvice' takes
+advised role or one of its family ('Processes.Hooks.Logic.Spawn.offAdvice' takes
 either), a hand-back where 'deliver' hands back. A lead waits on CI with
 'ciWaitCommand', the line 'deliver' prints; a lead whose PR is unknown yet
 looks it up first, a rare case this does not offer. What a lead does on a

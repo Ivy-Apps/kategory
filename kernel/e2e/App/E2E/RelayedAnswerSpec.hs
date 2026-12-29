@@ -3,6 +3,7 @@ module App.E2E.RelayedAnswerSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
+import App.E2E.Testlib.StoreRows (OlderEvent (..), appendByHand, olderEvent)
 import App.Testlib.World (codeFor)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Foldable (for_)

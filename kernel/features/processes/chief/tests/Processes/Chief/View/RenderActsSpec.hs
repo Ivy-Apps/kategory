@@ -13,7 +13,7 @@ import Processes.Chief.View.Acts (Row (..))
 import Processes.Chief.View.RenderActs
 import Run.Testlib.EventGen (actOn)
 import Run.Testlib.SessionGen (launchIn)
-import Shared.Stored.Artifact (sha256Of)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Id (Digest (..), EventRef (..), SessionId (..))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
@@ -63,7 +63,7 @@ spec = describe "Processes.Chief.View.RenderActs" $ do
     printed :: Text
     printed =
         terminalLines
-            . map row
+            . map actRow
             $ [ sample AnsweredCase
               , deedRow (answer 4 "Tabs?" (Other "no, spaces") ChiefsProof)
               , deedRow (answer 5 "Plan?" (Chose "approve") (PlanPermission plan))

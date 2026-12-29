@@ -10,6 +10,7 @@ import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Run.Testlib.RunGen (refinedTranscript)
 import System.FilePath ((</>))
 import Test.Hspec (Spec, it, shouldBe, shouldContain, shouldSatisfy)
 

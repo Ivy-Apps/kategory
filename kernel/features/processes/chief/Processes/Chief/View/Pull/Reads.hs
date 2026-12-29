@@ -9,7 +9,7 @@ import Data.Text (Text)
 import Processes.Chief.Logic.Pull.Reads (UnreadRoot (..))
 import Shared.Stored.Id (RunId, SessionId (..))
 
-{- | The run of these rows ('App.Store.Log.rows'). The session of its first row
+{- | The run of these rows ('App.Effects.Log.rows'). The session of its first row
 started it, so it led it, as in 'Processes.Chief.Logic.Lineage.leadersOf'. One that
 only wrote to it later does not: chief relays answers into the runs of others.
 -}
