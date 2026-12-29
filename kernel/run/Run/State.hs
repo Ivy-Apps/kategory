@@ -366,7 +366,7 @@ data Refusal
     | -- | The plan is drawn as no slice: @slice@ needs one at least.
       NoSlice
     | RequirementRefused Requirement.Refusal
-    | ReviewerRefused Reviewer.Refusal
+    | ReviewerRefused Reviewer.ReviewerRefusal
     | {- | A verifier of this group spawned on a prompt that is not the brief
       @state brief@ prints ('Verifier.unbriefed'): refused as it starts, never logged.
       -}

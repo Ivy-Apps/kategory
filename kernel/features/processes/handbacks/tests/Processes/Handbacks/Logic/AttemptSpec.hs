@@ -297,7 +297,7 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
     it "takes a READY with no block, its concern naming what is missing" $
         settled "READY\nOk.\n"
             `shouldBe` (Accepted [] ReadyWord . concern . map renderBlockError)
-                [StrayLine "Ok.", MissingSection Coverage, MissingSection Findings]
+                [StrayLine "Ok.", MissingSection CoverageSection, MissingSection Findings]
 
     it
         "takes a hand-back whose trailers do not parse, the trailer's refusal its concern"

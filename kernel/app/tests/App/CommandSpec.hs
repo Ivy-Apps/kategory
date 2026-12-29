@@ -1890,7 +1890,7 @@ categories =
     , ("performance", Review.Performance)
     , ("design", Review.Design)
     , ("rule:docs/rules.md", Review.Rule (Review.path "docs/rules.md"))
-    , ("tests", Review.Tests)
+    , ("tests", Review.TestGap)
     , ("other", Review.Other)
     ]
 

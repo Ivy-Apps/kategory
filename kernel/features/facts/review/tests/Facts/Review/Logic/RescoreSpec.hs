@@ -108,7 +108,7 @@ categoryOf label confidence rule = case label of
     PerformanceCase -> pure Performance
     DesignCase -> pure Design
     RuleCase -> Rule <$> (required "rule" rule >>= parsed "rule" parsePath)
-    TestsCase -> pure Tests
+    TestsCase -> pure TestGap
     OtherCase -> pure Other
 
 parsed :: String -> (Text -> Maybe a) -> Text -> Parser a

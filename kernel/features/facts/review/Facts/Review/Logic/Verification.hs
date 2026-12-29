@@ -79,8 +79,8 @@ checking verdicts standings findingId = case Map.lookup findingId verdicts of
   where
     unverified = \case
         Open -> Pending
-        Settled -> NotChecked VerifierGaveNone
-        PastCap -> NotChecked NoVerifierRan
+        GroupSettled -> NotChecked VerifierGaveNone
+        GroupPastCap -> NotChecked NoVerifierRan
 
 {- | How far a review got: untriaged without the lead's judgement, verified
 once no kept finding is still 'Pending' ('checking'), else triaged. A
@@ -94,9 +94,9 @@ stageOf ::
     [FindingId] ->
     Stage
 stageOf judgement standings verdicts kept = case (judgement, any pending kept) of
-    (Nothing, _) -> Untriaged
-    (Just _, True) -> Triaged
-    (Just _, False) -> Verified
+    (Nothing, _) -> UntriagedStage
+    (Just _, True) -> TriagedStage
+    (Just _, False) -> VerifiedStage
   where
     pending fid = checking verdicts standings fid == Pending
 

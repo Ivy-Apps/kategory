@@ -132,11 +132,11 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
                 , standsAfter [] (fid 10)
                 )
                     `shouldBe` ( Just Open
-                               , Just Settled
+                               , Just GroupSettled
                                , Just Open
-                               , Just Settled
+                               , Just GroupSettled
                                , Just Open
-                               , Just PastCap
+                               , Just GroupPastCap
                                , Nothing
                                )
 
@@ -146,7 +146,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
              in ( Map.lookup (fid 1) (standings again)
                 , Map.lookup (fid 1) (standings (moved [Start 10, End 10 Completed] again))
                 )
-                    `shouldBe` (Just Open, Just Settled)
+                    `shouldBe` (Just Open, Just GroupSettled)
 
         it "law: no event but a plant brings a finding back to Open or pending"
             . hedgehog
@@ -260,7 +260,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
                     [ VerifierPlanted (VerifierGroup 1) (fid 1 :| [])
                     , VerifiersPastCap (fid 2 :| [])
                     ]
-                `shouldBe` Right (Map.fromList [(fid 1, Open), (fid 2, PastCap)])
+                `shouldBe` Right (Map.fromList [(fid 1, Open), (fid 2, GroupPastCap)])
 
 -- | One Blocker and eight Majors at Low: the ninth group is past the cap of 8.
 planting9 :: [GroupEdit]
@@ -331,10 +331,10 @@ noWorse :: GroupStanding -> Maybe GroupStanding -> Bool
 noWorse was now = case (was, now) of
     (_, Nothing) -> False
     (Open, Just _) -> True
-    (PastCap, Just Open) -> False
-    (PastCap, Just _) -> True
-    (Settled, Just Settled) -> True
-    (Settled, Just _) -> False
+    (GroupPastCap, Just Open) -> False
+    (GroupPastCap, Just _) -> True
+    (GroupSettled, Just GroupSettled) -> True
+    (GroupSettled, Just _) -> False
 
 -- | What can happen to verifier work: a plant, a cap, a worker's start or end, a restart.
 data Op

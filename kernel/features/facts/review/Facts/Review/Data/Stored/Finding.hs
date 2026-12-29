@@ -1,5 +1,4 @@
 {-# LANGUAGE DerivingVia #-}
-{-# LANGUAGE PatternSynonyms #-}
 
 {- | A review's findings: where each sits, how bad it is, what the lead
 decided, and the merge verdict the kept ones give, or why the review gives none. Also the marker a posted
@@ -61,6 +60,7 @@ module Facts.Review.Data.Stored.Finding (
     Undecided (..),
     undecidedText,
     parseUndecided,
+    Origin (..),
     origin,
     Finding (..),
     lane,
@@ -99,6 +99,7 @@ module Facts.Review.Data.Stored.Finding (
     Group (..),
     group,
     MergeVerdict (..),
+    Verdict (..),
     severityVerdict,
     judgementVerdict,
     mergeVerdict,
@@ -124,10 +125,6 @@ module Facts.Review.Data.Stored.Finding (
     TitleKey,
     titleKey,
     titleKeyText,
-
-    -- * For task owners: import these from their home, then drop them here
-    Origin (.., ThisRound),
-    Verdict (.., Judged),
 ) where
 
 import Control.Applicative ((<|>))
@@ -688,12 +685,6 @@ parseUndecided raw =
 data Origin = RaisedThisRound | Earlier Round
     deriving stock (Eq, Show)
 
--- | The old name, which clashes with 'Facts.Review.Data.Stored.Raise.ThisRound' in the "Facts.Review.Api".
-pattern ThisRound :: Origin
-pattern ThisRound = RaisedThisRound
-
-{-# COMPLETE ThisRound, Earlier #-}
-
 -- | Derived from the id, so it cannot contradict it. The id's round is never past the current one.
 origin :: Round -> FindingId -> Origin
 origin current fid
@@ -864,7 +855,7 @@ data Category
     | Design
     | -- | The repo's written rule, by its file, that the code breaks.
       Rule Path
-    | Tests
+    | TestGap
     | Other
     deriving stock (Eq, Show)
 
@@ -885,7 +876,7 @@ categoryConfidence = \case
     Performance -> Nothing
     Design -> Nothing
     Rule _ -> Nothing
-    Tests -> Nothing
+    TestGap -> Nothing
     Other -> Nothing
 
 -- | The category once a verifier proved it: a Potential one is Confirmed, any other unchanged.
@@ -898,7 +889,7 @@ confirmed = \case
     Performance -> Performance
     Design -> Design
     Rule path -> Rule path
-    Tests -> Tests
+    TestGap -> TestGap
     Other -> Other
 
 -- | As the CLI, the log and SARIF properties spell it: @potential@.
@@ -954,7 +945,7 @@ categoryCase = \case
     Performance -> PerformanceCase
     Design -> DesignCase
     Rule _ -> RuleCase
-    Tests -> TestsCase
+    TestGap -> TestsCase
     Other -> OtherCase
 
 -- | As the CLI, the log, the store and SARIF properties spell it: @data_integrity@.
@@ -1043,12 +1034,6 @@ never reads as clean.
 data Verdict = JudgedAs MergeVerdict | Incomplete (NonEmpty Shortfall)
     deriving stock (Eq, Show)
 
--- | The old name, which clashes with the step's 'Facts.Review.Data.Stored.Step.Review.Judged' in the "Facts.Review.Api".
-pattern Judged :: MergeVerdict -> Verdict
-pattern Judged verdict = JudgedAs verdict
-
-{-# COMPLETE Judged, Incomplete #-}
-
 -- | Judged from the kept severities and the requirement verdicts while the review falls short in no way.
 verdictFrom :: [Shortfall] -> MergeVerdict -> Verdict
 verdictFrom shortfalls judged = maybe (JudgedAs judged) Incomplete (nonEmpty shortfalls)
@@ -1091,15 +1076,15 @@ coveragePercent :: Natural
 coveragePercent = 70
 
 -- | How far a review got before a part of it was posted, earliest first.
-data Stage = Untriaged | Triaged | Verified
+data Stage = UntriagedStage | TriagedStage | VerifiedStage
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | As the marker and the post plan spell it: @triaged@.
 stageName :: Stage -> Text
 stageName = \case
-    Untriaged -> "untriaged"
-    Triaged -> "triaged"
-    Verified -> "verified"
+    UntriagedStage -> "untriaged"
+    TriagedStage -> "triaged"
+    VerifiedStage -> "verified"
 
 parseStage :: Text -> Maybe Stage
 parseStage = parseByName stageName

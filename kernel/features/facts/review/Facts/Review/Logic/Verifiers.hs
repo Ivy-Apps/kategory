@@ -33,7 +33,6 @@ module Facts.Review.Logic.Verifiers (
     parseGroup,
 
     -- * For task owners: import these from their home, then drop them here
-    kind,
     planting,
     unsettled,
     sendable,
@@ -250,7 +249,7 @@ pastCapped findings work =
         }
 
 {- | Where each grouped finding stands at this Fuel: by the latest group
-holding it, 'Settled' once that group settled, else 'Open'; 'PastCap' when
+holding it, 'GroupSettled' once that group settled, else 'Open'; 'GroupPastCap' when
 the cap left it out. A finding in no group and past no cap is absent, so it
 is pending. Only a plant moves a standing back: a finding planted again
 ('replanting') is 'Open' in its new group. Any other event never brings a
@@ -260,15 +259,15 @@ standings :: Fuel -> VerifierWork -> Map FindingId GroupStanding
 standings fuel work =
     Map.unionWith
         max'
-        (Map.fromSet (const PastCap) work.notes.pastCap)
+        (Map.fromSet (const GroupPastCap) work.notes.pastCap)
         (Map.map (standing . NonEmpty.last) (findingGroups work))
   where
-    standing group = if settledAt fuel work group then Settled else Open
+    standing group = if settledAt fuel work group then GroupSettled else Open
     max' a b = if rank a >= rank b then a else b
     rank = \case
         Open -> 0 :: Int
-        PastCap -> 1
-        Settled -> 2
+        GroupPastCap -> 1
+        GroupSettled -> 2
 
 {- | The group settled: a worker completed it, or it took its cap of
 workers and none runs.
@@ -432,9 +431,6 @@ parseGroup :: Text -> Maybe VerifierGroup
 parseGroup = fmap VerifierGroup . parsePositive
 
 -- The old names below serve the callers that import this module, not the "Facts.Review.Api".
-
-kind :: Kind AsSpan VerifierGroup VerifyGroup Void
-kind = verifierKind
 
 planting :: Fuel -> Map FindingId Decision -> VerifierWork -> [GroupEdit]
 planting = plantingGroups

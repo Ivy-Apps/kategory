@@ -109,7 +109,7 @@ import Facts.Review.Data.Stored.Finding (
     Stage (..),
     oneLine,
  )
-import Facts.Review.Data.Stored.Verification (Reason (..))
+import Facts.Review.Data.Stored.Verification (VerdictReason (..))
 import Facts.Review.Testlib.FindingGen (
     genFinishedShortfall,
     genSeverity,
@@ -192,7 +192,7 @@ spec = describe "App.ReviewReport" $ do
                     { verifications =
                         Map.singleton
                             disproved.id
-                            (Disproven (Reason (text "It holds.")) evidence)
+                            (Disproven (VerdictReason (text "It holds.")) evidence)
                     }
                 `shouldBe` Just [Just (Aeson.String "disproved")]
 
@@ -201,7 +201,7 @@ spec = describe "App.ReviewReport" $ do
             placementsOf
                 (finished [unproven])
                     { verifications =
-                        Map.singleton unproven.id (Unproven (Reason (text "No trace found.")))
+                        Map.singleton unproven.id (Unproven (VerdictReason (text "No trace found.")))
                     }
                 `shouldBe` Just [Just (Aeson.String "unproven")]
 
@@ -665,7 +665,7 @@ spec = describe "App.ReviewReport" $ do
                         stoppedPlan
                             (finished [found]) {verifications = Map.singleton found.id provenMajor}
                     opening :| _ = bodyText . partSummary <$> plan.parts
-                plan.progress `shouldBe` InProgress Verified
+                plan.progress `shouldBe` InProgress VerifiedStage
                 opening `shouldSatisfy` Text.isInfixOf "ncomplete"
                 [(c.path, c.lines) | c <- foldMap partInline plan.parts]
                     `shouldBe` [(path "src/a.ts", oneLine (line 4))]
@@ -708,7 +708,7 @@ spec = describe "App.ReviewReport" $ do
                         , Just (FindingMarker fid _ _) <- [parseMarker (bodyText c.body)]
                         ]
                     part1 :| more = plan.parts
-                plan.progress `shouldBe` InProgress Verified
+                plan.progress `shouldBe` InProgress VerifiedStage
                 more `shouldSatisfy` (not . null)
                 take 3 (idsOf part1)
                     `shouldBe` map findingId ["2.blockers.43", "2.blockers.42", "2.blockers.41"]
@@ -758,10 +758,13 @@ spec = describe "App.ReviewReport" $ do
             progressOf (Finished hunks (finished [])) `shouldBe` Complete
             [ progressOf (Unfinished unfinished (Latest stage hunks (finished [])))
               | unfinished <- [Report.Going, Report.Stopped]
-              , stage <- [Untriaged, Triaged, Verified]
+              , stage <- [UntriagedStage, TriagedStage, VerifiedStage]
               ]
                 `shouldBe` concat
-                    (replicate 2 [InProgress Untriaged, InProgress Triaged, InProgress Verified])
+                    ( replicate
+                        2
+                        [InProgress UntriagedStage, InProgress TriagedStage, InProgress VerifiedStage]
+                    )
 
     describe "the verdict" $ do
         it
@@ -907,7 +910,7 @@ spec = describe "App.ReviewReport" $ do
                     ]
                 , verifications =
                     Map.fromList [(unstated.id, provenAt Blocker), (stored.id, provenAt Blocker)]
-                , standings = Map.singleton unchecked.id PastCap
+                , standings = Map.singleton unchecked.id GroupPastCap
                 }
     reviewer = AgentRole "reviewer"
     spawned role brief model = OfEngine (SpanStarted (spanStart role brief model Fresh))
@@ -971,7 +974,7 @@ spec = describe "App.ReviewReport" $ do
         Report.postPlan
             sha
             (reportOf view)
-                { outcome = Unfinished Report.Stopped (Latest Verified hunks view)
+                { outcome = Unfinished Report.Stopped (Latest VerifiedStage hunks view)
                 }
     -- Findings 1 to 40 of the round, all on line 3.
     forty severity =

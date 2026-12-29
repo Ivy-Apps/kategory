@@ -125,7 +125,7 @@ parseCategory raw =
         PerformanceCase -> Finding.Performance <$ noData rest
         DesignCase -> Finding.Design <$ noData rest
         RuleCase -> Finding.Rule <$> (Finding.parsePath =<< Text.stripPrefix ":" rest)
-        TestsCase -> Finding.Tests <$ noData rest
+        TestsCase -> Finding.TestGap <$ noData rest
         OtherCase -> Finding.Other <$ noData rest
 
 -- | A drop reason as it follows @dropped:@.

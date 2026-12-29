@@ -5,6 +5,9 @@ The plain names of a kind of work, such as 'kind' and 'ended', are the
 reviewers' ("Facts.Review.Logic.Evolve"). The verifiers' say so:
 'verifierKind', 'groupEnded'. 'Refusal' is the review log's, 'ReviewerRefusal'
 the reviewers'.
+'Reason' is why a comment is hidden, 'VerdictReason' why a finding
+is unproven, disproven or dropped. 'projection' and 'rows' are the store's
+review tables.
 -}
 module Facts.Review.Api (
     -- * Events
@@ -35,7 +38,10 @@ module Facts.Review.Api (
     Association (..),
     Author (..),
     BotComment (..),
+    Conversation (..),
     Reason (..),
+    ReviewThread (..),
+    ThreadFile (..),
     Visibility (..),
 
     -- * Finding
@@ -43,16 +49,18 @@ module Facts.Review.Api (
     CategoryCase (..),
     ConcernId,
     Confidence (..),
+    Coverage (..),
     Decision (..),
     DecisionCase (..),
     Discard (..),
     DiscardReason (..),
     DropReason (..),
     DropReasonCase (..),
-    Exposure (Stored),
+    Exposure (..),
     Finding (..),
-    FindingId,
+    FindingId (..),
     LineCount (..),
+    Lines,
     Location (..),
     Marker (..),
     MergeVerdict (..),
@@ -64,7 +72,7 @@ module Facts.Review.Api (
     Round,
     Severity (..),
     Shortfall (..),
-    Stage,
+    Stage (..),
     Stated (..),
     Undecided (..),
     Verdict (JudgedAs, Incomplete),
@@ -91,6 +99,7 @@ module Facts.Review.Api (
     linesStart,
     locationPath,
     locationText,
+    oneLine,
     origin,
     parseConcernId,
     parseConfidence,
@@ -122,8 +131,9 @@ module Facts.Review.Api (
     repairCaseText,
 
     -- * Reviewer
+    Depth (..),
     Lane (..),
-    LockedReviewer,
+    LockedReviewer (..),
     Reviewer (..),
     ReviewerId (..),
     aspectText,
@@ -161,11 +171,13 @@ module Facts.Review.Api (
     SourceOrigin (..),
     TestMarks (..),
     changeCaseText,
+    sourceKind,
     sourceKindText,
     sourceOriginText,
 
     -- * Tier
     DiffFacts (..),
+    Sweep (..),
     Tier (..),
     Tiered (..),
     tierChoices,
@@ -184,6 +196,7 @@ module Facts.Review.Api (
     Evidence (..),
     FixVerdict (..),
     Reach (..),
+    VerdictReason (..),
     Verification (..),
     VerificationCase (..),
     VerifierGroup (..),
@@ -198,6 +211,7 @@ module Facts.Review.Api (
     firstSpecs,
     glossaries,
     indexBody,
+    maxRead,
     parse,
     pick,
 
@@ -291,6 +305,7 @@ module Facts.Review.Api (
     fingerprintText,
 
     -- * Gather
+    DiffFolder (..),
     Earlier (finding, posted),
     FromPr (..),
     GatherReply (baseOid, headOid),
@@ -310,9 +325,13 @@ module Facts.Review.Api (
     threadOwner,
 
     -- * Handback
+    BlockError (..),
+    ReadVerdict (..),
     ReviewBlock (..),
+    Section (..),
     VerdictBlock (..),
     VerdictError (..),
+    VerdictRead (..),
     exampleBlock,
     findingBlocks,
     foundFinding,
@@ -424,7 +443,10 @@ module Facts.Review.Api (
 
     -- * Verification
     Dropped (..),
+    GroupStanding (..),
+    Proof (..),
     Treatment (..),
+    Unchecked (..),
     Unverdicted (..),
     evidenceOf,
     quoteText,
@@ -535,6 +557,12 @@ module Facts.Review.Api (
     rulingOf,
     Quoted (..),
     quoteRefusalIn,
+
+    -- * Table
+    fileReviewedInsert,
+    findingInsert,
+    projection,
+    rows,
 ) where
 
 import Facts.Review.Data.Derived.PostPlan (
@@ -574,7 +602,10 @@ import Facts.Review.Data.Derived.Verification (
     CapSource (..),
     Capped (..),
     Dropped (..),
+    GroupStanding (..),
+    Proof (..),
     Treatment (..),
+    Unchecked (..),
     Unverdicted (..),
  )
 import Facts.Review.Data.Derived.Work (
@@ -613,7 +644,10 @@ import Facts.Review.Data.Stored.Conversation (
     Association (..),
     Author (..),
     BotComment (..),
+    Conversation (..),
     Reason (..),
+    ReviewThread (..),
+    ThreadFile (..),
     Visibility (..),
  )
 import Facts.Review.Data.Stored.Event (ReviewEvent (..), reviewEventType)
@@ -622,16 +656,18 @@ import Facts.Review.Data.Stored.Finding (
     CategoryCase (..),
     ConcernId,
     Confidence (..),
+    Coverage (..),
     Decision (..),
     DecisionCase (..),
     Discard (..),
     DiscardReason (..),
     DropReason (..),
     DropReasonCase (..),
-    Exposure (Stored),
+    Exposure (..),
     Finding (..),
-    FindingId,
+    FindingId (..),
     LineCount (..),
+    Lines,
     Location (..),
     Marker (..),
     MergeVerdict (..),
@@ -643,7 +679,7 @@ import Facts.Review.Data.Stored.Finding (
     Round,
     Severity (..),
     Shortfall (..),
-    Stage,
+    Stage (..),
     Stated (..),
     Undecided (..),
     Verdict (Incomplete, JudgedAs),
@@ -670,6 +706,7 @@ import Facts.Review.Data.Stored.Finding (
     linesStart,
     locationPath,
     locationText,
+    oneLine,
     origin,
     parseConcernId,
     parseConfidence,
@@ -698,8 +735,9 @@ import Facts.Review.Data.Stored.Repair (
     repairCaseText,
  )
 import Facts.Review.Data.Stored.Reviewer (
+    Depth (..),
     Lane (..),
-    LockedReviewer,
+    LockedReviewer (..),
     Reviewer (..),
     ReviewerId (..),
     aspectText,
@@ -732,6 +770,7 @@ import Facts.Review.Data.Stored.Source (
     SourceOrigin (..),
     TestMarks (..),
     changeCaseText,
+    sourceKind,
     sourceKindText,
     sourceOriginText,
  )
@@ -752,6 +791,7 @@ import Facts.Review.Data.Stored.Step.ReviewRun (
  )
 import Facts.Review.Data.Stored.Tier (
     DiffFacts (..),
+    Sweep (..),
     Tier (..),
     Tiered (..),
     tierChoices,
@@ -760,6 +800,7 @@ import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     FixVerdict (..),
     Reach (..),
+    VerdictReason (..),
     Verification (..),
     VerificationCase (..),
     VerifierGroup (..),
@@ -774,6 +815,7 @@ import Facts.Review.Logic.Adr (
     firstSpecs,
     glossaries,
     indexBody,
+    maxRead,
     parse,
     pick,
  )
@@ -857,11 +899,18 @@ import Facts.Review.Logic.Evolve (
  )
 import Facts.Review.Logic.Fence (fenced)
 import Facts.Review.Logic.Fingerprint (fingerprint, fingerprintText)
-import Facts.Review.Logic.Gather (diffIndex)
+import Facts.Review.Logic.Gather (
+    DiffFolder (..),
+    diffIndex,
+ )
 import Facts.Review.Logic.Handback (
+    BlockError (..),
+    ReadVerdict (..),
     ReviewBlock (..),
+    Section (..),
     VerdictBlock (..),
     VerdictError (..),
+    VerdictRead (..),
     exampleBlock,
     findingBlocks,
     foundFinding,
@@ -1050,5 +1099,11 @@ import Facts.Review.View.Render (
     shortfallsOf,
     verdictOf,
     viewStage,
+ )
+import Facts.Review.View.Table (
+    fileReviewedInsert,
+    findingInsert,
+    projection,
+    rows,
  )
 import Facts.Review.View.Workers (atReviewersLine, atVerifiersLine)

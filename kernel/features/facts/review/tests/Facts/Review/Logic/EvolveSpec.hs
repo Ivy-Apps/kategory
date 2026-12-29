@@ -70,7 +70,7 @@ import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Source (Source (Body), SourceOrigin (..))
 import Facts.Review.Data.Stored.Tier (Tier (..))
 import Facts.Review.Data.Stored.Verification (
-    Reason (..),
+    VerdictReason (..),
     Verification (..),
     VerifierGroup (..),
  )
@@ -577,7 +577,7 @@ logExamples =
     , FindingTriaged (findingId "1.tests.1") (Kept Minor Other)
     , FindingVerified
         (findingId "1.tests.1")
-        (Unproven (Reason (text "no test shows it")))
+        (Unproven (VerdictReason (text "no test shows it")))
     , ConcernDropped
         (ConcernId (round' 1) tests (no 1))
         (Discard (Disputed (text "the restart is planned")) Nothing)

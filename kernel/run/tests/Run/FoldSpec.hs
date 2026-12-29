@@ -1353,13 +1353,13 @@ spec = describe "Run.Fold" $ do
         it "halts a resumed reviewer the kernel stopped, so a successor may follow" $
             doneAfter
                 (upToResume <> [OfReview (ReviewerMoved g2 ReviewerStopped)])
-                `shouldBe` Right Reviewer.Planned
+                `shouldBe` Right Reviewer.PlannedSlot
         it "moves nothing by a stopped resumed reviewer's late hand-back" $
             doneAfter
                 ( upToResume
                     <> [OfReview (ReviewerMoved g2 ReviewerStopped), continuationEnds 7 ReadyWord]
                 )
-                `shouldBe` Right Reviewer.Planned
+                `shouldBe` Right Reviewer.PlannedSlot
         it
             "leaves the successor of a stopped resumed reviewer running at its late hand-back"
             $
@@ -1401,7 +1401,7 @@ spec = describe "Run.Fold" $ do
                        , continuationEnds 8 ReadyWord
                        ]
                 )
-                `shouldBe` Right Reviewer.Planned
+                `shouldBe` Right Reviewer.PlannedSlot
         it
             "replays an older log whose lead recorded a resumed reviewer's spawn and hand-back after it ended"
             $ doneAfter

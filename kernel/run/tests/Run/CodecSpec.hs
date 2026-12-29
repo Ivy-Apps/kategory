@@ -2784,7 +2784,7 @@ eventGoldens =
                 , Review.Performance
                 , Review.Design
                 , Review.Rule (Review.path ".claude/rules/haskell.md")
-                , Review.Tests
+                , Review.TestGap
                 , Review.Other
                 ]
            ]

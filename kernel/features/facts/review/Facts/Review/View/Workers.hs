@@ -102,5 +102,5 @@ atVerifiersLine atPlace batch missedHook role idSlot groupWord fuel verified wor
     , Just (missedHook (role <> " --verifier " <> groupWord))
     )
   where
-    total = length (Work.nodesOf Verifier.kind work)
+    total = length (Work.nodesOf Verifier.verifierKind work)
     unsettled = length (Verifier.unsettled fuel verified work)

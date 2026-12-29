@@ -270,7 +270,7 @@ fitView budget view
         guard (len > markLength)
         Just c {cuts = Map.insert at (max markLength (len - over)) c.cuts}
     markLength = Text.length truncationMark
-    emptyView = VerifierView [] (Conversation [] [] [] [] 0 0 0 0)
+    emptyView = VerifierView [] (ReadConversation [] [] [] [] 0 0 0 0)
 
 -- | What the fit takes from a view: the pieces gone, and the length each cut piece keeps.
 data Cut = Cut {gone :: Set At, cuts :: Map At Int}

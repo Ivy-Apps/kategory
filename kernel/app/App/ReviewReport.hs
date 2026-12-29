@@ -499,7 +499,7 @@ shownProperties = \case
             Performance -> []
             Design -> []
             Rule path -> ["rulePath" .= pathText path]
-            Tests -> []
+            TestGap -> []
             Other -> []
     Suppressed reason _ ->
         ("discardReason" .= dropReasonCaseText (dropReasonCase reason)) : case reason of
@@ -561,7 +561,7 @@ taxa = \case
         Performance -> []
         Design -> []
         Rule _ -> []
-        Tests -> []
+        TestGap -> []
         Other -> []
     Suppressed _ _ -> []
 
@@ -648,9 +648,9 @@ verificationName = \case
 
 verdictName :: Verdict -> Text
 verdictName = \case
-    Judged Mergeable -> "mergeable"
-    Judged ChangesNeeded -> "changes_needed"
-    Judged DontMerge -> "dont_merge"
+    JudgedAs Mergeable -> "mergeable"
+    JudgedAs ChangesNeeded -> "changes_needed"
+    JudgedAs DontMerge -> "dont_merge"
     Incomplete _ -> "incomplete"
 
 {- | A shortfall by its @kind@, with the slot it names: its reviewer's id
@@ -758,8 +758,8 @@ data DroppedWeighed
 
 reported :: Hunks -> ReviewView -> (Finding FindingId, Decision) -> Reported
 reported hunks view (finding, decision) = case (origin current finding.id, decision) of
-    (ThisRound, Kept kept category) -> shownAs New (keptAs kept category)
-    (ThisRound, Dropped reason) -> suppressedAs New reason
+    (RaisedThisRound, Kept kept category) -> shownAs New (keptAs kept category)
+    (RaisedThisRound, Dropped reason) -> suppressedAs New reason
     (Earlier _, Kept kept category) ->
         let held = keptAs kept category
          in shownAs

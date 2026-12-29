@@ -564,7 +564,7 @@ sort: comments stamped alike keep the order given.
 -}
 conversationOf :: GatherReply -> [Text] -> Conversation
 conversationOf reply unread =
-    Conversation
+    ReadConversation
         { entries = sortOn ((.createdAt) . trustedValue . (.comment)) entries
         , threads = map reviewThread reply.threads.nodes
         , bots =

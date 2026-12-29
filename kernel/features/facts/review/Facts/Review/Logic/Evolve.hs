@@ -1,5 +1,3 @@
-{-# LANGUAGE PatternSynonyms #-}
-
 {- | How an event changes a review's state ('evolve'), and its reviewers as a
 kind of work ("Engine.Plan.Work"): a slot per node, a reviewer on a shard
 ("Facts.Review.Data.Stored.Slot"), each a span of the lead's session. Every
@@ -53,10 +51,6 @@ module Facts.Review.Logic.Evolve (
     Lifecycle (..),
     lifecycle,
     reviewerLine,
-
-    -- * For task owners: import these from their home, then drop them here
-    Refusal,
-    pattern Planned,
 ) where
 
 import Control.Monad ((<=<))
@@ -549,10 +543,3 @@ lifecycleText = \case
     Running -> "running"
     Done -> "done"
     Failed -> "failed"
-
--- The old names below serve the callers that import this module, not the "Facts.Review.Api".
-
-type Refusal = ReviewerRefusal
-
-pattern Planned :: Lifecycle
-pattern Planned = PlannedSlot

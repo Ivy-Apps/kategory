@@ -351,7 +351,7 @@ spawnRows = \case
         reviewerRows
             <> [ FuelRow "Skeptic calls" (fmap (\calls -> "up to " <> tshow calls) skepticCalls)
                ]
-            <> capRows (Work.spanCaps Verifier.kind)
+            <> capRows (Work.spanCaps Verifier.verifierKind)
   where
     reviewerRows =
         capRows (Work.spanCaps Reviewer.kind)
@@ -401,7 +401,7 @@ workCaps :: [Work.Cap]
 workCaps =
     Work.spanCaps Slice.sliceKind
         <> Work.spanCaps Reviewer.kind
-        <> Work.spanCaps Verifier.kind
+        <> Work.spanCaps Verifier.verifierKind
         <> Work.caps Task.kind
 
 {- | How many requirement groups a review draws at each level, in words for
