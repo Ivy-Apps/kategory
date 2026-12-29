@@ -171,6 +171,9 @@ spec = describe "kernel architecture" $ do
             named
                 kernel
                 [ "App.Shell"
+                , "Processes.Chief.Workflows.AtWork"
+                , "Processes.Chief.Workflows.ReadNow"
+                , "Processes.Chief.Workflows.Runs"
                 , "Processes.Hooks.Workflows.Slot"
                 ]
         -- Pure modules of a layer that may do IO.

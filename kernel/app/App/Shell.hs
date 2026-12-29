@@ -147,14 +147,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (
-    catMaybes,
-    fromMaybe,
-    isJust,
-    listToMaybe,
-    mapMaybe,
-    maybeToList,
- )
+import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe, maybeToList)
 import Data.Semigroup (sconcat)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -229,7 +222,6 @@ import Engine.Run.Stored.Span qualified as Event (
 import Engine.Run.Stored.Weight qualified as Ask (Weight (Routine))
 import Engine.Store.Effects.Impl.Connection (Durability (..), OnStale (Refresh))
 import Engine.Store.Effects.Impl.Migration (applicationId)
-import Engine.Store.Effects.Log (Position)
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Engine.Store.Path (stateHome)
 import Engine.Store.Query (boundsAt)
@@ -360,7 +352,7 @@ import Processes.Chief.Api (
     worktreeFailed,
  )
 import Processes.Chief.Api qualified as ChiefAdmin (startJson)
-import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
+import Processes.Chief.Api qualified as ChiefArchive (passJson)
 import Processes.Chief.Api qualified as ChiefStart (parsePullRequest)
 import Processes.Chief.Api qualified as CloseIssue (parseCloseReply, parseIssue)
 import Processes.Chief.Api qualified as Reads (unreadRoot)
@@ -373,13 +365,7 @@ import Processes.Chief.Data.Stored.Event (
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Impl.Sessions (runSessionsIO)
-import Processes.Chief.Effects.Sessions (
-    SessionState (..),
-    Sessions,
-    liveSessions,
-    sessionReach,
-    sessionState,
- )
+import Processes.Chief.Effects.Sessions (Sessions, liveSessions)
 import Processes.Chief.Effects.Sessions qualified as Reach (Reach (..))
 import Processes.Chief.Logic.Acts qualified as Acts
 import Processes.Chief.Logic.ChiefAdmin qualified as ChiefAdmin
@@ -415,14 +401,6 @@ import Processes.Chief.Logic.LiveSessions qualified as LiveSessions (
 import Processes.Chief.Logic.Open qualified as Open
 import Processes.Chief.Logic.ProvenAnswer (Evidence (..))
 import Processes.Chief.Logic.ProvenAnswer qualified as ProvenAnswer
-import Processes.Chief.Logic.Pull (
-    Approvable (branch),
-    Approver,
-    Gated (..),
-    Hold (..),
-    OwnerAtWork (..),
-    parseApprover,
- )
 import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery)
 import Processes.Chief.Logic.Pull.Query (PullsQuery (..))
 import Processes.Chief.Logic.Pull.Reads (Pace)
@@ -443,8 +421,16 @@ import Processes.Chief.View.Inbox qualified as InboxText (
  )
 import Processes.Chief.View.Open qualified as OpenText (fixes, row)
 import Processes.Chief.View.RenderActs qualified as ActsText (row)
+import Processes.Chief.Workflows.AtWork (leadReach, ownersAtWork)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
+import Processes.Chief.Workflows.ReadNow (approverNamed, planNow, prStateOf)
 import Processes.Chief.Workflows.RelayedAnswer qualified as RelayedAnswer
+import Processes.Chief.Workflows.Runs (
+    Root (..),
+    Runs (..),
+    membersOf,
+    unreadRootsOf,
+ )
 import Processes.Handbacks.Api (
     PipedIn (..),
     ReadAhead (..),
@@ -488,7 +474,88 @@ import Processes.Handover.Data.Stored.SelfResume (
     SpawnRefusal,
     Successor (..),
  )
-import Processes.Hooks.Api (Bind (..), Call (..), Called (..), Delivery (..), Earlier (..), End (..), Gate (..), GrownContext (..), HandbackSpan (..), HandbackVerdict (..), HookHandback (..), HookName (..), HookSpawn (..), Job (..), LeadSkill (..), Lookup (..), ParentChild (..), Reply (..), Requests (..), Slot, SpanLink (..), Spawn (..), ToolCallId, Want (..), aboutKnown, aboutRun, bindingFile, boundToOthers, callOf, delivery, drainOf, encodeReply, followedAt, goalFile, handbackAsked, handbackRefusedSource, handbackVerdict, hookName, hookSources, initSession, keyOf, leadFile, leadSkillName, loggedAlready, modelFile, modelIn, observedSource, offAdvice, parseHookEvent, renderBinding, renderModel, replyOf, resolve, restartOf, resumePrompt, reviewerSlot, reviewerSpent, reviewerUnplanned, runsNoStep, selfResumeSource, sessionOf, silent, sliceSentSource, sliceStoppedSource, spanContinuedSource, spanEnd, spanEndedSource, spanIn, spanOfCall, spanStarted, spanStartedSource, spawnCallOf, spawnedAt, stashFile, stopFile, stopTold, toldOf, verifierUnbriefed, wantRun, wants)
+import Processes.Hooks.Api (
+    Bind (..),
+    Call (..),
+    Called (..),
+    Delivery (..),
+    Earlier (..),
+    End (..),
+    Gate (..),
+    GrownContext (..),
+    HandbackSpan (..),
+    HandbackVerdict (..),
+    HookHandback (..),
+    HookName (..),
+    HookSpawn (..),
+    Job (..),
+    LeadSkill (..),
+    Lookup (..),
+    ParentChild (..),
+    Reply (..),
+    Requests (..),
+    Slot,
+    SpanLink (..),
+    Spawn (..),
+    ToolCallId,
+    Want (..),
+    aboutKnown,
+    aboutRun,
+    bindingFile,
+    boundToOthers,
+    callOf,
+    delivery,
+    drainOf,
+    encodeReply,
+    followedAt,
+    goalFile,
+    handbackAsked,
+    handbackRefusedSource,
+    handbackVerdict,
+    hookName,
+    hookSources,
+    initSession,
+    keyOf,
+    leadFile,
+    leadSkillName,
+    loggedAlready,
+    modelFile,
+    modelIn,
+    observedSource,
+    offAdvice,
+    parseHookEvent,
+    renderBinding,
+    renderModel,
+    replyOf,
+    resolve,
+    restartOf,
+    resumePrompt,
+    reviewerSlot,
+    reviewerSpent,
+    reviewerUnplanned,
+    runsNoStep,
+    selfResumeSource,
+    sessionOf,
+    silent,
+    sliceSentSource,
+    sliceStoppedSource,
+    spanContinuedSource,
+    spanEnd,
+    spanEndedSource,
+    spanIn,
+    spanOfCall,
+    spanStarted,
+    spanStartedSource,
+    spawnCallOf,
+    spawnedAt,
+    stashFile,
+    stopFile,
+    stopTold,
+    toldOf,
+    verifierUnbriefed,
+    wantRun,
+    wants,
+ )
 import Processes.Hooks.Api qualified as Hook
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
 import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
@@ -631,7 +698,6 @@ import Shared.Stored.Artifact (
     pathText,
     register,
     resnapshot,
-    sha256Of,
     snapshotted,
     uriText,
     urlKindText,
@@ -4820,28 +4886,6 @@ gitHubTells query parse =
             Bifunctor.first (\(Gh.GhOutage why) -> why) answer
                 >>= Bifunctor.first Text.pack . parse
 
--- | Every root run of the store, as read at this position, chief's own log, and each agent a fleet run launched.
-data Runs = Runs
-    { position :: Maybe Position
-    , chief :: SessionId
-    , chiefLog :: NonEmpty Envelope
-    , launched :: [ChiefStart.Launched]
-    , roots :: [(RunId, Root)]
-    }
-
--- | A root run as its log reads, or its rows when it does not.
-data Root = ReadRoot Lineage | UnreadableRoot Reads.UnreadRoot
-
-membersOf :: Runs -> [Member]
-membersOf runs = map (member . snd) runs.roots
-  where
-    member = \case
-        ReadRoot root -> Read root
-        UnreadableRoot root -> Unread root.run
-
-unreadRootsOf :: Runs -> [Reads.UnreadRoot]
-unreadRootsOf runs = [root | (_, UnreadableRoot root) <- runs.roots]
-
 {- | The runs, each root read again only when it moved since these: a store
 that stands still has the same chief too. The position is read first, so an
 event logged while they are read is seen by the next read. The launches come
@@ -4892,59 +4936,6 @@ readPulls runs prs = do
             . orStop
             . Bifunctor.first ((Artifact.repoText repo <> ": ") <>)
             =<< gitHubTells query.request (parsePulls query.numbers)
-
--- | Who may be at work on each approved PR. Its sessions are asked for only when nothing else holds it up.
-ownersAtWork ::
-    (Sessions :> es) =>
-    Runs ->
-    [((Lineage, HeldPr), Maybe Reads.Stands)] ->
-    Eff es [(Artifact.Url, OwnerAtWork)]
-ownersAtWork runs pulls =
-    sequenceA
-        [ (pr.url,)
-            <$> maybe
-                (ownerAtWork <$> sessionsNow approvable.branch pr.url)
-                (pure . OnHold)
-                (Reads.holdInLogs (membersOf runs) pr.url)
-        | ((_, pr), Just stands) <- pulls
-        , NeedsOwner approvable <- [stands.gated]
-        ]
-  where
-    -- Nothing for a run no session took over.
-    sessionsNow ::
-        (Sessions :> es) => Branch -> Artifact.Url -> Eff es [Maybe SessionState]
-    sessionsNow branch url =
-        traverse (traverse sessionState) $
-            map (fmap (.session)) (Reads.leadsOf (membersOf runs) url)
-                <> map
-                    Just
-                    ( foldMap
-                        (Reads.unloggedOn runs.launched (unreadRootsOf runs) branch)
-                        (prAddress url)
-                    )
-
-{- | Whether one of the sessions that may work on a PR is at work: only
-one idle or proven dead is not. A run no session took over tells nothing.
--}
-ownerAtWork :: [Maybe SessionState] -> OwnerAtWork
-ownerAtWork =
-    maybe NobodyAtWork OnHold
-        . listToMaybe
-        . mapMaybe (maybe (Just SessionUnreadable) holdOf)
-  where
-    holdOf = \case
-        Idle -> Nothing
-        Dead -> Nothing
-        AtWork _ -> Just SomeoneAtWork
-        CannotTell _ -> Just SessionUnreadable
-
-{- | The approver in the file @STATE_APPROVER_FILE@ names, which the installed
-@state@'s wrapper sets: an agent's own value never counts.
--}
-approverNamed :: (Environment :> es, RoFileSystem :> es) => Eff es Approver
-approverNamed =
-    lookupEnv "STATE_APPROVER_FILE"
-        >>= fmap parseApprover . maybe (pure Nothing) FileSystem.readText
 
 {- | @state answer@ by chief: the user's words, or chief's own answer on proof,
 written into the root run that asked, then down to the child that asked it there. Every
@@ -5185,17 +5176,6 @@ reviveFixOf root item = do
   where
     command = reviveForm (runIdText root.state.run) item
 
--- | Where the session that leads the run takes messages just now: the first of 'leadsToTell' not gone.
-leadReach :: (Sessions :> es) => Lineage -> Eff es Reach.Reach
-leadReach root = case nonEmpty (DeadRuns.leadsToTell root.logged) of
-    Nothing -> pure (Reach.Unreached "no session took it over yet")
-    Just toTry -> foldr1 orElse <$> traverse sessionReach toTry
-  where
-    orElse first' next' = case first' of
-        Reach.Gone -> next'
-        Reach.ReachedAt _ -> first'
-        Reach.Unreached _ -> first'
-
 {- | @state chief seen@ and @take@: the items these handles name, marked
 so, all or none.
 -}
@@ -5356,15 +5336,6 @@ provenFor chief claim picked relay = runExceptT $ do
                 [Map.lookup qid (newestDecided root.state root.logged)]
             , reply == relay.reply
             ]
-
--- | The plan file as it is now, if it reads.
-planNow ::
-    (RoFileSystem :> es) =>
-    AbsPath -> Eff es (Maybe ChiefEvent.PlanFile)
-planNow path =
-    FileSystem.readContents path <&> \case
-        Readable bytes -> Just (ChiefEvent.PlanFile path (sha256Of bytes))
-        Unreadable -> Nothing
 
 {- | The file as origin's main holds it now, read in the asking run's worktree.
 Origin itself names the commit, so no local ref is trusted. One that does not
@@ -5663,15 +5634,6 @@ unlockedOf scope work = do
 -- | Why a worktree chief starts a session in is locked, and the one lock chief takes off.
 byChief :: Git.LockReason
 byChief = Git.LockReason "chief"
-
--- | Where GitHub says the PR stands now; unknown when it does not answer.
-prStateOf :: (Gh :> es) => Event.Url -> Eff es ChiefArchive.PrState
-prStateOf url = case prAddress url of
-    Nothing -> pure (ChiefArchive.PrUnknown "its URL names no pull request")
-    Just pr ->
-        try (Gh.graphql (ChiefArchive.prStateQuery pr)) <&> \case
-            Left (Gh.GhOutage why) -> ChiefArchive.PrUnknown (Text.strip why)
-            Right reply -> ChiefArchive.parsePrState reply
 
 {- | What only this worktree holds, given the heads of merged PRs. A head this
 repository cannot get is no head of its own PRs, so it is left out.
