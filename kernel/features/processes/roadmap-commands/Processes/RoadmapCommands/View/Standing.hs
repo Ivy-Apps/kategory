@@ -2,7 +2,13 @@
 item, the list any run shows its user, and the one line the watch prints of an
 item. One function words them all.
 -}
-module Processes.RoadmapCommands.View.Standing (hubLines, listLines, nextStepOf) where
+module Processes.RoadmapCommands.View.Standing (
+    hubLines,
+    listLines,
+    nextStepOf,
+    stoppedText,
+    retryText,
+) where
 
 import Data.List.NonEmpty (NonEmpty (..), groupAllWith)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -216,20 +222,16 @@ idle = \case
     Idle _ -> ["no agent started for it is at work"]
 
 parkedWords :: Roadmap -> Item -> Stopped -> Words
-parkedWords roadmap item = \case
-    ByUserStep step ->
-        Words
-            Stuck
-            [onOneLine (parkText (NeedsUser step))]
-            ( [deployFirst | deployOpen]
-                <> ["once the user says it is done: " <> onRoadmap (RetryAsUserDid item.id)]
-            )
-    ByFailure failure -> Words Stuck [failureText failure] $ case progress of
+parkedWords roadmap item stopped = Words Stuck [stoppedText stopped] $ case stopped of
+    ByUserStep _ ->
+        [deployFirst | deployOpen]
+            <> ["once the user says it is done: " <> retryText item.id stopped]
+    ByFailure _ -> case progress of
         Unmerged underway ->
             retry : startAnew (isNothing item.pr || seenClosed underway) item.id
         Landed landing -> case landing.deploy of
             Live ->
-                ["it is live, only the park is left: " <> onRoadmap (RetryAsChanged item.id)]
+                ["it is live, only the park is left: " <> retryText item.id stopped]
             NotRequested -> deployAgain
             Requested -> deployAgain
   where
@@ -239,19 +241,28 @@ parkedWords roadmap item = \case
         Unmerged _ -> False
         Landed landing -> landing.deploy /= Live
     deployFirst = "it merged: look at the result of its deploy first"
-    retry = "once what stopped it changed: " <> onRoadmap (RetryAsChanged item.id)
+    retry = "once what stopped it changed: " <> retryText item.id stopped
     deployAgain =
         [ deployFirst
         , retry
         , "then deploy again, logged before: " <> onRoadmap (RequestDeploy item.id)
         ]
 
-failureText :: Failure -> Text
-failureText = \case
-    SaidFailed why -> onOneLine (parkText (Failed why))
-    ClosedUnmerged -> "failed: its pull request was closed without a merge"
-    OutOfStarts ->
+-- | What parks an item, on one line.
+stoppedText :: Stopped -> Text
+stoppedText = \case
+    ByUserStep step -> onOneLine (parkText (NeedsUser step))
+    ByFailure (SaidFailed why) -> onOneLine (parkText (Failed why))
+    ByFailure ClosedUnmerged -> "failed: its pull request was closed without a merge"
+    ByFailure OutOfStarts ->
         "failed: too many starts ended with no finished pull request, a change gives one more"
+
+-- | The command that ends this park of the item, once its cause is gone.
+retryText :: ItemId -> Stopped -> Text
+retryText item =
+    onRoadmap . \case
+        ByUserStep _ -> RetryAsUserDid item
+        ByFailure _ -> RetryAsChanged item
 
 -- | After a retry. One that also takes the item off its closed pull request leaves it without a draft.
 startAnew :: Bool -> ItemId -> [Text]

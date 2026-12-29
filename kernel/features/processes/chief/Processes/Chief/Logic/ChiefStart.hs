@@ -32,6 +32,7 @@ module Processes.Chief.Logic.ChiefStart (
     RoundBranches (..),
     takesRound,
     notHeld,
+    mayHold,
     AtPath (..),
     RoundPlacing (..),
     placeRound,
@@ -431,7 +432,10 @@ are roots of their own.
 An open epic's draft PR is in no log ('Processes.Chief.Logic.Lineage.heldPrs'), so its branch tells.
 -}
 notHeld :: PrAddress -> Branch -> [Lineage] -> Either RoundRefusal ()
-notHeld pr head' roots = traverse_ Left (holding <> building <> mayHold)
+notHeld pr head' roots =
+    traverse_
+        Left
+        (holding <> building <> map (uncurry MaybeHeldBy) (mayHold pr roots))
   where
     holding =
         [ HeldByRun root.state.run
@@ -448,18 +452,21 @@ notHeld pr head' roots = traverse_ Left (holding <> building <> mayHold)
         , sameRepo pr.repo epic.repo
         , epic.branch == head'
         ]
-    mayHold =
-        [ MaybeHeldBy root.state.run child
-        | root <- atWork
-        , all (sameRepo pr.repo) (repoOf root)
-        , child <- Lineage.unread root
-        ]
-    atWork =
-        [ root
-        | root <- roots
-        , not (State.over root.state)
-        , root.state.start.flow /= Leads Fleet
-        ]
+    atWork = filter goesOnWorking roots
+
+-- | Each unreadable child run that may have this PR, after its root, which still goes on.
+mayHold :: PrAddress -> [Lineage] -> [(RunId, RunId)]
+mayHold pr roots =
+    [ (root.state.run, child)
+    | root <- filter goesOnWorking roots
+    , all (sameRepo pr.repo) (repoOf root)
+    , child <- Lineage.unread root
+    ]
+
+-- | Not over, and no fleet run, which works on no PR.
+goesOnWorking :: Lineage -> Bool
+goesOnWorking root =
+    not (State.over root.state) && root.state.start.flow /= Leads Fleet
 
 -- | What is at the path a new worktree would go to.
 data AtPath

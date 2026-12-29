@@ -32,6 +32,8 @@ module Processes.RoadmapCommands.Api (
     hubLines,
     listLines,
     nextStepOf,
+    stoppedText,
+    retryText,
 
     -- * Why a command is refused
     Refused (..),
