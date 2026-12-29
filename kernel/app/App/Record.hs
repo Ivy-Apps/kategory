@@ -212,7 +212,7 @@ data Recording
         [RequirementId]
         (Maybe (NonEmpty Problem) -> Slice -> Slice)
     | {- | The slice's move, given the slice's live version. One that holds
-      already logs nothing ('Facts.Workgraph.Logic.Slice.holds').
+      already logs nothing ('Facts.Workgraph.Logic.Slice.sliceHolds').
       -}
       MovesSlice SliceId (Natural -> SliceMove)
     | -- | The requirement joins the run under the id the shell allocates off the run ('Requirement.nextId').

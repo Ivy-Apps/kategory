@@ -8,15 +8,8 @@ module App.Shell.Program (
     toldOut,
     exitOf,
     usageOut,
-    telling,
-    answering,
-    Answer (..),
-    answerText,
-    mapSaid,
-    hookError,
     refusalAware,
     outageAware,
-    orStop,
 ) where
 
 import App.Command (argvText, failureText)
@@ -24,17 +17,12 @@ import App.Store.Log (Log, runLogIO)
 import App.Store.Log qualified as Log
 import Control.Exception (IOException)
 import Control.Monad ((<=<))
-import Data.Functor (($>), (<&>))
+import Data.Functor (($>))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as TextIO
 import Effectful (Eff, IOE, runEff, (:>))
-import Effectful.Error.Static (
-    Error,
-    catchError,
-    runErrorNoCallStack,
-    throwError,
- )
+import Effectful.Error.Static (Error, catchError, runErrorNoCallStack)
 import Effectful.Exception (try)
 import Engine.Store.Effects.Impl.Connection (Durability (..), OnStale (Refresh))
 import Engine.Store.Effects.Impl.Migration (applicationId)
@@ -44,7 +32,6 @@ import Facts.Review.Effects.Impl.Ctx (runCtxIO)
 import Options.Applicative qualified as Optparse
 import Processes.Chief.Effects.Impl.Sessions (runSessionsIO)
 import Processes.Chief.Effects.Sessions (Sessions)
-import Processes.Hooks.Api (HookName (..), aboutKnown, hookName)
 import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
 import Processes.Hooks.Effects.Listener (Listener)
 import Processes.Hooks.Effects.Listener qualified as Listener
@@ -64,7 +51,6 @@ import Shared.Effects.Impl.Git (runGitIO)
 import Shared.Effects.Impl.Github (runGhIO)
 import Shared.Effects.Impl.Random (runRandomIO)
 import Shared.Effects.Random (Random)
-import Shared.Stored.Id (RunId)
 import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (..), exitWith)
 import System.IO (stderr)
@@ -203,40 +189,6 @@ usageOut program (Usage failure) = case Optparse.renderFailure failure program o
     (text, ExitSuccess) -> Console.out (optparseText text) $> ExitSuccess
     (text, ExitFailure _) -> Console.err (optparseText text) $> ExitFailure 2
 
--- | What an act says; a disk or git error is its text too, naming the run when one is known.
-telling :: HookName -> Maybe RunId -> Eff es Text -> Eff es Text
-telling name run act = try act <&> either (aboutKnown run . hookError name) id
-
--- | 'telling' for a want, whose run may deny the call.
-answering :: HookName -> Maybe RunId -> Eff es Answer -> Eff es Answer
-answering name run act = try act <&> either (Says . aboutKnown run . hookError name) id
-
-{- | What a run answers a want: context to tell, or a deny of the call with
-the worker's why ('handbackVerdict') and the context the lead gets once no
-call is left to deny.
--}
-data Answer
-    = Says Text
-    | Denies Text Text
-
-{- | An answer as the lead's context, where no call is left to deny: a stashed
-hand-back replayed, whose worker is already gone.
--}
-answerText :: Answer -> Text
-answerText = \case
-    Says said -> said
-    Denies _ told -> told
-
--- | An answer with its context changed; a deny's why stays as it is.
-mapSaid :: (Text -> Text) -> Answer -> Answer
-mapSaid f = \case
-    Says said -> Says (f said)
-    Denies why told -> Denies why (f told)
-
--- | A disk or git error a hook tells as context: it never fails the agent.
-hookError :: HookName -> IOException -> Text
-hookError name e = "state hook " <> hookName name <> ": " <> tshow e
-
 {- | A store that is not this kernel's, or a newer kernel's, or with other
 projections than a refusing open allows, is bad input: the user moves,
 upgrades or restarts.
@@ -289,7 +241,3 @@ outageAware act = either (Left . outage) id <$> try act
             "a disk or git failure"
             (tshow e)
             (pure "retry once the disk and git work")
-
--- | The value, or the failure ends the steps it is in.
-orStop :: (Error e :> es, Show e) => Either e a -> Eff es a
-orStop = either throwError pure

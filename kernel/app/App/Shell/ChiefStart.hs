@@ -19,12 +19,12 @@ import App.Shell.ChiefLog (
     noteActed,
     stillChief,
  )
-import App.Shell.Commit (Loaded (..), byChief, loggedOnRun)
-import App.Shell.Here (isWorktree, newSession, originRepoHere)
+import App.Shell.Commit (Loaded (..), loggedOnRun)
+import App.Shell.Here (isWorktree, newSession)
 import App.Shell.Init (placeRefused, relocatedIf)
 import App.Shell.Links (rootRun)
 import App.Shell.OnRun (onLog)
-import App.Shell.Program (Shell, orStop)
+import App.Shell.Program (Shell)
 import App.Shell.Reading (storedArtifact)
 import App.Shell.Replay (
     firstEventsOf,
@@ -60,7 +60,6 @@ import Processes.Chief.Api (
     adminRefused,
     branchUnnamed,
     commitUnnamed,
-    gitFailed,
     launchText,
     newRefused,
     promptTooLong,
@@ -68,7 +67,6 @@ import Processes.Chief.Api (
     reviveOnceDead,
     revivedText,
     roundHelp,
-    roundRefused,
     startRefused,
     startText,
     worktreeFailed,
@@ -87,6 +85,20 @@ import Processes.Chief.Logic.ChiefStart (
  )
 import Processes.Chief.Logic.ChiefStart qualified as ChiefStart
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
+import Processes.Chief.Workflows.ChiefStart (
+    atPath,
+    branchFound,
+    byChief,
+    repositoryAt,
+    repositoryNamed,
+    roundPlaced,
+ )
+import Processes.Chief.Workflows.Failing (
+    onWorktree,
+    orGitFailed,
+    orStop,
+    roundAllowed,
+ )
 import Processes.Chief.Workflows.GitHub (prShown)
 import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.SelfResume (SelfResume (..))
@@ -101,7 +113,7 @@ import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Environment (Environment)
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
-import Shared.Effects.Git (Git)
+import Shared.Effects.Git (Git, originRepoHere)
 import Shared.Effects.Git qualified as Git
 import Shared.Effects.Random (Random)
 import Shared.FixLine (commented)
@@ -118,7 +130,6 @@ import Shared.Stored.StepArtifact (
     runFlowName,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
-import System.FilePath (takeDirectory, takeFileName)
 
 {- | @state chief revived@: the item of the run's lost session, told as revived.
 So is the item the revive was for, such as its PR's. Called once the new session
@@ -288,28 +299,6 @@ workingAt = \case
     ChiefStart.InNoWorktree -> pure Nothing
     ChiefStart.NoBranch -> pure Nothing
 
--- | The round's worktree, git run in the repository: the one that stands locked, or a new one made at the path.
-roundPlaced ::
-    (Error Failure :> es, Git :> es) =>
-    AbsPath -> Branch -> ChiefStart.RoundPlacing -> Eff es AbsPath
-roundPlaced path branch = \case
-    ChiefStart.Reuses at -> at <$ onWorktree at (Git.worktreeLock byChief)
-    ChiefStart.Places -> made
-    ChiefStart.Replaces gone -> do
-        onWorktree gone (`Git.worktreeRemove` Git.RecordOnly)
-        made
-  where
-    made =
-        path
-            <$ onWorktree
-                path
-                (\at -> Git.worktreePlace byChief at (Git.Existing (Git.OnBranch branch)))
-
-roundAllowed ::
-    (Error Failure :> es) =>
-    PrAddress -> Either ChiefStart.RoundRefusal a -> Eff es a
-roundAllowed pr = orStop . Bifunctor.first (roundRefused roundHelp (Artifact.prUrl pr))
-
 {- | @state chief start revive@: a new session for a run whose own is dead, as
 'chiefStartsNew' prints one, in the worktree the run's log last names. It is
 used as it stands, on whatever branch, or made anew at the same path. A run
@@ -358,12 +347,6 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                 , kind = ChiefStart.TakesOver asked.run revival.successors
                 }
         )
-
-repositoryNamed ::
-    (Error Failure :> es, Git :> es, RoFileSystem :> es) =>
-    AbsPath -> Eff es NamedRepo
-repositoryNamed dir =
-    uncurry (NamedRepo dir) <$> (orStop =<< repositoryAt reviveHelp dir)
 
 -- | The title its dead session was launched with, else one made of the run's log at this time.
 revivedTitle ::
@@ -583,67 +566,3 @@ chiefStartsAdmin ask = runErrorNoCallStack $ do
         Bifunctor.first
             adminRefused
             (ChiefAdmin.admitted session run loaded.state.instructions ask)
-
--- | The main checkout of the repository a directory is in, and its GitHub repo.
-repositoryAt ::
-    (Git :> es, RoFileSystem :> es) =>
-    Text -> AbsPath -> Eff es (Either Failure (FilePath, Repo))
-repositoryAt asking dir =
-    FileSystem.exists (absPathText dir) >>= \case
-        False -> pure (refused "no such directory")
-        True -> FileSystem.inDirectory (absPathText dir) $ do
-            common <- Git.commonDir
-            repo <- originRepoHere
-            pure $ case (common, repo) of
-                (Just gitDir, Just found)
-                    | takeFileName gitDir == ".git" -> Right (takeDirectory gitDir, found)
-                    | otherwise ->
-                        refused "its repository has no main checkout to place a worktree under"
-                (Nothing, _) -> refused "it is in no git repository"
-                (Just _, Nothing) -> refused "its origin is no GitHub repository"
-  where
-    refused = Left . startRefused asking ("--repo " <> pathText dir)
-
-{- | Where git, run in the repository, finds the branch, and whether the
-worktree it is in stands.
--}
-branchFound ::
-    (Error Failure :> es, Git :> es, RoFileSystem :> es) =>
-    FilePath -> Branch -> Eff es ChiefStart.BranchFound
-branchFound mainCheckout branch =
-    Git.findBranch branch
-        >>= orGitFailed ("branch " <> Artifact.branchText branch)
-        >>= \case
-            Git.Nowhere -> pure ChiefStart.NoBranch
-            Git.NotCheckedOut -> pure ChiefStart.InNoWorktree
-            Git.OnlyOnOrigin -> pure ChiefStart.InNoWorktree
-            Git.InWorktree holder -> do
-                mainAt <- FileSystem.resolved mainCheckout
-                at <- FileSystem.resolved holder
-                stands <- FileSystem.exists (absPathText at)
-                pure $ case (at == mainAt, stands) of
-                    (True, _) -> ChiefStart.InMainCheckout at
-                    (False, True) -> ChiefStart.StandingAt at
-                    (False, False) -> ChiefStart.GoneAt at
-
--- | What is at the path a new worktree would go to, git run in the repository.
-atPath ::
-    (Error Failure :> es, Git :> es, RoFileSystem :> es) =>
-    AbsPath -> Eff es ChiefStart.AtPath
-atPath path =
-    FileSystem.exists (absPathText path) >>= \case
-        True -> pure ChiefStart.Occupied
-        False ->
-            maybe ChiefStart.Free (const ChiefStart.Recorded)
-                <$> onWorktree path Git.worktreeRecord
-
--- | What git gave for the worktree at this path, or the refusal that it failed there.
-onWorktree ::
-    (Error Failure :> es) =>
-    AbsPath -> (FilePath -> Eff es (Either Text a)) -> Eff es a
-onWorktree path run =
-    orStop . Bifunctor.first (worktreeFailed path) =<< run (absPathText path)
-
--- | What git gave, or the refusal that it failed at this.
-orGitFailed :: (Error Failure :> es) => Text -> Either Text a -> Eff es a
-orGitFailed what = orStop . Bifunctor.first (gitFailed what)

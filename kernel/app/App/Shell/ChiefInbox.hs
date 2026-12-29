@@ -33,7 +33,7 @@ import App.Shell.Commit (
     loggedAs,
  )
 import App.Shell.OnRun (onLog)
-import App.Shell.Program (Shell, Told (..), orStop, outageAware, refusalAware)
+import App.Shell.Program (Shell, Told (..), outageAware, refusalAware)
 import App.Shell.Replay (firstEventsOf, lineageOf, memberOf, wholeLog)
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
@@ -103,6 +103,7 @@ import Processes.Chief.Logic.ProvenAnswer qualified as ProvenAnswer
 import Processes.Chief.View.Open qualified as OpenText (fixes, row)
 import Processes.Chief.View.RenderActs qualified as ActsText (row)
 import Processes.Chief.Workflows.AtWork (leadReach, ownersAtWork)
+import Processes.Chief.Workflows.Failing (orStop)
 import Processes.Chief.Workflows.GitHub (gitHubAsked, openPulls)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.ReadNow (approverNamed, planNow)

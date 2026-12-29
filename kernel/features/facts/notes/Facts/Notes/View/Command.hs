@@ -6,14 +6,16 @@ module Facts.Notes.View.Command (
     ArtifactAsk (..),
     Location (..),
     artifactInfo,
+    locatedArtifact,
 ) where
 
 import Control.Applicative (optional, (<|>))
+import Data.ByteString (ByteString)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Notes.Data.Stored.Event (NoteEvent (Retiered))
+import Facts.Notes.Data.Stored.Event (NoteEvent (..))
 import Numeric.Natural (Natural)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
@@ -28,14 +30,18 @@ import Shared.Arguments (
     textOption,
     usage,
  )
-import Shared.Console (Exit (BadInput), Failure (..))
+import Shared.Console (Exit (..), Failure (..))
 import Shared.FixLine (commented, quotedWord)
 import Shared.Stored.Artifact (
+    AbsPath,
+    Artifact (..),
     FileKind,
+    Snapshot (..),
     Uri,
     UrlKind,
     fileKindText,
     parseUri,
+    register,
     uriRule,
     urlKindText,
  )
@@ -222,3 +228,9 @@ tierOf argv = \case
             )
   where
     fix tier = rerunWith ["--tier", tierText tier] argv `commented` tierMeaning tier
+
+-- | The artifact at a location, a file's named by the bytes read.
+locatedArtifact :: Location (AbsPath, ByteString) -> Artifact
+locatedArtifact = \case
+    AtUrl kind uri -> Url kind uri
+    AtPath kind (path, bytes) -> File (register kind path bytes).file

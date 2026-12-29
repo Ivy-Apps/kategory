@@ -34,6 +34,10 @@ module Facts.Notes.Api (
     ijsonRefusalText,
     noActiveInstruction,
 
+    -- * Artifact
+    locatedArtifact,
+    artifactLine,
+
     -- * Commands
     NewNote (..),
     noteInfo,
@@ -69,8 +73,14 @@ import Facts.Notes.View.Command (
     Location (..),
     NewNote (..),
     artifactInfo,
+    locatedArtifact,
     noteInfo,
     retierInfo,
  )
-import Facts.Notes.View.Lines (instructionLine, instructions, stopgaps)
+import Facts.Notes.View.Lines (
+    artifactLine,
+    instructionLine,
+    instructions,
+    stopgaps,
+ )
 import Facts.Notes.View.Refusal (ijsonRefusalText, noActiveInstruction)

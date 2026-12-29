@@ -2,7 +2,6 @@
 module App.Shell.Plans (
     requirementsEdited,
     filedRef,
-    similarLines,
     reviewerAlready,
     raisedFrom,
     askOwnPlan,
@@ -53,12 +52,9 @@ import Data.Text qualified as Text
 import Engine.Run.Stored.Child qualified as Event (Stop (..), StopCause (..))
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
-import Engine.Run.Stored.Principal (Principal (..))
-import Facts.Gaps.Api (OpenRoot (..), Scored (..), gapSameLine)
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
-import Facts.Gaps.Api qualified as Gap
 import Facts.Questions.Api (
-    Above (ParentRun),
+    Above,
     Asker (..),
     Asking (..),
     Decider (..),
@@ -68,6 +64,7 @@ import Facts.Questions.Api (
     QuestionEvent (..),
     Raise (..),
     Waits (..),
+    answeredBy,
     kindName,
  )
 import Facts.Questions.Api qualified as Ask
@@ -88,7 +85,7 @@ import Facts.Review.Api qualified as Review
 import Facts.Review.Api qualified as ReviewLog
 import Facts.Review.Api qualified as Reviewer
 import Facts.Workgraph.Api (taskStateArgs)
-import Facts.Workgraph.Logic.Slice qualified as Slice
+import Facts.Workgraph.Api qualified as Slice
 import Processes.Handbacks.Api qualified as Attempt
 import Processes.Steps.Api qualified as Steps
 import Run.Event (Envelope (..), Event (..))
@@ -97,7 +94,7 @@ import Run.Fold qualified as Fold
 import Run.State (RunState (..))
 import Run.State qualified as State
 import Shared.Console (Exit (..), Failure (..))
-import Shared.Stored.Id (EventRef (..), eventRefText, runIdText, shardIdText)
+import Shared.Stored.Id (EventRef (..), shardIdText)
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply qualified as Ask (Reply (..))
 import Shared.Stored.RequirementId qualified as Requirement (requirementIdText)
@@ -105,7 +102,6 @@ import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (NonBlank, RunFlow (..), taskIdText)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (OneLine)
-import Shared.Stored.Words (tshow)
 
 {- | Each requirement these lines edit, as it stands after them: @R1 (v2):
 <text>@ or @R1 dropped@, so the lead learns the id an add took.
@@ -128,27 +124,6 @@ filedRef written =
         | w <- written
         , OfGap (Event.Gapped _) <- [w.envelope.event]
         ]
-
-{- | An open gap the new one may repeat, @similar: <run:seq> <score> <text>@,
-and the link that makes it the new gap's root.
--}
-similarLines :: EventRef -> Scored -> Text
-similarLines new scored =
-    "similar: "
-        <> eventRefText scored.root.ref
-        <> " "
-        <> scoreText scored.score
-        <> " "
-        <> Gap.gapTextText scored.root.text
-        <> "\nfix: "
-        <> gapSameLine new scored.root.ref
-        <> "\n"
-
--- | A score in [0, 1] with two decimals, rounded half to even, as @0.25@.
-scoreText :: Rational -> Text
-scoreText score = tshow whole <> "." <> Text.justifyRight 2 '0' (tshow hundredths)
-  where
-    (whole, hundredths) = (round (score * 100) :: Integer) `divMod` 100
 
 {- | A reviewer's move that holds already, recorded by a hook and the lead
 both: it logs nothing. A hand-back holds once no worker runs: the recorded
@@ -390,7 +365,7 @@ recordedAlready state = \case
                 (heldAlready ("task " <> taskIdText task <> " " <> taskStateArgs moved))
     MovesSlice slice move
         | let moved = move (Slice.liveVersion state.slices slice)
-        , Slice.holds (State.fuelOf state) slice moved state.slices ->
+        , Slice.sliceHolds (State.fuelOf state) slice moved state.slices ->
             Just (sliceAlready slice moved)
     Plain (OfReview (ReviewerMoved reviewer move))
         | Reviewer.holds (State.fuelOf state) reviewer move state.reviewers ->
@@ -472,28 +447,6 @@ answerEvents state qid reply by = do
     above <- unlogged (answeredBy state.start.principal qid by)
     forward <- forwardedFirst state qid
     Right (forward <> [OfQuestion (Answered qid reply above InAgentSession)])
-
-{- | Who an answer is from: whoever @--by@ names, else whoever relays it to
-the run's agent, the user or the caller. A parent run writes its answer down
-itself, so the agent of a run under one gives none: it would close here a
-question the parent still holds open.
--}
-answeredBy :: Principal -> QId -> Maybe Above -> Either Failure Above
-answeredBy principal qid = \case
-    Just above -> Right above
-    Nothing -> case Ask.deliver principal of
-        Ask.TheUser -> Right Ask.TheUser
-        Ask.TheCaller -> Right Ask.TheCaller
-        ParentRun parent ->
-            Left
-                ( Failure
-                    BadInput
-                    ("the answer to " <> qidText qid)
-                    ("the parent run " <> runIdText parent <> " answers it")
-                    ( pure
-                        "hand it back as state next prints; the parent's answer comes down to this run"
-                    )
-                )
 
 {- | A question still in triage is forwarded first, to whoever answers it,
 before this run answers or parks it. A row that must answer it itself

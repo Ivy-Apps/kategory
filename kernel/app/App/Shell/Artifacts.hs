@@ -2,7 +2,6 @@
 module App.Shell.Artifacts (
     readAt,
     registerArtifact,
-    artifactLine,
     artifactsWritten,
     Reread (..),
     rereadable,
@@ -39,9 +38,14 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Effectful (Eff, (:>))
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..))
-import Facts.Notes.Api (Location (..), NoteEvent (..))
+import Facts.Notes.Api (
+    Location (..),
+    NoteEvent (..),
+    artifactLine,
+    locatedArtifact,
+ )
 import Numeric.Natural (Natural)
-import Processes.Hooks.Api (spanEndedSource)
+import Processes.Hooks.Api (plannedSource)
 import Run.Event (Envelope (..), Event (..), Source (..), artifactsOf, spansOf)
 import Run.Event qualified as Event
 import Run.State (RunState (..))
@@ -56,21 +60,15 @@ import Shared.Stored.Artifact (
     FileArtifact (..),
     FileKind (Transcript),
     FileRef (..),
-    Size (..),
     Snapshot (..),
     blobsOf,
-    digestText,
-    fileKindText,
     keepsContent,
     newest,
     pathText,
     register,
     resnapshot,
-    snapshotted,
-    uriText,
-    urlKindText,
  )
-import Shared.Stored.Id (RunId, SpanId (..), numberedText, runIdText)
+import Shared.Stored.Id (SpanId (..), numberedText, runIdText)
 import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.Tier (Tier (..), tierChoice)
 import Shared.Stored.Words (tshow)
@@ -123,7 +121,7 @@ registerPlan run found from by labels tier = do
     for_ by spanned
     pure $
         Plan
-            [OfNote (ArtifactLogged (artifactAt found) from by labels tier)]
+            [OfNote (ArtifactLogged (locatedArtifact found) from by labels tier)]
             (\_ -> printed . foldMap (uncurry registeredLines) . artifactsWritten)
   where
     registeredLines n logged =
@@ -158,29 +156,6 @@ registerPlan run found from by labels tier = do
                         <> value
                 )
             )
-
--- | The artifact at a location, a file's named by the bytes read.
-artifactAt :: Location (AbsPath, ByteString) -> Artifact
-artifactAt = \case
-    AtUrl kind uri -> Url kind uri
-    AtPath kind (path, bytes) -> File (register kind path bytes).file
-
-{- | @artifact 7f3a:14 plan sha256:3b9c... 14212 bytes, content stored@, or
-@path only@ when its bytes are not kept; a URL's names the URL instead.
--}
-artifactLine :: RunId -> Natural -> Artifact -> Text
-artifactLine run n artifact =
-    "artifact " <> numberedText run n <> " " <> case artifact of
-        File file ->
-            fileKindText file.kind
-                <> " "
-                <> digestText file.ref.sha256
-                <> " "
-                <> tshow file.ref.size.bytes
-                <> " bytes, "
-                <> (if snapshotted file.kind file.ref.size then "content stored" else "path only")
-                <> "\n"
-        Url kind uri -> urlKindText kind <> " " <> uriText uri <> "\n"
 
 -- | The artifacts these lines log, each with its seq.
 artifactsWritten :: [Written] -> [(Natural, Artifact)]
@@ -333,18 +308,6 @@ recordedWithBlobs again bytesRead stamp run plan =
             (foldMap (map (plannedSource run.state.run) . (.events)) plan)
             plan
         )
-
-{- | Who writes an event a command planned: the CLI, but a span's end is
-keyed on its span as the hook keys it ('spanEndedSource'), so the store
-logs it once, whoever ends the span first. A command ends only an open span
-('Fold.returnOf'), never one a hand-back replaces.
--}
-plannedSource :: RunId -> Event -> Source
-plannedSource run event =
-    maybe
-        Cli
-        (spanEndedSource run)
-        (listToMaybe [ended | OfEngine (SpanEnded ended _ _ _) <- [event]])
 
 -- | The plan, its events 'resnapshotting' first, saying the files skipped first.
 resnapshotted :: Stamp -> Reread -> Loaded -> Plan -> Plan

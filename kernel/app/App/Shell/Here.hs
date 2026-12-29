@@ -5,12 +5,10 @@ module App.Shell.Here (
     toolsOffered,
     harnessTools,
     relayLauncher,
-    drainPace,
     toplevelAt,
     gitAt,
     checkoutAt,
     loadSteps,
-    mainBranch,
     stateHomeHere,
     ownWorktree,
     noStateHome,
@@ -20,7 +18,6 @@ module App.Shell.Here (
     worktreeAdded,
     isWorktree,
     topPath,
-    originRepoHere,
     worktreeAt,
     inWorktree,
     stateSession,
@@ -57,7 +54,6 @@ import Engine.Run.Stored.Principal qualified as Ask (Op (..))
 import Engine.Run.Stored.Span (Checkout (..))
 import Engine.Store.Path (stateHome)
 import Processes.Handover.Api (ContextLimits)
-import Processes.Handover.Api qualified as Relay
 import Run.Place qualified as Place
 import Run.Table (Steps, parseRoles, parseSteps)
 import Shared.Console (Exit (..), Failure (..))
@@ -67,22 +63,10 @@ import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
 import Shared.Effects.Random (Random, randomBytes)
-import Shared.Stored.Artifact (
-    AbsPath,
-    absPath,
-    absPathText,
-    originRepo,
-    pathText,
- )
+import Shared.Stored.Artifact (AbsPath, absPath, absPathText, pathText)
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId, parseSessionId)
 import Shared.Stored.Id qualified as Event (newSessionId)
-import Shared.Stored.StepArtifact (
-    Branch (..),
-    Repo,
-    RunFlow (..),
-    Sha,
-    runFlowName,
- )
+import Shared.Stored.StepArtifact (Branch (..), Sha)
 import Shared.Stored.Words (hexText)
 import System.IO.Error (isDoesNotExistError)
 
@@ -160,10 +144,6 @@ relayLauncher :: (Shell es) => Eff es (Maybe Text)
 relayLauncher =
     fmap Text.pack . Monad.mfilter (not . null) <$> lookupEnv "AGENT_RELAY"
 
--- | What a drain does to the lead of a run of this flow.
-drainPace :: RunFlow -> Relay.DrainPace
-drainPace = Relay.paceOf . runFlowName
-
 -- | The top of the git worktree a directory is in, as 'gitAt' reads it.
 toplevelAt ::
     (Git :> es, RoFileSystem :> es) => FilePath -> Eff es (Maybe FilePath)
@@ -232,10 +212,6 @@ loadSteps = runExceptT $ do
             (what <> " " <> Text.pack path)
             (Text.intercalate "; " whys)
             (pure "rebuild the installed state")
-
--- | The branch of origin a relay's own worktree starts at, and chief's proof quotes.
-mainBranch :: Branch
-mainBranch = Branch "main"
 
 {- | The kernel's directory ('stateHome'), its symlinks resolved, as a child
 run's own worktree is named under it ('Place.StateHome'); none where neither
@@ -328,12 +304,6 @@ topPath top =
         )
         Right
         (absPath top)
-
-{- | The GitHub repo of the current directory's @origin@, if it names one: a
-repo with no @origin@, or another host's, has none.
--}
-originRepoHere :: (Git :> es) => Eff es (Maybe Repo)
-originRepoHere = either (const Nothing) originRepo <$> Git.originUrl
 
 -- | The top of the worktree a directory is in.
 worktreeAt ::

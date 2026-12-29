@@ -13,6 +13,7 @@ module Processes.Handover.Api (
     Launch (..),
 
     -- * Relay
+    relayBase,
     Relay (..),
     relay,
     Ending (..),
@@ -44,6 +45,7 @@ module Processes.Handover.Api (
     Handing (..),
     modeOf,
     DrainPace (..),
+    drainPace,
     paceOf,
     spawnMode,
     Owing (..),
@@ -165,7 +167,7 @@ import Processes.Handover.Logic.Context (
     crossings,
     reached,
  )
-import Processes.Handover.Logic.Drain (modeOf, paceOf, spawnMode)
+import Processes.Handover.Logic.Drain (drainPace, modeOf, paceOf, spawnMode)
 import Processes.Handover.Logic.Marks (draining, restarts)
 import Processes.Handover.Logic.Packet (
     big,
@@ -186,6 +188,7 @@ import Processes.Handover.Logic.Relay (
     origin,
     predecessorEnded,
     relay,
+    relayBase,
     relayLogged,
     relayPoll,
  )

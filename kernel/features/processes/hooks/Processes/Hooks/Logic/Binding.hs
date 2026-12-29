@@ -46,6 +46,7 @@ module Processes.Hooks.Logic.Binding (
     Lookup (..),
     resolve,
     boundToOthers,
+    runLines,
 ) where
 
 import Data.Char (isSpace)
@@ -239,3 +240,8 @@ boundToOthers key logged =
         , OfEngine (SpanBound spanId bound) <- [e.event]
         , AgentKey bound /= key
         ]
+
+-- | What init prints of its run: the verb and the run, then the binding line a hook parses ('Hook.bindOf').
+runLines :: Text -> RunId -> Text
+runLines verb run =
+    Text.unlines [verb <> " " <> runIdText run, renderBinding run]

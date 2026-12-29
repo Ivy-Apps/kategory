@@ -91,6 +91,7 @@ module Facts.Questions.Api (
     -- * Refusals
     explainQuestion,
     needCloses,
+    answeredBy,
 ) where
 
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
@@ -175,4 +176,4 @@ import Facts.Questions.View.Lines (
     rulingLine,
  )
 import Facts.Questions.View.Proof (proofSourceText)
-import Facts.Questions.View.Refusal (explainQuestion, needCloses)
+import Facts.Questions.View.Refusal (answeredBy, explainQuestion, needCloses)

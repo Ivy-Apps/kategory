@@ -427,6 +427,7 @@ library facts-notes
 
   build-depends:
     , aeson
+    , bytestring
     , containers
     , kategory:shared
     , optparse-applicative
@@ -798,7 +799,11 @@ library processes-chief
     Processes.Chief.View.StartRefusal
     Processes.Chief.View.Waiting
     Processes.Chief.Workflows.AtWork
+    Processes.Chief.Workflows.ChiefArchive
+    Processes.Chief.Workflows.ChiefMerge
+    Processes.Chief.Workflows.ChiefStart
     Processes.Chief.Workflows.CloseIssue
+    Processes.Chief.Workflows.Failing
     Processes.Chief.Workflows.GitHub
     Processes.Chief.Workflows.ProvenAnswer
     Processes.Chief.Workflows.ReadNow
@@ -967,6 +972,7 @@ library processes-hooks
     Processes.Hooks.Logic.Listener
     Processes.Hooks.Logic.Role
     Processes.Hooks.Logic.Session
+    Processes.Hooks.Logic.Slice
     Processes.Hooks.Logic.Source
     Processes.Hooks.Logic.Spawn
     Processes.Hooks.View.Command
@@ -976,6 +982,7 @@ library processes-hooks
     Processes.Hooks.View.Reply
     Processes.Hooks.Workflows.Listener
     Processes.Hooks.Workflows.Slot
+    Processes.Hooks.Workflows.Telling
 
   build-depends:
     , aeson

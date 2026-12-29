@@ -5,7 +5,6 @@ module App.Shell.ChiefLog (
     onChiefLog,
     onChiefLogOf,
     foldedRuns,
-    readPulls,
     chiefActs,
     itemOfRun,
     itemOfPr,
@@ -28,9 +27,9 @@ import App.Shell.Commit (
     keptLines,
     loggedOnRun,
  )
-import App.Shell.Here (mainBranch, originRepoHere, stateSession, toplevelAt)
+import App.Shell.Here (stateSession, toplevelAt)
 import App.Shell.OnRun (onLog)
-import App.Shell.Program (Shell, orStop, outageAware, refusalAware)
+import App.Shell.Program (Shell, outageAware, refusalAware)
 import App.Shell.Reads (Answerer (..))
 import App.Shell.Replay (lineageOf, replayed, startedAs, wholeLog, withOwnRun)
 import App.Store.Log (Log)
@@ -48,23 +47,17 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Traversable (for)
 import Effectful (Eff, (:>))
-import Effectful.Error.Static (Error, runErrorNoCallStack)
+import Effectful.Error.Static (Error)
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
 import Engine.Store.Open (OpenRefusal (..))
 import Processes.Chief.Api (
-    HeldPr (..),
     Lineage (..),
-    PullNow (..),
-    PullsQuery (..),
     itemNamed,
     launchedItself,
     launchedOtherwise,
     launchesIn,
     notChief,
-    parsePulls,
-    settledBy,
  )
 import Processes.Chief.Api qualified as Acts
 import Processes.Chief.Api qualified as ChiefStart
@@ -80,11 +73,7 @@ import Processes.Chief.Data.Stored.Event (
     ItemKey,
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
-import Processes.Chief.Effects.Sessions (Sessions)
-import Processes.Chief.Workflows.AtWork (ownersAtWork)
-import Processes.Chief.Workflows.GitHub (gitHubTells)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
-import Processes.Chief.Workflows.ReadNow (approverNamed)
 import Processes.Chief.Workflows.Runs (Root (..), Runs (..))
 import Run.Caller qualified as Caller
 import Run.Event (Envelope (..), Event (..), launches, placeOf)
@@ -96,9 +85,8 @@ import Shared.Effects.Console qualified as Console
 import Shared.Effects.Environment (Environment)
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
-import Shared.Effects.Git (Git)
+import Shared.Effects.Git (Git, originRepoHere)
 import Shared.Effects.Git qualified as Git
-import Shared.Effects.Github (Gh)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (LedFlow (Fleet))
@@ -109,6 +97,7 @@ import Shared.Stored.StepArtifact (
     PrAddress (..),
     Repo,
     RunFlow (..),
+    mainBranch,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 
@@ -222,22 +211,6 @@ foldedRuns before = do
         lineageOf run >>= \case
             Left _ -> UnreadableRoot . Reads.unreadRoot run <$> Log.rows run
             Right root -> pure (ReadRoot root)
-
--- | Where these PRs stand now, or which repository GitHub did not answer for and why.
-readPulls ::
-    (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
-    Runs -> [(Lineage, HeldPr)] -> Eff es (Either Text (Reads.Replied PullNow))
-readPulls runs prs = do
-    named <- approverNamed
-    replies <- runErrorNoCallStack (traverse (uncurry asked) (Reads.pullsAsked prs))
-    for (Reads.replied named prs <$> replies) $ \told ->
-        (<$> told) . settledBy <$> ownersAtWork runs told.pulls
-  where
-    asked repo query =
-        fmap (repo,)
-            . orStop
-            . Bifunctor.first ((Artifact.repoText repo <> ": ") <>)
-            =<< gitHubTells query.request (parsePulls query.numbers)
 
 {- | @state chief seen@ and @take@: the items these handles name, marked
 so, all or none.

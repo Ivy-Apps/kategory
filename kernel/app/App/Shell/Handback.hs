@@ -1,6 +1,5 @@
 -- | A hand-back taken: a worker's by its hook, a piped one by the lead, and how its span ends.
 module App.Shell.Handback (
-    sliceHalted,
     handbackAnswer,
     aheadOfWorked,
     pipedPlan,
@@ -40,7 +39,7 @@ import App.Shell.Gather (runPrRef)
 import App.Shell.HookStart (onHookRun, spanHead)
 import App.Shell.PlanOf (heldFor, planOf)
 import App.Shell.Plans (reviewerAlready)
-import App.Shell.Program (Answer (..), Shell)
+import App.Shell.Program (Shell)
 import App.Shell.Reads (
     CommandReads (..),
     namedFile,
@@ -61,7 +60,6 @@ import Data.Text (Text)
 import Effectful (Eff, (:>))
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (OpenGraph (..))
-import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback))
 import Engine.Run.Stored.Span qualified as Event (Told (..))
@@ -70,8 +68,6 @@ import Facts.Review.Api qualified as Adr
 import Facts.Review.Api qualified as Review
 import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Effects.Ctx (Ctx)
-import Facts.Workgraph.Api (SliceMove (..), WorkgraphEvent (..))
-import Facts.Workgraph.Logic.Slice qualified as Slice
 import Processes.Handbacks.Api (
     PipedIn (..),
     ReadAhead (..),
@@ -89,6 +85,7 @@ import Processes.Handbacks.Api qualified as Attempt
 import Processes.Handbacks.Api qualified as Handback
 import Processes.Handbacks.Data.Stored.Refusal (refusalCase)
 import Processes.Hooks.Api (
+    Answer (..),
     Call (..),
     HandbackSpan (..),
     HandbackVerdict (..),
@@ -101,7 +98,6 @@ import Processes.Hooks.Api (
     hookSources,
     loggedAlready,
     runsNoStep,
-    sliceStoppedSource,
     spanEnd,
     spanIn,
  )
@@ -221,23 +217,6 @@ reviewerTold stamp run role reviewer by ahead message =
         Left refused' ->
             let failure = explainIn run.g run.state refused'
              in Just (failure.what <> " - " <> failure.why)
-
-{- | A slice's worker stopped with its span, as @state slice stopped@
-records it: none when the span works no slice of the plan, so a brief
-naming another never keeps its span open, or a stop the lead recorded
-holds already ('Slice.holds'). A run that is over moves no slice: only its
-span ends.
--}
-sliceHalted :: RunState -> SpanLink -> [(Source, Event)]
-sliceHalted state link =
-    [ ( sliceStoppedSource link.run link.spanId
-      , OfWorkgraph (SliceMoved slice WorkerStopped)
-      )
-    | not (State.over state)
-    , Just (OnSlice slice) <- [State.spanNode state link.spanId]
-    , not (Slice.holds (State.fuelOf state) slice WorkerStopped state.slices)
-    , Right _ <- [Work.known Slice.kind slice state.slices]
-    ]
 
 -- | A step runner's hand-back, recorded in the run found: its span is read first, then the run is locked.
 handbackAnswer ::

@@ -66,6 +66,7 @@ module Facts.Gaps.Api (
     schemaName,
 
     -- * Similar
+    similarLines,
     OpenRoot (..),
     Scored (..),
     similar,
@@ -140,7 +141,7 @@ import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..), similar)
 import Facts.Gaps.Logic.Status (isOpen, statusGapChange)
 import Facts.Gaps.View.Command (GapEdit (..), gapInfo)
 import Facts.Gaps.View.FixLines (gapSourceUsage, recordGapCommand)
-import Facts.Gaps.View.Lines (gapShown, openGaps)
+import Facts.Gaps.View.Lines (gapShown, openGaps, similarLines)
 import Facts.Gaps.View.Refusal (
     explainClosedGap,
     explainLinkedGap,

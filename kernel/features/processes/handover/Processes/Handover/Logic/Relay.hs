@@ -39,6 +39,7 @@ module Processes.Handover.Logic.Relay (
     origin,
     maxRestarts,
     relayPoll,
+    relayBase,
 ) where
 
 import Data.List (find)
@@ -61,9 +62,11 @@ import Processes.Handover.Logic.Marks (
     sinceHandover,
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (WakeArmed))
-import Run.Event (Envelope (..), Event (Observed, OfEngine, SelfResumed))
+import Run.Event (Envelope (..), Event (..))
 import Run.Lifecycle (Standing (..))
 import Shared.Stored.Artifact (AbsPath)
+import Shared.Stored.StepArtifact (Branch (..), mainBranch)
+import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Trigger (Trigger (..))
 
 -- | The successors a run may start, one per handover: the next handover asks the user.
@@ -159,3 +162,7 @@ origin events =
 -- | How long @state relay await@ sleeps between two polls of the run.
 relayPoll :: NominalDiffTime
 relayPoll = 1
+
+-- | The commit a relay's own worktree starts at: origin's main as the last fetch left it ('relayBaseFetched').
+relayBase :: Branch
+relayBase = Branch ("origin/" <> Artifact.branchText mainBranch)

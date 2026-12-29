@@ -9,34 +9,30 @@ import App.Shell.Commit (
     Loaded (..),
     Stamp (..),
     Written (..),
-    byChief,
     commit,
     explainIn,
  )
 import App.Shell.HookAnswer (observedInSession)
 import App.Shell.OnRun (onLog)
-import App.Shell.Program (Shell, Told (..), orStop, outageAware, refusalAware)
+import App.Shell.Program (Shell, Told (..), outageAware, refusalAware)
 import App.Shell.Replay (lineageOf, memberOf)
 import App.Store.Log qualified as Log
-import Control.Exception (IOException)
 import Control.Monad qualified as Monad
 import Data.Bifunctor (bimap)
 import Data.Bifunctor qualified as Bifunctor
-import Data.Either (fromRight, isRight, partitionEithers)
+import Data.Either (partitionEithers)
 import Data.Foldable (for_)
 import Data.Functor ((<&>))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe)
+import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Effectful (Eff, (:>))
+import Effectful (Eff)
 import Effectful.Error.Static (runErrorNoCallStack, throwError)
-import Effectful.Exception (try)
 import Engine.Run.Stored.Child qualified as Event (Stop (..), StopCause (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
-import Numeric.Natural (Natural)
 import Processes.Chief.Api (Lineage (..), archiveRefused)
 import Processes.Chief.Api qualified as ChiefArchive (passJson)
 import Processes.Chief.Api qualified as Inbox
@@ -48,6 +44,9 @@ import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (liveSessions)
 import Processes.Chief.Logic.ChiefArchive qualified as ChiefArchive
 import Processes.Chief.Logic.DeadRuns qualified as DeadRuns
+import Processes.Chief.Workflows.ChiefArchive (gitIn, localWorkAt)
+import Processes.Chief.Workflows.ChiefStart (byChief)
+import Processes.Chief.Workflows.Failing (orStop)
 import Processes.Chief.Workflows.ReadNow (prStateOf)
 import Processes.Hooks.Api qualified as Hook
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
@@ -58,17 +57,13 @@ import Run.State qualified as State
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console qualified as Console
-import Shared.Effects.FileSystem (RoFileSystem)
-import Shared.Effects.FileSystem qualified as FileSystem
-import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
 import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.Id (RunId, runIdText)
-import Shared.Stored.StepArtifact (PrAddress (..), Sha, prAddress)
+import Shared.Stored.StepArtifact (PrAddress (..), prAddress)
 import Shared.Stored.StepArtifact qualified as Event (Url (..))
 import Shared.Stored.Words (tshow)
-import System.FilePath ((</>))
 
 {- | @state chief archive@: whether chief may end the session that leads the
 run, as the one JSON object the wrapper reads; or, the session ended, the
@@ -299,46 +294,3 @@ unlockedOf scope work = do
             Right (Git.KeptLocked reason) ->
                 Just (path, ChiefArchive.NotChiefs (reasonText <$> reason))
     reasonText (Git.LockReason reason) = reason
-
-{- | What only this worktree holds, given the heads of merged PRs. A head this
-repository cannot get is no head of its own PRs, so it is left out.
--}
-localWorkAt ::
-    (Git :> es, RoFileSystem :> es) =>
-    [(Sha, Natural)] -> ChiefArchive.Place -> Eff es ChiefArchive.LocalWork
-localWorkAt merged place =
-    FileSystem.exists (absPathText place.path) >>= \case
-        False -> pure ChiefArchive.LeftOut
-        True -> either ChiefArchive.Unreadable id <$> gitIn place.path (Right <$> looked)
-  where
-    looked = case place.check of
-        ChiefArchive.IfThere -> held
-        ChiefArchive.IfLinked ->
-            checkout >>= \case
-                Just ChiefArchive.LinkedWorktree -> held
-                Just ChiefArchive.MainCheckout -> pure ChiefArchive.LeftOut
-                Nothing -> pure ChiefArchive.LeftOut
-    -- A main checkout's own git dir is the repo's common one. None outside a repo.
-    checkout = do
-        top <- Git.toplevel
-        fmap (checkoutOf (fromRight "" top </> ".git")) <$> Git.commonDir
-    checkoutOf ownDir common
-        | common == ownDir = ChiefArchive.MainCheckout
-        | otherwise = ChiefArchive.LinkedWorktree
-    held = do
-        here <- Monad.filterM (fmap isRight . fetched) merged
-        Git.localWork (map fst here) >>= \case
-            Git.NoLocalWork -> pure ChiefArchive.NoLocalWork
-            Git.Holds what -> pure (ChiefArchive.Holds what)
-            Git.NoRemote ->
-                ChiefArchive.NoRemote . fromMaybe ChiefArchive.LinkedWorktree <$> checkout
-            Git.Unreadable why -> pure (ChiefArchive.Unreadable why)
-    fetched (sha, number) = Git.fetchCommit sha (Git.PullHead number)
-
--- | What git answers in this worktree, or why it could not be entered or git not run.
-gitIn ::
-    (RoFileSystem :> es) =>
-    AbsPath -> Eff es (Either Text a) -> Eff es (Either Text a)
-gitIn path ask =
-    try (FileSystem.inDirectory (absPathText path) ask)
-        <&> either (\(e :: IOException) -> Left (tshow e)) id

@@ -46,7 +46,6 @@ import App.Shell.Commit (
     printed,
     recordedLines,
  )
-import App.Shell.Here (drainPace)
 import App.Shell.Replay (worktreeOf)
 import App.Show (briefPart)
 import App.Show qualified as View
@@ -66,6 +65,7 @@ import Engine.Run.Stored.Principal (Principal (..))
 import Facts.Questions.Api (Above (ParentRun))
 import Facts.Questions.Api qualified as Ask
 import Facts.Workgraph.Api qualified as Task
+import Processes.Handover.Api (drainPace)
 import Processes.Handover.Api qualified as Relay
 import Processes.Hooks.Api (resumePrompt)
 import Processes.Hooks.Api qualified as Hook

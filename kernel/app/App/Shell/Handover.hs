@@ -15,7 +15,6 @@ import App.Resume (missingOf)
 import App.Resume qualified as Resume
 import App.Shell.Artifacts (
     Reread (..),
-    artifactLine,
     artifactsWritten,
     readBytes,
     recordedWithBlobs,
@@ -40,10 +39,8 @@ import App.Shell.Commit (
     recordedLines,
  )
 import App.Shell.Here (
-    drainPace,
     gitAt,
     isWorktree,
-    mainBranch,
     relayLauncher,
     toplevelAt,
     whyNotAdded,
@@ -101,6 +98,7 @@ import Engine.Run.Stored.Span qualified as Event (
     AgentGone (..),
     HandoverReason (..),
  )
+import Facts.Notes.Api (artifactLine)
 import Facts.Review.Api (ReviewEvent (..), ReviewerMove (..))
 import Facts.Workgraph.Api (WorkgraphEvent (..), recordGone)
 import Facts.Workgraph.Api qualified as Task
@@ -111,6 +109,8 @@ import Processes.Handover.Api (
     GoneUp (..),
     LaunchSite (..),
     Review (..),
+    drainPace,
+    relayBase,
     relayOutcome,
     relayPoll,
     stillAtWork,
@@ -150,7 +150,7 @@ import Shared.Stored.Artifact (
     pathText,
  )
 import Shared.Stored.Id (RunId, SpanId (..), numberedText, runIdText)
-import Shared.Stored.StepArtifact (Branch (..), runFlowName)
+import Shared.Stored.StepArtifact (mainBranch, runFlowName)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Words (tshow)
 
@@ -491,10 +491,6 @@ relayBaseFetched dir =
                         <> ", as its fetch failed: "
                         <> why
                         <> "\n"
-
--- | The commit a relay's own worktree starts at: origin's main as the last fetch left it ('relayBaseFetched').
-relayBase :: Branch
-relayBase = Branch ("origin/" <> Artifact.branchText mainBranch)
 
 {- | @state relay ended <run>@: the predecessor session ended, logged once per
 successor launched. By the run's id: the predecessor's worktree may be gone

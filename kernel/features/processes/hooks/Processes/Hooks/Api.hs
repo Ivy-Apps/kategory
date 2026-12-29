@@ -80,6 +80,7 @@ module Processes.Hooks.Api (
     sliceSentSource,
     sliceStoppedSource,
     selfResumeSource,
+    plannedSource,
     observedSource,
     observedInputSources,
     archivedInput,
@@ -100,11 +101,17 @@ module Processes.Hooks.Api (
     toldOf,
     encodeReply,
 
+    -- * Answer
+    Answer (..),
+    answerText,
+    mapSaid,
+
     -- * What the hooks record, as text
     hookLines,
 
     -- * Binding
     renderBinding,
+    runLines,
     bindingIn,
     Slot,
     slotOf,
@@ -153,6 +160,10 @@ module Processes.Hooks.Api (
     reviewerSpent,
     spanStarted,
     spanIn,
+
+    -- * A slice's worker sent or stopped
+    sliceSent,
+    sliceHalted,
 
     -- * A stop and its hand-back
     HandbackSpan (..),
@@ -221,6 +232,7 @@ import Processes.Hooks.Logic.Binding (
     renderBinding,
     renderSpanLink,
     resolve,
+    runLines,
     sessionDir,
     slotOf,
     slottedAgents,
@@ -263,6 +275,7 @@ import Processes.Hooks.Logic.Session (
     sessionOf,
     silent,
  )
+import Processes.Hooks.Logic.Slice (sliceHalted, sliceSent)
 import Processes.Hooks.Logic.Source (
     ParentChild (..),
     agentEndedSource,
@@ -280,6 +293,7 @@ import Processes.Hooks.Logic.Source (
     observedInputSources,
     observedSource,
     parkedDownSource,
+    plannedSource,
     selfResumeSource,
     sliceSentSource,
     sliceStoppedSource,
@@ -307,10 +321,13 @@ import Processes.Hooks.View.Command (hookInfo, listenerInfo)
 import Processes.Hooks.View.Event (modelIn, parseHookEvent, renderModel)
 import Processes.Hooks.View.Recorded (hookLines)
 import Processes.Hooks.View.Reply (
+    Answer (..),
     Reply (..),
     aboutKnown,
     aboutRun,
+    answerText,
     encodeReply,
+    mapSaid,
     replyOf,
     toldOf,
  )

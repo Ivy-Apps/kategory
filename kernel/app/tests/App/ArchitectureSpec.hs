@@ -173,12 +173,17 @@ spec = describe "kernel architecture" $ do
                 [ "App.Shell"
                 , "App.Shell."
                 , "Processes.Chief.Workflows.AtWork"
+                , "Processes.Chief.Workflows.ChiefArchive"
+                , "Processes.Chief.Workflows.ChiefMerge"
+                , "Processes.Chief.Workflows.ChiefStart"
                 , "Processes.Chief.Workflows.CloseIssue"
+                , "Processes.Chief.Workflows.Failing"
                 , "Processes.Chief.Workflows.GitHub"
                 , "Processes.Chief.Workflows.ReadNow"
                 , "Processes.Chief.Workflows.Runs"
                 , "Processes.Handbacks.Workflows.Verdicts"
                 , "Processes.Hooks.Workflows.Slot"
+                , "Processes.Hooks.Workflows.Telling"
                 , "Processes.Poster.Workflows.Posting"
                 ]
         -- Pure modules of a layer that may do IO.

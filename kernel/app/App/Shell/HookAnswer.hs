@@ -31,8 +31,8 @@ import App.Shell.Commit (
     recordedLines,
     refusedText,
  )
-import App.Shell.Handback (handbackAnswer, sliceHalted)
-import App.Shell.Here (contextLimits, drainPace, relayLauncher)
+import App.Shell.Handback (handbackAnswer)
+import App.Shell.Here (contextLimits, relayLauncher)
 import App.Shell.HookStart (
     AdviceReads (..),
     boundOrHere,
@@ -52,12 +52,7 @@ import App.Shell.HookStart (
  )
 import App.Shell.OnRun (Ran (..), leaving, onLog, onRunLog, runWorktreesRemoved)
 import App.Shell.Program (
-    Answer (..),
     Shell,
-    answerText,
-    answering,
-    mapSaid,
-    telling,
  )
 import App.Shell.Replay (standingRun, startedAs, unreadText, worktreeOf)
 import App.Shell.Settled (relayEnding, settledAdvice)
@@ -88,9 +83,11 @@ import Facts.Usage.Api (parseUsageRow)
 import Facts.Usage.Api qualified as Usage
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (endingOf)
+import Processes.Handover.Api (drainPace)
 import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.SelfResume (SelfResume (..))
 import Processes.Hooks.Api (
+    Answer (..),
     Bind (..),
     Call (..),
     Called (..),
@@ -110,6 +107,7 @@ import Processes.Hooks.Api (
     Want (..),
     aboutKnown,
     aboutRun,
+    answerText,
     bindingFile,
     callOf,
     delivery,
@@ -119,6 +117,7 @@ import Processes.Hooks.Api (
     keyOf,
     leadFile,
     leadSkillName,
+    mapSaid,
     modelFile,
     observedSource,
     parseHookEvent,
@@ -126,6 +125,7 @@ import Processes.Hooks.Api (
     restartOf,
     selfResumeSource,
     sessionOf,
+    sliceHalted,
     spanEnd,
     stashFile,
     stopFile,
@@ -146,6 +146,7 @@ import Processes.Hooks.Workflows.Slot (
     writeBinding,
     writeWhole,
  )
+import Processes.Hooks.Workflows.Telling (answering, telling)
 import Run.Claim (latestClaim)
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Fold qualified as Fold

@@ -36,7 +36,6 @@ import App.Shell.Here (
     isWorktree,
     newRunId,
     noStateHome,
-    originRepoHere,
     ownWorktree,
     ownWorktreeAdded,
     runDeadline,
@@ -95,7 +94,7 @@ import Facts.Notes.Api (
 import Facts.Workgraph.Api (Retrying (..), WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Task
-import Processes.Hooks.Api (ParentChild (..), renderBinding)
+import Processes.Hooks.Api (ParentChild (..), renderBinding, runLines)
 import Processes.Hooks.Api qualified as Hook
 import Processes.Steps.Api qualified as Steps
 import Run.Catalog (outcome)
@@ -109,6 +108,7 @@ import Run.State (RunState (..))
 import Run.State qualified as State
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.FileSystem qualified as FileSystem
+import Shared.Effects.Git (originRepoHere)
 import Shared.Stored.Artifact (
     AbsPath,
     Blob (..),
@@ -401,11 +401,6 @@ takeOverRun run reopen here = do
                     <> maybe (resumeInit run) (reopenInit run . shellWord) reopen
                 )
             )
-
--- | What init prints of its run: the verb and the run, then the binding line a hook parses ('Hook.bindOf').
-runLines :: Text -> RunId -> Text
-runLines verb run =
-    Text.unlines [verb <> " " <> runIdText run, renderBinding run]
 
 {- | The run placed at this worktree, under the store's write lock over the
 live runs there ('relocate'): reopened first when a why is given, then its

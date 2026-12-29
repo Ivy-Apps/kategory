@@ -5,7 +5,6 @@ module App.Shell.Commit (
     loggedOnRun,
     loggedAs,
     loggedAll,
-    byChief,
     Plan (..),
     Output (..),
     printed,
@@ -86,7 +85,7 @@ import Facts.Questions.Api (
  )
 import Facts.Questions.Api qualified as Ask
 import Facts.Workgraph.Api (SliceMove (..), WorkgraphEvent (..), sliceMoveText)
-import Facts.Workgraph.Logic.Slice qualified as Slice
+import Facts.Workgraph.Api qualified as Slice
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (
     Handback (..),
@@ -148,10 +147,6 @@ loggedAll ::
 loggedAll stamp run events = case commit stamp run events of
     Left refusal -> ([], Left (explainIn run.g run.state refusal))
     Right (written, after) -> (map (.envelope) written, Right (written, after))
-
--- | Why a worktree chief starts a session in is locked, and the one lock chief takes off.
-byChief :: Git.LockReason
-byChief = Git.LockReason "chief"
 
 -- | What a command appends, and what it prints from the state reached and the lines written.
 data Plan = Plan {events :: [Event], say :: RunState -> [Written] -> Output}
@@ -270,7 +265,7 @@ typedAlready state child typed = sliceHeld <|> childHeld
         listToMaybe
             [ sliceAlready slice move
             | OfWorkgraph (SliceMoved slice move) <- typed.events
-            , Slice.holds (State.fuelOf state) slice move state.slices
+            , Slice.sliceHolds (State.fuelOf state) slice move state.slices
             ]
     -- The child's own hand-back or stop came first: the lead's fallback finds it held.
     childHeld = do

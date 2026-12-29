@@ -2,6 +2,7 @@
 module Facts.Gaps.View.Lines (
     gapShown,
     openGaps,
+    similarLines,
 ) where
 
 import Data.Containers.ListUtils (nubOrdOn)
@@ -21,11 +22,14 @@ import Facts.Gaps.Data.Stored.Gap (
     gapTextText,
     severityText,
  )
+import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..))
 import Facts.Gaps.Logic.Status (isOpen)
+import Facts.Gaps.View.Refusal (gapSameLine)
 import Numeric.Natural (Natural)
 import Shared.Layout (section)
 import Shared.Stored.Artifact (uriText)
-import Shared.Stored.Id (RunId, eventRefText, numberedText)
+import Shared.Stored.Id (EventRef (..), RunId, eventRefText, numberedText)
 import Shared.Stored.Text (oneLineText)
 import Shared.Stored.Words (tshow)
 
@@ -92,3 +96,24 @@ gapHeadline gap =
         , severityText gap.severity
         , "\"" <> gapTextText gap.text <> "\""
         ]
+
+{- | An open gap the new one may repeat, @similar: <run:seq> <score> <text>@,
+and the link that makes it the new gap's root.
+-}
+similarLines :: EventRef -> Scored -> Text
+similarLines new scored =
+    "similar: "
+        <> eventRefText scored.root.ref
+        <> " "
+        <> scoreText scored.score
+        <> " "
+        <> Gap.gapTextText scored.root.text
+        <> "\nfix: "
+        <> gapSameLine new scored.root.ref
+        <> "\n"
+
+-- | A score in [0, 1] with two decimals, rounded half to even, as @0.25@.
+scoreText :: Rational -> Text
+scoreText score = tshow whole <> "." <> Text.justifyRight 2 '0' (tshow hundredths)
+  where
+    (whole, hundredths) = (round (score * 100) :: Integer) `divMod` 100

@@ -52,7 +52,6 @@ import App.Shell.Plans (
     recordedAlready,
     requirementsEdited,
     rulePlan,
-    similarLines,
     stopPlan,
     triageOf,
  )
@@ -95,7 +94,7 @@ import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Child qualified as Event (Said (..), StopCause (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Weight qualified as Ask (Weight (Routine))
-import Facts.Gaps.Api (GapDraft (..), GapEvent (..), Scored (..))
+import Facts.Gaps.Api (GapDraft (..), GapEvent (..), Scored (..), similarLines)
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapSimilar
 import Facts.Notes.Api (NoteEvent (..))

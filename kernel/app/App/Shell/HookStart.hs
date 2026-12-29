@@ -40,9 +40,9 @@ import App.Shell.Commit (
     refusedText,
  )
 import App.Shell.Gather (readFacts)
-import App.Shell.Here (checkoutAt, drainPace, gitAt, harnessTools, toplevelAt)
+import App.Shell.Here (checkoutAt, gitAt, harnessTools, toplevelAt)
 import App.Shell.OnRun (Ran (..), onLog, onRun)
-import App.Shell.Program (Answer (..), Shell, mapSaid)
+import App.Shell.Program (Shell)
 import App.Shell.Replay (
     liveAt,
     parentRun,
@@ -81,11 +81,12 @@ import Facts.Notes.Api (
     InstructionKind (GoalInstruction),
     NoteEvent (..),
  )
-import Facts.Workgraph.Api (SliceMove (..), WorkgraphEvent (..))
-import Facts.Workgraph.Logic.Slice qualified as Slice
+import Facts.Workgraph.Api qualified as Slice
+import Processes.Handover.Api (drainPace)
 import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.SelfResume (SelfResume (..), SpawnRefusal)
 import Processes.Hooks.Api (
+    Answer (..),
     Call (..),
     Earlier (..),
     HookSpawn (..),
@@ -101,6 +102,7 @@ import Processes.Hooks.Api (
     goalFile,
     initSession,
     keyOf,
+    mapSaid,
     modelFile,
     modelIn,
     offAdvice,
@@ -111,7 +113,7 @@ import Processes.Hooks.Api (
     reviewerUnplanned,
     selfResumeSource,
     silent,
-    sliceSentSource,
+    sliceSent,
     spanContinuedSource,
     spanOfCall,
     spanStarted,
@@ -681,25 +683,6 @@ besideAdvice steps reads' spawned (LockedRun stamp after) =
     )
   where
     (new, advice, _) = hookAdvice steps reads' stamp after
-
-{- | A worker briefed for a slice its job takes is the slice's worker
-sent, at the version its brief names, as @state slice spawned@ records
-it: a spawn the lead recorded too holds already ('Slice.holds'), so it
-logs once.
--}
-sliceSent :: Steps -> RunState -> Spawn -> [(Source, Event)]
-sliceSent steps state spawn =
-    [ (sliceSentSource state.run spawn.toolCall, OfWorkgraph (SliceMoved slice sent))
-    | Just slice <-
-        [Slice.sliceWorked state.slices (familyOf steps spawn.role) spawn.brief]
-    , let sent =
-            WorkerSent
-                ( fromMaybe
-                    (Slice.liveVersion state.slices slice)
-                    (Slice.briefVersion spawn.brief)
-                )
-    , not (Slice.holds (State.fuelOf state) slice sent state.slices)
-    ]
 
 -- | A subagent's own spawn: only its span is logged.
 subagentSpan :: (Shell es) => Steps -> Call -> RunId -> Spawn -> Eff es Answer

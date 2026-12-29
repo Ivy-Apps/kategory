@@ -2,18 +2,26 @@
 module Facts.Questions.View.Refusal (
     explainQuestion,
     needCloses,
+    answeredBy,
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Principal (Principal (..))
 import Facts.Questions.Data.Derived.Ruling (Refusal (..))
 import Facts.Questions.Data.Derived.State (EventRefusal (..))
-import Facts.Questions.Data.Stored.Question (Kind (Security), kindName)
+import Facts.Questions.Data.Stored.Question (
+    Above (ParentRun),
+    Kind (Security),
+    kindName,
+ )
+import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Questions.Logic.Route qualified as Ask
 import Facts.Questions.View.Lines (answerCommand, forwardCommand, replyWords)
-import Shared.Console (Failure, choose, refused)
+import Shared.Console (Exit (..), Failure (..), choose, refused)
 import Shared.FixLine (Slot (..), commented, goOn, orNext, slot, slotName)
-import Shared.Stored.Id (EventRef, eventIdText, eventRefText)
+import Shared.Stored.Id (EventRef, eventIdText, eventRefText, runIdText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.Words (tshow)
 
@@ -120,3 +128,25 @@ needCloses open =
     orNext
         "the run has no open need"
         ["state record user_needed " <> eventRefText ref <> " --done" | ref <- open]
+
+{- | Who an answer is from: whoever @--by@ names, else whoever relays it to
+the run's agent, the user or the caller. A parent run writes its answer down
+itself, so the agent of a run under one gives none: it would close here a
+question the parent still holds open.
+-}
+answeredBy :: Principal -> QId -> Maybe Above -> Either Failure Above
+answeredBy principal qid = \case
+    Just above -> Right above
+    Nothing -> case Ask.deliver principal of
+        Ask.TheUser -> Right Ask.TheUser
+        Ask.TheCaller -> Right Ask.TheCaller
+        ParentRun parent ->
+            Left
+                ( Failure
+                    BadInput
+                    ("the answer to " <> qidText qid)
+                    ("the parent run " <> runIdText parent <> " answers it")
+                    ( pure
+                        "hand it back as state next prints; the parent's answer comes down to this run"
+                    )
+                )

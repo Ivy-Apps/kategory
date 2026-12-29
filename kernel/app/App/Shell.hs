@@ -77,16 +77,12 @@ import App.Shell.OnRun (
     runWorktreesRemoved,
  )
 import App.Shell.Program (
-    Answer (..),
     Shell,
     Told (..),
-    answering,
     exitOf,
-    hookError,
     outageAware,
     refusalAware,
     saying,
-    telling,
     toldOut,
     usageOut,
  )
@@ -134,6 +130,7 @@ import Processes.Chief.Api (ChiefStep (..))
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Handbacks.Api (PipedIn (..), Worked (..))
 import Processes.Hooks.Api (
+    Answer (..),
     Call (..),
     Gate (..),
     HookName (..),
@@ -149,6 +146,7 @@ import Processes.Hooks.Api (
     wants,
  )
 import Processes.Hooks.Workflows.Slot (callerBinding)
+import Processes.Hooks.Workflows.Telling (answering, hookError, telling)
 import Run.Table (Steps)
 import Shared.Console (Failure (..))
 import Shared.Effects.Clock qualified as Clock
