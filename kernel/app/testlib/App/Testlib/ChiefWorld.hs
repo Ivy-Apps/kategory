@@ -30,6 +30,7 @@ module App.Testlib.ChiefWorld (
     onPull,
     onOpen,
     onHead,
+    gitHubShowsPr,
 ) where
 
 import App.Shell qualified as Shell
@@ -38,7 +39,7 @@ import App.Store.Log qualified as RunLog
 import App.Testlib.World
 import Control.Arrow ((&&&))
 import Control.Monad (when)
-import Data.Aeson (Value (Null))
+import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
@@ -69,6 +70,7 @@ import Processes.Chief.Data.Stored.Event (
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Act)
 import Processes.Chief.Effects.Sessions (SessionState (..))
+import Processes.Chief.Logic.ChiefStart (prQuery)
 import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
@@ -78,7 +80,7 @@ import Run.Testlib.EventGen (asksText)
 import Shared.Effects.Clock (Clock (..), now)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
-import Shared.Stored.StepArtifact (Sha)
+import Shared.Stored.StepArtifact (Branch, PrAddress, Sha, branchText)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (verbatim)
 import System.Exit (ExitCode)
@@ -309,3 +311,22 @@ onHead sha = onPulls (\pr -> PullFacts sha pr.stage)
 
 onPulls :: (PullFacts -> PullFacts) -> GitHub -> GitHub
 onPulls f hub = hub {pulls = Map.map f hub.pulls}
+
+-- | GitHub shows this PR to @main@ in this state, its head this branch of this repository, and origin has that branch.
+gitHubShowsPr :: IORef World -> PrAddress -> Branch -> Text -> Text -> IO ()
+gitHubShowsPr world pr head' standing from = modifyIORef' world $ \w ->
+    w
+        { graphql = (prQuery pr, reply) : w.graphql
+        , originBranches = w.originBranches <> [head']
+        }
+  where
+    reply =
+        object
+            ["data" .= object ["repository" .= object ["pullRequest" .= pullRequest]]]
+    pullRequest =
+        object
+            [ "state" .= standing
+            , "headRefName" .= branchText head'
+            , "baseRefName" .= ("main" :: Text)
+            , "headRepository" .= object ["nameWithOwner" .= from]
+            ]

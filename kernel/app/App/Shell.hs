@@ -574,6 +574,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     typedBrief,
  )
 import Processes.RoadmapStart.Api qualified as RoadmapStart
+import Processes.RoadmapStart.Workflows.Merging qualified as Merging
 import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Claim (Claim (..), latestClaim)
@@ -6956,15 +6957,15 @@ itemStarted asked run item = do
     -- One too long even with no conflict to name is refused before GitHub changes.
     _ <- promptWith []
     merged <-
-        RoadmapStart.mergeAll
+        Merging.mergeAll
             (uncurry Gh.restPost . RoadmapStart.mergeOf shown.repo branches.head)
             (RoadmapStart.baseHeads shown.main.sha roadmap item)
     conflicts <- case merged of
-        RoadmapStart.AllIn RoadmapStart.NewCommits -> pure []
-        RoadmapStart.AllIn RoadmapStart.NothingNew ->
+        Merging.AllIn Merging.NewCommits -> pure []
+        Merging.AllIn Merging.NothingNew ->
             [] <$ allowed (RoadmapStart.mayBringNothing roadmap item planned)
-        RoadmapStart.ConflictAt first left -> pure (first : left)
-        RoadmapStart.Stopped notDone -> do
+        Merging.ConflictAt first left -> pure (first : left)
+        Merging.Stopped notDone -> do
             at <- Clock.now
             throwError (stopped (RoadmapStart.notDoneText at notDone))
     prompt <- promptWith conflicts

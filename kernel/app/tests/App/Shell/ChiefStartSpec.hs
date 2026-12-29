@@ -6,6 +6,7 @@ module App.Shell.ChiefStartSpec (spec) where
 import App.Shell qualified as Shell
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
+import App.Testlib.ChiefWorld (gitHubShowsPr)
 import App.Testlib.Starts
 import App.Testlib.World
 import Control.Monad (join, replicateM_)
@@ -1301,7 +1302,7 @@ refusesRevive world run options why =
 -- | GitHub shows 'roundUrl' in this state, its head @fix/a@ in this repository, and origin has that branch.
 showsRoundPr :: IORef World -> Text -> Text -> IO ()
 showsRoundPr world =
-    showsPr world (fromJust (parsePrAddress roundUrl)) (Branch "fix/a")
+    gitHubShowsPr world (fromJust (parsePrAddress roundUrl)) (Branch "fix/a")
 
 -- | What 'made' reads once this worktree alone is git's: on @fix/a@, locked by chief.
 onHead :: FilePath -> ([FilePath], Checkouts)

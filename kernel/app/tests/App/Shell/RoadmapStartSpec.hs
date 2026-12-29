@@ -3,6 +3,7 @@ merges on GitHub first and the worktree it places.
 -}
 module App.Shell.RoadmapStartSpec (spec) where
 
+import App.Testlib.ChiefWorld (gitHubShowsPr)
 import App.Testlib.ItemDrafts
 import App.Testlib.Starts
 import App.Testlib.World
@@ -126,7 +127,9 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
                 before' <- made world
                 failing
                     world
-                    [Just . AnswersWith . Responded $ RestResponse (httpStatus status) (headers sent) ""]
+                    [ Just . AnswersWith . Responded $
+                        RestResponse (httpStatus status) (headers sent) ""
+                    ]
 
                 ran <- loggingNothing world (state world (starting "lower"))
 
@@ -181,7 +184,7 @@ drafted :: IORef World -> Text -> Text -> Branch -> IO ()
 drafted world item role branch = do
     chiefsItem world item role
     succeeds world (drafting item)
-    showsPr world firstPull branch "OPEN" (repoText acme)
+    gitHubShowsPr world firstPull branch "OPEN" (repoText acme)
 
 {- | The item @upper@, whose agent built on the open branch of @lower@ and ended.
 Since then @lower@ was squashed into main at 'lowerHead', which main lacks.
@@ -192,11 +195,12 @@ restartable world = do
     brief <- briefStored world "/work" notes =<< runOf world
     succeeds world (adding "upper" brief <> ["--after", "lower"])
     succeeds world (drafting "upper")
-    showsPr world (PrAddress acme 2) upperBranch "OPEN" (repoText acme)
+    gitHubShowsPr world (PrAddress acme 2) upperBranch "OPEN" (repoText acme)
     addWorktree world "/agent"
     agentEnded world "/agent" "upper" ["lower"]
     tracking world (pushed (Branch "main") newMain . pushed lowerBranch lowerHead)
-    editLog world . appendEvent . Roadmap $ PrSeen lower firstPull lowerHead Seen.Merged
+    editLog world . appendEvent . Roadmap $
+        PrSeen lower firstPull lowerHead Seen.Merged
 
 -- | The item's launch on these bases is logged, and the run of its session, in this worktree, stopped.
 agentEnded :: IORef World -> FilePath -> Text -> [Text] -> IO ()
