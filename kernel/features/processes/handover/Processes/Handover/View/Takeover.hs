@@ -18,18 +18,16 @@ import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.View.Page (
-    Bytes (..),
     Page,
     PageNo (..),
     Place (..),
+    cutBy,
     pageAt,
     pageText,
-    pages,
     placeOf,
     widest,
  )
 import Shared.Layout (Section)
-import Shared.Show (utf8Bytes)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.Words (tshow)
 
@@ -48,10 +46,9 @@ own and must get the same cut. So give it what the log says at the
 @taken_over@ line: a worktree moved since moves no cut.
 -}
 takeoverPages :: Around -> NonEmpty Section -> NonEmpty Page
-takeoverPages around = pages (Bytes (utf8Bytes (Text.unlines widestLines)))
-  where
+takeoverPages around =
     -- No notes dir holds as many files as the widest page number.
-    widestLines = opening around widest.no <> closing around
+    cutBy (opening around widest.no <> closing around)
 
 {- | The page of this number, or the last one when the pages are fewer: another
 binary may have cut more.
