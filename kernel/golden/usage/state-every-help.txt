@@ -1462,7 +1462,6 @@ Usage: state gap same <run:seq> <root run:seq>
 Available options:
   -h,--help                Show this help text
 
-
 $ state report runs --help
 Usage: state report runs [--since <time>] [--run <run>]
 
