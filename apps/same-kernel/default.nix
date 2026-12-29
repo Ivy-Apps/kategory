@@ -82,6 +82,7 @@ let
       ];
       executableHaskellDepends = [ base ];
       testHaskellDepends = [
+        aeson
         base
         bytestring
         containers
@@ -89,6 +90,7 @@ let
         filepath
         hspec
         temporary
+        text
         time
       ];
       testToolDepends = [ hspec-discover ];

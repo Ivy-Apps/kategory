@@ -26,7 +26,9 @@ library
   import:          shared-properties
   hs-source-dirs:  src
   exposed-modules:
+    SameKernel.Command
     SameKernel.Fixture
+    SameKernel.Hook
     SameKernel.Sandbox
 
   build-depends:
@@ -54,15 +56,22 @@ test-suite same-kernel-test
   hs-source-dirs:     test
   main-is:            Main.hs
   other-modules:
+    SameKernel.CommandSpec
     SameKernel.FixtureSpec
+    SameKernel.HookSpec
     Specs
 
   build-depends:
+    , aeson
+    , bytestring
+    , containers
     , directory
     , filepath
     , hspec
     , same-kernel
     , temporary
+    , text
+    , time
 
 -- The specs that run a real `state` in the case sandbox. Threaded: the time
 -- limit of a case interrupts a wait for its process.
