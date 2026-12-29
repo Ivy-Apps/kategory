@@ -945,6 +945,7 @@ library processes-evals
     Processes.Evals.Api
     Processes.Evals.Data.Derived.Case
     Processes.Evals.Data.Derived.Outcome
+    Processes.Evals.Data.Derived.Review
     Processes.Evals.Data.Derived.Run
     Processes.Evals.Data.Derived.Transcript
     Processes.Evals.Logic.Check
@@ -953,10 +954,13 @@ library processes-evals
     Processes.Evals.Logic.Counted
     Processes.Evals.Logic.ExactTest
     Processes.Evals.Logic.Grade
+    Processes.Evals.Logic.ReviewGrade
     Processes.Evals.View.Baseline
     Processes.Evals.View.CaseFile
     Processes.Evals.View.JsonObject
     Processes.Evals.View.Report
+    Processes.Evals.View.ReviewCase
+    Processes.Evals.View.ReviewTrial
     Processes.Evals.View.RunFolder
     Processes.Evals.View.Stream
 
@@ -966,7 +970,9 @@ library processes-evals
     , containers
     , filepath
     , kategory:engine
+    , kategory:facts-review
     , kategory:shared
+    , scientific
     , text
 
 library processes-handbacks
@@ -2528,9 +2534,12 @@ library processes-evals-tests
     Processes.Evals.Logic.CountedSpec
     Processes.Evals.Logic.ExactTestSpec
     Processes.Evals.Logic.GradeSpec
+    Processes.Evals.Logic.ReviewGradeSpec
     Processes.Evals.View.BaselineSpec
     Processes.Evals.View.CaseFileSpec
     Processes.Evals.View.ReportSpec
+    Processes.Evals.View.ReviewCaseSpec
+    Processes.Evals.View.ReviewTrialSpec
     Processes.Evals.View.RunFolderSpec
     Processes.Evals.View.StreamSpec
 
@@ -2542,6 +2551,8 @@ library processes-evals-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:facts-review
+    , kategory:facts-review-testlib
     , kategory:processes-evals
     , kategory:processes-evals-testlib
     , kategory:shared

@@ -7,6 +7,7 @@ module Processes.Evals.View.Baseline (
     BadRun (..),
     badRunText,
     metaOf,
+    tokensOf,
 ) where
 
 import Control.Monad (when, zipWithM)
@@ -85,9 +86,7 @@ decodeRun raw = do
     (rows, withCases) <-
         first Malformed . parseObject "run" runOf . eitherDecodeStrictText $ raw
     run <- withCases <$> casesOf rows
-    when (run.tokens.cacheRead + run.tokens.cacheWrite > run.tokens.input) $
-        Left CacheOverInput
-    pure run
+    run <$ when (cacheOverInput run.tokens) (Left CacheOverInput)
 
 badRunText :: BadRun -> Text
 badRunText = \case

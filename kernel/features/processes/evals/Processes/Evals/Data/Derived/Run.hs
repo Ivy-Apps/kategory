@@ -17,6 +17,7 @@ module Processes.Evals.Data.Derived.Run (
     Tally (..),
     asked,
     Tokens (..),
+    cacheOverInput,
 ) where
 
 import Data.Char (isSpace)
@@ -99,6 +100,10 @@ data Tokens = Tokens
     , output :: Natural
     }
     deriving stock (Eq, Show)
+
+-- | Whether it breaks that rule, so @input@ was counted without its cache.
+cacheOverInput :: Tokens -> Bool
+cacheOverInput tokens = tokens.cacheRead + tokens.cacheWrite > tokens.input
 
 instance Semigroup Tokens where
     a <> b =

@@ -1,6 +1,7 @@
 -- | An eval run, counted from its trials.
 module Processes.Evals.Logic.Counted (
     countRun,
+    countGrades,
     Meta (..),
     Trial (..),
     Uncounted (..),
@@ -59,7 +60,7 @@ countRun suite meta tried = do
             , client = session.client
             , casesTree = meta.casesTree
             , graderVersion
-            , cases = Map.fromList . toList $ fmap countTrials <$> tried
+            , cases = Map.fromList . toList $ fmap (countGrades . map gradeTrial) <$> tried
             , tokens = foldMap (.tokens) (turnsOf trials)
             }
   where
@@ -78,11 +79,16 @@ sessionOf trials = case (turns, mapMaybe (.session) turns) of
 turnsOf :: [Trial] -> [Transcript]
 turnsOf trials = [turn | Graded _ turn <- trials]
 
-countTrials :: [Trial] -> CaseCounts
-countTrials = foldl' add CaseCounts {pass = 0, fail = 0, error = 0}
+gradeTrial :: Trial -> Maybe Grade
+gradeTrial = \case
+    Broke -> Nothing
+    Graded case' turn -> Just (grade case' turn)
+
+-- | A case's trials by their grades. One with none is an error.
+countGrades :: [Maybe Grade] -> CaseCounts
+countGrades = foldl' add CaseCounts {pass = 0, fail = 0, error = 0}
   where
     add counts = \case
-        Broke -> counts {error = counts.error + 1}
-        Graded case' turn -> case grade case' turn of
-            Passed -> counts {pass = counts.pass + 1}
-            Failed -> counts {fail = counts.fail + 1}
+        Nothing -> counts {error = counts.error + 1}
+        Just Passed -> counts {pass = counts.pass + 1}
+        Just Failed -> counts {fail = counts.fail + 1}
