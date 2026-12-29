@@ -1,0 +1,51 @@
+title: "How does a transformer guess the next token from the whole text?" {class: title; near: top-center}
+
+tx: "a text\n:: NonEmpty Token" {class: type}
+tk: "a token\n:: Token\na word or a piece of one" {class: type}
+v0: "a starting vector\n:: Vector\nknows only its token and place" {class: type}
+j: "a seen token\n:: (Layer, Pos)\nat place j ≤ i" {class: type}
+i: "a reading token\n:: (Layer, Pos)\nat place i" {class: type}
+q: "a query Q\n:: Vector\nwhat token i looks for" {class: type}
+k: "a key K\n:: Vector\nwhat token j is matched on" {class: type}
+v: "a value V\n:: Vector\nwhat token j hands over" {class: type}
+sc: "a list of scores\n:: [Double]\n= one q · k for each j ≤ i" {class: type}
+w: "a list of weights\n:: [Double]\n= softmax scores\nthey add up to 1" {class: type}
+m: "a mix\n:: Vector\n= Σ weight · v" {class: type}
+u: "a vector with context\n:: Vector\n= x + mix" {class: type}
+n: "a small network\n:: Vector -> Vector\n= mlp" {class: type}
+o: "an output vector\n:: Vector\n= u + mlp u" {class: type}
+ly: "a layer\n:: [Vector] -> [Vector]" {class: type}
+st: "a stack of layers\n:: [Vector] -> [Vector]\n= layer n ∘ ... ∘ layer 1" {class: type}
+fl: "a final vector\n:: Vector\nhas read the whole text" {class: type}
+d: "a distribution over\nthe next token\n:: Dist Token" {class: type}
+rd: "a random number\n:: Random" {class: type}
+sm: "a sampling step\n= draw dist random" {class: type}
+nt: "a next token\n:: Token" {class: type}
+lt: "a longer text\n:: NonEmpty Token\n= text ++ [token]" {class: type}
+llm: "an LLM\na transformer in a loop" {class: type}
+
+tx <- tk: "is cut from" {class: aspect}
+tk -> v0: "is looked up in a\nlearned table as" {class: aspect}
+v0 -> i: "enters layer 1 as" {class: aspect}
+j -> i: "is seen only in\nattention by" {class: aspect}
+i -> q: "is turned by\ntable wq into" {class: aspect}
+j -> k: "is turned by\ntable wk into" {class: aspect}
+j -> v: "is turned by\ntable wv into" {class: aspect}
+q -> sc: "meets every K in" {class: aspect}
+k -> sc: "gives one score in" {class: aspect}
+sc -> w: "is scaled by\nsoftmax to" {class: aspect}
+w -> m: "scales each V in" {class: aspect}
+v -> m: "is added by\nweight into" {class: aspect}
+i -> u: "adds its own\nvector x to" {class: aspect}
+m -> u: "is added into" {class: aspect}
+u -> n: "goes alone into" {class: aspect}
+n -> o: "gives" {class: aspect}
+o -> ly: "is output i of" {class: aspect}
+ly -> st: "is one stage of" {class: aspect}
+st -> fl: "gives for the\nlast token" {class: aspect}
+fl -> d: "is scored against\nevery known token to give" {class: aspect}
+d -> sm: "is fed to" {class: aspect}
+rd -> sm: "is rolled for" {class: aspect}
+sm -> nt: "draws" {class: aspect}
+nt -> lt: "is the end of" {class: aspect}
+lt -> llm: "is read again by" {class: aspect}
