@@ -360,6 +360,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
             map headings [first', early] `shouldBe` [["an agent went quiet"], []]
             due `startsWith` "an agent is quiet for 6 h: find the cause, "
+            take 1 due `shouldSatisfy` any ("or to stop it, " `Text.isInfixOf`)
 
     it "wakes nobody for a question that is answered while it watches" $ \world -> do
         _ <- workedOn world
