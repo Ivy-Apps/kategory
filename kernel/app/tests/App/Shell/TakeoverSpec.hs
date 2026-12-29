@@ -37,13 +37,12 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         map (take 1) [second, third] `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
         map nextPage [first, second, third] `shouldBe` replicate 3 ["next"]
         step <- called world ["next"]
-        step `shouldSatisfy` (not . any ("page " `Text.isPrefixOf`))
+        pageLines step `shouldBe` []
         handouts world
             `shouldReturn` ["taken_over", "page_out", "page_out", "last_page_out"]
 
     it "refuses a piped page once, naming the command" $ \world -> do
-        run <- longRun world
-        succeeds world ["init", "--resume", run]
+        _ <- onPageOne world
         writingTo world ToPipe
         refused <- state world ["next"]
         (refused.code, refused.out) `shouldBe` (2, [])
@@ -60,8 +59,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         take 1 page `shouldBe` ["page 1 of 3"]
 
     it "leaves a page due that could not be written" $ \world -> do
-        run <- longRun world
-        succeeds world ["init", "--resume", run]
+        _ <- onPageOne world
         writingTo world ToFullDisk
         _ <- state world ["next"]
         writingTo world ToFile
@@ -69,14 +67,12 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         take 1 page `shouldBe` ["page 2 of 3"]
 
     it "hands the page out before it awaits a reviewer" $ \world -> do
-        run <- longRun world
-        succeeds world ["init", "--resume", run]
+        _ <- onPageOne world
         page <- called world ["await"]
         take 1 page `shouldBe` ["page 2 of 3"]
 
     it "counts no page of next --json" $ \world -> do
-        run <- longRun world
-        succeeds world ["init", "--resume", run]
+        _ <- onPageOne world
         before' <- handouts world
         _ <- state world ["next", "--json"]
         handouts world `shouldReturn` before'
@@ -91,50 +87,44 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
             `shouldBe` 40000
 
     it "leaves the successor its pages, whatever its predecessor runs" $ \world -> do
-        run <- longRun world
         exported world "STATE_SESSION" "s1"
-        succeeds world ["init", "--resume", run]
+        run <- onPageOne world
         exported world "STATE_SESSION" "s2"
         succeeds world ["init", "--resume", run]
         exported world "STATE_SESSION" "s1"
         step <- called world ["next"]
-        take 1 step `shouldSatisfy` (not . any ("page " `Text.isPrefixOf`))
+        pageLines step `shouldBe` []
         exported world "STATE_SESSION" "s2"
         page <- called world ["next"]
         take 1 page `shouldBe` ["page 2 of 3"]
 
     it "starts the pages over at a new takeover" $ \world -> do
-        run <- longRun world
-        succeeds world ["init", "--resume", run]
+        run <- onPageOne world
         succeeds world ["next"]
         again <- called world ["init", "--resume", run]
         page <- called world ["next"]
-        map (filter ("page " `Text.isPrefixOf`)) [again, page]
-            `shouldBe` [["page 1 of 3"], ["page 2 of 3"]]
+        map pageLines [again, page] `shouldBe` [["page 1 of 3"], ["page 2 of 3"]]
 
     describe "by the plain init a respawned lead repeats" $ do
         it "hands a tasked child's fresh agent every page, then the next step" $ \world -> do
             parent <- tenXAtFanOut world
             child <- spawnedChildOf world parent
-            longNote world
+            succeeds world longNote
             succeeds world userHandover
             first <- called world (childInit parent)
             take 3 first `shouldBe` ["resumed " <> child, "run " <> child, "page 1 of 3"]
-            later' <- replicateM 2 (called world ["next"])
-            map (take 1) later' `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
+            nextTwoPages world `shouldReturn` [["page 2 of 3"], ["page 3 of 3"]]
             step <- called world ["next"]
-            step `shouldSatisfy` (not . any ("page " `Text.isPrefixOf`))
+            pageLines step `shouldBe` []
 
         it "starts over while pages are left, whoever asks" $ \world -> do
-            run <- longRun world
             exported world "STATE_SESSION" "s1"
-            succeeds world ["init", "--resume", run]
+            _ <- onPageOne world
             succeeds world ["next"]
             exported world "STATE_SESSION" "s2"
             again <- called world plainInit
             page <- called world ["next"]
-            map (filter ("page " `Text.isPrefixOf`)) [again, page]
-                `shouldBe` [["page 1 of 3"], ["page 2 of 3"]]
+            map pageLines [again, page] `shouldBe` [["page 1 of 3"], ["page 2 of 3"]]
 
         it "takes nothing over once every page is out" $ \world -> do
             run <- startedIn world ["--goal", "ship"]
@@ -182,11 +172,11 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
             held `complainsOf` "waits for this session to take it over"
 
             succeeds world ["init", "--resume", run]
-            later' <- replicateM 2 (called world ["next"])
+            pages <- nextTwoPages world
             step <- called world ["next"]
 
-            map (take 1) later' `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
-            take 1 step `shouldSatisfy` (not . any ("page " `Text.isPrefixOf`))
+            pages `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
+            pageLines step `shouldBe` []
 
         it "lets a child lead respawned in its parent's session lead and spawn" $ \world -> do
             parent <- tenXAtFanOut world
@@ -231,8 +221,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
     it
         "refuses a packet that no longer replays, naming the takeover that starts over"
         $ \world -> do
-            run <- longRun world
-            succeeds world ["init", "--resume", run]
+            run <- onPageOne world
             taken <- length . takeWhile (/= "taken_over") <$> loggedEvents world
             -- Line 2 breaks the log up to the takeover, and a later void mends the whole one.
             editLog world $ \rows ->
@@ -245,30 +234,26 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
                 `complainsOf` ("does not replay up to line " <> tshow (taken + 1) <> " - ")
 
     it "prints the last page when an older cut had more, then the next step" $ \world -> do
-        run <- longRun world
-        succeeds world ["init", "--resume", run]
+        _ <- onPageOne world
         editLog world (appendEvent pageOut . appendEvent pageOut . appendEvent pageOut)
         page <- called world ["next"]
         step <- called world ["next"]
         take 1 page `shouldBe` ["page 3 of 3"]
-        take 1 step `shouldSatisfy` (not . any ("page " `Text.isPrefixOf`))
+        pageLines step `shouldBe` []
   where
     pageOut = HandedOut PageOut
     plainInit = ["init", "--notes", "/notes"]
     childInit parent = ["init", "--notes", "/child", "--parent", parent, "--task", "t1"]
 
--- | A run whose packet takes three pages: its id.
-longRun :: IORef World -> IO Text
-longRun world = do
-    run <- startedIn world ["--goal", "ship the packet"]
-    run <$ longNote world
+-- | A run whose packet takes three pages, taken over with page 1 out: its id.
+onPageOne :: IORef World -> IO Text
+onPageOne world = do
+    run <- longRun world
+    run <$ succeeds world ["init", "--resume", run]
 
--- | A core note that makes the packet of the run here three pages long.
-longNote :: IORef World -> IO ()
-longNote world =
-    succeeds
-        world
-        ["note", "--tier", "core", "--topic", "long", Text.replicate 40000 "n"]
+-- | The page line of each of the next two calls.
+nextTwoPages :: IORef World -> IO [[Text]]
+nextTwoPages world = replicateM 2 (take 1 <$> called world ["next"])
 
 handouts :: IORef World -> IO [Text]
 handouts world =

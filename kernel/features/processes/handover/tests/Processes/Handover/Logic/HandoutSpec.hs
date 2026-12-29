@@ -3,8 +3,6 @@ module Processes.Handover.Logic.HandoutSpec (spec) where
 
 import Data.List (find)
 import Data.Maybe (isJust)
-import Engine.Run.Stored.Event (EngineEvent (..), Session (..))
-import Engine.Run.Stored.Span (Harness (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -12,10 +10,15 @@ import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..))
 import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Logic.Handout
+import Processes.Handover.Testlib.RelayGen (
+    genHandover,
+    predecessor,
+    successorSession,
+ )
 import Run.Event (Envelope (..), Event (..))
 import Run.Testlib.LogLines (line, noted)
-import Run.Testlib.SessionGen (genHandover)
-import Shared.Stored.Id (AgentId (..), SessionId (..))
+import Run.Testlib.SessionGen (sessionBegun)
+import Shared.Stored.Id (AgentId (..), SessionId)
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -54,7 +57,7 @@ spec = do
             pagesOut <- forAll (Gen.list (Range.linear 0 4) genPageLine)
             handover <- forAll genHandover
             let taken = before `andThen` (taker, HandedOut TakenOver)
-                logged = foldl andThen taken pagesOut `andThen` (Nothing, HandedOver handover)
+                logged = foldl andThen taken pagesOut `andThen` (Nothing, handover)
             takeoverOf logged === NotTaken taker
 
         it "has nothing due once a bind took the run, with no takeover logged"
@@ -62,8 +65,8 @@ spec = do
             $ do
                 before <- forAll genLog
                 handover <- forAll genHandover
-                let handed = before `andThen` (Nothing, HandedOver handover)
-                takeoverOf (handed `andThen` (Just successor, bound)) === NothingDue
+                let handed = before `andThen` (Nothing, handover)
+                takeoverOf (handed `andThen` (Just successorSession, bound)) === NothingDue
 
         it "keeps its pages through the bind the hook logs after the takeover"
             . hedgehog
@@ -72,17 +75,15 @@ spec = do
                 binder <- forAll genSession
                 takeoverOf (before `andThen` (binder, bound)) === takeoverOf before
 
-        it "knows no leader of a run nobody was seen to take" $ do
-            handover <- Gen.sample genHandover
-            takeoverOf (linesOf [(Just predecessor, HandedOver handover)])
-                `shouldBe` NotTaken Nothing
+        it "knows no leader of a run nobody was seen to take" . hedgehog $ do
+            handover <- forAll genHandover
+            takeoverOf (linesOf [(Just predecessor, handover)]) === NotTaken Nothing
 
-        it "does not take a harness's own session start for a takeover" $ do
-            handover <- Gen.sample genHandover
-            let handed = [(Just predecessor, bound), (Nothing, HandedOver handover)]
-            takeoverOf
-                (linesOf (handed <> [(Just successor, startedBy (ByHarness Startup))]))
-                `shouldBe` NotTaken (Just predecessor)
+        it "does not take a harness's own session start for a takeover" . hedgehog $ do
+            handover <- forAll genHandover
+            let handed = linesOf [(Just predecessor, bound), (Nothing, handover)]
+                started = (Just successorSession, sessionBegun (ByHarness Startup))
+            takeoverOf (handed `andThen` started) === NotTaken (Just predecessor)
 
         it "has nothing due in a run nobody handed over" $
             map
@@ -136,7 +137,7 @@ genLog = linesOf <$> Gen.list (Range.linear 0 20) genLogged
             [ (6, genPageLine)
             , (2, (,HandedOut TakenOver) <$> genSession)
             , (1, (,bound) <$> genSession)
-            , (1, (,) <$> genSession <*> (HandedOver <$> genHandover))
+            , (1, (,) <$> genSession <*> genHandover)
             , (1, (,noted "a note") <$> genSession)
             ]
 
@@ -147,20 +148,11 @@ genPageLine =
         <*> Gen.element (map HandedOut [PageOut, PageRefused, LastPageOut])
 
 genSession :: Gen (Maybe SessionId)
-genSession = Gen.element [Nothing, Just predecessor, Just successor]
-
-predecessor, successor :: SessionId
-predecessor = SessionId "predecessor"
-successor = SessionId "successor"
+genSession = Gen.element [Nothing, Just predecessor, Just successorSession]
 
 -- | A subagent's @state init@, its bind.
 bound :: Event
-bound = startedBy (ByInit (Just (AgentId "a1")))
-
-startedBy :: Trigger -> Event
-startedBy trigger =
-    OfEngine
-        (SessionStarted (Session (Harness "claude-code") Nothing Nothing trigger Nothing))
+bound = sessionBegun (ByInit (Just (AgentId "a1")))
 
 linesOf :: [(Maybe SessionId, Event)] -> [Envelope]
 linesOf = foldl andThen []

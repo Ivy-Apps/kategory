@@ -23,6 +23,7 @@ import App.Testlib.World (
     initRan,
     later,
     logRows,
+    longRun,
     newWorld,
     nextPage,
     onGitHub,
@@ -1550,15 +1551,6 @@ wholePacket world = foldl' joined [] <$> pagesFrom world ["resume"]
             (heading, body) | all (`elem` before') heading -> body
             (first, body) -> first <> body
     dropEnd1 = maybe [] fst . unsnoc
-
--- | A run whose packet takes several pages: its id.
-longRun :: IORef World -> IO Text
-longRun world = do
-    run <- startedIn world ["--goal", "ship the packet"]
-    succeeds
-        world
-        ["note", "--tier", "core", "--topic", "long", Text.replicate 60000 "n"]
-    pure run
 
 -- | The lines from the first one that starts so.
 linesFrom :: Text -> [Text] -> [Text]

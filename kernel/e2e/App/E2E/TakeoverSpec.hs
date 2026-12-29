@@ -3,7 +3,7 @@ module App.E2E.TakeoverSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.Testlib.World (nextAt)
+import App.Testlib.World (longNote, nextAt, pageLines)
 import Control.Monad (void)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
@@ -43,7 +43,7 @@ spec = stateSpec $ \bin hookBin -> do
             (piped.code, piped.out, fixes) `shouldBe` (2, [], [nextAt repo.work])
 
             page <- succeeded =<< shellLine bin repo (Text.concat fixes)
-            pageLine page `shouldBe` ["page 2 of 3"]
+            pageLines page `shouldBe` ["page 2 of 3"]
 
         it "is printed again by state next after a piped init" $ \repo -> do
             run <- handedOver bin repo
@@ -52,7 +52,7 @@ spec = stateSpec $ \bin hookBin -> do
                 succeeded =<< shellLine bin repo ("state init --resume " <> run <> " | cat")
             page <- called bin repo ["next"]
 
-            map pageLine [piped, page] `shouldBe` [["page 1 of 3"], ["page 1 of 3"]]
+            map pageLines [piped, page] `shouldBe` [["page 1 of 3"], ["page 1 of 3"]]
 
     describe "a child lead respawned with its predecessor's brief" $
         for_ childRunForks $ \(flow, place, role, child) ->
@@ -83,7 +83,7 @@ spec = stateSpec $ \bin hookBin -> do
                     taken `shouldContain` ["  1. go on"]
                     drop (length taken - 2) taken
                         `shouldBe` ["run " <> run, nextAt own.work]
-                    pageLine step `shouldBe` []
+                    pageLines step `shouldBe` []
 
 -- | Which hooks a harness fails to fire.
 data HooksOff = EveryHook | BindHook
@@ -112,7 +112,7 @@ reachesNextStep bin hookBin flow off =
         void $ firing "resume" (sessionIn "s1" "startup" new)
         printed <- followedPages shell =<< shell ("state init --resume " <> run)
 
-        map pageLine printed
+        map pageLines printed
             `shouldBe` [["page 1 of 3"], ["page 2 of 3"], ["page 3 of 3"], []]
         filter ((> 25000) . utf8Bytes . Text.unlines) printed `shouldBe` []
         drop 3 printed `shouldBe` [step]
@@ -156,12 +156,4 @@ handedOver bin repo = do
 -- | The run here handed over with a core note that makes its packet three pages long.
 handOver :: FilePath -> Repo -> IO ()
 handOver bin repo =
-    for_
-        [ ["note", "--tier", "core", "--topic", "long", replicate 40000 'n']
-        , contextHandover
-        ]
-        (called bin repo)
-
--- | The lines that number an output as a page: none for a step.
-pageLine :: [Text] -> [Text]
-pageLine = filter ("page " `Text.isPrefixOf`)
+    for_ [map Text.unpack longNote, contextHandover] (called bin repo)

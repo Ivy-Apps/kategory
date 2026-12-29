@@ -5,12 +5,11 @@ module App.E2E.ResumeSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.Testlib.World (nextAt, ownWorktreeNamed)
+import App.Testlib.World (nextAt)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (sort)
-import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Shared.Show (utf8Bytes)
@@ -265,9 +264,7 @@ spec = stateSpec $ \bin hookBin -> do
                     (uncurry (movesOf bin))
                     [(repo, tenXRun), (w1, engineerRun), (lead, reviewRun)]
 
-            [ [line | line <- printed, isJust (ownWorktreeNamed ("next: " <> line))]
-              | printed <- resumed
-              ]
+            map (filter (" && state next" `Text.isSuffixOf`)) resumed
                 `shouldBe` [ [nextAt at]
                            | at <- [repo.work, w1.work, lead.work]
                            ]

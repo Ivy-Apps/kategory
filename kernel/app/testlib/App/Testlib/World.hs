@@ -238,7 +238,10 @@ module App.Testlib.World (
     nextIn,
     nextAt,
     nextPage,
+    pageLines,
     pagesFrom,
+    longRun,
+    longNote,
     ownWorktreeNamed,
 ) where
 
@@ -868,12 +871,26 @@ under an output that is no page. A takeover's pages end in
 -}
 nextPage :: [Text] -> [Text]
 nextPage page = case Text.words . command . snd <$> unsnoc page of
-    Just ("state" : argv) | any ("page " `Text.isPrefixOf`) page -> argv
+    Just ("state" : argv) | not (null (pageLines page)) -> argv
     _ -> []
   where
     command line
         | "cd " `Text.isPrefixOf` line = snd (Text.breakOnEnd " && " line)
         | otherwise = line
+
+-- | The lines that number an output as a page: none for a step or a packet of one page.
+pageLines :: [Text] -> [Text]
+pageLines = filter ("page " `Text.isPrefixOf`)
+
+-- | A run whose packet takes three pages: its id.
+longRun :: IORef World -> IO Text
+longRun world =
+    startedIn world ["--goal", "ship the packet"] <* succeeds world longNote
+
+-- | The call that logs a core note of 40,000 letters, which makes a run's packet three pages long.
+longNote :: [Text]
+longNote =
+    ["note", "--tier", "core", "--topic", "long", Text.replicate 40000 "n"]
 
 -- | A fleet run started here, bound to no session.
 startedFleet :: IORef World -> IO Text
