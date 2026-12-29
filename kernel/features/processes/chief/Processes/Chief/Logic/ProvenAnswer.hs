@@ -1,8 +1,9 @@
 {- | Whether chief may answer an agent's question alone, on proof. A quote of a
-permission of the user's in force is enough for any open question. Any other
-quote, of the user's own words or of a file on main, answers only some kinds,
-and takes a blind second opinion that agrees. Pure: the caller reads the
-evidence and words the refusal.
+permission of the user's in force is enough for any open question. One of the
+autonomous mode's line is enough for any that waits: open, parked, or not yet
+handed up where its run may send it up. Any other quote, of the user's own
+words or of a file on main, answers only some kinds, and takes a blind second
+opinion that agrees. Pure: the caller reads the evidence and words the refusal.
 
 This checks chief's mistakes. It is no two-person control: chief spawns the
 opinion and could type its hand-back.
@@ -28,9 +29,11 @@ module Processes.Chief.Logic.ProvenAnswer (
     launchedBy,
     answerable,
     openQuestion,
+    waitingQuestion,
 ) where
 
-import Control.Monad (guard)
+import Control.Applicative ((<|>))
+import Control.Monad (guard, when)
 import Data.Bifunctor (first)
 import Data.Foldable (find, for_, toList)
 import Data.List.NonEmpty (NonEmpty)
@@ -49,7 +52,7 @@ import Engine.Run.Stored.Span (
  )
 import Facts.Notes.Api (
     Instruction (..),
-    InstructionKind (PermissionInstruction),
+    InstructionKind (AutonomousInstruction, PermissionInstruction),
  )
 import Facts.Questions.Api (
     Asker (Itself),
@@ -61,6 +64,7 @@ import Facts.Questions.Api (
     Question (..),
     QuestionEvent (RetaggedSecurity),
     Waits (..),
+    passOn,
  )
 import Facts.Review.Api (quotes)
 import Numeric.Natural (Natural)
@@ -77,7 +81,7 @@ import Run.Event (
     launches,
     spansOf,
  )
-import Run.State (RunState (..), pendingAt)
+import Run.State (RunState (..), pendingAt, rungOf)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -159,6 +163,8 @@ data Refusal
     | -- | These runs below the root do not read: one may hold the question as another kind.
       BelowUnread (NonEmpty RunId)
     | NotWaiting NotOpen
+    | -- | It is in triage, and its run may not send it up: its own agent answers it.
+      AgentsOwn
     | -- | This run of the lineage holds the question as a kind only the user answers.
       UsersKind RunId Kind
     | -- | No second opinion on the question, as this run words it, has said anything.
@@ -178,16 +184,22 @@ data NotOpen
     deriving stock (Eq, Show)
 
 {- | The proof that this pick answers the question, or the first reason it does
-not. A quote of a permission in force needs nothing more than an open question.
+not. A quote of a permission in force needs nothing more than an open question,
+and one of the autonomous mode's line than a question that waits at all.
 -}
 prove :: Evidence unread -> QId -> Picked -> Quote -> Either Refusal Proven
 prove evidence qid picked quote =
-    case permissionLine instructions evidence.searched quote of
-        Just (n, line) -> do
-            asking <- openQuestion evidence.root.state qid
+    case grantedLine instructions evidence.searched quote of
+        Just (grant, n, line) -> do
+            asking <- case grant of
+                OpenOnly -> openQuestion evidence.root.state qid
+                AnyWaiting -> waitingQuestion evidence.root.state qid
             let plan = planToConfirm evidence.root asking *> evidence.plan
             pure (proven (maybe (InstructedLine n) (PermittedPlan n) plan) line Nothing)
         Nothing -> do
+            -- First, as every other refusal sends chief to the user, whose words are refused in triage too.
+            when (openQuestion evidence.root.state qid == Left (NotWaiting InTriage)) $
+                Left (NotWaiting InTriage)
             launchedBy
                 (launches (map (.event) (keptLines evidence.chief)))
                 (`ownRun` evidence.startedThere)
@@ -228,18 +240,31 @@ planToConfirm root asking = do
     guard (asking.from == Itself && asking.question.kind == Confirm)
     planPath root
 
-{- | The first line of a permission in force that holds the quote. Only
-permissions are searched, so a goal or a rule in the same words hides none.
+-- | Which waiting questions a line of the user's lets chief answer.
+data Grant
+    = -- | A permission: a question the user is asked now.
+      OpenOnly
+    | -- | The autonomous mode: a parked one, and one its agent has yet to send up, too.
+      AnyWaiting
+
+{- | The first line in force that holds the quote and grants an answer, the
+mode's searched first. No other kind is searched, so a goal or a rule in the
+same words hides none.
 -}
-permissionLine ::
-    Map Natural Instruction -> Searched -> Quote -> Maybe (Natural, Text)
-permissionLine instructions searched quote = case searched of
+grantedLine ::
+    Map Natural Instruction -> Searched -> Quote -> Maybe (Grant, Natural, Text)
+grantedLine instructions searched quote = case searched of
     InstructedLines ->
-        findQuote quote (instructedLines (Map.filter permits instructions))
+        granted AnyWaiting AutonomousInstruction
+            <|> granted OpenOnly PermissionInstruction
     FileLines {} -> Nothing
     FileUnread -> Nothing
   where
-    permits instruction = instruction.kind == PermissionInstruction
+    granted grant kind =
+        (\(n, line) -> (grant, n, line))
+            <$> findQuote
+                quote
+                (instructedLines (Map.filter ((== kind) . (.kind)) instructions))
 
 {- | The root is the run one of these launched sessions started for itself, by
 the own run of each session. One it only bound, or a later one, is not chief's
@@ -263,6 +288,20 @@ openQuestion state qid = case pendingAt state qid of
     Just pending -> case pending.waits of
         ForTriage -> Left (NotWaiting InTriage)
         ForLater _ -> Left (NotWaiting Parked)
+        ForAnswer -> Right pending.asking
+
+{- | The question, if chief may answer it in the autonomous mode: open, parked,
+or in triage where its run may send it up, its plan confirmed or not.
+-}
+waitingQuestion :: RunState -> QId -> Either Refusal Asking
+waitingQuestion state qid = case pendingAt state qid of
+    Nothing -> Left (NotWaiting Closed)
+    Just pending -> case pending.waits of
+        ForTriage ->
+            first (const AgentsOwn) $
+                pending.asking
+                    <$ passOn (rungOf state) pending.asking.question.kind pending.asking.question
+        ForLater _ -> Right pending.asking
         ForAnswer -> Right pending.asking
 
 {- | The first run of the lineage that holds the question as a kind only the

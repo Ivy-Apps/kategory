@@ -26,13 +26,13 @@ covers the act.**
 |---|---|---|
 | Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
 | Answer alone, without a permission | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
-| Decide on a permission, a plan confirm included | the question is open; the quote is on a permission line of the user in force | that the permission covers it, and what the right answer is |
+| Decide on a permission, a plan confirm included | the question is open; the quote is on a permission line of the user in force. On the autonomous mode's line: the question waits, open, parked or not yet handed up | that the permission covers it, and what the right answer is |
 | Merge a PR | the approver approved it, GitHub allows the merge, no run holds it; a roadmap PR has all it needs merged and in its branch | a change made after the approval |
 | End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open but one that its run, now over, marked ready and chief watches, no work is only local | that no work is left for it, and that the user asked when a PR is open |
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
 | Revive a run | its session is dead; a stopped run was closed by chief as dead | that its work is still wanted |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
-| Open the admin session | a line of the user is in force, the folder is the one the host set, none is open | that the line asks for it |
+| Open the admin session | a line of the user is in force, the folder is the one the host set, none is open. On the autonomous mode's line: the prompt ends as a roadmap deploy, and that item's deploy is requested, not live and not parked | that the line asks for it |
 | Close the admin session | it is idle | that its work is done |
 | Open a roadmap item's draft PR | the item is on chief's roadmap; what exists already is kept | which repository it belongs to |
 | Start a roadmap item | it has an open PR, what it needs is far enough, no run of it goes on, and at most 3 starts ended without a finished PR, plus one per logged change | how many items run at once, and whether to change the roadmap |
@@ -55,10 +55,11 @@ covers the act.**
 - **Autonomous mode is such a permission.** The user switches it on and off in
   their own words, and chief's log keeps them. It covers each open question of
   every agent. It ends only at `off`, not when the user writes. Where this ADR
-  asks for the user's word, the mode's line is that word. The user keeps two
-  things: a PR's approval on GitHub and `state stop`. Closing issues and merging
-  a PR outside the roadmap keep their rules. The mode never changes
-  which roadmap items are ready. Its rules are in
+  asks for the user's word, the mode's line is that word, with two limits. It
+  starts the admin session only for a requested roadmap deploy, and it never
+  closes an issue. The user keeps two things: a PR's approval on GitHub and
+  `state stop`. Merging a PR outside the roadmap keeps its rule. The mode never
+  changes which roadmap items are ready. Its rules are in
   [the mode's guide](../../frontend/skills/custom/chief/references/autonomous.md).
 - **The second opinion is blind.** It never sees chief's pick. Without a
   permission it is a gate: one `UNSURE` leaves the question to the user.

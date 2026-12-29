@@ -1,6 +1,7 @@
 -- | @state roadmap@ over the doubles: what an edit logs and prints, and what a refused one does not.
 module App.Shell.RoadmapSpec (spec) where
 
+import App.Testlib.ChiefWorld (switchedOn)
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
@@ -263,6 +264,19 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
             lineOf "lower" asked `shouldBe` ["lower: deploying"]
             (take 2 <$> called world ["roadmap"])
                 `shouldReturn` ["lower: merged", "  it is live"]
+
+        it "asks for the deploy, and only then the mode's line starts admin for it" $ \world -> do
+            mergedItem world
+            mode <- tshow <$> switchedOn world
+            let admin =
+                    ["chief", "admin", "--order", mode]
+                        <> ["/deploy web. Roadmap deploy of lower."]
+
+            unasked <- state world admin
+            succeeds world (onItem "deploy" ["requested"])
+            asked <- state world admin
+
+            (unasked.code, asked.code) `shouldBe` (2, 0)
 
         it "logs a deploy that is live, though none was asked for" $ \world -> do
             mergedItem world

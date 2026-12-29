@@ -40,7 +40,8 @@ chief autonomous off '<the user's words>'
   a handover.
 - `off` sends questions to the user again. The roadmap goes on. Write the report.
 - "Stop acting alone" and the mode replace each other. The user says it while the
-  mode is on: log it as a `rule` with `--replaces <seq of the mode's line>`.
+  mode is on: log it as a `rule` with `--replaces <seq of the mode's line>`. The
+  mode again: `chief autonomous on --replaces <seq of that rule> '<words>'`.
 
 ## Decide
 
@@ -139,7 +140,8 @@ out `seen`: the tell hides the item, and it comes back if nothing happens.
 - **Its starts ran out, or its PR was closed:** the kernel shows the item as
   failed. Log no park.
 - **Failed:** look at these after each merge or deploy. What stopped one has
-  changed: `chief roadmap retry <item> --changed "<what>"`, then start it.
+  changed: `chief roadmap retry <item> --changed "<what>"`. Then
+  `state next` says whether it can start.
 - **Needs the user:** it stays parked until they say the step is done. Then
   `chief roadmap retry <item> --user-did '<their words>'`. A deploy item: look at
   the result before you deploy again. It is live: log only that.
