@@ -8,6 +8,8 @@ module Shared.FixLine (
     commented,
     quotedWord,
     goOn,
+    override,
+    endedAlreadyWhy,
     orNext,
 ) where
 
@@ -121,3 +123,11 @@ orNext none = fromMaybe (pure (goOn `commented` none)) . nonEmpty
 -- | The run's own way on: the fix where the remedy is to continue or wait for a worker.
 goOn :: Text
 goOn = "state next"
+
+-- | The move to this state, outside the graph's edges.
+override :: Text -> Text
+override state = "state override " <> state <> " " <> slot WhySlot
+
+-- | Why a hand-back after its worker's recorded end changes nothing.
+endedAlreadyWhy :: Text
+endedAlreadyWhy = "its hand-back is recorded: do what the kernel says next"

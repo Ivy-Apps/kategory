@@ -1012,6 +1012,7 @@ inLayer = \case
         , "Facts.Workgraph.Logic."
         , "Facts.Workgraph.View.Command"
         , "Facts.Workgraph.View.Lines"
+        , "Facts.Workgraph.View.Refusal"
         , "Processes.Chief.Data.Stored.Codec"
         , "Processes.Chief.Data.Stored.Event"
         , "Processes.Handbacks.Data.Stored.Codec"

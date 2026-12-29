@@ -21,6 +21,10 @@ module Shared.Arguments (
     sliceIdOf,
     seqOf,
     repoOf,
+    requirementIdOf,
+    titleOf,
+    fuelOf,
+    flowNamed,
     absoluteWorktree,
     oneLine,
     named,
@@ -41,10 +45,12 @@ import Options.Applicative.Help.Pretty (Doc, fillSep, hang, pretty)
 import Shared.Console (Exit (..), Failure (..))
 import Shared.FixLine (commented)
 import Shared.Stored.Artifact (AbsPath, absPath)
-import Shared.Stored.Fuel (choices, parseByName)
+import Shared.Stored.FlowName (FlowName, flowText)
+import Shared.Stored.Fuel (Fuel, choices, parseByName, parseFuel)
 import Shared.Stored.Id (RunId, SliceId, newSliceId, parseRunId)
+import Shared.Stored.RequirementId (RequirementId, parseRequirementId)
 import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
-import Shared.Stored.StepArtifact (Repo, parseRepo)
+import Shared.Stored.StepArtifact (NonBlank, Repo, parseNonBlank, parseRepo)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (OneLine, parseOneLine)
 import Shared.Stored.Tier (Tier, tierMeaning, tierText)
@@ -160,6 +166,23 @@ repoOf raw =
         ("--repo " <> raw)
         "a repo is <owner>/<name>, as gh names it"
         (parseRepo raw)
+
+requirementIdOf :: Text -> Either Failure RequirementId
+requirementIdOf raw =
+    parsedOr
+        ("requirement " <> raw)
+        "a requirement's id is R<number>, as state requirements prints it"
+        (parseRequirementId raw)
+
+titleOf :: Text -> Either Failure NonBlank
+titleOf raw =
+    parsedOr ("title " <> raw) "a title is one line, not blank" (parseNonBlank raw)
+
+fuelOf :: Text -> Either Failure Fuel
+fuelOf = named "fuel" parseFuel
+
+flowNamed :: Text -> Either Failure FlowName
+flowNamed = named "flow" (parseByName flowText)
 
 -- | A worktree's path, its refusal opening with the argument as this command names it.
 absoluteWorktree :: Text -> Text -> Either Failure AbsPath

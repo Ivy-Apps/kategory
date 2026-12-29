@@ -144,12 +144,27 @@ module Facts.Workgraph.Api (
     unnamed,
 
     -- * Commands
+    EpicEdit (..),
+    Retrial (..),
+    Retrying (..),
+    SliceEdit (..),
+    TaskEdit (..),
     depsOf,
+    epicInfo,
     fixSliceAddUsage,
     goneCommand,
     recordGone,
+    retryInfo,
     sliceAddUsage,
+    sliceInfo,
+    taskInfo,
     taskNamed,
+
+    -- * Refusals
+    explainEpic,
+    explainSlice,
+    explainTask,
+    noSlice,
 ) where
 
 import Facts.Workgraph.Data.Derived.Epic (Epic, OpenEpic (..), ReadyEpic (..))
@@ -288,10 +303,28 @@ import Facts.Workgraph.Logic.Task (
     unmerged,
     unnamed,
  )
-import Facts.Workgraph.View.Command (depsOf, taskNamed)
+import Facts.Workgraph.View.Command (
+    EpicEdit (..),
+    Retrial (..),
+    Retrying (..),
+    SliceEdit (..),
+    TaskEdit (..),
+    depsOf,
+    epicInfo,
+    retryInfo,
+    sliceInfo,
+    taskInfo,
+    taskNamed,
+ )
 import Facts.Workgraph.View.Lines (
     fixSliceAddUsage,
     goneCommand,
     recordGone,
     sliceAddUsage,
+ )
+import Facts.Workgraph.View.Refusal (
+    explainEpic,
+    explainSlice,
+    explainTask,
+    noSlice,
  )

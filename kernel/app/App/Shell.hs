@@ -29,7 +29,6 @@ import App.Command (
     NextFormat (..),
     Origin (..),
     Raise (..),
-    Retrying (..),
     Review (..),
     RunCommand (..),
     Until (..),
@@ -309,6 +308,7 @@ import Facts.Usage.Api (parseUsageRow)
 import Facts.Usage.Api qualified as Usage
 import Facts.Workgraph.Api (
     EpicMove (..),
+    Retrying (..),
     SliceMove (..),
     WorkgraphEvent (..),
     recordGone,

@@ -11,7 +11,6 @@ module App.Command (
     WakeStep (..),
     Until (seq),
     RunCommand (..),
-    Retrying (..),
     Location (..),
     locationOf,
     BriefPart (..),
@@ -123,6 +122,7 @@ import Engine.Graph.Step (
     spawnedOutcome,
     stateNameText,
  )
+import Engine.Plan.Work (versionText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (handoverReasonText, reasonText, stopText)
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)
@@ -219,14 +219,9 @@ import Facts.Review.Api qualified as Verifier
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Workgraph.Api (
     EpicMove (..),
-    Slice (Slice),
-    SliceJob (..),
+    Retrying (..),
     SliceMove (..),
-    TaskState (Kept),
     WorkgraphEvent (SliceDropped, TaskDropped),
-    depsOf,
-    recordGone,
-    taskStateArgs,
  )
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Task
@@ -310,14 +305,16 @@ import Run.Strictness (
 import Run.Strictness qualified as Strictness
 import Run.Table (Steps, agentRoles, families, familyOf)
 import Shared.Arguments (
-    absoluteWorktree,
+    flowNamed,
     freeText,
+    fuelOf,
     labelsOption,
     named,
     oneLine,
     paragraph,
     parsedOr,
     repoOf,
+    requirementIdOf,
     rerunWith,
     runId,
     sentence,
@@ -328,21 +325,26 @@ import Shared.Arguments (
     textOption,
     tierOf,
     tierOption,
+    titleOf,
     usage,
  )
 import Shared.Console (
     Exit (..),
     Failure (..),
     Usage,
+    choose,
     cliPrefs,
     optparseText,
+    refused,
     runCli,
  )
 import Shared.FixLine (
     Slot (..),
     commented,
+    endedAlreadyWhy,
     goOn,
     orNext,
+    override,
     quotedWord,
     slot,
     slotName,
@@ -377,7 +379,6 @@ import Shared.Stored.Fuel (
     fuelName,
     parseByName,
     parseByNameAnyCase,
-    parseFuel,
  )
 import Shared.Stored.Id (
     EventRef (..),
@@ -388,7 +389,6 @@ import Shared.Stored.Id (
     eventIdText,
     eventRefText,
     newShardId,
-    newSliceId,
     parseEventId,
     parseEventRef,
     runIdText,
@@ -399,17 +399,13 @@ import Shared.Stored.Id (
 import Shared.Stored.QId (QId, parseQId, qidText)
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId qualified as Requirement (
-    parseRequirementId,
     requirementIdText,
  )
 import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
-    Base,
     Branch (..),
     EpicName,
-    Label (..),
     NonBlank,
-    PlanCall (..),
     Repo,
     ReviewTarget (..),
     RunFlow (..),
@@ -418,23 +414,15 @@ import Shared.Stored.StepArtifact (
     Task (..),
     TaskId (..),
     areaText,
-    baseTextForms,
-    epicNameText,
-    parseBase,
-    parseEpicName,
-    parseNamesOrNone,
     parseNonBlank,
     parsePrUrl,
     parseSha,
-    planName,
     prUrlRule,
     runFlowName,
     shaRule,
     shellPath,
     shellPathRule,
     taskIdText,
-    topicText,
-    urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (
@@ -548,10 +536,6 @@ newtype Until = Until {seq :: Natural}
 the lead spawned that ended since, then its check.
 -}
 data WakeStep = Arm | Poll | Check
-    deriving stock (Eq, Show)
-
--- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
-data Retrying = Afresh | Reopen
     deriving stock (Eq, Show)
 
 -- | A command on the worktree's run, read and written under the log's lock.
@@ -982,16 +966,7 @@ commandInfo steps scope argv =
                             <> Optparse.help "listed first, bold in the PR body"
                         )
                     <*> optional raiseOption
-            , sub "retry" "Retry a stopped child's task, printing its brief" $
-                (\task retrying why -> OnRun . Retry (TaskId task) retrying <$> oneLine why)
-                    <$> textArgument "<task>"
-                    <*> Optparse.flag
-                        Afresh
-                        Reopen
-                        ( Optparse.long "reopen"
-                            <> Optparse.help "reopen the stopped child under its id, to go on where it stopped"
-                        )
-                    <*> textOption "why" (slotName WhySlot) "why another try may succeed"
+            , Optparse.command "retry" (fmap retryCommand <$> Task.retryInfo)
             , sub "forward" "Forward a question up, to the parent run or the user" $
                 (\qid raise -> OnRun . Forward qid <$> raising raise)
                     <$> textArgument "<qid>"
@@ -1029,33 +1004,9 @@ commandInfo steps scope argv =
                     <*> labelsOption
                     <*> tierOption
                     <*> sentence "<text>"
-            , sub
-                "epic"
-                "Open an epic, mark it ready for review, or merged"
-                (Optparse.hsubparser (epicOpen <> epicReady <> epicMerged))
-            , sub
-                "task"
-                "Add a task to the breakdown, change one, or drop one"
-                (Optparse.hsubparser (taskAdd <> taskChange <> taskDrop))
-            , sub
-                "slice"
-                "Add, change or drop a slice; record its worktree, its worker or its merge"
-                ( Optparse.hsubparser
-                    ( sliceAdd
-                        <> sliceChange
-                        <> sliceDrop
-                        <> sliceWorktree
-                        <> sliceMerged
-                        <> sliceMove
-                            "spawned"
-                            "A worker was sent to the slice, at its live version: when the spawn hook missed it"
-                            WorkerSent
-                        <> sliceMove
-                            "stopped"
-                            "The slice's worker was stopped: when the stop hook missed it"
-                            (const WorkerStopped)
-                    )
-                )
+            , Optparse.command "epic" (fmap epicCommand <$> Task.epicInfo)
+            , Optparse.command "task" (fmap taskCommand <$> Task.taskInfo)
+            , Optparse.command "slice" (fmap sliceCommand <$> Task.sliceInfo)
             , sub
                 "shard"
                 "Add or drop a shard of the review's plan, at review_plan"
@@ -1462,147 +1413,6 @@ commandInfo steps scope argv =
                 )
             <*> labelsOption
             <*> tierOption
-    epicOpen =
-        sub "open" "Open an epic: the branch its tasks build on" $
-            ( \name repo branch ->
-                (\epic r -> OnRun (MoveEpic epic (Opens r (Branch branch))))
-                    <$> epicOf name
-                    <*> repoOf repo
-            )
-                <$> textArgument "<name>"
-                <*> textOption "repo" "<owner/name>" "the GitHub repo of the epic's branch"
-                <*> textOption "branch" "<b>" "the epic's branch"
-    epicReady =
-        sub "ready" "An epic's final PR is open for review" $
-            ( \name pr ->
-                (\epic url -> OnRun (MoveEpic epic (Readies url)))
-                    <$> epicOf name
-                    <*> epicPr pr
-            )
-                <$> textArgument "<name>"
-                <*> textOption "pr" "<url>" "the epic's final PR"
-    epicMerged =
-        sub "merged" "An epic's final PR merged" $
-            fmap (OnRun . (`MoveEpic` Merges)) . epicOf <$> textArgument "<name>"
-    epicOf raw =
-        parsedOr
-            ("epic " <> raw)
-            "an epic's name is ASCII letters, digits and ._-"
-            (parseEpicName raw)
-    epicPr raw = parsedOr ("--pr " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
-    taskAdd =
-        sub
-            "add"
-            "Add a task: at the breakdown step it drafts the plan, past it the task joins the plan"
-            $ ( \raw title base branch fuel edits -> do
-                    taskId <- first (usage raw) (Artifact.newTaskId raw)
-                    task <-
-                        newTask taskId
-                            <$> titleOf title
-                            <*> baseOf base
-                            <*> pure (Branch branch)
-                            <*> fuelOf fuel
-                    edit <- edits
-                    Right (OnRun (Record (AddsTask (edit task))))
-              )
-                <$> textArgument "<id>"
-                <*> sentence "<title>"
-                <*> baseOption
-                <*> branchOption
-                <*> fuelOption
-                <*> taskOptions TakesDefault
-    taskChange =
-        sub "change" "Change a task at any step: each option given replaces its field" $
-            ( \raw title base branch fuel edits ->
-                OnRun . Record . ChangesTask (TaskId raw) . foldr (.) id
-                    <$> sequenceA
-                        [ setting titleOf (\t task -> task {title = t}) title
-                        , setting baseOf (\b task -> task {base = b}) base
-                        , setting (Right . Branch) (\b task -> task {branch = b}) branch
-                        , setting fuelOf (\f task -> task {Artifact.fuel = f}) fuel
-                        , edits
-                        ]
-            )
-                <$> textArgument "<id>"
-                <*> optional (textOption "title" "<title>" "the task's title, one line")
-                <*> optional baseOption
-                <*> optional branchOption
-                <*> optional fuelOption
-                <*> taskOptions KeepsField
-    taskDrop =
-        sub "drop" "Drop a task no agent works on and no live task builds on" $
-            (\raw -> Right (OnRun (Record (OnTask (TaskId raw) (OfWorkgraph . TaskDropped)))))
-                <$> textArgument "<id>"
-    sliceAdd =
-        freeText "add" "Add a slice at any step: it joins the plan, last" $
-            ( \raw after (rows, unmet) brief ->
-                ( \one deps given rids ->
-                    OnRun (Record (AddsSlice rows rids (Slice one deps given . maybe Builds Fixes)))
-                )
-                    <$> sliceIdOf raw
-                    <*> maybe (Right []) sliceDeps after
-                    <*> briefOf brief
-                    <*> unmet
-            )
-                <$> textArgument "<id>"
-                <*> optional sliceAfter
-                <*> fixOptions
-                <*> sentence "<brief>"
-    sliceChange =
-        freeText
-            "change"
-            "Change a slice at any step: once a worker was sent, its brief's next version"
-            $ ( \raw after (rows, unmet) given ->
-                    ( \slice waits brief rids ->
-                        OnRun (Record (ChangesSlice slice rows rids (rebriefed waits brief)))
-                    )
-                        <$> sliceIdOf raw
-                        <*> traverse sliceDeps after
-                        <*> traverse (briefOf . Text.unwords) given
-                        <*> unmet
-              )
-                <$> textArgument "<id>"
-                <*> optional sliceAfter
-                <*> fixOptions
-                <*> optional (some (textArgument "<brief>"))
-    -- The slice with each part given in place of its own.
-    rebriefed waits brief fixes (Slice one deps old job) =
-        Slice one (fromMaybe deps waits) (fromMaybe old brief) (maybe job Fixes fixes)
-    -- Either flag makes a fix slice: the review rows and unmet requirements its fixer fixes.
-    fixOptions =
-        (\rows unmet -> (map Label rows, traverse requirementIdOf unmet))
-            <$> many (textOption "row" "<label>" "a review row the slice's fixer fixes")
-            <*> many
-                (textOption "unmet" "R<number>" "an unmet requirement the slice's fixer fixes")
-    sliceDrop =
-        sub "drop" "Drop a slice no worker runs on and no live slice waits on" $
-            fmap (OnRun . Record . Plain . OfWorkgraph . SliceDropped) . sliceIdOf
-                <$> textArgument "<id>"
-    sliceWorktree =
-        sub
-            "worktree"
-            "The slice's worktree, cut by git worktree add before its worker is spawned: its workers' commits are read there"
-            $ ( \raw path ->
-                    ( \slice worktree -> OnRun (Record (MovesSlice slice (const (WorktreeCut worktree))))
-                    )
-                        <$> sliceIdOf raw
-                        <*> absoluteWorktree "worktree" path
-              )
-                <$> textArgument "<id>"
-                <*> textArgument "<path>"
-    sliceMerged =
-        sub "merged" "The slice's branch merged into the PR branch, at this commit" $
-            ( \raw sha ->
-                MergeSlice
-                    <$> sliceIdOf raw
-                    <*> parsedOr ("sha " <> sha) shaRule (parseSha sha)
-            )
-                <$> textArgument "<id>"
-                <*> textArgument "<sha>"
-    sliceMove name about move =
-        sub name about $
-            fmap (\slice -> OnRun (Record (MovesSlice slice move))) . sliceIdOf
-                <$> textArgument "<id>"
     shardAdd =
         sub
             "add"
@@ -1840,32 +1650,11 @@ commandInfo steps scope argv =
             ("verifier " <> raw)
             "a verifier's group is its number, as its brief's Verifier: line names it"
             (Verifier.parseGroup raw)
-    requirementIdOf raw =
-        parsedOr
-            ("requirement " <> raw)
-            "a requirement's id is R<number>, as state requirements prints it"
-            (Requirement.parseRequirementId raw)
     requirementTextOf raw =
         parsedOr
             ("text " <> raw)
             "a requirement is one line, not blank"
             (parseNonBlank raw)
-    sliceAfter = textOption "after" "<id>,...|none" "the slices it waits on to merge"
-    sliceDeps raw =
-        first (usage ("--after " <> raw)) (toList <$> parseNamesOrNone newSliceId raw)
-    briefOf raw =
-        parsedOr ("brief " <> raw) "a brief is one line, not blank" (parseNonBlank raw)
-    baseOption =
-        textOption
-            "base"
-            "on_default|on_epic:<name>|on_task:<id>"
-            "what the task's branch starts from"
-    branchOption = textOption "branch" "<branch>" "the task's branch"
-    fuelOption = textOption "fuel" (choices fuelName) "the Fuel its child run takes"
-    titleOf raw =
-        parsedOr ("title " <> raw) "a title is one line, not blank" (parseNonBlank raw)
-    baseOf raw = parsedOr ("--base " <> raw) ("a base is " <> baseTextForms) (parseBase raw)
-    fuelOf = named "fuel" parseFuel
     factSwitch name = (\on -> [name | on]) <$> Optparse.switch (Optparse.long (Text.unpack name))
     portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
     groupsOf raw =
@@ -2018,6 +1807,27 @@ commandInfo steps scope argv =
                     (pure ("state rule " <> qid <> " --answer \"<a>\" --why \"<w>\" --cost \"<c>\""))
                 )
 
+epicCommand :: Task.EpicEdit -> Command
+epicCommand (Task.EpicEdit epic move) = OnRun (MoveEpic epic move)
+
+taskCommand :: Task.TaskEdit -> Command
+taskCommand =
+    OnRun . Record . \case
+        Task.AddTask task -> AddsTask task
+        Task.ChangeTask task edit -> ChangesTask task edit
+        Task.DropTask task -> OnTask task (OfWorkgraph . TaskDropped)
+
+sliceCommand :: Task.SliceEdit -> Command
+sliceCommand = \case
+    Task.AddSlice rows rids slice -> OnRun (Record (AddsSlice rows rids slice))
+    Task.ChangeSlice slice rows rids edit -> OnRun (Record (ChangesSlice slice rows rids edit))
+    Task.DropSlice slice -> OnRun (Record (Plain (OfWorkgraph (SliceDropped slice))))
+    Task.MoveSlice slice move -> OnRun (Record (MovesSlice slice move))
+    Task.MergedSlice slice sha -> MergeSlice slice sha
+
+retryCommand :: Task.Retrial -> Command
+retryCommand (Task.Retrial task retrying why) = OnRun (Retry task retrying why)
+
 {- | An artifact's location and kind, as typed: text that is an absolute URI
 is a URL, any other a path. A kind that does not fit the location is
 refused, before anything is read or written.
@@ -2061,129 +1871,6 @@ locationOf raw kind = case (parseUri raw, parseByName fileKindText kind, parseBy
                     <> choices urlKindText
                 )
             )
-
-{- | A task @state task add@ adds, its options not given at their defaults:
-no dependency, no QA, light, no security work, its own PR, a plan its child
-confirms, in the run's repo and a worktree of its child's choosing, an
-engineer's flow.
--}
-newTask :: TaskId -> NonBlank -> Base -> Branch -> Fuel -> Task
-newTask taskId title base branch fuel =
-    Task
-        { id = taskId
-        , title
-        , deps = []
-        , base
-        , branch
-        , fuel
-        , qa = False
-        , heavy = False
-        , security = Set.empty
-        , shape = OwnPr
-        , plan = ChildConfirms
-        , repo = Nothing
-        , worktree = Nothing
-        , flow = defaultFlow
-        }
-
-{- | The options @state task add@ and @state task change@ share: each given
-sets its field, the rest are left as they are. A repo or worktree once set
-is not unset: a task's next breakdown names it afresh.
--}
-taskOptions :: Absent -> Optparse.Parser (Either Failure (Task -> Task))
-taskOptions absent =
-    fmap (foldr (.) id) . sequenceA
-        <$> sequenceA
-            [ setting afterOf (\deps task -> task {deps})
-                <$> optional
-                    ( textOption
-                        "after"
-                        "<id>,...|none"
-                        (defaulted "none" "the tasks it waits on to merge")
-                    )
-            , setting (yesNo "--qa") (\qa task -> task {qa})
-                <$> optional (textOption "qa" "yes|no" (defaulted "no" "its child runs QA"))
-            , setting (yesNo "--heavy") (\heavy task -> task {heavy})
-                <$> optional
-                    (textOption "heavy" "yes|no" (defaulted "no" "advisory: the work is heavy"))
-            , setting securityOf (\security task -> task {security})
-                <$> optional
-                    ( textOption
-                        "security"
-                        ("<" <> choices topicText <> ">,...|none")
-                        (defaulted "none" "the security-sensitive work its brief flags")
-                    )
-            , setting shapeOf (\shape task -> task {shape})
-                <$> optional
-                    ( textOption
-                        "shape"
-                        "own_pr|round_on:<url>"
-                        (defaulted "own_pr" "its own PR, or a round on an open one")
-                    )
-            , setting (named "plan" (parseByName planName)) (\plan task -> task {plan})
-                <$> optional
-                    ( textOption
-                        "plan"
-                        (choices planName)
-                        (defaulted "child_confirms" "who settles its plan: its child, or you already")
-                    )
-            , setting repoOf (\repo task -> task {repo = Just repo})
-                <$> optional (textOption "repo" "<owner/name>" "the GitHub repo its work lands in")
-            , setting worktreeOf (\worktree task -> task {Artifact.worktree = Just worktree})
-                <$> optional (textOption "worktree" "<path>" "the worktree its child run starts in")
-            , setting flowNamed (\flow task -> task {Artifact.flow})
-                <$> optional
-                    ( textOption
-                        "flow"
-                        (choices flowText)
-                        (defaulted "engineer" "the flow its child run follows")
-                    )
-            ]
-  where
-    defaulted value about = case absent of
-        TakesDefault -> about <> " (default " <> value <> ")"
-        KeepsField -> about
-    afterOf raw = first (usage ("--after " <> raw)) (toList <$> depsOf raw)
-    yesNo flag = \case
-        "yes" -> Right True
-        "no" -> Right False
-        raw -> Left (usage (flag <> " " <> raw) "it is yes or no")
-    securityOf raw =
-        parsedOr
-            ("--security " <> raw)
-            ("the topics are " <> choices topicText <> ", comma-separated, or none")
-            ( either
-                (const Nothing)
-                Just
-                (parseNamesOrNone (\t -> maybe (Left t) Right (parseByName topicText t)) raw)
-            )
-    shapeOf raw = case Text.breakOn ":" raw of
-        ("own_pr", "") -> Right OwnPr
-        ("round_on", url) | Just pr <- parsePrUrl (Text.drop 1 url) -> Right (RoundOn pr)
-        _ ->
-            Left
-                ( usage
-                    ("--shape " <> raw)
-                    ("a shape is own_pr or round_on:<" <> prUrlRule <> ">")
-                )
-    worktreeOf raw =
-        parsedOr
-            ("--worktree " <> raw)
-            ("a worktree is " <> Text.pack shellPathRule)
-            (shellPath (Text.unpack raw))
-
-{- | What an option left out does: @add@ gives the field 'newTask''s
-default, @change@ keeps the field as it is, so its help names no default.
--}
-data Absent = TakesDefault | KeepsField
-
--- | An option's edit: given, its parse sets the field; absent, the task is as it was.
-setting ::
-    (Text -> Either Failure a) ->
-    (a -> Task -> Task) ->
-    Maybe Text ->
-    Either Failure (Task -> Task)
-setting parse set = maybe (Right id) (fmap set . parse)
 
 resumeArgs :: Optparse.Parser (Either Failure Command)
 resumeArgs =
@@ -2308,8 +1995,9 @@ recordEvent scope = Optparse.hsubparser (Optparse.metavar "EVENT" <> foldMap eve
                 (Optparse.progDesc (Text.unpack (describe r)) <> freeWords r)
             )
     recording r positional options =
-        OnRun . Record <$> first (refused r) (r.parse (Args scope positional options))
-    refused r why =
+        OnRun . Record
+            <$> first (badArguments r) (r.parse (Args scope positional options))
+    badArguments r why =
         Failure
             BadInput
             ("record " <> qualified r)
@@ -2372,9 +2060,6 @@ flowOption = textOption "flow" (choices flowText) "the flow (default engineer)"
 
 flowOf :: Maybe Text -> Either Failure FlowName
 flowOf = maybe (Right defaultFlow) flowNamed
-
-flowNamed :: Text -> Either Failure FlowName
-flowNamed = named "flow" (parseByName flowText)
 
 {- | Whether this @state answer@ is typed as relayed: its first argument may
 then hold the answers too. A plain one lacking its words is optparse's to refuse.
@@ -2816,11 +2501,11 @@ outsideRunTree ref caller open =
 linkRefused :: EventRef -> EventRef -> GapCluster.LinkRefusal -> Failure
 linkRefused dup root = \case
     GapCluster.UnknownRoot ->
-        refused
+        unlinked
             ("no run in the store has a gap at " <> eventRefText root)
             ("state report gaps" `commented` "link it to a gap this lists, named run:seq")
     GapCluster.ClosedRoot resolved closure ->
-        refused
+        unlinked
             ( "its cluster's root, gap "
                 <> eventRefText resolved
                 <> ", closed already, "
@@ -2829,7 +2514,7 @@ linkRefused dup root = \case
             )
             (gapMoveLine dup (Gap.Close closure) `commented` "if that close holds for it too")
     GapCluster.Cycle ->
-        refused
+        unlinked
             ( "gap "
                 <> eventRefText root
                 <> " is gap "
@@ -2840,7 +2525,7 @@ linkRefused dup root = \case
                 `commented` "link it to a gap of another cluster, named run:seq"
             )
   where
-    refused why fix = Failure BadInput ("the link of gap " <> eventRefText dup) why (pure fix)
+    unlinked why fix = Failure BadInput ("the link of gap " <> eventRefText dup) why (pure fix)
 
 -- | How a gap closed, as a refusal tells it.
 closureText :: Gap.Closure -> Text
@@ -3011,166 +2696,9 @@ explain g strict fuel at = \case
             "unknown_basis"
             ("the basis " <> eventIdText event <> " names no line this run logged")
             (basedRule qid)
-    FanRefused refusal -> case refusal of
-        Task.WorkRefused inner -> case inner of
-            Work.ChildGraph graph -> case graph of
-                Work.Unknown task ->
-                    refused
-                        "unknown_task"
-                        ( "task "
-                            <> taskIdText task
-                            <> " is not in the breakdown"
-                        )
-                        (taskAdd (taskIdText task) `commented` "only if it is a new task")
-                Work.Exists task ->
-                    refused
-                        ("task " <> taskIdText task)
-                        "the fan-out has a task of that id already"
-                        ( "state task change "
-                            <> taskIdText task
-                            <> " --title "
-                            <> slot TitleSlot
-                                `commented` "to change it instead"
-                        )
-                Work.Dropped task ->
-                    refused
-                        ("task " <> taskIdText task)
-                        "it was dropped, and a dropped task's id is never used again"
-                        (taskAdd (slot IdSlot) `commented` "under a new id")
-                Work.Cycle ring ->
-                    refused
-                        "task_cycle"
-                        ( "tasks "
-                            <> Text.unwords (map taskIdText (toList ring))
-                            <> " would build on each other in a cycle, by their bases and dependencies"
-                        )
-                        ( taskOnNone (NonEmpty.head ring)
-                            `commented` "so it builds on no task of the cycle"
-                        )
-                Work.Needed task needing ->
-                    refused
-                        ("dropping task " <> taskIdText task)
-                        ( "tasks "
-                            <> Text.unwords (map taskIdText (toList needing))
-                            <> " build on it"
-                        )
-                        ( Text.intercalate
-                            " && "
-                            (map taskOnNone (toList needing) <> ["state task drop " <> taskIdText task])
-                            `commented` "so none builds on it"
-                        )
-            Work.StillRunning task child ->
-                refused
-                    ("a child for task " <> taskIdText task)
-                    ("child " <> runIdText child <> " still runs it")
-                    goOn
-            Work.SpawnedTwice child -> refused ("child " <> runIdText child) "it was spawned already" goOn
-            Work.UnknownChild child runningChildren ->
-                refused
-                    ("the hand-back of " <> runIdText child)
-                    "no such child was spawned"
-                    ( goOn `commented` case runningChildren of
-                        [] -> "no child runs"
-                        _ ->
-                            "the children running: "
-                                <> Text.intercalate ", " (map runIdText runningChildren)
-                    )
-            Work.ChildOver child ->
-                refused
-                    ("the hand-back of " <> runIdText child)
-                    "the child finished or stopped already"
-                    goOn
-            Work.AtWork task -> atWork task []
-            Work.ChildAtWork task child -> atWork task [recordGone child]
-            Work.NotTasked child ->
-                refused
-                    ("child " <> runIdText child <> "'s agent gone")
-                    "it took no task, so no agent of it is counted at work: its hand-back ends it"
-                    goOn
-            Work.StopUntriaged child ->
-                refused
-                    ("a retry of child " <> runIdText child)
-                    "its stop is not triaged yet"
-                    ("state ask --kind Stuck --from " <> runIdText child <> " " <> slot QuestionSlot)
-            Work.AwaitsUser child ->
-                refused
-                    ("a retry of child " <> runIdText child)
-                    "its question is open: the retry waits for the answer"
-                    goOn
-            Work.Busy tasks ->
-                refused
-                    "a new breakdown"
-                    ( "an agent is at work on tasks: "
-                        <> Text.unwords (map taskIdText (toList tasks))
-                    )
-                    ( case State.fanAt at of
-                        Just scoped ->
-                            override (fanState scoped)
-                                `commented` "then edit the breakdown in place: add, change, drop or park a task"
-                        -- Never met: a breakdown is recorded at its fan-out's breakdown state.
-                        Nothing -> goOn
-                    )
-        Task.Unmerged tasks ->
-            refused
-                "the round's end"
-                ( "tasks neither merged, kept, delivered nor parked: "
-                    <> Text.unwords (map taskIdText (toList tasks))
-                )
-                goOn
-        Task.NotARound task ->
-            choose
-                ("task " <> taskIdText task <> " kept")
-                "only a round on an existing PR is kept: merge or park it"
-                ( ( "state record task "
-                        <> taskIdText task
-                        <> " merged "
-                        <> slot PrSlot `commented` "once its PR merged"
-                  )
-                    :| ["state record task " <> taskIdText task <> " parked " <> slot WhySlot]
-                )
-        Task.NotItsRound task url ->
-            refused
-                ("task " <> taskIdText task <> " kept")
-                ("its round is on " <> urlText url <> ": only that PR is kept")
-                ( "state record task "
-                    <> taskIdText task
-                    <> " "
-                    <> taskStateArgs (Kept url)
-                )
-        Task.NoTaskAdded ->
-            refused
-                "breakdown.done"
-                "no task was added at this breakdown step: the plan would have none"
-                ( taskAdd (slot IdSlot)
-                    <> " && state record breakdown.done"
-                        `commented` "add each task before the breakdown is done"
-                )
-        Task.Taken task listed ->
-            refused
-                ("task " <> taskIdText task)
-                ( "breakdown "
-                    <> tshow listed
-                    <> " of the run names a task "
-                    <> taskIdText task
-                    <> " already: an id is used once per run, a replaced or dropped task's too"
-                )
-                (taskAdd (slot IdSlot) `commented` "under an id no breakdown names")
-        Task.TaskMerged task url ->
-            refused
-                "task_merged"
-                ( "task "
-                    <> taskIdText task
-                    <> " merged already by "
-                    <> urlText url
-                    <> ": a merged task moves no more"
-                )
-                (goOn `commented` "the run goes on without moving it")
-    SliceRefused refusal -> sliceRefused refusal
-    NoSlice ->
-        refused
-            "slice.done"
-            "the plan holds no live slice: implement awaits the slices drawn here"
-            (sliceAdd (slot IdSlot))
+    FanRefused refusal -> Task.explainTask fuel (fanState <$> State.fanAt at) refusal
+    SliceRefused refusal -> Task.explainSlice refusal
+    NoSlice -> Task.noSlice
     RequirementRefused refusal -> case refusal of
         Requirement.Unknown rid ->
             refused
@@ -3477,49 +3005,7 @@ explain g strict fuel at = \case
             ("the end of span " <> tshow n)
             "the span is not open: it never started, ended already, or a restart lost it"
             goOn
-    EpicRefused refusal -> case refusal of
-        Epic.EpicExists epic ->
-            refused
-                "epic_exists"
-                ("the run opened epic " <> epicNameText epic <> " already")
-                (goOn `commented` "the epic stays open")
-        Epic.EpicNotOpen epic ->
-            refused
-                "epic_not_open"
-                ( "epic "
-                    <> epicNameText epic
-                    <> " merged already: a merged epic takes no new final PR"
-                )
-                (epicOpen (slot IdSlot) `commented` "a next epic")
-        Epic.EpicNotReady epic ->
-            refused
-                "epic_not_ready"
-                ( "epic "
-                    <> epicNameText epic
-                    <> " is not ready for review: it is open still"
-                )
-                ( "state epic ready "
-                    <> epicNameText epic
-                    <> " --pr "
-                    <> slot PrSlot
-                        `commented` "once its final PR is open"
-                )
-        Epic.UnknownEpic epic ->
-            refused
-                "unknown_epic"
-                ("the run never opened epic " <> epicNameText epic)
-                (epicOpen (epicNameText epic))
-        Epic.EpicUnmerged epic ->
-            refused
-                "epic_unmerged"
-                ( "epic "
-                    <> epicNameText epic
-                    <> " has not merged: its final PR takes the merge loop as the lead's own step, never a task, and the run ends after it merges"
-                )
-                ( "state epic merged "
-                    <> epicNameText epic
-                        `commented` "once its final PR merged, then merge.done again"
-                )
+    EpicRefused refusal -> Task.explainEpic refusal
     NoActiveInstruction n kind inForce ->
         choose
             ("the replaced instruction " <> tshow n)
@@ -3570,8 +3056,6 @@ explain g strict fuel at = \case
                 )
                 `commented` "it lists the run's notes and artifacts, each by its seq and tier"
   where
-    refused what why fix = Failure BadInput what why (pure fix)
-    choose = Failure BadInput
     records = atPlace $ \place ->
         [ recordFix event
         | (event, edge) <- shownEdges g place
@@ -3589,20 +3073,6 @@ explain g strict fuel at = \case
     -- A state's own name, or its name in a scope.
     namesState name state = state == name || ("/" <> name) `Text.isSuffixOf` state
     fanState scoped = stateNameText (qualify scoped.scope (namedState scoped.fan))
-    -- Likeliest first: its child hands back, its agent ended without one, its child's run cannot go on.
-    atWork task gone =
-        choose
-            ("an agent for task " <> taskIdText task)
-            "one works on it already, until its child hands back"
-            ( (goOn `commented` "until its child hands back")
-                :| gone
-                <> [ "state retry "
-                        <> taskIdText task
-                        <> " --why "
-                        <> slot WhySlot
-                            `commented` "if its child's run cannot go on: once its stop is recorded in the child's worktree"
-                   ]
-            )
     rule qid =
         Text.unwords
             [ "state rule"
@@ -3623,33 +3093,6 @@ explain g strict fuel at = \case
             <> slotName WhySlot
             <> "\""
                 `commented` "or --basis with the id of the line that answered it"
-    taskAdd task =
-        Text.unwords
-            [ "state task add"
-            , task
-            , slot TitleSlot
-            , "--base on_default --branch"
-            , slot BranchSlot
-            , "--fuel"
-            , fuelName fuel
-            ]
-    taskOnNone task =
-        "state task change "
-            <> taskIdText task
-            <> " --base on_default --after none"
-    sliceAdd one = "state slice add " <> one <> " " <> slot BriefSlot
-    sliceChange one = "state slice change " <> sliceIdText one <> " " <> slot BriefSlot
-    sliceOnNone one = "state slice change " <> sliceIdText one <> " --after none"
-    epicOpen name =
-        Text.unwords
-            [ "state epic open"
-            , name
-            , "--repo"
-            , "\"" <> slotName OwnerSlot <> "/" <> slotName RepoSlot <> "\""
-            , "--branch"
-            , slot BranchSlot
-            ]
-    versionText (Work.Revision n) = "v" <> tshow n
     reviewer = ("reviewer " <>) . slotText
     shardIds = Text.intercalate ", " . map shardIdText . toList
     pathList = Text.unwords . map pathText . toList
@@ -3825,121 +3268,6 @@ explain g strict fuel at = \case
                     ("the hand-back of " <> reviewer one)
                     ("its worker of version " <> versionText v <> " ended already")
                     (goOn `commented` endedAlreadyWhy)
-    slice = Slice.sliceText
-    slices = Text.unwords . map sliceIdText . toList
-    sliceRefused = \case
-        Work.SpanGraph graph -> case graph of
-            Work.Unknown one ->
-                refused
-                    "unknown_slice"
-                    (slice one <> " is not in the plan")
-                    (sliceAdd (sliceIdText one))
-            Work.Exists one ->
-                refused
-                    (slice one)
-                    "the plan has a slice of that id already"
-                    (sliceChange one `commented` "to change it instead")
-            Work.Dropped one ->
-                refused
-                    (slice one)
-                    "it was dropped, and a dropped slice's id is never used again"
-                    (sliceAdd (slot IdSlot) `commented` "under a new id")
-            Work.Cycle ring ->
-                refused
-                    "slice_cycle"
-                    ("slices " <> slices ring <> " would wait on each other in a cycle")
-                    ( sliceOnNone (NonEmpty.head ring)
-                        `commented` "so it waits on no slice of the cycle"
-                    )
-            Work.Needed one needing ->
-                refused
-                    ("dropping " <> slice one)
-                    ("slices " <> slices needing <> " wait on it")
-                    ( Text.intercalate
-                        " && "
-                        (map sliceOnNone (toList needing) <> ["state slice drop " <> sliceIdText one])
-                        `commented` "so none waits on it"
-                    )
-        Work.Unsettled open ->
-            refused
-                "the slices' end"
-                ("slices not merged: " <> slices open)
-                goOn
-        Work.Full cap ->
-            choose
-                "a new slice"
-                ("the plan holds its cap of " <> tshow cap <> " live slices at the run's Fuel")
-                ( ( "state slice drop "
-                        <> slot IdSlot `commented` "a slice the plan no longer needs"
-                  )
-                    :| [ "state slice change "
-                            <> slot IdSlot
-                            <> " "
-                            <> slot BriefSlot
-                                `commented` "to fold the new work into a slice"
-                       ]
-                )
-        Work.Unstopped one ->
-            refused
-                ("dropping " <> slice one)
-                "its worker runs: its stop is recorded first"
-                ( "state slice stopped "
-                    <> sliceIdText one
-                    <> " && state slice drop "
-                    <> sliceIdText one
-                        `commented` "once its worker is stopped"
-                )
-        -- A refusal names no job: the SPAWN line names the role the slice's job takes.
-        Work.NotLive one v ->
-            refused
-                ("version " <> versionText v <> " of " <> slice one)
-                "it is not the slice's live version: its brief changed since"
-                ( goOn
-                    `commented` "its SPAWN line briefs the slice's worker at the live version"
-                )
-        Work.VersionDone one v ->
-            choose
-                ("a worker for " <> slice one)
-                ("version " <> versionText v <> " is done: a change makes a new one")
-                ( ( "state slice merged "
-                        <> sliceIdText one
-                        <> " "
-                        <> slot ShaSlot `commented` "once it merged"
-                  )
-                    :| [sliceChange one `commented` "for more work"]
-                )
-        Work.OutOfRetries one v ->
-            choose
-                ("a retry of " <> slice one)
-                ("version " <> versionText v <> " spent its retries at the run's Fuel")
-                (replan one)
-        Work.OutOfSuccessors one v ->
-            choose
-                ("a successor for " <> slice one)
-                ("version " <> versionText v <> " spent its successors at the run's Fuel")
-                (replan one)
-        Work.OutOfAttempts one most ->
-            choose
-                ("a worker for " <> slice one)
-                ("it took its " <> tshow most <> " workers, the first included")
-                (replan one)
-        Work.NeverSent one v ->
-            refused
-                ("the hand-back of " <> slice one)
-                ("no worker of version " <> versionText v <> " was sent")
-                ( "state slice spawned "
-                    <> sliceIdText one `commented` "if its spawn went unrecorded"
-                )
-        Work.EndedAlready one v ->
-            refused
-                ("the hand-back of " <> slice one)
-                ("its worker of version " <> versionText v <> " ended already")
-                (goOn `commented` endedAlreadyWhy)
-    replan one =
-        (sliceChange one `commented` "to re-plan it")
-            :| [ "state slice drop "
-                    <> sliceIdText one `commented` "if the plan no longer needs it"
-               ]
 
 {- | The @state brief@ line that prints this part of a role's brief, as a
 refusal's @fix:@ names it.
@@ -3985,18 +3313,10 @@ decideFlag = \case
     OnFinding fid -> "--decide " <> findingIdText fid <> "=" <> slot DecisionSlot
     OnConcern cid -> concernDropFlag (concernIdText cid) (slot DropReasonSlot)
 
--- | The move to this state, outside the graph's edges.
-override :: Text -> Text
-override state = "state override " <> state <> " " <> slot WhySlot
-
 -- | The record of this plan step's outcome at a tier, then its requirement groups.
 recordPlan :: [Text] -> EventName -> Text
 recordPlan groups event =
     Text.unwords (["state record", eventText event, slot TierSlot] <> groups)
-
--- | Why a hand-back after its worker's recorded end changes nothing.
-endedAlreadyWhy :: Text
-endedAlreadyWhy = "its hand-back is recorded: do what the kernel says next"
 
 -- | The close of each open need, @run:seq@ named.
 needCloses :: [EventRef] -> NonEmpty Text
@@ -4308,12 +3628,12 @@ retryOf retrying state task = case ( Task.lookupTask fan task
                                         | stopped@(child, _) <- retryable Task.kind fan
                                         ]
                                    ) of
-    (Nothing, _) -> Left (refused "the breakdown has no such task" "state show")
-    (Just _, Nothing) -> Left (refused "no stopped child of it awaits triage" "state next")
+    (Nothing, _) -> Left (noRetry "the breakdown has no such task" "state show")
+    (Just _, Nothing) -> Left (noRetry "no stopped child of it awaits triage" "state next")
     (Just _, Just (child, _))
         | not (Work.retryLeft Task.kind (State.fuelOf state) fan task) ->
             Left
-                ( refused
+                ( noRetry
                     ( tshow (Work.tries Task.kind fan task)
                         <> " tries (children and reopens), "
                         <> retriesSpent (atFuel (State.fuelOf state) Task.kind.runsAs.retries)
@@ -4334,7 +3654,7 @@ retryOf retrying state task = case ( Task.lookupTask fan task
     retryable = case retrying of
         Afresh -> Work.untriaged
         Reopen -> Work.stoppedChildren
-    refused why fix = Failure BadInput ("task " <> taskIdText task) why (pure fix)
+    noRetry why fix = Failure BadInput ("task " <> taskIdText task) why (pure fix)
     retriesSpent :: Natural -> Text
     retriesSpent = \case
         0 -> "it gets no retry"
@@ -4367,10 +3687,10 @@ notOpenYet state from text = case ( [ p.asking.question.qid
                                     ]
                                   , [answer | answer <- state.answers, answer.about.text == text]
                                   ) of
-    (qid : _, _) -> Left (refused ("it is open already as " <> qidText qid))
+    (qid : _, _) -> Left (waiting ("it is open already as " <> qidText qid))
     ([], answer : _) ->
         Left
-            ( refused
+            ( waiting
                 ( "it is answered already as "
                     <> qidText answer.about.qid
                     <> ": "
@@ -4379,7 +3699,7 @@ notOpenYet state from text = case ( [ p.asking.question.qid
             )
     ([], []) -> Right ()
   where
-    refused why = Failure BadInput "the question" why (pure "state next")
+    waiting why = Failure BadInput "the question" why (pure "state next")
 
 {- | A question to answer: one open, or one answered already, whose answer
 again the fold judges (the same one is no news).
