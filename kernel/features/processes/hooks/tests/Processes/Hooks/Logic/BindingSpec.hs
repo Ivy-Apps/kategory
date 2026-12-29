@@ -6,6 +6,7 @@ import Engine.Testlib.SpanGen (genModel)
 import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.Hooks.Logic.Binding
+import Processes.Hooks.View.Event (modelIn, renderModel)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Testlib.IdGen (genRunId)
 import Shared.Testlib.Spelled (runId)

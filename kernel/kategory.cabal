@@ -817,10 +817,16 @@ library processes-hooks
   hs-source-dirs:  features/processes/hooks
   exposed-modules:
     Processes.Hooks.Api
+    Processes.Hooks.Data.Derived.Call
+    Processes.Hooks.Data.Derived.Event
+    Processes.Hooks.Data.Derived.HookName
+    Processes.Hooks.Data.Derived.Job
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
     Processes.Hooks.Logic.Hook
+    Processes.Hooks.View.Event
+    Processes.Hooks.View.Reply
     Processes.Hooks.Workflows.Listener
 
   build-depends:

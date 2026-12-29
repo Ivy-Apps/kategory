@@ -1072,8 +1072,10 @@ inLayer = \case
         , "Processes.Handover.Logic."
         , "Processes.Handover.View."
         , "Processes.Hooks.Api"
+        , "Processes.Hooks.Data.Derived."
         , "Processes.Hooks.Logic.Binding"
         , "Processes.Hooks.Logic.Hook"
+        , "Processes.Hooks.View."
         , "Run.Caller"
         , "Shared.Github.PrView"
         ]
