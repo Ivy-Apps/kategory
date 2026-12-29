@@ -1,7 +1,7 @@
-{- | What a takeover logs of the handover pages it hands a new session. The
-takeover will write these: nothing does yet. The fold takes each as a no-op
-("Run.Fold"), in any run state: the pages out are counted from the log's kept
-lines.
+{- | What a takeover logs of the handover pages it hands a new session:
+@state init@, @state next@ and @state await@ write these. The fold takes each as a
+no-op ("Run.Fold"), in any run state: the pages out are counted from the log's
+kept lines.
 -}
 module Processes.Handover.Data.Stored.Handout (
     Handout (..),

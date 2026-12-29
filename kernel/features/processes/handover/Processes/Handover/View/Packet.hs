@@ -218,7 +218,7 @@ loadingRule core =
     spaced
         [ Section
             (Just "How to load:")
-            [ "- Core is printed above: " <> tokensText core <> " tok."
+            [ "- Core is " <> tokensText core <> " tok."
             , "- Load a core item now when only its load command or URL is above."
             , "- Load a useful item when your task touches its topic."
             , "- BIG = over "

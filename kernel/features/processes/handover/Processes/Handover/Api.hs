@@ -133,6 +133,20 @@ module Processes.Handover.Api (
     resumeCommand,
     pagedBy,
     resumePages,
+
+    -- * Takeover
+    Handout (..),
+    Takeover (..),
+    PageDue (..),
+    takeoverOf,
+    lastTaker,
+    due,
+    Around (..),
+    takeoverPages,
+    pageNumbered,
+    handoutOf,
+    initText,
+    nextText,
 ) where
 
 import Processes.Handover.Data.Derived.Drain (
@@ -160,6 +174,8 @@ import Processes.Handover.Data.Derived.Relay (
     Relay (..),
     endWaitName,
  )
+import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..))
+import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
@@ -176,6 +192,7 @@ import Processes.Handover.Logic.Context (
     reached,
  )
 import Processes.Handover.Logic.Drain (modeOf, paceOf, spawnMode)
+import Processes.Handover.Logic.Handout (due, lastTaker, takeoverOf)
 import Processes.Handover.Logic.Marks (draining, restarts)
 import Processes.Handover.Logic.Packet (
     big,
@@ -266,3 +283,11 @@ import Processes.Handover.View.Page (
     widest,
  )
 import Processes.Handover.View.Relay (endingCommand, launchLine)
+import Processes.Handover.View.Takeover (
+    Around (..),
+    handoutOf,
+    initText,
+    nextText,
+    pageNumbered,
+    takeoverPages,
+ )

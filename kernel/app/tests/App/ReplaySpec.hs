@@ -74,6 +74,7 @@ import Run.Testlib.RunGen (
     reviewGraph,
     tenXGraph,
  )
+import Shared.Layout (sectionText)
 import Shared.Show (jsonText, utf8Bytes)
 import Shared.Stored.Fuel (Fuel (Max))
 import Shared.Stored.Quote qualified as Verification (Quote (..))
@@ -692,7 +693,7 @@ views steps graph rows =
         , "== state next"
         , printed state (advise steps graph nothingRead state)
         , "== state resume"
-        , Resume.packet
+        , foldMap sectionText . Resume.packetSections $
             Resume.Input
                 { state
                 , logged

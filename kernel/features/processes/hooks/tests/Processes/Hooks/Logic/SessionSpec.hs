@@ -1,6 +1,7 @@
 module Processes.Hooks.Logic.SessionSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Text (Text)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (
@@ -17,6 +18,7 @@ import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Api (Readiness (..))
 import Facts.Workgraph.Api (Outcome (DraftDone), WorkgraphEvent (Spawned))
 import Hedgehog (forAll, (===))
+import Processes.Handover.Api (Handout (TakenOver))
 import Processes.Hooks.Data.Derived.Call
 import Processes.Hooks.Logic.Session
 import Processes.Hooks.Testlib.Fixtures (
@@ -25,7 +27,10 @@ import Processes.Hooks.Testlib.Fixtures (
     claudeOpened,
     transcriptFile,
  )
-import Run.Event (Event (HandedOver, OfEngine, OfWorkgraph), stepTook)
+import Run.Event (
+    Event (HandedOut, HandedOver, OfEngine, OfWorkgraph),
+    stepTook,
+ )
 import Run.Testlib.LogLines (inSession, line, logOf, started)
 import Run.Testlib.RunGen (loadSteps, runAt, tenXAt)
 import Run.Testlib.SessionGen (genHandover, sessionBegun)
@@ -101,6 +106,30 @@ spec = describe "the hooks" $ do
                         , [Just (ByInit Nothing), Nothing, Just (ByInit (Just (AgentId "a2")))]
                         ]
 
+        it
+            "holds a session until it takes the handed-over run, by a bind or with none"
+            . hedgehog
+            $ do
+                handover <- (Nothing,) . HandedOver <$> forAll genHandover
+                let by session event = (Just session, event)
+                    takings = [sessionBegun (ByInit Nothing), HandedOut TakenOver]
+
+                [ [ map (`heldAfter` [by "s1" led, handover]) [Just "s1", Just "s2", Nothing]
+                  , map (`heldAfter` [by "s1" led, handover, by "s2" took]) [Just "s2", Just "s3"]
+                  , [Just "s2" `heldAfter` [by "s1" led]]
+                  ]
+                  | led <- takings
+                  , took <- takings
+                  ]
+                    === replicate 4 [[False, True, False], [False, False], [False]]
+
+        it "holds nobody where no known session led before the handover" . hedgehog $ do
+            handover <- (Nothing,) . HandedOver <$> forAll genHandover
+            map
+                (Just "s2" `heldAfter`)
+                [[handover], [(Nothing, HandedOut TakenOver), handover]]
+                === [False, False]
+
     describe "silence" $ do
         let drafted =
                 stepTook
@@ -152,6 +181,7 @@ spec = describe "the hooks" $ do
 
     describe "a session start" $ do
         let childAtWork = tenXAt (plainTask "t1" [] :| []) [OfWorkgraph (Spawned (childOf "c1" "t1"))]
+            restartAfter logged = restartAtBind steps (Just (SessionId "s")) logged childAtWork
         it "records a restart when a fresh or resumed session lost an agent at work" $
             map (\source -> restartOf steps source childAtWork) [Startup, Resumed]
                 `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted)]
@@ -194,6 +224,30 @@ spec = describe "the hooks" $ do
             "records a restart at a bind that lost an agent at work: the run's first or a new session's, not the same session's"
             $ do
                 let boundBy session = [inSession session (line 1 (sessionBegun (ByInit Nothing)))]
-                    restartAfter logged = restartAtBind steps (Just (SessionId "s")) logged childAtWork
                 map restartAfter [[], boundBy (SessionId "s0"), boundBy (SessionId "s")]
                     `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted), Nothing]
+
+        it
+            "records a restart unless the caller is the last named session to take the run over, with a bind or none"
+            $ do
+                let boundThenTaken binder taker =
+                        [ inSession (SessionId binder) (line 1 (sessionBegun (ByInit Nothing)))
+                        , maybe id (inSession . SessionId) taker (line 2 (HandedOut TakenOver))
+                        ]
+                map
+                    restartAfter
+                    [ boundThenTaken "s0" (Just "s")
+                    , boundThenTaken "s" (Just "s0")
+                    , boundThenTaken "s" Nothing
+                    , boundThenTaken "s0" Nothing
+                    ]
+                    `shouldBe` [Nothing, Just (OfEngine Restarted), Nothing, Just (OfEngine Restarted)]
+
+-- | Whether this caller must take the run over, after these sessions logged these events.
+heldAfter :: Maybe Text -> [(Maybe Text, Event)] -> Bool
+heldAfter caller events =
+    awaitsTakeOver
+        (SessionId <$> caller)
+        [ maybe id (inSession . SessionId) session (line n event)
+        | (n, (session, event)) <- zip [1 ..] events
+        ]

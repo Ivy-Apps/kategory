@@ -11,6 +11,7 @@ module App.E2E.Harness (
     hook,
     called,
     pagesFrom,
+    followedPages,
     ruleOn,
     hooked,
     sessionStart,
@@ -113,6 +114,7 @@ import Data.Foldable (for_)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.IO qualified as TextIO
 import Database.SQLite.Simple qualified as SQLite
 import Processes.Chief.Logic.LiveSessions (
     Activity (..),
@@ -133,7 +135,8 @@ import System.Directory (
 import System.Environment (getEnv, getEnvironment)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.IO.Temp (withSystemTempDirectory)
+import System.IO (hClose)
+import System.IO.Temp (withSystemTempDirectory, withSystemTempFile)
 import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import Test.Hspec (
     Spec,
@@ -166,22 +169,36 @@ would cost each call ~4ms.
 -}
 stateIn :: FilePath -> Repo -> String -> [String] -> IO Ran
 stateIn bin repo stdin argv =
-    ranOf
-        <$> readCreateProcessWithExitCode
-            (proc bin ("--store-durability" : "unsynced" : argv))
-                { cwd = Just repo.work
-                , env = Just repo.env
-                }
-            stdin
+    ranToFile
+        repo.work
+        repo.env
+        stdin
+        bin
+        ("--store-durability" : "unsynced" : argv)
 
--- | What the process's exit code and output say of the call.
-ranOf :: (ExitCode, String, String) -> Ran
-ranOf (exit, out, err) = Ran code (linesOf out) (linesOf err)
+{- | A program run in this directory and environment, fed this stdin. Its stdout
+is a file, as an agent's shell tool often gives one: @state@ tells a pipe apart.
+The shell opens it, as 'readCreateProcessWithExitCode' makes every stream a pipe.
+-}
+ranToFile ::
+    FilePath -> [(String, String)] -> String -> FilePath -> [String] -> IO Ran
+ranToFile dir env stdin program argv =
+    withSystemTempFile "stdout" $ \file handle -> do
+        hClose handle
+        sh <- shPath
+        (exit, _, err) <-
+            readCreateProcessWithExitCode
+                (proc sh (["-c", "exec \"$@\" >\"$0\"", file, program] <> argv))
+                    { cwd = Just dir
+                    , env = Just env
+                    }
+                stdin
+        out <- TextIO.readFile file
+        pure (Ran (codeOf exit) (Text.lines out) (Text.lines (Text.pack err)))
   where
-    code = case exit of
+    codeOf = \case
         ExitSuccess -> 0
         ExitFailure n -> n
-    linesOf = Text.lines . Text.pack
 
 -- | One @state-hook <name>@ call, fed the hook event on stdin.
 hook :: FilePath -> Repo -> String -> String -> IO Ran
@@ -191,13 +208,19 @@ hook bin repo name stdin = stateIn bin repo stdin [name]
 called :: FilePath -> Repo -> [String] -> IO [Text]
 called bin repo = succeeded <=< state bin repo
 
--- | What this call prints, then what each command under a page prints, up to the last page.
+-- | What this call prints, then what each command under a page prints ('followedPages').
 pagesFrom :: FilePath -> Repo -> [String] -> IO [[Text]]
-pagesFrom bin repo argv = do
-    page <- called bin repo argv
+pagesFrom bin repo =
+    followedPages (succeeded <=< shellLine bin repo) <=< called bin repo
+
+{- | This output, then what this shell prints for the line that ends each page, up
+to the last page. A takeover's last page has such a line too, so its step is last.
+-}
+followedPages :: (Text -> IO [Text]) -> [Text] -> IO [[Text]]
+followedPages shell page =
     (page :) <$> case nextPage page of
         [] -> pure []
-        next -> pagesFrom bin repo (map Text.unpack next)
+        _ -> followedPages shell =<< shell (last page)
 
 -- | What this hook, which must succeed, printed on the event.
 hooked :: FilePath -> Repo -> String -> String -> IO [Text]
@@ -711,17 +734,11 @@ shellLine bin repo line = do
     createDirectoryIfMissing False dir
     writeExecutable (dir </> "state") . unlines $
         ["#!" <> sh, "exec '" <> bin <> "' --store-durability unsynced \"$@\""]
-    ranOf
-        <$> readCreateProcessWithExitCode
-            (proc sh ["-c", Text.unpack line])
-                { cwd = Just repo.work
-                , env =
-                    Just
-                        [ (name, if name == "PATH" then dir <> ":" <> value else value)
-                        | (name, value) <- repo.env
-                        ]
-                }
-            ""
+    let env =
+            [ (name, if name == "PATH" then dir <> ":" <> value else value)
+            | (name, value) <- repo.env
+            ]
+    ranToFile repo.work env "" sh ["-c", Text.unpack line]
 
 -- | A worktree of its own on a new branch, as a child runs in; the repo as seen from it.
 worktree :: Repo -> String -> IO Repo

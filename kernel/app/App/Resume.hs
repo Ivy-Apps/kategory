@@ -23,8 +23,8 @@ module App.Resume (
     indexOf,
     keptOf,
     loadedItems,
-    packet,
     packetSections,
+    takeoverSections,
     coreSections,
     Missing (..),
     missingOf,
@@ -386,17 +386,22 @@ missingFix = \case
             <> " "
             <> tierFlag Core
 
--- | The whole packet, as @state init --resume@ prints it: its sections' texts, joined.
-packet :: Input -> Text
-packet = foldMap sectionText . packetSections
-
-{- | The packet's sections: the line the context size prints under, who the
-run is and how to take it over, the kernel's facts, the Fuel rows, then each
-tier's items and the rule for loading them.
+{- | The packet's sections, as @state resume@ prints them: who the run is and
+how to take it over, the kernel's facts, the Fuel rows, then each tier's items
+and the rule for loading them.
 -}
 packetSections :: Input -> NonEmpty Section
-packetSections input =
-    coreSections input
+packetSections input = sectionsUnder (resumeOpening input) input
+
+{- | The packet's sections for the session that just took the run over: it is
+not told how to, as doing so again would start its pages over.
+-}
+takeoverSections :: Input -> NonEmpty Section
+takeoverSections input = sectionsUnder [header input] input
+
+sectionsUnder :: [Text] -> Input -> NonEmpty Section
+sectionsUnder opening input =
+    coreUnder opening input
         `NonEmpty.appendList` ( usefulTier run items
                                     <> archiveTier run (length input.logged) input.logBytes items
                                     <> loadingRule (coreSize input)
@@ -407,13 +412,14 @@ packetSections input =
 
 -- | The packet's sections up to the end of its core: all before the useful list.
 coreSections :: Input -> NonEmpty Section
-coreSections input =
-    Section
-        Nothing
-        ( ["Your context size prints right below this packet.", header input]
-            <> takeOver input
-            <> [""]
-        )
+coreSections input = coreUnder (resumeOpening input) input
+
+resumeOpening :: Input -> [Text]
+resumeOpening input = header input : takeOver input
+
+coreUnder :: [Text] -> Input -> NonEmpty Section
+coreUnder opening input =
+    Section Nothing (opening <> [""])
         :| factsOf input
         <> fuelRows input
         <> coreItems input.state.run input.bodies (repeatsGoal input) (itemsOf input)

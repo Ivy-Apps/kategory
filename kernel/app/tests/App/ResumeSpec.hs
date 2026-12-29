@@ -23,6 +23,7 @@ import App.Testlib.World (
     initRan,
     later,
     logRows,
+    longRun,
     newWorld,
     nextPage,
     onGitHub,
@@ -55,7 +56,7 @@ import Control.Monad (when)
 import Data.Char (isDigit)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
-import Data.List (partition, sortOn, unsnoc)
+import Data.List (dropWhileEnd, partition, sortOn, unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -423,7 +424,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 other -> fail ("one register line, not " <> show other)
 
     it "marks BIG on a core item printed in full and on a digest's line" $ \world -> do
-        run <- startedIn world ["--goal", "digest the logs"]
+        _ <- startedIn world ["--goal", "digest the logs"]
         putFile world "/work/big.md" (Text.replicate 48000 "b")
         putFile world "/work/ci-logs.txt" "the logs\n"
         putFile world "/work/ci-digest.md" (Text.replicate 48000 "d")
@@ -436,7 +437,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 world
                 ["artifact", "ci-logs.txt", "--kind", "research", "--tier", "useful"]
         succeeds world (digest "ci-digest.md" logs Useful)
-        out <- wholePacket world run
+        out <- wholePacket world
         let marked section' =
                 [ last (takeWhile (/= "BIG") ws)
                 | ws <- map Text.words section'
@@ -493,11 +494,11 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     ]
                     (succeeds world)
 
-                out <- wholePacket world run
+                out <- wholePacket world
 
-                titlesOf out
-                    `shouldBe` [ "Your context"
-                               , "resume run"
+                -- The long note is cut across pages, so a piece of it starts a line.
+                titlesOf (filter (Text.any (/= 'n')) out)
+                    `shouldBe` [ "resume run"
                                , "take over:"
                                , "handover " <> run <> ":35"
                                , "next:"
@@ -553,7 +554,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 out <- called world ["resume"]
 
                 map (Text.takeWhile (/= ' ')) (titlesOf out)
-                    `shouldBe` ["page", "Your", "resume", "take"]
+                    `shouldBe` ["page", "resume", "take"]
                         <> ["handover", "next:", "since", "where:", "open", "state"]
 
     it "prints the brief a spawned lead was spawned with as its run's goal" $ \world -> do
@@ -1008,15 +1009,12 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
         it "prints a packet that fits one page with no page line and no last line" $ \world -> do
             run <- startedRun world
-            paged <- called world ["resume"]
-            whole <- wholePacket world run
-            paged `shouldBe` whole
-
-        it "leaves init --resume the whole packet, however long" $ \world -> do
-            run <- longRun world
-            whole <- wholePacket world run
-            filter (Text.isInfixOf (Text.replicate 60000 "n")) whole
-                `shouldSatisfy` ((== 1) . length)
+            takeover <- called world ["init", "--resume", run]
+            -- Its packet is the one at its own line, 2, but for how to take the run over.
+            paged <- called world ["resume", "--page", "1@2"]
+            filter (not . Text.isPrefixOf "take over: ") paged
+                `shouldBe` dropWhileEnd (startsWithAny ["run ", "cd "]) (drop 2 takeover)
+            filter (startsWithAny ["page ", "this is the last page"]) paged `shouldBe` []
 
         it "refuses a cursor that is none, naming its form and the run typed" $ \world -> do
             run <- startedRun world
@@ -1162,7 +1160,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
   where
     form = "a page is <n>@<seq>: its number and a line's number in the log, both from 1"
     lastLine = maybe [] (pure . snd) . unsnoc
-    runOfHeader = map (Text.takeWhile (/= ',')) . take 1 . drop 1
+    runOfHeader = map (Text.takeWhile (/= ',')) . take 1
     noteLines = filter ("note \"traps\"" `Text.isInfixOf`)
     handover = reviewedHandover "s"
     sinceLines =
@@ -1542,20 +1540,17 @@ listedRows printed =
   where
     number = read . Text.unpack . Text.takeWhile isDigit
 
--- | The packet @state init --resume@ prints whole, without the lines init prints around it.
-wholePacket :: IORef World -> Text -> IO [Text]
-wholePacket world run =
-    maybe [] fst . unsnoc . linesFrom "Your context size"
-        <$> called world ["init", "--resume", run]
-
--- | A run whose packet takes several pages: its id.
-longRun :: IORef World -> IO Text
-longRun world = do
-    run <- startedIn world ["--goal", "ship the packet"]
-    succeeds
-        world
-        ["note", "--tier", "core", "--topic", "long", Text.replicate 60000 "n"]
-    pure run
+{- | The packet of a run whose packet takes several pages: the pages' bodies
+joined, each without its page line, its last line and a title it repeats.
+-}
+wholePacket :: IORef World -> IO [Text]
+wholePacket world = foldl' joined [] <$> pagesFrom world ["resume"]
+  where
+    joined before' page =
+        before' <> case splitAt 1 (dropEnd1 (drop 1 page)) of
+            (heading, body) | all (`elem` before') heading -> body
+            (first, body) -> first <> body
+    dropEnd1 = maybe [] fst . unsnoc
 
 -- | The lines from the first one that starts so.
 linesFrom :: Text -> [Text] -> [Text]
@@ -1580,7 +1575,7 @@ coreOf = takeWhile (not . Text.isPrefixOf "useful [")
 
 -- | The line that says how large a packet's core is.
 coreSizeOf :: [Text] -> [Text]
-coreSizeOf = filter ("- Core is printed above: " `Text.isPrefixOf`)
+coreSizeOf = filter ("- Core is " `Text.isPrefixOf`)
 
 {- | The first two words of each line that opens a part of a packet: no
 indented line, none of a table and no blank one.

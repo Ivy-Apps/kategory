@@ -845,8 +845,10 @@ library processes-handover
     Processes.Handover.Data.Derived.Drain
     Processes.Handover.Data.Derived.Packet
     Processes.Handover.Data.Derived.Relay
+    Processes.Handover.Data.Derived.Takeover
     Processes.Handover.Logic.Context
     Processes.Handover.Logic.Drain
+    Processes.Handover.Logic.Handout
     Processes.Handover.Logic.Marks
     Processes.Handover.Logic.Packet
     Processes.Handover.Logic.Relay
@@ -859,6 +861,7 @@ library processes-handover
     Processes.Handover.View.Packet
     Processes.Handover.View.Page
     Processes.Handover.View.Relay
+    Processes.Handover.View.Takeover
 
   build-depends:
     , aeson
@@ -1360,15 +1363,20 @@ library processes-handbacks-testlib
 library processes-handover-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/handover/testlib
-  exposed-modules: Processes.Handover.Testlib.RelayGen
+  exposed-modules:
+    Processes.Handover.Testlib.PageGen
+    Processes.Handover.Testlib.RelayGen
+
   build-depends:
     , hedgehog
     , kategory:engine
+    , kategory:processes-handover
     , kategory:processes-handover-stored
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , text
 
 library processes-hooks-testlib
   import:          shared-properties, test-code
@@ -1418,6 +1426,7 @@ library shared-tests
   other-modules:
     Shared.BackoffSpec
     Shared.Effects.ClockSpec
+    Shared.Effects.ConsoleSpec
     Shared.Effects.FileSystemSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
@@ -1640,6 +1649,7 @@ library app-tests
     App.Shell.ShowRunSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
+    App.Shell.TakeoverSpec
     App.Shell.TitleSpec
     App.Shell.UnmarkedAnswerSpec
     App.Shell.VerifySpec
@@ -2140,6 +2150,7 @@ library processes-handover-tests
   other-modules:
     Processes.Handover.Logic.ContextSpec
     Processes.Handover.Logic.DrainSpec
+    Processes.Handover.Logic.HandoutSpec
     Processes.Handover.Logic.MarksSpec
     Processes.Handover.Logic.PacketSpec
     Processes.Handover.Logic.RelaySpec
@@ -2149,6 +2160,7 @@ library processes-handover-tests
     Processes.Handover.View.LeavingSpec
     Processes.Handover.View.LoadSpec
     Processes.Handover.View.PageSpec
+    Processes.Handover.View.TakeoverSpec
 
   build-depends:
     , containers
@@ -2518,6 +2530,7 @@ test-suite state-e2e
     App.E2E.ShowRunSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
+    App.E2E.TakeoverSpec
     App.E2E.TenXSpec
     App.E2E.Upgrader.AdrCheckSpec
     App.E2E.Upgrader.E2ESpec

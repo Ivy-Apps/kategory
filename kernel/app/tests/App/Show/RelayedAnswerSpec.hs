@@ -31,6 +31,7 @@ import Run.Table (Steps)
 import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (childLead, g, happyPath, loadSteps, runUnder)
+import Shared.Layout (sectionText)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.PlanFile (PlanFile (..))
@@ -276,7 +277,7 @@ shown steps logged@(Logged from _) =
 
 resumed :: Logged -> Text
 resumed logged@(Logged from _) =
-    Resume.packet
+    foldMap sectionText . Resume.packetSections $
         Resume.Input
             { state = runUnder from (eventsOf logged)
             , logged = logOfRun logged

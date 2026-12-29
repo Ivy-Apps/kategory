@@ -320,14 +320,26 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                            ]
             w.others `shouldBe` [ownWorktreeOf child]
 
+        it "gives a respawned lead its predecessor's handover by the same init" $ \world -> do
+            engineer <- engineerAtReview world
+            child <- reviewHere world engineer
+            leadBound world child
+            succeeds world userHandover
+            cdInto world "/work"
+            again <- called world ("init" : reviewInit engineer)
+            take 2 again `shouldBe` ["resumed " <> child, "run " <> child]
+            again `shouldContain` ["  1. go on"]
+            drop (length again - 2) again
+                `shouldBe` ["run " <> child, nextAt (ownWorktreeOf child)]
+
         it "is resumed in its own worktree by init --resume from the engineer's" $ \world -> do
             child <- reviewHere world =<< engineerAtReview world
             cdInto world "/work"
             resumed <- called world ["init", "--resume", child]
-            take 3 resumed
-                `shouldBe` [ "resumed " <> child
-                           , "run " <> child
-                           , nextIn (ownWorktreeOf child)
+            take 2 resumed `shouldBe` ["resumed " <> child, "run " <> child]
+            drop (length resumed - 2) resumed
+                `shouldBe` [ "run " <> child
+                           , nextAt (ownWorktreeOf child)
                            ]
 
         it "is told how to add its worktree back when it was removed by hand" $ \world -> do
