@@ -1,11 +1,14 @@
 Usage: state chief roadmap COMMAND
 
-  Log in chief's run what became of an item of its roadmap
+  Open the draft pull request of an item of chief's roadmap, or log in chief's
+  run what became of the item
 
 Available options:
   -h,--help                Show this help text
 
 Available commands:
+  draft                    Open the item's empty draft pull request and set it
+                           on the item: run again, it makes only what is missing
   park                     The item waits: for a step of the user, or as it
                            failed
   retry                    A parked item goes on
