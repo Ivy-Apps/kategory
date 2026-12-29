@@ -13,6 +13,7 @@ module Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
     instructionKindText,
+    aboutText,
     instructionLine,
     instructions,
 
@@ -26,13 +27,17 @@ module Facts.Notes.Api (
 
     -- * The run's notes
     Notes (..),
+    Movable (..),
+    Bound (..),
     Refusal (..),
+    tiersFor,
     decide,
     evolve,
 
     -- * Refusal
     ijsonRefusalText,
     noActiveInstruction,
+    tierRefused,
 
     -- * Artifact
     locatedArtifact,
@@ -42,12 +47,14 @@ module Facts.Notes.Api (
     NewNote (..),
     noteInfo,
     retierInfo,
-    ArtifactAsk (..),
+    RegisterAt (..),
     Location (..),
     artifactInfo,
 ) where
 
 import Facts.Notes.Data.Derived.State (
+    Bound (..),
+    Movable (..),
     Notes (..),
     Refusal (..),
     Stopgap (..),
@@ -68,19 +75,25 @@ import Facts.Notes.Data.Stored.Stopgap (
  )
 import Facts.Notes.Logic.Decide (decide)
 import Facts.Notes.Logic.Evolve (evolve)
+import Facts.Notes.Logic.Tiers (tiersFor)
 import Facts.Notes.View.Command (
-    ArtifactAsk (..),
     Location (..),
     NewNote (..),
+    RegisterAt (..),
     artifactInfo,
     locatedArtifact,
     noteInfo,
     retierInfo,
  )
 import Facts.Notes.View.Lines (
+    aboutText,
     artifactLine,
     instructionLine,
     instructions,
     stopgaps,
  )
-import Facts.Notes.View.Refusal (ijsonRefusalText, noActiveInstruction)
+import Facts.Notes.View.Refusal (
+    ijsonRefusalText,
+    noActiveInstruction,
+    tierRefused,
+ )

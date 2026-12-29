@@ -34,9 +34,10 @@ import Engine.Run.Rung (Rung (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (RefusalCode (..))
 import Engine.Store.Query (SqlRefusal (..))
+import Engine.Store.Relation (Relation (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
-import Facts.Notes.Api (InstructionKind (GoalInstruction))
+import Facts.Notes.Api (Bound (..), InstructionKind (GoalInstruction))
 import Facts.Questions.Api (Above (..), Kind (..))
 import Facts.Questions.Api qualified as Ask
 import Facts.Requirements.Api qualified as Requirement
@@ -68,7 +69,7 @@ import Processes.Steps.Api qualified as Steps
 import Run.Commands (ownersDone, reviewPlanDone)
 import Run.Event (Event (OfReview))
 import Run.Lifecycle (Barred (..))
-import Run.State (Break (..), Refusal (..), Retierable (..), RunState (..))
+import Run.State (Refusal (..), RunState (..))
 import Run.Strictness (Hatch (..), Strictness (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)
@@ -100,6 +101,7 @@ import Shared.Stored.StepArtifact (
     Url (..),
     VerdictKey (..),
  )
+import Shared.Stored.Tier (Tier (..))
 import Shared.Testlib.Golden (golden)
 import Shared.Testlib.IdGen (genSliceId, genTaskId)
 import Shared.Testlib.Spelled (
@@ -145,8 +147,7 @@ spec = do
             ( refusalCode
                 . StepRefused
                 . Steps.ByFold
-                . VoidBreaks 3
-                . BreaksAt 4
+                . (\why -> VoidBreaks 3 why (pure 4))
                 . childGraphRefused
             )
                 (Work.Unknown ids.task)
@@ -277,6 +278,7 @@ foldReachableWhenStrict :: Refusal -> Bool
 foldReachableWhenStrict = \case
     NoSingleState {} -> False
     NotVoidable {} -> False
+    StartVoided {} -> False
     VoidBreaks {} -> False
     SliceRefused {} -> False
     FanRefused {} -> False
@@ -315,6 +317,7 @@ foldReachableWhenStrict = \case
     NoActiveInstruction {} -> True
     NoOpenNeed {} -> True
     UnknownItem {} -> True
+    TierRefused {} -> True
 
 {- | What is wrong with each fix line of a refusal, once its slots are
 filled: nothing for a line that runs as written. Read by the gate hook's own
@@ -372,6 +375,7 @@ exceptions =
     [ "sql_not_read_only"
     , "sql_not_one_statement"
     , "sql_error"
+    , "sql_unknown_name"
     , "unknown_event"
     , "file_unreadable"
     , "unknown_item"
@@ -466,6 +470,8 @@ samplesWith given =
     constructorSamples given
         <> childVariants given
         <> sourceVariants given
+        <> voidVariants given
+        <> tierVariants
         <> reviewerVariants given
         <> noneOpen given
         <> hatchVariants
@@ -496,6 +502,22 @@ sourceVariants given =
         UnknownGap 5 (Gap.Sources Gap.Code) [EventRef given.run 4]
     ]
 
+{- | The refusals that share a code with a constructor sample: a void of the
+started line, and one with several lines in its way, are @void_breaks@.
+-}
+voidVariants :: Ids -> [CommandRefusal]
+voidVariants given =
+    map
+        (StepRefused . Steps.ByFold)
+        [StartVoided 0, VoidBreaks 4 (UnknownItem given.run 4 []) (5 :| [7, 9])]
+
+-- | The refusals that share a code with a constructor sample: every other line kept from a tier.
+tierVariants :: [CommandRefusal]
+tierVariants =
+    map
+        (StepRefused . Steps.ByFold)
+        [TierRefused 9 CurrentFleetGoal Useful, TierRefused 9 Rule Archive]
+
 {- | One refusal per constructor, in declaration order, but a fan-out's in
 the order the golden first listed them, each new one after them. A constructor added
 without a sample here goes unchecked for a distinct code: the no-@_@ case of
@@ -512,7 +534,9 @@ constructorSamples given =
                 [EventRef (runId "a1b2") 3]
            , SqlRefused SqlNotReadOnly
            , SqlRefused SqlNotOneStatement
-           , SqlRefused (SqlError "no such table: nope")
+           , SqlRefused (SqlError "near \"FORM\": syntax error")
+           , SqlRefused
+                (SqlUnknownName "no such table: nope" [Relation "runs" ["id", "flow"]])
            , StepRefused . Steps.ReReviewLeft $ requirementId 2 :| []
            , StepRefused Steps.NoRequirement
            , StepRefused $ Steps.ReviewersPastCap (Reviewer.PastCap 9 8) 1
@@ -696,7 +720,7 @@ constructorSamples given =
         , Ungroupable live (Requirement.TooManyGroups 2 1)
         , NotAtFan
         , NotVoidable 4
-        , VoidBreaks 4 (BreaksAt 5 StartedTwice)
+        , VoidBreaks 4 StartedTwice (pure 5)
         , UnknownGap
             5
             (Gap.Moves . Gap.Close . Gap.WontFix $ oneLine "it's out of scope")
@@ -715,7 +739,8 @@ constructorSamples given =
         , EpicRefused (Epic.EpicUnmerged epic)
         , NoActiveInstruction 7 GoalInstruction [3, 6]
         , NoOpenNeed 8 [EventRef run 2]
-        , UnknownItem given.run 9 NotesAndArtifacts
+        , UnknownItem given.run 9 [3, 6]
+        , TierRefused 9 CurrentGoal Useful
         ]
     live = [requirement, requirementId 2]
     cap = case Map.elems g.caps of

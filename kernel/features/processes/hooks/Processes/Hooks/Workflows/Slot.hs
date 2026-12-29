@@ -33,7 +33,6 @@ import Processes.Hooks.Logic.Binding (
     keyOf,
     leadFile,
     ledFile,
-    renderBinding,
     renderSpanLink,
     sessionDir,
     slotOf,
@@ -52,6 +51,7 @@ import Shared.Stored.Id (
     RunId,
     SessionId (..),
     parseRunId,
+    renderBinding,
     runIdText,
  )
 import System.FilePath (takeDirectory)

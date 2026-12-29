@@ -6,7 +6,6 @@ module Shared.FixLine (
     slotName,
     slot,
     commented,
-    quotedWord,
     goOn,
     override,
     endedAlreadyWhy,
@@ -16,7 +15,6 @@ module Shared.FixLine (
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
-import Data.Text qualified as Text
 
 {- | A value a fix line names that only the agent knows: the kernel fills
 every other one (a run, a qid, a task, a seq). Placeholders follow git's
@@ -111,10 +109,6 @@ commented :: Text -> Text -> Text
 commented line condition = line <> "  # " <> condition
 
 infixl 5 `commented`
-
--- | Text as one word of a POSIX shell line: single-quoted, each quote in it escaped.
-quotedWord :: Text -> Text
-quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
 
 -- | The fix lines, or with none @state next@, saying why.
 orNext :: Text -> [Text] -> NonEmpty Text

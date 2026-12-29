@@ -49,6 +49,7 @@ module Run.Fold (
     replay,
     replayLenient,
     unvoided,
+    outcomeUrl,
     runStart,
     fold,
     append,
@@ -284,7 +285,6 @@ import Run.State (
     Answer (..),
     Break (..),
     Refusal (..),
-    Retierable (..),
     Round (..),
     RunState (..),
     ScopedFan (..),
@@ -295,9 +295,9 @@ import Run.State (
     fanAt,
     fanIn,
     fuelOf,
-    goalsOf,
     heldAnswer,
     isSpan,
+    movableAt,
     nodeName,
     nodeSlice,
     openGaps,
@@ -306,7 +306,6 @@ import Run.State (
     rungOf,
     shape,
     standingOf,
-    unarchived,
     verifiedOf,
  )
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
@@ -326,7 +325,7 @@ import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Base,
     Commit (..),
-    DraftPr,
+    DraftPr (..),
     Judgement (..),
     NonBlank,
     Picks (..),
@@ -512,9 +511,38 @@ appendTo g state logged envelope
     voiding n
         | n `notElem` map (.seq) (fst (unvoided (NonEmpty.toList logged))) =
             Left (NotVoidable n)
-        | otherwise =
-            Appended
-                <$> Bifunctor.first (VoidBreaks n) (replayTo g (logged <> pure envelope))
+        | otherwise = case replayLess (pure n) of
+            Right after -> Right (Appended after)
+            Left StartGone -> Left (StartVoided n)
+            Left (BreaksAt later why) ->
+                Left (VoidBreaks n why (inTheWay n [] later why))
+    replayLess gone =
+        replayTo
+            g
+            (logged <> fmap (\line -> envelope {event = OfEngine (Voided line "")}) gone)
+    {- The lines to void before @n@, oldest first. They are voided newest first,
+    each with the older ones still there, so the log must replay less every
+    tail of the list, and a line that breaks one joins it. A line breaks only
+    as an older one is gone, so @n@ stays the oldest, and the first line it
+    breaks the next. -}
+    inTheWay n found later why
+        | overInstructionOrTier why = case traverse_ replayLess (NonEmpty.tails1 (NonEmpty.cons n more)) of
+            Right () -> more
+            -- Never: no line gone is the run's start.
+            Left StartGone -> more
+            Left (BreaksAt next whyNext) -> inTheWay n (toList more) next whyNext
+        | otherwise = more
+      where
+        more = NonEmpty.insert later found
+
+-- | Whether a line refuses as the instruction or item it names is gone, or may not take its tier.
+overInstructionOrTier :: Refusal -> Bool
+overInstructionOrTier = \case
+    NoActiveInstruction {} -> True
+    UnknownItem {} -> True
+    TierRefused {} -> True
+    -- Any other refusal means a one-step fix: the void of the line that breaks says what is in its own way.
+    _ -> False
 
 -- | The log's events after a state: @fold (a <> b) = fold a >=> fold b@.
 fold :: OpenGraph -> RunState -> [Envelope] -> Either Refusal RunState
@@ -682,6 +710,8 @@ runStart = \case
     OfReview RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
+    HandedOut _ -> Nothing
+    OfEngine (Titled _) -> Nothing
     Chief _ -> Nothing
 
 -- | The outcome an event records, in its scope: none for any other event.
@@ -764,6 +794,8 @@ outcomeOf = \case
     OfReview RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
+    HandedOut _ -> Nothing
+    OfEngine (Titled _) -> Nothing
     Chief _ -> Nothing
 
 {- | The logged event that answers an effect ('Eff'), its handler's input. A
@@ -861,6 +893,9 @@ applyArm g state n = \case
     Observed _ -> Right state
     -- A self-resume's step is logged only, as feedback is: a predecessor can end after the run stopped.
     SelfResumed _ -> Right state
+    -- A page handed out and a title are logged only too: their readers take them from the log.
+    HandedOut _ -> Right state
+    OfEngine (Titled _) -> Right state
     -- Logged only: a watch writes it beside the agent, so it clears no refusal the agent has yet to read.
     Chief _ -> Right state
     OfEngine (Started _) -> going (Left StartedTwice)
@@ -1253,17 +1288,14 @@ inNotes n event state =
         , instructions = after.instructions
         , stopgaps = after.stopgaps
         }
-        <$ Bifunctor.first refusal (Note.decide goals notes event)
+        <$ Bifunctor.first refusal (Note.decide (movableAt state) state.instructions event)
   where
     notes = Note.Notes state.tiers state.instructions state.stopgaps
     after = Note.evolve notes n event
-    takes = retierable state
-    goals = case takes of
-        GoalsToo seqs -> seqs
-        NotesAndArtifacts -> []
     refusal = \case
         Note.NoActiveInstruction old kind inForce -> NoActiveInstruction old kind inForce
-        Note.UnknownItem target -> UnknownItem state.run target takes
+        Note.UnknownItem target inForce -> UnknownItem state.run target inForce
+        Note.TierRefused target bound tier -> TierRefused target bound tier
 
 {- | The run with its gaps after the event of this seq, or why it is refused.
 A repeat ('Gap.Holds') is no line at all ('append'), so it never reaches here;
@@ -2428,6 +2460,20 @@ seedAt tiered state groups =
         tiered.facts
         (GroupCount (genericLength groups))
 
+-- | The PR an outcome drafts, or the issue it writes.
+outcomeUrl :: AnyOutcome -> Maybe Url
+outcomeUrl (AnyOutcome l (SomeOutcome _ _ o)) = case l of
+    BuildLayer -> (.url) <$> built o
+    TicketLayer -> ticketOf o
+    GatherLayer -> Nothing
+    PlanLayer -> Nothing
+    ReviewLayer -> Nothing
+    ReviewRunLayer -> Nothing
+    ShipLayer -> Nothing
+    FanLayer -> Nothing
+    PickLayer -> Nothing
+    FuelLayer -> Nothing
+
 {- | Every epic these bases name is one the run opened, at any stage
 ('Epic.opened'): a task never builds on an epic before its @epic_opened@.
 -}
@@ -2576,6 +2622,8 @@ reviewerRefused state = \case
     OfReview RequirementJudged {} -> Right ()
     Observed _ -> Right ()
     SelfResumed _ -> Right ()
+    HandedOut _ -> Right ()
+    OfEngine (Titled _) -> Right ()
     Chief _ -> Right ()
 
 -- | The run's Fuel lets the agent, or the changed lines, skip the block.
@@ -3225,13 +3273,6 @@ pickedProblems :: Picks -> Set Problem
 pickedProblems picks =
     Set.map Row picks.rows
         <> Set.map Unmet (Map.keysSet (Map.filter (== NotMet) picks.verdicts))
-
--- | What this run's @retiered@ takes: only a fleet run outlives its goals.
-retierable :: RunState -> Retierable
-retierable state
-    | state.start.flow == Leads Fleet =
-        GoalsToo (map fst (goalsOf (unarchived state)))
-    | otherwise = NotesAndArtifacts
 
 -- | A loop making no progress: these problems were in both of its last two rounds.
 data Stuck = Stuck {loop :: Name, same :: Set Problem}

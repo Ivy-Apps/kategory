@@ -189,6 +189,7 @@ engineEventData = \case
             <> "branch" .= Artifact.branchText launch.branch
             <> "title" .= Artifact.nonBlankText launch.title
             <> "session_id" .= Field.encode Field.session launch.session
+    Titled title -> "title" .= oneLineText title
 
 engineEventReaders :: [(Text, Object -> Parser EngineEvent)]
 engineEventReaders =
@@ -297,6 +298,7 @@ engineEventReaders =
                         <*> sessionAt obj
                     )
         )
+    , ("titled", fmap Titled . oneLineAt "title")
     ]
 
 {- | How a span ended, as OpenTelemetry's status and the kernel's token: only

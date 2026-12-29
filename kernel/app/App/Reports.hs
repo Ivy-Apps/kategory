@@ -25,6 +25,8 @@ module App.Reports (
     spanTotals,
     StoredOpen (..),
     openGaps,
+    fixed,
+    readBack,
 ) where
 
 import Data.Aeson (FromJSON, eitherDecodeStrict)
@@ -403,8 +405,8 @@ bound ro window = do
 inRun :: Text -> Text
 inRun column = "(?2 IS NULL OR " <> column <> " IN (SELECT value FROM json_each(?2)))"
 
--- | A report's statement: fixed text, so a guard refusing it is a bug.
+-- | A statement of the kernel's own: fixed text, so a guard refusing it is a bug.
 fixed :: (Monad n) => Reader n -> [Text] -> [Value] -> n Result
 fixed ro statement params =
     ro.select (Text.unlines statement) params
-        >>= either (giveUp ro . ("a report's SQL was refused: " <>) . show) pure
+        >>= either (giveUp ro . ("the kernel's own SQL was refused: " <>) . show) pure

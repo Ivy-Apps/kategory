@@ -21,7 +21,7 @@ Look for the same topic, the same repository or the same PR. Then judge:
 Register the brief first, as The brief says. Then `chief tell <run>` with:
 
 ```text
-The user has more work for you. The brief, with the user's words: state artifact show <run>:<seq>. Log their words with state record instructed goal. Fit it into your plan as you see best. Then state next.
+The user has more work for you. The brief, with the user's words: state show <run>:<seq>. Log their words with state record instructed goal. Fit it into your plan as you see best. Then state next.
 ```
 
 An agent may take fitting work though its title is old.
@@ -80,7 +80,7 @@ Dictated: may hold misheard words.   <only when dictated>
 
 ## Facts
 <what you know and where it is, as a start>
-<per research file: `state artifact show <run>:<seq>` - what it holds>
+<per research file: `state show <run>:<seq>` - what it holds>
 
 ## Skill
 <the fitting skill's path, to read before planning>
