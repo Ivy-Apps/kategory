@@ -118,6 +118,7 @@ import Facts.Review.Data.Stored.Slot (
     slotText,
  )
 import Facts.Review.Data.Stored.Source (SourceOrigin (..))
+import Facts.Review.Data.Stored.Step.ReviewRun qualified as Roles (reviewer)
 import Facts.Review.Data.Stored.Tier (Tier (..))
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Roles qualified as Roles

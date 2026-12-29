@@ -11,6 +11,9 @@ module Facts.Review.Data.Stored.Step.ReviewRun (
     Sing (..),
     Outcome (..),
     riskLoop,
+    reviewer,
+    verifier,
+    skeptic,
 ) where
 
 import Data.Aeson (Object, (.:), (.:?), (.=))
@@ -18,7 +21,7 @@ import Data.Aeson.Types (Parser)
 import Data.Bool (bool)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
-import Engine.Graph.Flow (Name)
+import Engine.Graph.Flow (AgentRole (..), Name)
 import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
 import Engine.Graph.Ty (TyOf (..))
@@ -239,6 +242,20 @@ end the gather.
 -}
 riskLoop :: Name
 riskLoop = "risk"
+
+-- | The role of each of 'Facts.Workgraph.Data.Stored.Step.Fan.reviewAgents': the worker of a reviewer.
+reviewer :: AgentRole
+reviewer = AgentRole "reviewer"
+
+-- | The worker of a pr-review run's verifier group: it checks the group's kept findings.
+verifier :: AgentRole
+verifier = AgentRole "verifier"
+
+{- | The researcher a pre-mortem spawns first ("Flows.Blocks.Logic.Block"'s
+'Flows.Blocks.Logic.Block.risk'): of the researchers' family (@flows/steps.nix@).
+-}
+skeptic :: AgentRole
+skeptic = AgentRole "skeptic"
 
 -- | A regroup: each @triage.regroup@ spends one.
 instance Meter TriageS where

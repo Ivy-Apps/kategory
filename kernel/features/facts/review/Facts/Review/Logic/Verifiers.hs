@@ -90,8 +90,8 @@ import Facts.Review.Data.Stored.Finding (
     Severity (Minor),
     blocking,
  )
+import Facts.Review.Data.Stored.Step.ReviewRun qualified as Roles (verifier)
 import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
-import Facts.Review.Logic.Roles qualified as Roles
 import Numeric.Natural (Natural)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SpanId)

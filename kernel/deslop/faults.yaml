@@ -39,7 +39,7 @@ tree:
       build-depends: base, toy:shared, toy:engine, toy:flows-engineer
     library processes-chief-stored
       hs-source-dirs: features/processes/chief/stored
-      build-depends: base, toy:shared
+      build-depends: base, toy:shared, toy:facts-gaps
     library run
       hs-source-dirs: run
       build-depends: base, toy:shared, toy:engine, toy:facts-gaps, toy:facts-notes, toy:flows-blocks, toy:flows-ten-x, toy:processes-chief-stored
@@ -48,7 +48,7 @@ tree:
       build-depends: base, toy:shared, toy:engine, toy:facts-gaps, toy:facts-notes, toy:flows-blocks, toy:flows-ten-x, toy:processes-chief-stored, toy:run, toy:processes-steps
     library processes-steps
       hs-source-dirs: features/processes/steps
-      build-depends: base, toy:facts-gaps, toy:facts-notes, toy:run
+      build-depends: base, toy:facts-gaps, toy:facts-notes, toy:processes-chief-stored, toy:run
     library processes-chief-tests
       hs-source-dirs: features/processes/chief/tests
       build-depends: base, toy:processes-chief
@@ -108,16 +108,16 @@ tree:
   features/flows/blocks/Flows/Blocks/Api.hs: [Flows.Blocks.Logic.Loop]
   features/flows/blocks/Flows/Blocks/Logic/Loop.hs: [Engine.Graph]
   features/flows/engineer/Flows/Engineer/Api.hs: [Flows.Engineer.Logic.Flow]
-  features/flows/engineer/Flows/Engineer/Logic/Flow.hs: [Flows.Blocks.Api, Facts.Gaps.Api]
+  features/flows/engineer/Flows/Engineer/Logic/Flow.hs: [Flows.Blocks.Api, Facts.Gaps.Api, Facts.Gaps.Data.Stored.Step.Triage]
   features/flows/ten-x/Flows/TenX/Api.hs: [Flows.TenX.Logic.Flow]
   features/flows/ten-x/Flows/TenX/Logic/Flow.hs: [Flows.Engineer.Api]
-  features/processes/chief/stored/Processes/Chief/Data/Stored/Event.hs: [Shared.Stored.Id]
+  features/processes/chief/stored/Processes/Chief/Data/Stored/Event.hs: [Shared.Stored.Id, Facts.Gaps.Data.Stored.Event]
   features/processes/chief/stored/Processes/Chief/Data/Stored/Codec.hs: [Data.Aeson, Processes.Chief.Data.Stored.Event]
   run/Run/Event.hs: [Facts.Gaps.Api, Facts.Notes.Api, Processes.Chief.Data.Stored.Event, Flows.TenX.Api]
   run/Run/Codec.hs: [Data.Aeson, Processes.Chief.Data.Stored.Codec, Run.Event]
   run/Run/Fold.hs: [Run.Event]
   features/processes/steps/Processes/Steps/Api.hs: [Processes.Steps.Logic.Pick]
-  features/processes/steps/Processes/Steps/Logic/Pick.hs: [Facts.Gaps.Api, Facts.Notes.Api, Run.Fold]
+  features/processes/steps/Processes/Steps/Logic/Pick.hs: [Facts.Gaps.Api, Facts.Notes.Api, Processes.Chief.Data.Stored.Event, Run.Fold]
   features/processes/steps/tests/Processes/Steps/Logic/PickSpec.hs: [Processes.Steps.Logic.Pick]
   features/processes/chief/Processes/Chief/Api.hs: [Processes.Chief.Logic.Lineage]
   features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Processes.Chief.Data.Stored.Event, Processes.Steps.Api, Facts.Gaps.Api, Run.Fold]
@@ -143,6 +143,9 @@ faults:
   - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Facts.Gaps.Logic.Rules]}}
   - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Workflows/Start.hs: [Facts.Gaps.Workflows.Close]}}
   - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [App.Wire]}}
+  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Processes.Steps.Logic.Pick]}}
+  - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Facts.Gaps.Data.Stored.Event]}}
+  - {rule: stored-processes-read-stored-facts, add: {features/processes/chief/stored/Processes/Chief/Data/Stored/Event.hs: [Facts.Gaps.Logic.Rules]}}
   - {rule: a-feature-has-one-door, add: {run/Run/Fold.hs: [Facts.Gaps.Logic.Evolve]}}
   - {rule: a-feature-has-one-door, add: {app/App/Wire.hs: [Facts.Gaps.Logic.Rules]}}
   - {rule: a-feature-has-one-door, add: {app/state/Main.hs: [Facts.Gaps.View.Lines]}}
@@ -193,6 +196,7 @@ faults:
   - {rule: processes-use-doors, add: {features/processes/chief/Processes/Chief/Logic/Lineage.hs: [Flows.Blocks.Logic.Loop]}}
   - {rule: flows-know-no-run, add: {features/flows/engineer/Flows/Engineer/Logic/Flow.hs: [Flows.Blocks.Logic.Loop]}}
   - {rule: flows-know-no-run, add: {features/flows/engineer/Flows/Engineer/Logic/Flow.hs: [Facts.Gaps.Logic.Rules]}}
+  - {rule: flows-know-no-run, add: {features/flows/engineer/Flows/Engineer/Logic/Flow.hs: [Facts.Gaps.Data.Stored.Event]}}
   - {rule: stored-is-closed, add: {features/facts/gaps/Facts/Gaps/Data/Stored/Event.hs: [Data.Aeson]}}
   - {rule: stored-is-closed, add: {features/facts/gaps/Facts/Gaps/Data/Stored/Event.hs: [Control.Monad.ST]}}
   - {rule: stored-is-closed, add: {features/facts/gaps/Facts/Gaps/Data/Stored/Event.hs: [Shared.Show], shared/Shared/Show.hs: []}}

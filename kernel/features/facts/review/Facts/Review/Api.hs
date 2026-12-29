@@ -745,7 +745,10 @@ import Facts.Review.Data.Stored.Step.ReviewRun (
     Outcome (..),
     ReviewRunStep (..),
     Sing (..),
+    reviewer,
     riskLoop,
+    skeptic,
+    verifier,
  )
 import Facts.Review.Data.Stored.Tier (
     DiffFacts (..),
@@ -922,9 +925,6 @@ import Facts.Review.Logic.Post (partMarkers)
 import Facts.Review.Logic.Roles (
     groupRole,
     laneRole,
-    reviewer,
-    skeptic,
-    verifier,
  )
 import Facts.Review.Logic.Seed (
     GroupCount (..),

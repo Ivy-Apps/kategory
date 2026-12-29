@@ -22,11 +22,11 @@ rules:
     allows: [{import: "Facts/{{FeatureName}}/**"}]
     fix: Pass the value in, in this fact's own words, and join in a process (see .claude/rules/kernel-architecture.md)
   - id: flows-know-no-run
-    description: A flow is a plan. It knows no run, process or app, and another feature by its Api only
+    description: A flow is a plan. It knows no run, process or app, and of another feature only its Api and a fact's saved steps
     target: "Flows/{{FeatureName}}/**"
     forbids: [{import: "Run/**"}, {import: "Processes/**"}, {import: "App/**"}, {import: "Flows/**"}, {import: "Facts/**"}]
-    allows: [{import: "Flows/{{FeatureName}}/**"}, {import: "Flows/*/Api"}, {import: "Facts/*/Api"}, {import: "*/*/Testlib/**"}]
-    fix: Move what the flow needs to a fact, the engine or shared, or import the feature's Api (see .claude/rules/kernel-architecture.md)
+    allows: [{import: "Flows/{{FeatureName}}/**"}, {import: "Flows/*/Api"}, {import: "Facts/*/Api"}, {import: "Facts/*/Data/Stored/Step/**"}, {import: "*/*/Testlib/**"}]
+    fix: Move what the flow needs to a fact, the engine or shared, or import the feature's Api or the fact's Data.Stored.Step module (see .claude/rules/kernel-architecture.md)
   - id: run-knows-only-stored-processes
     description: The joined run reads what processes store, nothing else of them
     target: "Run/**"
@@ -34,11 +34,19 @@ rules:
     allows: [{import: "Processes/*/Data/Stored/**"}]
     fix: Move the stored type into the process's stored library (see .claude/rules/kernel-architecture.md)
   - id: processes-use-doors
-    description: A process enters another feature by its Api only
+    description: A process enters another feature by its Api only, or reads another process's stored types
     target: "Processes/{{FeatureName}}/**"
+    exclude: ["Processes/*/Data/Stored/**"]
     forbids: [{import: "Processes/**"}, {import: "Facts/**"}, {import: "Flows/**"}, {import: "App/**"}]
-    allows: [{import: "Processes/{{FeatureName}}/**"}, {import: "Processes/*/Api"}, {import: "Facts/*/Api"}, {import: "Flows/*/Api"}, {import: "*/*/Testlib/**"}]
-    fix: Import the feature's Api, and export there what is missing (see .claude/rules/kernel-architecture.md)
+    allows: [{import: "Processes/{{FeatureName}}/**"}, {import: "Processes/*/Api"}, {import: "Processes/*/Data/Stored/**"}, {import: "Facts/*/Api"}, {import: "Flows/*/Api"}, {import: "*/*/Testlib/**"}]
+    fix: Import the feature's Api, and export there what is missing. A process's Data.Stored only where its Api makes a loop or a clash (see .claude/rules/kernel-architecture.md)
+  # processes-use-doors leaves these modules out, as only they may read a fact's stored types.
+  - id: stored-processes-read-stored-facts
+    description: What a process stores may be built from what facts and other processes store. It enters another feature by its Api otherwise
+    target: "Processes/{{FeatureName}}/Data/Stored/**"
+    forbids: [{import: "Processes/**"}, {import: "Facts/**"}, {import: "Flows/**"}, {import: "App/**"}]
+    allows: [{import: "Processes/{{FeatureName}}/**"}, {import: "Processes/*/Api"}, {import: "Processes/*/Data/Stored/**"}, {import: "Facts/*/Api"}, {import: "Facts/*/Data/Stored/**"}, {import: "Flows/*/Api"}, {import: "*/*/Testlib/**"}]
+    fix: Import the fact's or the process's Data.Stored module, or move the type there (see .claude/rules/kernel-architecture.md)
   - id: a-feature-has-one-door
     description: Code outside the features enters one by its Api, the app also by Workflows and Effects
     target: "**"
