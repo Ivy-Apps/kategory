@@ -2238,6 +2238,34 @@ library processes-poster-tests
     , text
     , time
 
+library processes-steps-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/steps/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesStepsSpecs
+  other-modules:
+    Processes.Steps.Logic.CheckSpec
+    Processes.Steps.Logic.PickSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-requirements
+    , kategory:facts-requirements-testlib
+    , kategory:facts-review
+    , kategory:facts-review-testlib
+    , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
+    , kategory:processes-steps
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 -- One folder's unit specs alone, from its gate: `<folder>-test`, its Main
 -- `test/<suite>/Main.hs`.
 test-suite shared-test
@@ -2394,6 +2422,13 @@ test-suite processes-poster-test
   main-is:        Main.hs
   build-depends:  kategory:processes-poster-tests
 
+test-suite processes-steps-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-steps-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-steps-tests
+
 -- Every folder's unit specs in one binary: CI's suite, and the quick
 -- runners' first GHCi unit.
 test-suite unit-test
@@ -2422,6 +2457,7 @@ test-suite unit-test
     , kategory:processes-handover-tests
     , kategory:processes-hooks-tests
     , kategory:processes-poster-tests
+    , kategory:processes-steps-tests
     , kategory:run-tests
     , kategory:shared-tests
 

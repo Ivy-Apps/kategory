@@ -1,0 +1,295 @@
+module Processes.Steps.Logic.CheckSpec (spec) where
+
+import Control.Monad (when)
+import Data.Either (isRight)
+import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Engine.Graph.Flow (AgentRole (..), Name (..), scopePath)
+import Engine.Graph.Graph (OpenGraph)
+import Engine.Graph.Step (StateName (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Engine.Run.Stored.Span (SpanEnding (..), unreported)
+import Facts.Requirements.Api (RequirementEvent (..), Requirements)
+import Facts.Requirements.Testlib.Edits (Edit (Add), edited, plan)
+import Facts.Review.Api (
+    Decision (..),
+    DiffFacts (..),
+    Discard (..),
+    DiscardReason (..),
+    DropReason (..),
+    Lane (BlockersLane),
+    LaneSlot (..),
+    Listing (..),
+    Outcome (..),
+    Owner (OwnedBy),
+    PastCap (..),
+    ReviewEvent (..),
+    ShardRef (WholeDiff),
+    Tier (Code),
+    Tiered (..),
+    TriageRefusal (DuplicateNotKept),
+    Undecided (OnFinding),
+    Unowned (NoOwner),
+ )
+import Facts.Review.Testlib.CauseGen (causeId)
+import Facts.Review.Testlib.Fixtures (findingId)
+import Facts.Review.Testlib.ShardGen (planShard)
+import Facts.Workgraph.Api (
+    Outcome (..),
+    Slice (..),
+    SliceJob (..),
+    SliceMove (..),
+    WorkgraphEvent (..),
+ )
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
+import Hedgehog (cover, forAllWith, (===))
+import Hedgehog.Gen qualified as Gen
+import Processes.Steps.Logic.Check
+import Processes.Steps.Logic.Pick (
+    FixSlicing (..),
+    fixSlicing,
+    unmetWithReReviewLeft,
+ )
+import Run.Commands (ownersDone, reviewPlanDone)
+import Run.Event (Envelope, Event (..), stepTook, tookIn)
+import Run.Fold (RequirementsAt (..))
+import Run.Fold qualified as Fold
+import Run.State (RunState)
+import Run.Strictness (Strictness (..))
+import Run.Testlib.EventGen (genEvent)
+import Run.Testlib.LogLines (fuelSet, logOf, start, started)
+import Run.Testlib.Outcomes (pickOf)
+import Run.Testlib.RunGen (
+    flowGraph,
+    g,
+    replayedOn,
+    reviewGraph,
+    toPick,
+    toSlice,
+ )
+import Run.Testlib.SpanLines (leadSpawn)
+import Shared.Stored.FlowName (FlowName (PrReviewFlow), ReviewedFlow (..))
+import Shared.Stored.Fuel (Fuel (..))
+import Shared.Stored.Id (SpanId (..))
+import Shared.Stored.Problem (Problem (..))
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    Judgement (..),
+    Label (..),
+    Picks (..),
+    ReviewTarget (..),
+    RunFlow (..),
+    VerdictKey (..),
+    Version (..),
+ )
+import Shared.Testlib.Spelled (requirementId, sliceId, titled)
+import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec.Hedgehog (hedgehog)
+
+spec :: Spec
+spec = describe "a step's checks" $ do
+    describe "checked refuses" $ do
+        it "a strict review's enough with no researcher's facts" $
+            refusalOf Strict atPlan OwnLog (Took mempty (pickOf "risk" "enough"))
+                `shouldBe` Just (UnreadyResearch (Name "risk"))
+        it "a gather's research past its respawns" $
+            refusalOf Lenient spent OwnLog (Took mempty (pickOf "risk" "research"))
+                `shouldBe` Just (ResearchSpent 3)
+        it "another worker's job on a slice whose worker was sent" $
+            refusalOf Lenient sentSlice OwnLog (OfWorkgraph (SliceChanged (fixSlice "s1")))
+                `shouldBe` Just (SliceJobFixed (fixSlice "s1"))
+        it "a final pick with a requirement not met and a Re-review left" $
+            refusalOf Lenient judgedPick OwnLog finalNotMet
+                `shouldBe` Just (ReReviewLeft (requirementId 1 :| []))
+        it "a final pick while a fix slice is live" $
+            refusalOf Lenient fixDrawn OwnLog finalPick
+                `shouldBe` Just (FixSliceRefused (FixSlicesLive (sliceId "f1" :| [])))
+        it "a review's plan with no requirement to judge" $
+            refusalOf Lenient atPlan OwnLog planDone `shouldBe` Just NoRequirement
+        it "a plan whose reviewers are past the cap" $
+            refusalOf Lenient manyShards noneAbove planDone
+                `shouldBe` Just (ReviewersPastCap (PastCap 0 0) 0)
+        it "a plan that leaves a cause with no owner" $
+            refusalOf Lenient causeListed noneAbove planDone
+                `shouldBe` Just (UnownedCauses reviewPlanDone (NoOwner (causeId 1) :| []) [])
+        it "a pr-review's owners that leave a cause with no owner" $
+            refusalOf Lenient atOwners OwnLog (stepTook OwnersDone)
+                `shouldBe` Just (UnownedCauses ownersDone (NoOwner (causeId 1) :| []) [])
+
+    it "checked leaves a pick that lacks a verdict to the fold" $
+        refusalOf Lenient judgedPick OwnLog finalPick `shouldBe` Nothing
+
+    describe "outsidePlanStep refuses" $ do
+        it "a shard dropped away from the plan step" $
+            outsidePlanStep
+                []
+                (stateOf judgedPick)
+                (OfReview (ShardDropped (planShard "api" ["a"]).id))
+                `shouldBe` Just ShardOutsidePlan
+        it "a cause's owner named away from the plan step" $
+            outsidePlanStep
+                []
+                (stateOf judgedPick)
+                (OfReview (CauseOwned (causeId 1) blockers))
+                `shouldBe` Just OwnerOutsidePlan
+
+    it "triageRefused refuses a duplicate of a finding not kept" $
+        triageRefused noneLive [] (stateOf atPlan) [(copy, duplicate)] []
+            `shouldBe` Just (TriageRefused (DuplicateNotKept (OnFinding copy) kept))
+
+    it "each single rule lets through what checked lets through" . hedgehog $ do
+        (name, log') <- forAllWith fst (Gen.element logs)
+        strict <- forAllWith show (Gen.element [Lenient, Strict])
+        reviewing <-
+            forAllWith show (Gen.element [OwnLog, noneAbove, ParentLog oneAbove])
+        event <-
+            forAllWith show (Gen.frequency [(4, Gen.element events), (1, genEvent)])
+        let state = stateOf log'
+            graph = fst log'
+            kept' = toList (snd log')
+            own = reviewRequirements reviewing state
+            n = fromIntegral (length kept')
+            taken = isRight (checked graph strict kept' reviewing state n event)
+            foldTakes = isRight (Fold.reviewHolds own n event)
+        cover 10 "taken" taken
+        cover 10 "refused" (not taken)
+        when taken $
+            [ name <> ": " <> rule
+            | (rule, True) <-
+                [
+                    ( "unready research"
+                    , strict == Strict && isJust (Fold.unreadyResearch kept' event)
+                    )
+                , ("spent research", isJust (Fold.spentResearch kept' event))
+                , ("skip", not (isRight (Fold.skipRefused graph state n event)))
+                , ("reviewer", not (isRight (Fold.reviewerRefused state event)))
+                , ("parent's requirements", reviewing /= OwnLog && not foldTakes)
+                , ("slice job", isJust (jobChanged state event))
+                , ("groups", not (isRight (Fold.groupsWithinCap own state n event)))
+                , ("unmet", foldTakes && not (null (unmetWithReReviewLeft graph state event)))
+                , ("fix slices", foldTakes && isJust (fixSlicing graph state event))
+                ]
+            ]
+                === []
+  where
+    kept = findingId "1.blockers.1"
+    copy = findingId "1.blockers.2"
+    duplicate = Dropped (Discarded (Discard (Duplicate kept) Nothing))
+    noneLive = edited []
+    blockers = OwnedBy (LaneSlot BlockersLane WholeDiff)
+
+-- | A run's graph and its log.
+type Logged = (OpenGraph, NonEmpty Envelope)
+
+stateOf :: Logged -> RunState
+stateOf = uncurry replayedOn
+
+refusalOf ::
+    Strictness -> Logged -> RequirementsAt Requirements -> Event -> Maybe Refusal
+refusalOf strict (graph, log') reviewing =
+    either Just (const Nothing)
+        . checked
+            graph
+            strict
+            (toList log')
+            reviewing
+            (replayedOn graph log')
+            (fromIntegral (length log'))
+
+noneAbove :: RequirementsAt Requirements
+noneAbove = ParentLog (edited [])
+
+oneAbove :: Requirements
+oneAbove = edited [Add (plan "it builds")]
+
+logs :: [(String, Logged)]
+logs =
+    [ ("at the plan", atPlan)
+    , ("research spent", spent)
+    , ("a slice's worker sent", sentSlice)
+    , ("at the pick", judgedPick)
+    , ("a fix slice drawn", fixDrawn)
+    , ("many shards", manyShards)
+    , ("a cause listed", causeListed)
+    , ("at the owners", atOwners)
+    ]
+
+events :: [Event]
+events =
+    [ Took mempty (pickOf "risk" "enough")
+    , Took mempty (pickOf "risk" "research")
+    , OfWorkgraph (SliceChanged (fixSlice "s1"))
+    , finalNotMet
+    , finalPick
+    , planDone
+    , stepTook OwnersDone
+    ]
+
+planDone, finalPick, finalNotMet :: Event
+planDone = stepTook (ReviewPlanDone (Tiered Code (DiffFacts False False)) [])
+finalPick = stepTook (PickFinal (Picks Set.empty Map.empty))
+finalNotMet =
+    stepTook . PickFinal . Picks Set.empty $
+        Map.singleton (Keyed (requirementId 1) (Version 1)) NotMet
+
+atPlan, spent, manyShards, causeListed, atOwners :: Logged
+atPlan = reviewAt Review "review_plan" []
+spent = reviewAt Review "review_plan" (concatMap missedFrom [3, 6, 9, 12])
+  where
+    -- A researcher spawned at this seq, its span the next, ended with no facts.
+    missedFrom n =
+        [ tookIn (scopePath "risk") DeriskResearchSpawned
+        , leadSpawn (AgentRole "researcher")
+        , OfEngine (SpanEnded (SpanId (n + 1)) (NoHandback Nothing) unreported Nothing)
+        ]
+manyShards =
+    reviewAt
+        Review
+        "review_plan"
+        [OfReview (ShardPlanned (planShard s [s <> ".hs"])) | s <- manyNames]
+  where
+    manyNames = [a <> b | a <- ["a", "b", "c", "d", "e"], b <- ["1", "2", "3", "4", "5"]]
+causeListed = reviewAt Review "review_plan" [oneCause]
+atOwners = reviewAt PrReview "owners" [oneCause]
+
+oneCause :: Event
+oneCause = OfReview (CausesListed (Listing [titled "empty input crashes"] 0))
+
+-- | A review run moved to this step, then these events, from seq 3.
+reviewAt :: ReviewedFlow -> Text -> [Event] -> Logged
+reviewAt reviewed step events' =
+    ( graphOf reviewed
+    , logOf $
+        OfEngine (Started start {flow = Reviews reviewed (ReviewsFrom (Branch "main"))})
+            :| fuelSet Balanced
+            : OfEngine (Overridden (StateName step) "a test's move")
+            : events'
+    )
+  where
+    graphOf = \case
+        Review -> reviewGraph
+        PrReview -> flowGraph PrReviewFlow
+
+sentSlice, judgedPick, fixDrawn :: Logged
+sentSlice =
+    engineer $
+        toSlice
+            <> [ OfWorkgraph (SliceAdded (sliceOf "s1" []))
+               , stepTook SliceDone
+               , OfWorkgraph (SliceMoved (sliceId "s1") (WorkerSent 1))
+               ]
+judgedPick =
+    engineer $
+        toPick
+            <> [OfRequirement (RequirementAdded (requirementId 1) (plan "it builds"))]
+fixDrawn = engineer $ toPick <> [OfWorkgraph (SliceAdded (fixSlice "f1"))]
+
+engineer :: [Event] -> Logged
+engineer after = (g, logOf (started :| fuelSet Balanced : after))
+
+fixSlice :: Text -> Slice
+fixSlice name = Slice (sliceId name) [] (titled "fix") (Fixes (Row (Label "A") :| []))
