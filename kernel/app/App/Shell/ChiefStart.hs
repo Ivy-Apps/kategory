@@ -590,4 +590,10 @@ chiefStartsAdmin ask = runErrorNoCallStack $ do
         run <- stillChief stamp loaded
         Bifunctor.first
             adminRefused
-            (ChiefAdmin.admitted session run loaded.state.instructions ask)
+            ( ChiefAdmin.admitted
+                session
+                run
+                loaded.state.roadmap
+                loaded.state.instructions
+                ask
+            )
