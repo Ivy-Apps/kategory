@@ -33,6 +33,7 @@ import Engine.Run.Stored.Child (
     StopCause (..),
     StopReason (..),
  )
+import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Event (
     EngineEvent (
         Extended,
@@ -88,16 +89,29 @@ import Facts.Questions.Data.Stored.Question (
     Question (..),
  )
 import Facts.Review.Api (ReviewEvent (..))
+import Facts.Review.Data.Stored.Finding (Severity (Major), atLine)
+import Facts.Review.Data.Stored.Raise (RaisedIn (ThisRound))
+import Facts.Review.Data.Stored.Raise qualified as Raise (Raise (At))
 import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..), Reviewer (..))
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (Whole))
-import Facts.Review.Data.Stored.Slot (Placed (..), Slot, placedSlot)
+import Facts.Review.Data.Stored.Slot (
+    Placed (..),
+    ShardRef (WholeDiff),
+    Slot,
+    placedSlot,
+ )
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
+import Facts.Review.Data.Stored.Verification (
+    Verification (Unproven),
+    VerifierGroup (..),
+ )
 import Facts.Review.Logic.Seed (Tier (Code), Tiered (..))
 import Facts.Review.Logic.Seed qualified as Seed
-import Facts.Review.Testlib.Fixtures (path)
+import Facts.Review.Testlib.Fixtures (findingAt, findingId, path, reason)
+import Facts.Review.Testlib.Fixtures qualified as Review (line)
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
@@ -1350,6 +1364,74 @@ spec = describe "App.Next" $ do
                     (take 3 . Text.words . deliver Map.empty state.start)
                     (advice.action : advice.more)
                     `shouldBe` [["RUN", "state", "await"]]
+
+    it
+        "at the verifiers' await, tells how each group is briefed, and what to do for a missed hook"
+        $ let verifying =
+                replayedOn
+                    (flowGraph PrReviewFlow)
+                    ( logOf
+                        ( OfEngine
+                            ( Started
+                                start {Event.flow = Reviews PrReview (ReviewsFrom (Branch "main"))}
+                            )
+                            :| [ fuelSet Balanced
+                               , OfReview
+                                    ( FindingRaised
+                                        (Raise.At (ThisRound WholeDiff Nothing))
+                                        (findingAt "1.blockers.1" (atLine (path "src/Api.hs") (Review.line 3)) Major)
+                                    )
+                               , OfReview
+                                    (VerifierPlanted (VerifierGroup 1) (findingId "1.blockers.1" :| []))
+                               , OfReview
+                                    (VerifierPlanted (VerifierGroup 2) (findingId "1.blockers.2" :| []))
+                               , OfReview
+                                    ( FindingVerified
+                                        (findingId "1.blockers.1")
+                                        (Unproven (reason "no trace found"))
+                                    )
+                               , OfEngine (Overridden (StateName "verifiers") "the findings are kept")
+                               ]
+                        )
+                    )
+              advice = advise steps (flowGraph PrReviewFlow) noFacts verifying
+           in (toList advice.at, advice.missed)
+                `shouldBe` (
+                               [ "at verifiers: 1 of 2 verifier groups done"
+                               , "next: the await ends by itself once every verifier group is done"
+                               , "spawn every verifier SPAWN names, as many per message as the harness allows; respawn one the harness refused for its cap in the next batch"
+                               , "each call takes its own SPAWN line's background; wait for each: a background child dies when you hand back"
+                               , "each verifier's prompt is the whole output of state brief verifier --verifier <id>, pasted as printed: the spawn hook refuses any other prompt"
+                               , "its line Verifier: <id> names the group SPAWN names: its spawn and hand-back move that group"
+                               ]
+                           , Just
+                                "if a hook missed: at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback verifier --verifier 2, or echo FAILED \"<why>\" | state handback verifier --verifier 2 if it died with none"
+                           )
+
+    it "at the triage, tells how to settle a concern a hand-back left" $
+        let atTriage =
+                reviewersAt
+                    Set.empty
+                    Balanced
+                    [ OfReview (ReviewerPlanted apiPlaced)
+                    , OfReview (ReviewerMoved apiHouseRules ReviewerSent)
+                    , OfReview
+                        ( ReviewerMoved
+                            apiHouseRules
+                            ( ReviewerHandedBack
+                                (Concerned ReadyWord (Concern ("the limiter resets" :| ["no coverage"])))
+                                Nothing
+                            )
+                        )
+                    , OfEngine (Overridden (StateName "triage") "the reviewers are done")
+                    ]
+         in drop 2 (toList (advise steps reviewGraph noFacts atTriage).at)
+                `shouldBe` [ "no finding is left to decide"
+                           , "settle each concern below: state concern raise <id> < \"<path>\" raises the findings its text holds, or --decide <id>=dropped:<drop-reason> drops it"
+                           , "1.house-rules.c1 from house-rules@api:"
+                           , "  the limiter resets"
+                           , "  no coverage"
+                           ]
 
     describe "awaitStep" $ do
         let stepAt seconds events =
