@@ -6,11 +6,11 @@ module App.Shell.RoadmapWatch (
     itemsJudged,
 ) where
 
+import App.Effects.Log (Log)
 import App.Shell.ChiefLog (onChiefLog)
 import App.Shell.Commit (Loaded (..), loggedAll)
 import App.Shell.Replay (startSessions)
 import App.Shell.RoadmapMerge (branchHoldsIn)
-import App.Store.Log (Log)
 import Control.Monad qualified as Monad
 import Data.Foldable (toList)
 import Data.List.NonEmpty qualified as NonEmpty

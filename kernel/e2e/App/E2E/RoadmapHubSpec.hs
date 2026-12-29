@@ -3,6 +3,7 @@ module App.E2E.RoadmapHubSpec (spec) where
 
 import App.E2E.Drive (contextHandover, flowRun)
 import App.E2E.Harness
+import App.E2E.Testlib.StoreRows (OlderEvent (..))
 import App.Testlib.World (adding)
 import Control.Monad (void)
 import Data.Foldable (for_)

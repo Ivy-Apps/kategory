@@ -1,6 +1,7 @@
 -- | @chief start item@: the start of a roadmap item's agent.
 module App.Shell.RoadmapStart (chiefStartsItem) where
 
+import App.Effects.Log (Log)
 import App.Shell.ChiefLog (launchedOn)
 import App.Shell.ChiefStart (roundBranches, roundPlacing)
 import App.Shell.Commit (Loaded (..), explainIn, nextSeq)
@@ -9,7 +10,6 @@ import App.Shell.Program (Shell, Told (..))
 import App.Shell.Reading (storedArtifact)
 import App.Shell.Replay (ownRunOf, startSessions)
 import App.Shell.Roadmap (itemRefused, onChiefsItem, stopsNotDone)
-import App.Store.Log (Log)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Foldable (traverse_)
 import Data.Functor ((<&>))
@@ -33,6 +33,7 @@ import Processes.Chief.Api (
     overLimit,
     parsePulls,
     prUnread,
+    pullTold,
     pullsQueries,
     reviveOnceDead,
     roundRefused,
@@ -50,7 +51,6 @@ import Processes.Chief.Api qualified as ChiefStart (
     leadOf,
     maybeLive,
  )
-import Processes.Chief.Api qualified as PullAnswer (PullAnswer (Told))
 import Processes.Chief.Effects.Sessions (
     SessionState (..),
     Sessions,
@@ -262,7 +262,8 @@ withHidden on start
                 =<< gitHubTells query.request (parsePulls query.numbers)
         case [ gatesBehindConflict named facts pull
              | PullsRead facts answers <- [reply]
-             , (_, PullAnswer.Told pull) <- answers
+             , (_, answer) <- answers
+             , Just pull <- [pullTold answer]
              ] of
             [] -> throwError (roundRefused on ChiefStart.NoSuchPr)
             gated : _ ->

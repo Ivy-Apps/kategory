@@ -28,8 +28,9 @@ import Shared.Github.PullRequest qualified as Github (
  )
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (pathText)
+import Shared.Stored.Codec (named)
 import Shared.Stored.Id (sessionText)
-import Shared.Stored.StepArtifact (named, parseSha)
+import Shared.Stored.StepArtifact (parseSha)
 
 -- | 'Processes.Chief.Logic.ChiefArchive.prStateQuery''s reply. One that shows no PR is unknown, never closed.
 parsePrState :: Value -> PrState

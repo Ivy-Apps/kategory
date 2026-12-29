@@ -5,7 +5,7 @@ A name two of its modules share is of one of them here, the only one others use:
 'leadOf', 'Revive' and 'Ask' are those of a start, 'Ending' and 'Ended' those of an
 archive, 'Row' and 'row' are of the open list, 'Sessions' are those the inbox reads,
 'Outcome' is of a pull request, 'ReviewVerdict' of a review of one, 'Verdict' of a
-merge and 'Refusal' of a proven answer.
+merge and 'Refusal' of a proven answer. 'Told' is of a deed, 'Recorded' of a merge.
 
 The effects and the workflows are left out, as a door is pure. So are 'Check',
 'SplitFault', 'Unusable' and the 'help' of each view, as no one else
@@ -115,7 +115,6 @@ module Processes.Chief.Api (
     notHeld,
     epicOpenOn,
     mayHold,
-    AtPath (..),
     RoundPlacing (..),
     placeRound,
     Revive (..),
@@ -195,7 +194,6 @@ module Processes.Chief.Api (
     Lineage (..),
     Member (..),
     HeldPr (..),
-    Member (..),
     PrClaim (..),
     prKey,
     endClosedIn,
@@ -230,8 +228,6 @@ module Processes.Chief.Api (
     PullFacts (..),
     Stage (..),
     OpenFacts (..),
-    Mergeability (Conflicted),
-    Outcome (Failed, Unfinished),
     Block (..),
     Opinion (..),
     Said (..),
@@ -255,7 +251,7 @@ module Processes.Chief.Api (
     PullsQuery (..),
     pullsQueries,
     PullsReply (..),
-    PullAnswer (Told),
+    pullTold,
     ItemAnswer (..),
     parseItemPulls,
     parsePulls,
@@ -428,6 +424,10 @@ module Processes.Chief.Api (
     actCase,
     actItems,
     markText,
+    MergeFacts (..),
+    MergeRecord (..),
+    MergedAs (..),
+    MergeMode (..),
 ) where
 
 import Processes.Chief.Data.Derived.LiveSessions (
@@ -447,6 +447,10 @@ import Processes.Chief.Data.Stored.Event (
     Handle (..),
     ItemKey (..),
     Mark (..),
+    MergeFacts (..),
+    MergeMode (..),
+    MergeRecord (..),
+    MergedAs (..),
     Receiver (..),
     Recipient (..),
     Shown (..),
@@ -516,7 +520,6 @@ import Processes.Chief.Logic.ChiefMerge (
  )
 import Processes.Chief.Logic.ChiefStart (
     Ask (..),
-    AtPath (..),
     BranchFound (..),
     Building (..),
     Case (..),
@@ -681,9 +684,9 @@ import Processes.Chief.Logic.Pull.OpenPrs (
  )
 import Processes.Chief.Logic.Pull.Query (
     ItemAnswer (..),
-    PullAnswer (Told),
     PullsQuery (..),
     PullsReply (..),
+    pullTold,
     pullsQueries,
  )
 import Processes.Chief.Logic.Pull.Reads (

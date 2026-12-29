@@ -98,7 +98,7 @@ module App.E2E.Harness (
     keysUrl,
 ) where
 
-import App.E2E.Testlib.StoreRows (storedRows)
+import App.E2E.Testlib.StoreRows (OlderEvent (..), appendByHand, storedRows)
 import App.Testlib.World (ready)
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (..), object, (.=))

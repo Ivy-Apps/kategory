@@ -9,6 +9,7 @@ module Processes.Chief.Logic.Pull.Query (
     alias,
     PullsReply (..),
     PullAnswer (..),
+    pullTold,
     ItemAnswer (..),
 ) where
 
@@ -109,6 +110,12 @@ data PullAnswer
       NotShown
     | Told PullFacts
     deriving stock (Eq, Show)
+
+-- | What GitHub told of the PR, if it knows one by this number.
+pullTold :: PullAnswer -> Maybe PullFacts
+pullTold = \case
+    NotShown -> Nothing
+    Told facts -> Just facts
 
 -- | The answer for an item's PR, which may be missing for that PR alone.
 data ItemAnswer

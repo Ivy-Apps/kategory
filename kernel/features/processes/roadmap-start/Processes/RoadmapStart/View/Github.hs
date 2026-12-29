@@ -36,6 +36,7 @@ import Shared.Github.GraphQl (
  )
 import Shared.Github.PullRequest (parsePrState)
 import Shared.Github.Rest (ApiPath, RestResponse (..), inRepo)
+import Shared.Stored.Codec (named)
 import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -45,7 +46,6 @@ import Shared.Stored.StepArtifact (
     Url,
     branchText,
     headRef,
-    named,
     parseRepo,
     parseSha,
     shaText,

@@ -95,6 +95,7 @@ import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Branch (..), Shape (OwnPr), shaText)
 import Shared.Stored.Trigger (Trigger (ByInit))
 import Shared.Testlib.Doubles.Console (interceptingConsole)
+import Shared.Testlib.Doubles.Github (interceptingGh)
 import Shared.Testlib.Spelled (runId, verbatim)
 import System.Exit (ExitCode)
 import Test.Hspec (
@@ -870,12 +871,12 @@ asSessionsAreRead act = interceptingSessions $ \below -> \case
 -- | This is done while GitHub answers each query from this time on.
 asGitHubAnswers ::
     (Clock :> es, Gh :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a
-asGitHubAnswers from act = interpose $ \env -> \case
+asGitHubAnswers from act = interceptingGh $ \below -> \case
     GraphQlQuery query -> do
         at' <- now
         when (at' >= from) act
-        passthrough env (GraphQlQuery query)
-    other -> passthrough env other
+        below (GraphQlQuery query)
+    other -> below other
 
 -- | The sessions cannot all be read in these stretches, each up to its second time.
 unlistedIn ::

@@ -11,6 +11,7 @@ module App.Shell.Roadmap (
 ) where
 
 import App.Command (CommandRefusal (..))
+import App.Effects.Log (Log)
 import App.Shell.ChiefLog (onChiefLog)
 import App.Shell.Commit (
     Loaded (..),
@@ -26,7 +27,6 @@ import App.Shell.PlanOf (untaken)
 import App.Shell.Program (Shell)
 import App.Shell.Reading (NoneStored (..), StoredArtifact (..), artifactOf)
 import App.Shell.Replay (replayedRun, runHere, startSessions, unreadRefusal)
-import App.Store.Log (Log)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Bifunctor qualified as Bifunctor
@@ -41,7 +41,7 @@ import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api qualified as Roadmap
 import Processes.Chief.Workflows.Failing (orStop)
 import Processes.Chief.Workflows.GitHub (gitHubTells)
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Api qualified as Observation
 import Processes.RoadmapCommands.Api qualified as Roadmap (
     BriefFault (..),
     ChiefAct,
