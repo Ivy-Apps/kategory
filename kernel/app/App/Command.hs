@@ -11,8 +11,6 @@ module App.Command (
     WakeStep (..),
     Until (seq),
     RunCommand (..),
-    Location (..),
-    locationOf,
     BriefPart (..),
     briefCommand,
     Worked (..),
@@ -154,8 +152,9 @@ import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
 import Facts.Gaps.Api qualified as Gaps
-import Facts.Notes.Api (NoteEvent (Retiered), instructionKindText)
+import Facts.Notes.Api (Location, NoteEvent)
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
+import Facts.Notes.Api qualified as Notes
 import Facts.Questions.Api (
     Above (..),
     Asker (..),
@@ -285,7 +284,6 @@ import Run.Table (Steps, agentRoles, families, familyOf)
 import Shared.Arguments (
     flowNamed,
     freeText,
-    labelsOption,
     named,
     oneLine,
     paragraph,
@@ -299,8 +297,6 @@ import Shared.Arguments (
     sub,
     textArgument,
     textOption,
-    tierOf,
-    tierOption,
     usage,
  )
 import Shared.Console (
@@ -326,15 +322,10 @@ import Shared.FixLine (
 import Shared.Show (sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     AbsPath,
-    FileKind,
-    Uri,
-    UrlKind,
     absPathText,
-    fileKindText,
     parseUri,
     uriRule,
     uriText,
-    urlKindText,
  )
 import Shared.Stored.FlowName (
     FlowName (..),
@@ -536,12 +527,6 @@ data RunCommand
       MoveEpic EpicName EpicMove
     | -- | The findings the lead raises from a reviewer's open concern: its finding blocks, as read from stdin.
       RaiseFrom ConcernId Text
-
-{- | Where an artifact is, with a kind that fits it: a URL, or a file at a
-path, as typed until the shell reads it.
--}
-data Location path = AtUrl UrlKind Uri | AtPath FileKind path
-    deriving stock (Eq, Show, Functor, Foldable, Traversable)
 
 {- | Whether a handover's caller saw the index its successor loads, which a
 context handover prints first: a confirmation of the command, no fact of the
@@ -901,21 +886,8 @@ commandInfo steps scope argv =
                 "await"
                 "Wait on a resumed reviewer's hand-back, then print the next step"
                 (pure (Right AwaitResumes))
-            , Optparse.command
-                "artifact"
-                ( Optparse.info
-                    (artifactShow <|> artifactRegister)
-                    ( Optparse.progDesc
-                        "Register a file or URL; 'artifact show' prints one"
-                    )
-                )
-            , freeText "note" "Note context for a fresh agent, under a topic" $
-                ( \topic labels tier text -> fmap OnRun . NoteOn topic text <$> labels <*> tierOf argv tier
-                )
-                    <$> textOption "topic" "<topic>" "what the note is about"
-                    <*> labelsOption
-                    <*> tierOption
-                    <*> sentence "<text>"
+            , Optparse.command "artifact" (fmap artifactCommand <$> Notes.artifactInfo argv)
+            , Optparse.command "note" (fmap noteCommand <$> Notes.noteInfo argv)
             , Optparse.command "epic" (fmap epicCommand <$> Task.epicInfo)
             , Optparse.command "task" (fmap taskCommand <$> Task.taskInfo)
             , Optparse.command "slice" (fmap sliceCommand <$> Task.sliceInfo)
@@ -1022,15 +994,7 @@ commandInfo steps scope argv =
                         "Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or link it to the gap it duplicates"
                     )
                 )
-            , sub
-                "retier"
-                "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
-                $ ( \n tier ->
-                        OnRun . Record . Plain . OfNote
-                            <$> (Retiered <$> seqOf n <*> tierOf argv tier)
-                  )
-                    <$> textArgument "<seq>"
-                    <*> tierOption
+            , Optparse.command "retier" (fmap retierCommand <$> Notes.retierInfo argv)
             , Optparse.command
                 "report"
                 ( Optparse.info
@@ -1246,53 +1210,6 @@ commandInfo steps scope argv =
             ("gap source " <> raw)
             ("a gap's source is one of " <> choices Gap.gapSourceText)
             (parseByName Gap.gapSourceText raw)
-    artifactShow =
-        Optparse.hsubparser
-            ( Optparse.command
-                "show"
-                ( Optparse.info
-                    (artifactAt <$> textArgument "<run:seq>")
-                    ( Optparse.progDesc
-                        "Print an artifact's stored bytes or its URL; exit 3 when its bytes were not stored, 4 when the line is no artifact"
-                    )
-                )
-            )
-    artifactAt raw =
-        ShowArtifact
-            <$> parsedOr
-                ("artifact " <> raw)
-                "an artifact is named <run:seq>, as state artifact printed it"
-                (parseEventRef raw)
-    artifactRegister =
-        ( \raw kind from by labels tier ->
-            Register
-                <$> locationOf raw kind
-                <*> traverse seqOf from
-                <*> traverse (fmap SpanId . seqOf) by
-                <*> labels
-                <*> tierOf argv tier
-        )
-            <$> textArgument "<path|url>"
-            <*> textOption
-                "kind"
-                "<kind>"
-                ( Text.unpack
-                    ( "a file's kind, "
-                        <> choices fileKindText
-                        <> ", or a URL's, "
-                        <> choices urlKindText
-                    )
-                )
-            <*> optional
-                (textOption "from" "<seq>" "the seq of the artifact of this run it derives from")
-            <*> optional
-                ( textOption
-                    "span"
-                    "<seq>"
-                    "the seq of the span_started of the agent that made it"
-                )
-            <*> labelsOption
-            <*> tierOption
     relaySuccessor =
         sub
             "successor"
@@ -1508,52 +1425,19 @@ requirementCommand =
 reviewCommand :: ReviewEvent -> Command
 reviewCommand = OnRun . Record . Plain . OfReview
 
+noteCommand :: Notes.NewNote -> Command
+noteCommand (Notes.NewNote topic text labels tier) = OnRun (NoteOn topic text labels tier)
+
+retierCommand :: NoteEvent -> Command
+retierCommand = OnRun . Record . Plain . OfNote
+
+artifactCommand :: Notes.ArtifactAsk -> Command
+artifactCommand = \case
+    Notes.ShowStored ref -> ShowArtifact ref
+    Notes.RegisterAt location from by labels tier -> Register location from by labels tier
+
 reviewersCommand :: Review.ReviewersAsk -> Command
 reviewersCommand (Review.ReviewersAsk fuel tiered groups) = Reviewers fuel tiered groups
-
-{- | An artifact's location and kind, as typed: text that is an absolute URI
-is a URL, any other a path. A kind that does not fit the location is
-refused, before anything is read or written.
--}
-locationOf :: Text -> Text -> Either Failure (Location FilePath)
-locationOf raw kind = case (parseUri raw, parseByName fileKindText kind, parseByName urlKindText kind) of
-    (Just uri, _, Just urlKind) -> Right (AtUrl urlKind uri)
-    (Just _, Just _, Nothing) ->
-        Left
-            ( Failure
-                BadInput
-                ("--kind " <> kind)
-                ("a URL's kind is " <> choices urlKindText)
-                ( pure
-                    ( "state artifact "
-                        <> quotedWord raw
-                        <> " --kind <kind> "
-                        <> tierChoice
-                        <> ", or "
-                        <> quotedWord ("./" <> raw)
-                        <> " for a file"
-                    )
-                )
-            )
-    (Nothing, Just fileKind, _) -> Right (AtPath fileKind (Text.unpack raw))
-    (Nothing, Nothing, Just _) ->
-        Left
-            ( Failure
-                BadInput
-                raw
-                ("a " <> kind <> " is a URL: " <> uriRule)
-                (pure ("state artifact <url> --kind " <> kind <> " " <> tierChoice))
-            )
-    (_, Nothing, Nothing) ->
-        Left
-            ( usage
-                ("no artifact kind " <> kind)
-                ( "a file's kind is "
-                    <> choices fileKindText
-                    <> ", a URL's "
-                    <> choices urlKindText
-                )
-            )
 
 resumeArgs :: Optparse.Parser (Either Failure Command)
 resumeArgs =
@@ -2376,21 +2260,7 @@ explain g strict fuel at = \case
             "the span is not open: it never started, ended already, or a restart lost it"
             goOn
     EpicRefused refusal -> Task.explainEpic refusal
-    NoActiveInstruction n kind inForce ->
-        choose
-            ("the replaced instruction " <> tshow n)
-            "the run logged no instruction in force at this seq: none, or one replaced already"
-            ( NonEmpty.reverse
-                ( (instructed `commented` "if it replaces none")
-                    :| [instructed <> " --replaces " <> tshow seq' | seq' <- inForce]
-                )
-            )
-      where
-        instructed =
-            "state record instructed "
-                <> instructionKindText kind
-                <> " "
-                <> slot TextSlot
+    NoActiveInstruction n kind inForce -> Notes.noActiveInstruction n kind inForce
     NoOpenNeed n open -> Ask.explainQuestion open (Ask.NoOpenNeed n)
     UnknownItem run n takes -> case takes of
         NotesAndArtifacts ->

@@ -977,6 +977,7 @@ inLayer = \case
         , "Facts.Notes.Data.Stored.Instruction"
         , "Facts.Notes.Data.Stored.Stopgap"
         , "Facts.Notes.Logic."
+        , "Facts.Notes.View.Command"
         , "Facts.Notes.View.Lines"
         , "Facts.Notes.View.Refusal"
         , "Facts.Questions.Api"

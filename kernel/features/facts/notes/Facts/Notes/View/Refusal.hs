@@ -1,14 +1,23 @@
 -- | Why a note is refused, in words.
 module Facts.Notes.View.Refusal (
     ijsonRefusalText,
+    noActiveInstruction,
 ) where
 
 import Data.Aeson.Key qualified as Key
 import Data.Char (ord)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Notes.Data.Stored.Instruction (
+    InstructionKind,
+    instructionKindText,
+ )
 import Numeric (showHex)
-import Shared.FixLine (Slot (..), slotName)
+import Numeric.Natural (Natural)
+import Shared.Console (Failure, choose)
+import Shared.FixLine (Slot (..), commented, slot, slotName)
 import Shared.Stored.IJson (IJsonRefusal (..), ijsonCap)
 import Shared.Stored.Words (tshow)
 
@@ -33,3 +42,21 @@ ijsonRefusalText = \case
             <> " octets, past the cap of "
             <> tshow ijsonCap
             <> ": keep a stopgap small"
+
+-- | An instruction of this kind that replaces a seq with none in force, these being in force.
+noActiveInstruction :: Natural -> InstructionKind -> [Natural] -> Failure
+noActiveInstruction n kind inForce =
+    choose
+        ("the replaced instruction " <> tshow n)
+        "the run logged no instruction in force at this seq: none, or one replaced already"
+        ( NonEmpty.reverse
+            ( (instructed `commented` "if it replaces none")
+                :| [instructed <> " --replaces " <> tshow seq' | seq' <- inForce]
+            )
+        )
+  where
+    instructed =
+        "state record instructed "
+            <> instructionKindText kind
+            <> " "
+            <> slot TextSlot

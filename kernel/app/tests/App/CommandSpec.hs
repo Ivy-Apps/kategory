@@ -3,7 +3,6 @@ module App.CommandSpec (spec) where
 import App.Command (
     Command (..),
     InitArgs (..),
-    Location (..),
     Origin (..),
     Review (..),
     RunCommand (..),
@@ -47,7 +46,7 @@ import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
-import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Api (Location (..), NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (..),

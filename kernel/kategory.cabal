@@ -392,6 +392,7 @@ library facts-notes
     Facts.Notes.Data.Stored.Stopgap
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
+    Facts.Notes.View.Command
     Facts.Notes.View.Lines
     Facts.Notes.View.Refusal
 
@@ -399,6 +400,7 @@ library facts-notes
     , aeson
     , containers
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-planning

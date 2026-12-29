@@ -25,7 +25,6 @@ import App.Command (
     CommandRefusal (..),
     InitArgs (..),
     LaunchSite (..),
-    Location (..),
     NextFormat (..),
     Origin (..),
     Review (..),
@@ -253,6 +252,7 @@ import Facts.Gaps.Api qualified as GapSimilar
 import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (GoalInstruction),
+    Location (..),
     NoteEvent (..),
  )
 import Facts.Questions.Api (
