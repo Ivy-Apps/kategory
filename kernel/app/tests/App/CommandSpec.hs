@@ -1745,6 +1745,10 @@ spec = describe "App.Command" $ do
                 (helpOf ["requirement", "add", "--help"])
         it "of state reviewers" $
             golden "usage/state-reviewers-help.txt" (helpOf ["reviewers", "--help"])
+        -- @chief@ is hidden from the help above it, so it is named here.
+        it "of every command, at every depth" $
+            golden "usage/state-every-help.txt" . foldMap (helpBelow helpOf) $
+                [[], ["chief"]]
         it "of an unknown hook" $
             golden "usage/state-hook-bad.txt" (usageError "state-hook" (parseHook ["bad"]))
   where
@@ -1775,6 +1779,25 @@ spec = describe "App.Command" $ do
     capOf meter = case [cap | cap <- Map.elems g.caps, someMeterName cap.meter == meter] of
         [cap] -> cap
         caps -> error ("no single cap of " <> show meter <> ": " <> show caps)
+    -- The help of this command, then of each one below it, each under the line that asks for it.
+    helpBelow :: ([Text] -> Text) -> [Text] -> Text
+    helpBelow helpOf path =
+        ("$ " <> Text.unwords ("state" : asked) <> "\n" <> text <> "\n")
+            <> foldMap (helpBelow helpOf . (path <>) . pure) (commandsIn text)
+      where
+        asked = path <> ["--help"]
+        text = helpOf asked
+    -- The names under a help's @Available commands:@: indented by two, a wrapped description further.
+    commandsIn :: Text -> [Text]
+    commandsIn help' =
+        [ name
+        | line <-
+            takeWhile (/= "") . drop 1 . dropWhile (/= "Available commands:") . Text.lines $
+                help'
+        , Just rest <- [Text.stripPrefix "  " line]
+        , not (" " `Text.isPrefixOf` rest)
+        , name <- take 1 (Text.words rest)
+        ]
     -- optparse's text: help asked for on the right, a usage error on the left.
     usage :: String -> Usage -> Either Text Text
     usage program (Usage failure) = case Optparse.renderFailure failure program of
