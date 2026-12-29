@@ -38,6 +38,7 @@ module App.Testlib.ChiefWorld (
     onPull,
     onOpen,
     onHead,
+    shownOnFixA,
 ) where
 
 import App.Shell qualified as Shell
@@ -46,7 +47,7 @@ import App.Store.Log qualified as RunLog
 import App.Testlib.World
 import Control.Arrow ((&&&))
 import Control.Monad (when)
-import Data.Aeson (Value (Null))
+import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
@@ -86,6 +87,7 @@ import Processes.Chief.Data.Stored.Event (
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Act)
 import Processes.Chief.Effects.Sessions (SessionState (..))
+import Processes.Chief.Logic.ChiefStart (prQuery)
 import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
@@ -97,6 +99,7 @@ import Run.Event (
  )
 import Run.Testlib.EventGen (asksText)
 import Shared.Effects.Clock (Clock (..), now)
+import Shared.Github.GraphQl (GraphQl)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (PrAddress (..), Repo (..), Sha (..))
@@ -352,6 +355,21 @@ plan world changes = modifyIORef' world $ \w ->
                 { planned = [(addUTCTime after w.clock, f) | (after, f) <- changes]
                 }
         }
+
+-- | The query for the branches of this PR, and GitHub's reply: in this state, from @fix/a@ of this repository.
+shownOnFixA :: PrAddress -> Text -> Text -> (GraphQl, Value)
+shownOnFixA pr standing from =
+    ( prQuery pr
+    , object ["data" .= object ["repository" .= object ["pullRequest" .= shown]]]
+    )
+  where
+    shown =
+        object
+            [ "state" .= standing
+            , "headRefName" .= ("fix/a" :: Text)
+            , "baseRefName" .= ("main" :: Text)
+            , "headRepository" .= object ["nameWithOwner" .= from]
+            ]
 
 -- | The one PR at another stage.
 onPull :: Stage -> GitHub -> GitHub
