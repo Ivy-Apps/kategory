@@ -26,11 +26,11 @@ print_capped() {
 # Any word of the cabal file outside its comments counts as listed.
 refuse_unlisted() {
   local -A listed=()
-  local -a words files unlisted=()
+  local -a line_words files unlisted=()
   local word file module
-  while IFS=$', \t' read -r -a words || [ "${#words[@]}" -gt 0 ]; do
-    [[ "${words[0]-}" != --* ]] || continue
-    for word in "${words[@]}"; do
+  while IFS=$', \t' read -r -a line_words || [ "${#line_words[@]}" -gt 0 ]; do
+    [[ "${line_words[0]-}" != --* ]] || continue
+    for word in "${line_words[@]}"; do
       # A `main-is` names its file.
       [ -z "$word" ] || listed[${word%.hs}]=1
     done
