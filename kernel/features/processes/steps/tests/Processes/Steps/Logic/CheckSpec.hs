@@ -146,7 +146,7 @@ spec = describe "a step's checks" $ do
                 `shouldBe` Just (UnownedCauses ownersDone (NoOwner (causeId 1) :| []) [])
 
     describe
-        "checked refuses a confirm while the run's own Confirm waits, and its fix closes it"
+        "checked refuses a confirm while the run's own Confirm waits, and names the command that closes it"
         $ for_
             [
                 ( "for this run to rule"

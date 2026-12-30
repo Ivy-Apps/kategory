@@ -682,15 +682,16 @@ genScene =
     genStatus = Gen.frequency [(2, pure Nothing), (3, Just <$> Gen.enumBounded)]
 
 {- | The graph with each scene played on it: the worker sent and heard, then
-the status recorded. The lost workers play first: a restart loses every agent
-sent before it.
+the status recorded. The lost and the released workers play before a restart:
+it loses every agent sent before it, but a released one stays released.
 -}
 stage :: [(Int, Scene)] -> Items -> Either (ChildRefusal Int) Items
 stage scenes graph = do
-    beforeRestart <- foldM play graph lost
-    foldM play (restarted beforeRestart) others
+    beforeRestart <- foldM play graph before
+    foldM play (restarted beforeRestart) after
   where
-    (lost, others) = partition ((== Lost) . (.worker) . snd . snd) (zip [1 ..] scenes)
+    (before, after) = partition (playsBefore . (.worker) . snd . snd) (zip [1 ..] scenes)
+    playsBefore worker = worker == Lost || released worker
     play now (n, (node, scene)) =
         maybe id (record (Stamp n) node (Revision 0)) scene.status <$> case scene.worker of
             Unsent -> Right now
