@@ -46,7 +46,14 @@ import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.GitTree (BlobId (..), parseListing, pathspec)
 import Shared.Stored.MergedTree (Merged (..), TreeId (..), parseTreeId)
-import Shared.Stored.StepArtifact (Branch (..), Sha (..), headRef, shaText)
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    Sha (..),
+    branchText,
+    headRef,
+    shaText,
+    trackingBranch,
+ )
 import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (..))
 import System.IO (hSetBinaryMode)
@@ -94,7 +101,10 @@ runGitWithin limit = interpret $ \_ -> \case
             _ -> Nothing
     FetchCommit sha from -> fetchMissing sha from
     FetchCommits shas -> fetchAllMissing limit shas
-    FetchBranch (Branch branch) -> void <$> git ["fetch", "--quiet", "origin", branch]
+    -- Told by the branch's name, as a reader knows it, not by the refspec.
+    FetchBranch branch@(Branch name) ->
+        void . first snd . said (fetching name)
+            <$> gitRan id (fetching (refspec branch))
     -- Literal pathspecs: a name holding @*@ or @:@ means itself. Without @-r@ a spec lists one level.
     ListBlobs sha specs ->
         git
@@ -112,6 +122,8 @@ runGitWithin limit = interpret $ \_ -> \case
     LocalWork merged -> workBeyond merged
     LockAt path -> lockRecorded path
     WorktreeUnlock reason path -> unlockWorktree reason path
+  where
+    fetching what = ["fetch", "--quiet", "origin", what]
 
 -- | The sha a revision names, as git reads it; 'Nothing' for none.
 shaNamed :: (IOE :> es, RoFileSystem :> es) => Text -> Eff es (Maybe Sha)
@@ -392,23 +404,29 @@ remoteRefs :: Text -> [(Text, Text)]
 remoteRefs = map (fmap (Text.drop 1) . Text.breakOn "\t") . Text.lines
 
 {- | Origin's branch fetched: the remote-tracking ref now at its tip, in
-full. The refspec is explicit, so it moves in a clone that fetches less and
-never takes a tag of the name. No maintenance: it would run on in the
-background, holding a lock the caller's process passed down.
+full. No maintenance: it would run on in the background, holding a lock the
+caller's process passed down.
 -}
 freshFromOrigin ::
     (IOE :> es, RoFileSystem :> es) => Branch -> Eff es (Either Text Text)
-freshFromOrigin branch@(Branch name) =
-    fmap (const tracking)
+freshFromOrigin branch =
+    fmap (const (trackingRef branch))
         <$> git
             [ "fetch"
             , "--quiet"
             , "--no-auto-maintenance"
             , "origin"
-            , "+" <> headRef branch <> ":" <> tracking
+            , refspec branch
             ]
-  where
-    tracking = "refs/remotes/origin/" <> name
+
+{- | What a fetch of origin's branch moves: its remote-tracking ref, also in a
+clone that fetches less, and never a tag of the name.
+-}
+refspec :: Branch -> Text
+refspec branch = "+" <> headRef branch <> ":" <> trackingRef branch
+
+trackingRef :: Branch -> Text
+trackingRef branch = "refs/remotes/" <> branchText (trackingBranch branch)
 
 -- | A worktree as git records it, its directory there or gone.
 data Record = Record

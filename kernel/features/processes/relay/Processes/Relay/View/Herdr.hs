@@ -1,0 +1,87 @@
+{- | The terminal app HERDR as a host: the three methods of its socket the relay
+needs. The socket has no formal standard. This is what HERDR 0.9.5 answers.
+
+A vendor exception (.claude/rules/agents-kernel.md): to open a tab the relay
+has to speak the terminal app's own protocol. All of it that is no JSON-RPC is
+here, so another app is another 'Host'. The variables of its tabs are in
+"Processes.Relay.Logic.Carried", its error codes in 'codeText'.
+-}
+module Processes.Relay.View.Herdr (herdr) where
+
+import Data.Aeson (Value (String), object, withObject, (.:), (.=))
+import Data.Aeson.Types (parseMaybe)
+import Data.Map.Strict qualified as Map
+import Processes.Relay.Data.Derived.Answer (ErrorCode, codeOf)
+import Processes.Relay.Data.Derived.Backend (commandWords)
+import Processes.Relay.Data.Derived.Environment (nameText)
+import Processes.Relay.Data.Derived.Host (
+    PaneId (..),
+    Tab (..),
+    WorkspaceId (..),
+ )
+import Processes.Relay.Data.Derived.Process (Pid)
+import Processes.Relay.View.Host (Host (..), Request (..), pidAt)
+import Shared.Stored.Artifact (pathText)
+import Shared.Stored.Codec (nonBlankAt)
+import Shared.Stored.StepArtifact (nonBlankText)
+
+herdr :: Host
+herdr =
+    Host
+        { envelope = mempty
+        , errorCode
+        , rootPid
+        , workspace
+        , openTab
+        }
+
+errorCode :: Value -> Maybe ErrorCode
+errorCode = fmap codeOf . parseMaybe (withObject "error" (.: "code"))
+
+rootPid :: PaneId -> Request Pid
+rootPid pane =
+    Request
+        { method = "pane.process_info"
+        , params = ofPane pane
+        , result = withObject "result" $ \result ->
+            result .: "process_info" >>= pidAt "shell_pid"
+        }
+
+workspace :: PaneId -> Request WorkspaceId
+workspace pane =
+    Request
+        { method = "pane.get"
+        , params = ofPane pane
+        , result = withObject "result" $ \result ->
+            WorkspaceId <$> (result .: "pane" >>= nonBlankAt "workspace_id")
+        }
+
+{- | A result does not prove that the program runs: HERDR also gives one when it
+cannot start it. So none of the result is read. An error does prove that there
+is no tab.
+-}
+openTab :: Tab -> Request ()
+openTab tab =
+    Request
+        { method = "layout.apply"
+        , params =
+            object
+                [ "workspace_id" .= nonBlankText space
+                , "tab_label" .= tab.label
+                , "focus" .= False
+                , "root"
+                    .= object
+                        [ "type" .= String "pane"
+                        , "label" .= tab.label
+                        , "cwd" .= pathText tab.folder
+                        , "command" .= commandWords tab.command
+                        , "env" .= Map.mapKeys nameText tab.environment
+                        ]
+                ]
+        , result = const (pure ())
+        }
+  where
+    WorkspaceId space = tab.workspace
+
+ofPane :: PaneId -> Value
+ofPane (PaneId pane) = object ["pane_id" .= nonBlankText pane]

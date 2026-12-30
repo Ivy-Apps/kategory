@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # permission-mode.sh: the mode a Kategory session starts in, exported for
-# claude-relay. link.bats runs it inside the whole wrapper.
+# its relay. link.bats runs it inside the whole wrapper.
 
 load ../../../tools/shell-check/test_helper
 

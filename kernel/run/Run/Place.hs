@@ -10,10 +10,11 @@ of its own ('place'), at a path its id alone derives ('childWorktree'):
 creating, removing and resuming it compute the path, never store it. It
 goes once nothing more runs there ('ownWorktreeGoes').
 
-A relayed successor starts where the run's lead was launched, in a
-worktree of the run's repo ('successorDir'): never in a bridge worktree
-Claude Code's remote control removes, so a run in a repo of its own gets
-a worktree of the launch's repo at a path its id derives ('relayWorktree').
+A relayed successor starts in the repo the run's lead was launched in, at the
+launch folder or the top above it, or in the run's worktree of that repo
+('successorDir'): never in a bridge worktree Claude Code's remote control
+removes, so a run in a repo of its own gets a worktree of the launch's repo at
+a path its id derives ('relayWorktree').
 -}
 module Run.Place (
     Held (..),
@@ -29,6 +30,9 @@ module Run.Place (
     Lead (..),
     ownWorktreeGoes,
     relayWorktreeGoes,
+    Launch (..),
+    launchSplit,
+    launchJoined,
     Origin (..),
     originAt,
     originRepo,
@@ -163,60 +167,109 @@ relayWorktreeGoes = \case
     RunStopped _ -> True
     RunFinished -> True
 
-{- | Where a run's lead was first launched ('Processes.Handover.Logic.Relay.origin'),
-by what git finds there now: where a relayed successor may start.
+{- | The folder a run's lead was first launched in
+('Processes.Handover.Logic.Relay.origin'): as it was typed, and settled,
+its links followed as 'launchSplit' says, so git's names compare with it.
 -}
+data Launch = Launch {typed :: AbsPath, settled :: AbsPath}
+    deriving stock (Eq, Show)
+
+-- | A run's launch folder, by what git finds there now: where a relayed successor may start.
 data Origin
     = -- | No session of the run's logged where it was launched.
       NoOrigin
     | -- | A worktree's top, no bridge: a successor starts there as its lead did.
       Standing AbsPath
-    | {- | A worktree Claude Code's remote control made for one session,
-      @<repo>/.claude/worktrees/bridge-*@, standing or not: its server
-      removes it once that session ends, so no successor starts there.
+    | {- | Below this worktree's top, or a link to it or below it. The launch is
+      in no bridge, and the top is not @$HOME@.
       -}
-      Bridge AbsPath
-    | -- | No worktree's top there now: removed, or never one.
-      Gone AbsPath
+      Inside AbsPath
+    | {- | No successor starts at this settled folder or above it: its worktree
+      is removed, it never was in one, only @$HOME@ is one, or it is in a
+      worktree Claude Code's remote control made for one session,
+      @<repo>/.claude/worktrees/bridge-*@, which its server removes once
+      that session ends.
+      -}
+      Moved AbsPath
     deriving stock (Eq, Show)
 
--- | The origin at a launch directory, by the worktree top git finds there, if any.
-originAt :: AbsPath -> Maybe AbsPath -> Origin
-originAt dir top
-    | isBridge dir = Bridge dir
-    | top == Just dir = Standing dir
-    | otherwise = Gone dir
+{- | The origin at a launch folder, by @$HOME@ with its links followed, if
+known, and the worktree top git finds at the folder, if any. A top in another
+of Claude Code's worktrees than the launch, or in none, means the launch's own
+is removed: git then finds the repo around it.
+
+@$HOME@ as a repo, of dotfiles say, is no project: only a launch at it starts there.
+-}
+originAt :: Maybe AbsPath -> Launch -> Maybe AbsPath -> Origin
+originAt home launch = \case
+    Just top
+        | top == launch.typed && not (isBridge top) -> Standing top
+        | Just top /= home && claudeWorktree top == nearest && not inBridge ->
+            Inside top
+    _ -> Moved launch.settled
+  where
+    nearest = claudeWorktree launch.settled
+    inBridge = any (isBridgeName . snd) nearest
 
 {- An exception to the kernel's vendor-free rule (.claude/rules/agents-kernel.md):
-'isBridge', 'claudeWorktree' and 'claudeWorktreeIn' know Claude Code's
-worktree layout, @<repo>/.claude/worktrees/<name>@, and its remote control's
-@bridge-*@ names. A relayed successor ('relayWorktree') and an agent chief
-starts ('Processes.Chief.Logic.ChiefStart.chiefWorktree') must start in a worktree
-Claude Code loads the repo's rules and skills from, and the remote-control
-server owns and removes the @bridge-*@ directories, so no successor may
-start in one. These three are the one place to change if that layout changes.
+the functions from here to 'claudeWorktreePath', and 'claudeWorktreeIn', know
+Claude Code's worktree layout, @<repo>/.claude/worktrees/<name>@, and its
+remote control's @bridge-*@ names. A relayed successor ('relayWorktree') and an
+agent chief starts ('Processes.Chief.Logic.ChiefStart.chiefWorktree') must start
+in a worktree Claude Code loads the repo's rules and skills from, and the
+remote-control server owns and removes the @bridge-*@ directories, so no
+successor may start in one. These are the one place to change if that layout
+changes.
 -}
 
--- | Whether the directory is a worktree Claude Code's remote control made for a session.
-isBridge :: AbsPath -> Bool
-isBridge = any (("bridge-" `isPrefixOf`) . snd) . claudeWorktree
+{- | A launch folder in two: the part to follow links in, and the rest, to put
+back as typed ('launchJoined'). The rest starts at the nearest
+@.claude/worktrees/<name>@: a link there, such as a @.claude@ kept elsewhere,
+would lose the repo and the name. It is empty where the folder names none.
+-}
+launchSplit :: AbsPath -> (AbsPath, FilePath)
+launchSplit dir = case claudeWorktreePath dir of
+    Nothing -> (dir, "")
+    Just (repo, name, below) -> (repo, claudeWorktreeIn "" name </> joinPath below)
 
-{- | The repo a successor of a moved origin starts in, as the origin's path
-names it: @<repo>@ of @<repo>/.claude/worktrees/<name>@, where Claude Code
+-- | The two parts of a launch folder ('launchSplit') as one path again.
+launchJoined :: AbsPath -> FilePath -> FilePath
+launchJoined followed rest = absPathText followed </> rest
+
+-- | Whether the directory is itself a worktree Claude Code's remote control made for a session, not one below it.
+isBridge :: AbsPath -> Bool
+isBridge dir = case claudeWorktreePath dir of
+    Just (_, name, []) -> isBridgeName name
+    _ -> False
+
+isBridgeName :: FilePath -> Bool
+isBridgeName = ("bridge-" `isPrefixOf`)
+
+{- | The repo that decides where an origin's successor starts: the top an
+'Inside' launch is in, or @<repo>@ of the nearest
+@<repo>/.claude/worktrees/<name>@ a moved one's path names, where Claude Code
 puts a worktree. None for an origin a successor starts at or by no repo.
 -}
 originRepo :: Origin -> Maybe AbsPath
 originRepo = \case
     NoOrigin -> Nothing
     Standing _ -> Nothing
-    Bridge dir -> fst <$> claudeWorktree dir
-    Gone dir -> fst <$> claudeWorktree dir
+    Inside top -> Just top
+    Moved dir -> fst <$> claudeWorktree dir
 
--- | A worktree Claude Code put in a repo, @<repo>/.claude/worktrees/<name>@: the repo's top and the name.
+-- | The nearest worktree Claude Code put in a repo, at or above the path: the repo's top and the name.
 claudeWorktree :: AbsPath -> Maybe (AbsPath, FilePath)
-claudeWorktree dir = case reverse (splitDirectories (absPathText dir)) of
-    name : "worktrees" : ".claude" : above -> (,name) <$> absPath (joinPath (reverse above))
-    _ -> Nothing
+claudeWorktree dir = (\(repo, name, _) -> (repo, name)) <$> claudeWorktreePath dir
+
+-- | The path by its nearest @<repo>/.claude/worktrees/<name>@: the repo's top, the name and the folders below.
+claudeWorktreePath :: AbsPath -> Maybe (AbsPath, FilePath, [FilePath])
+claudeWorktreePath = nearest [] . reverse . splitDirectories . absPathText
+  where
+    nearest below = \case
+        name : "worktrees" : ".claude" : above ->
+            (,name,below) <$> absPath (joinPath (reverse above))
+        folder : above -> nearest (folder : below) above
+        [] -> Nothing
 
 {- | The directory git keeps a repo's objects and refs in, as @git rev-parse
 --git-common-dir@ names it absolute: every worktree of one repo names the
@@ -233,10 +286,10 @@ data Repo = Repo {root :: AbsPath, common :: CommonDir}
 data RunWorktree = RunWorktree {at :: AbsPath, common :: Maybe CommonDir}
     deriving stock (Eq, Show)
 
-{- | Where a relayed successor starts: where the run's lead was launched,
-the run's worktree, or a worktree the relay makes for the run in the
-launch's repo ('relayWorktree'), which only this case adds, so it names
-the repo's top to add it from, then the worktree.
+{- | Where a relayed successor starts: where the run's lead was launched, or
+the worktree top above that; the run's worktree; or a worktree the relay
+makes for the run in the launch's repo ('relayWorktree'), which only this
+case adds, so it names the repo's top to add it from, then the worktree.
 -}
 data SuccessorDir
     = AtOrigin AbsPath
@@ -245,29 +298,26 @@ data SuccessorDir
     deriving stock (Eq, Show)
 
 {- | Where a run's relayed successor starts, so it loads the repo's own
-instructions and never a bridge worktree its server removes: the origin
-while it stands; else the run's worktree while it is a worktree of the
-origin's repo and no bridge, as an engineer run's is; else the relay's own
-worktree in that repo, as for a 10x run, whose worktree is a repo of its
-own; else, with no repo to name, the run's worktree.
+instructions and never a bridge worktree its server removes: the origin where
+a worktree's top stands there. Else the run's worktree while it is a worktree
+of the origin's repo and no bridge, as an engineer run's is. Else, as for a 10x
+run, whose worktree is a repo of its own, the top the origin is inside, or for
+a moved one the relay's own worktree in that repo. With no repo to name, the
+run's worktree: the one case that may start it in a bridge.
 -}
 successorDir :: RunId -> RunWorktree -> Origin -> Maybe Repo -> SuccessorDir
 successorDir run worktree origin repo = case origin of
-    NoOrigin -> AtRunWorktree worktree.at
+    NoOrigin -> atRunWorktree
     Standing dir -> AtOrigin dir
-    Bridge _ -> moved
-    Gone _ -> moved
+    Inside top -> if any holdsRun repo then atRunWorktree else AtOrigin top
+    Moved _ -> maybe atRunWorktree moved repo
   where
-    moved = case repo of
-        Nothing -> AtRunWorktree worktree.at
-        Just found ->
-            if worktree.common == Just found.common && not (isBridge worktree.at)
-                then AtRunWorktree worktree.at
-                else
-                    maybe
-                        (AtRunWorktree worktree.at)
-                        (AtRelay found.root)
-                        (relayWorktree found.root run)
+    atRunWorktree = AtRunWorktree worktree.at
+    holdsRun found = worktree.common == Just found.common && not (isBridge worktree.at)
+    moved found =
+        if holdsRun found
+            then atRunWorktree
+            else maybe atRunWorktree (AtRelay found.root) (relayWorktree found.root run)
 
 {- | The worktree a relay makes for a run in a repo,
 @<repo>/.claude/worktrees/relay-<run>@, where Claude Code puts its own:
@@ -283,10 +333,10 @@ relayWorktree repo run =
 claudeWorktreeIn :: FilePath -> FilePath -> FilePath
 claudeWorktreeIn repo name = repo </> ".claude" </> "worktrees" </> name
 
-{- | The relay worktree a run launched at this directory may have
-('successorDir'), by the path alone: the launch dir may be gone by the
+{- | The relay worktree a run launched at this settled folder ('Launch') may
+have ('successorDir'), by the path alone: the launch dir may be gone by the
 time the run ends, and the worktree with it. Whether one stands there is
 git's to say.
 -}
 launchRelayWorktree :: AbsPath -> RunId -> Maybe AbsPath
-launchRelayWorktree origin run = (`relayWorktree` run) . fst =<< claudeWorktree origin
+launchRelayWorktree settled run = (`relayWorktree` run) . fst =<< claudeWorktree settled
