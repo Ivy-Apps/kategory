@@ -1,5 +1,5 @@
 {
-  "source": "#51 8877cec8, fixed by f1fb9b25, main programs/agents/kernel/review/State/Review/Gather.hs:671",
+  "source": "#51 8877cec8, fixed by f1fb9b25, main kernel/features/facts/review/Facts/Review/View/Github.hs:642",
   "title": "Gather the issues a pull request closes",
   "body": "The gathered sources now include each linked issue of the same repository, with its comments, so reviewers read what the change is for.",
   "files": [

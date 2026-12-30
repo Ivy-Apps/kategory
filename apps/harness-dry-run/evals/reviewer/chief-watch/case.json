@@ -1,5 +1,5 @@
 {
-  "source": "#236 2c217d228, fixed by 10052cac4, main programs/claude-code/chief/chief.sh:111",
+  "source": "#236 2c217d228, fixed by 10052cac4, main backends/claude-code/chief/chief.sh:122",
   "title": "chief watch: keep one watch per chief",
   "body": "A new `chief watch` ends the older watch of the same run and takes its place, so one runs at a time.",
   "files": [

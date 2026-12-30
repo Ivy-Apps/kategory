@@ -1,5 +1,5 @@
 {
-  "source": "#18 31ad9e54, fixed by e0894df6, main programs/harness-dry-run/probe.sh:63",
+  "source": "#18 31ad9e54, fixed by e0894df6, main apps/harness-dry-run/probe.sh:63",
   "title": "probe: add a base command",
   "body": "`probe.sh base` runs the baseline of a commit once and stores it. When its key already has a stored run, it says so and runs nothing.",
   "files": [
