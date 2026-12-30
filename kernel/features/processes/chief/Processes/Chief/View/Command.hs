@@ -253,7 +253,7 @@ chiefStartRevive :: Verb
 chiefStartRevive =
     sub
         "revive"
-        "A new session for a run whose own is dead, in the run's worktree"
+        "A new session for a run whose own is dead, in the run's worktree, a 10x's in the repository it was launched in"
         ( ( \run dir item ->
                 helpedBy
                     "chief start revive --help"

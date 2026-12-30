@@ -298,6 +298,13 @@ chiefSpec steps = describe "a subagent's chief command" $ do
         , "timeout 30 state answer r1:1 A --said A"
         , "state answer \"K52 A\" --quote 'We use sqlite'"
         , "state answer r1:1 A --quote=sqlite --file docs/rules.md"
+        , "chief merge -h 7"
+        , "chief merge 7 help"
+        , "state chief roadmap park x --needs-user --help"
+        , "chief say 7 -- --help"
+        , "chief tell 7 -- --help"
+        , "echo 7 | xargs chief merge --help"
+        , "chief --help && chief merge 7"
         ]
         $ \command ->
             it ("denies: " <> Text.unpack command) $
@@ -321,6 +328,13 @@ chiefSpec steps = describe "a subagent's chief command" $ do
         , "X=chief env"
         , "ls # chief list"
         , "cat <<'EOF'\nchief list\nEOF"
+        , "chief --help"
+        , "chief -h"
+        , "state chief merge --help"
+        , "chief roadmap leave-open --help"
+        , "chief \"--help\""
+        , "chief --help 2>&1 | head"
+        , "X=1 timeout 30 chief merge -h && ls"
         ]
         $ \command ->
             it ("allows: " <> Text.unpack command) $
@@ -357,6 +371,23 @@ chiefSpec steps = describe "a subagent's chief command" $ do
         after <- forAll (Gen.element ["", " && ls", " | tail -3", " 2>&1"])
         assert . isJust . chiefOnly steps $
             before <> Text.unwords (leading <> [called]) <> after
+
+    it "a_chief_call_that_does_not_end_in_a_lone_help_flag_is_denied" . hedgehog $ do
+        called <- forAll (Gen.element ["chief", "state chief"])
+        let plain = Gen.element ["merge", "7", "roadmap", "leave-open", "help", "h"]
+            dashed = Gen.element ["--", "-", "-h", "--help", "--needs-user", "--said=x", "-n"]
+            wordsOf = Gen.list (Range.linear 0 4)
+        argv <-
+            forAll . Gen.choice $
+                [ (<>) <$> wordsOf (Gen.choice [plain, dashed]) <*> (pure <$> plain)
+                , do
+                    start <- wordsOf plain
+                    flag <- dashed
+                    end <- wordsOf plain
+                    asked <- Gen.element ["--help", "-h"]
+                    pure (start <> [flag] <> end <> [asked])
+                ]
+        assert . isJust . chiefOnly steps . Text.unwords $ called : argv
   where
     prefixes =
         [ "X=1"

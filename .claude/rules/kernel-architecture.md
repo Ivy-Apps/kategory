@@ -17,8 +17,8 @@ A module imports its own rank and the ranks below it, highest first here:
 
 | Folder | Modules | Holds |
 |---|---|---|
-| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`, one `App.Shell.<Name>` per topic; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, steps (the rules a recorded event meets), poster, chief, the autonomous mode, the roadmap's commands, starts and watch; `evals`, which judges eval runs and reads of the facts only how a review is written |
+| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`, one `App.Shell.<Name>` per topic; each executable's `Main` in `mains/<name>/`, the relay's own shell `App.Relay.Shell` beside its `Main` |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, steps (the rules a recorded event meets), poster, chief, the autonomous mode, the roadmap's commands, starts and watch; `relay`, which opens the next agent in a new tab of a terminal app; `evals`, which judges eval runs and reads of the facts only how a review is written |
 | `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
@@ -39,6 +39,9 @@ A module imports its own rank and the ranks below it, highest first here:
 - `Engine/Store` reaches no run word, flow graph or plan, `Upcast` aside. The
   rest of `engine` imports no store.
 - An executable but `state`, `state-hook` and `poster` reaches no `Run`.
+- `app/checks` is its own library, `app-checks`: `App.Cli` and `App.RulesCheck.*`.
+  It imports no other kernel library, so it reaches no run, and Nix builds
+  `rules-check` from it without the rest of the kernel.
 
 ### Layers
 

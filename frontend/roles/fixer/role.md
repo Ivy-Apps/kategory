@@ -23,14 +23,14 @@ Brief: fix slice `backoff`, worktree `/work/p3-backoff`, branch `p3-backoff`.
 Row `reset-backoff`: `retry.ts:88` resets the backoff on every 5xx.
 You carry the attempt count through the retry, run its test, commit and
 push with `git push -u origin HEAD`.
-Report ends: `Touches: none`
+Report opens: `READY reset-backoff: a 5xx keeps the attempt count`
 </example>
 <example>
 Brief: on PR #41 the user asks that `charge` take an `OrderId`, not a string.
 Push.
 You change its signature and its two callers, run the typecheck and tests,
 commit and push.
-Report ends: `Touches: interface`
+Report opens: `READY charge takes an OrderId, both callers updated`
 </example>
 </examples>
 
@@ -47,6 +47,5 @@ Report ends: `Touches: interface`
 
 ## Output
 
-Your report ends with a `Touches:` line: the `interface`, `data-model` or
-`auth` your fix changed, or `none`. Bare names only, comma-separated, nothing
-after them: `Touches: interface, auth`.
+`READY <what you fixed>` as line 1. Then the commit, the checks you ran and
+each item you did not fix, with why.

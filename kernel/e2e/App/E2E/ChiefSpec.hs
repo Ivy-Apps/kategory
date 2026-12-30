@@ -1,7 +1,7 @@
 -- | @state chief@ on the built @state@ binary, real git and a scripted @gh@.
 module App.E2E.ChiefSpec (spec) where
 
-import App.E2E.Drive (flowRun)
+import App.E2E.Drive (bridgeWorktree, flowRun, ownRepoRun, relayWorktreeOf)
 import App.E2E.Harness
 import App.Testlib.ChiefWorld (headings)
 import App.Testlib.World (sentFields)
@@ -69,7 +69,7 @@ spec = stateSpec $ \bin hookBin ->
                 _ -> False
 
         it
-            "merges a PR handed over and approved once chief judged what changed since the approval"
+            "merges a PR handed over and approved, its agent busy, once chief judged what changed since the approval"
             $ \repo -> do
                 (run, engineer) <- fleetAndEngineer bin hookBin repo
                 approved <- committed engineer
@@ -86,7 +86,9 @@ spec = stateSpec $ \bin hookBin ->
                 modeOf patch `shouldReturn` 0o600
 
                 let judged = ["--judged", Text.unpack head', "one more line"]
+                sessionsDo repo "busy"
                 merged <- called bin chief (["chief", "merge", prUrlString] <> judged)
+                sessionsDo repo "idle"
                 take 1 merged `shouldBe` ["merged " <> prUrl <> " " <> head']
                 notes <- filter (mentions "chief-merge" . pure) <$> dumpOf bin repo run
                 map
@@ -137,6 +139,23 @@ spec = stateSpec $ \bin hookBin ->
                     )
 
         it
+            "revives a 10x in its relay's worktree of the repository it was launched in, locked, where a new session takes it over"
+            $ \repo -> do
+                bridge <- bridgeWorktree repo
+                (tenX, run) <- ownRepoRun bin hookBin repo bridge ["--flow", "10x"]
+                _ <- resumedBy "s2" bin hookBin tenX run
+                fleet <- flowRun bin repo "fleet"
+                _ <- resumedBy "s1" bin hookBin repo fleet
+                let chief = exporting "STATE_SESSION" "s1" repo
+                    relayDir = relayWorktreeOf repo run
+
+                revived <- called bin chief ["chief", "start", "revive", Text.unpack run]
+
+                replyField "worktree" revived `shouldBe` Just (Text.pack relayDir)
+                lockedWorktrees repo `shouldReturn` [Text.pack relayDir]
+                void $ resumedBy "s3" bin hookBin repo {work = relayDir} run
+
+        it
             "logs each message chief sent once, by its command or by the hook that sees it sent"
             $ \repo -> do
                 (run, engineer) <- fleetAndEngineer bin hookBin repo
@@ -144,8 +163,8 @@ spec = stateSpec $ \bin hookBin ->
                 head' <- committed engineer
                 chief <- approvedOnGitHub repo head' head'
                 Aeson.encodeFile
-                    (repo.root </> "idle.json")
-                    (object [idle, "address" .= ("uds:/s2" :: Text)])
+                    (repo.root </> "activity.json")
+                    (object [activity "idle", "address" .= ("uds:/s2" :: Text)])
                 asked <- runOf bin engineer
                 _ <- called bin chief ["chief", "tell", Text.unpack asked, "go on"]
 
@@ -186,6 +205,17 @@ spec = stateSpec $ \bin hookBin ->
                 -- The shell's own git holds it, so the look at it can tell.
                 (byShell, byState) <- splitAt 1 . Text.lines <$> Text.readFile told
                 (byShell, nub byState) `shouldBe` (["held"], ["free"])
+
+-- | The worktrees of the repo that git shows locked.
+lockedWorktrees :: Repo -> IO [Text]
+lockedWorktrees repo =
+    mapMaybe top . Text.splitOn "\n\n" . Text.pack
+        <$> gitOut repo ["worktree", "list", "--porcelain"]
+  where
+    top block = case Text.lines block of
+        first' : rest
+            | any ("locked" `Text.isPrefixOf`) rest -> Text.stripPrefix "worktree " first'
+        _ -> Nothing
 
 -- | On GitHub's @o/r@: chief's fleet run, led by session @s1@, and a worktree for an engineer.
 fleetAndEngineer :: FilePath -> FilePath -> Repo -> IO (Text, Repo)
@@ -305,15 +335,20 @@ idleSessions :: Repo -> IO ()
 idleSessions repo = do
     Aeson.encodeFile (repo.root </> "live.json") . liveJson $
         running "/config" [live session Resting | session <- ["s1", "s2"]]
-    Aeson.encodeFile (repo.root </> "idle.json") (object [idle])
+    sessionsDo repo "idle"
     writeExecutable (repo.root </> "sessions") $
         scriptIn
             repo.root
-            ["case \"$1\" in live) cat live.json;; *) cat idle.json;; esac"]
+            ["case \"$1\" in live) cat live.json;; *) cat activity.json;; esac"]
 
--- | The field a sessions program tells an idle session by.
-idle :: Pair
-idle = "activity" .= object ["kind" .= ("idle" :: Text)]
+-- | Each session does this from now on, as the sessions program tells of one asked for by name.
+sessionsDo :: Repo -> Text -> IO ()
+sessionsDo repo kind =
+    Aeson.encodeFile (repo.root </> "activity.json") (object [activity kind])
+
+-- | The field a sessions program tells what a session does by.
+activity :: Text -> Pair
+activity kind = "activity" .= object ["kind" .= kind]
 
 -- | A shell script that runs in this directory.
 scriptIn :: FilePath -> [String] -> String

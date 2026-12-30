@@ -65,7 +65,7 @@ explainPendingGap ref pr =
     refused
         ("the link of gap " <> eventRefText ref)
         ("a fix is proposed already in " <> uriText pr <> ": only an open gap links")
-        (gapMoveLine ref (Close (Fixed pr)) `commented` "once that PR merged")
+        (gapMoveLine ref (Close (Fixed pr)))
 
 -- | Why the runs refuse a link of gap @dup@ to the gap @root@ names, with the fix.
 linkRefused :: EventRef -> EventRef -> LinkRefusal -> Failure

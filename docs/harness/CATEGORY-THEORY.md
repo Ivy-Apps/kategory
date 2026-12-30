@@ -317,8 +317,7 @@ identity.
 
 - **cfg.** A flow carries each budget as a `PerFuel a`, one value per
   level. `atFuel` reads it at one level. Each `PerFuel` the flows carry is
-  `monotone`: a higher level allows at least the spends, skips no more and
-  reviews at least the areas in full (`fullReview : Fuel -> (P(Area), ⊆)`).
+  `monotone`: a higher level allows at least the spends and skips no more.
   So `cfg` is a functor between preorders. `PerFuel` is also a Haskell
   `Functor`, but that is the container, not `cfg`.
 - **profile.** `profile(r)` is the union of the tools, skills, operations
@@ -437,7 +436,6 @@ are the current test names.
 | Law | Plain meaning | Test |
 |---|---|---|
 | Monotone budgets | each level allows at least the spends and runs of the level below, in every role's flow | `CategoryLawsSpec` "allows each level at least the spends and runs of the level below, in every role's flow" |
-| Monotone full review | each level reviews in full at least the areas of the level below | `Shared/Stored/FuelSpec.hs` "full_review_is_monotone: ..." |
 | Keep | in every role's flow, no Fuel skip names `review`, `re_review`, `research` or `describe`; the engineer keeps `review`, `describe` and `gaps`, the 10x `engineers` and `merge`. `visual` and `simplify_pr` are not kept: Low skips them as the `polish` block | `CategoryLawsSpec` "never lets a Fuel level skip a kept step, in every role's flow"; `Flows/Engineer/Logic/FlowSpec.hs`, `Flows/Tenx/Logic/FlowSpec.hs` `no_mode_skips_kept_steps` |
 | Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself once it reads the changed lines: no agent picks | `App/NextSpec.hs` `fuel_is_the_only_dial`; `App/Shell/MainSpec.hs` "leaves no skip to the agent, and asks Confirm, at <fuel>" |
 | Stuck | the same problems in two rounds in a row mark a loop stuck; alternating rounds do not | `FoldSpec` `stuck_after_two_same_rounds`, "is not stuck on rows alternating A, B, A, B: only rounds in a row count" |

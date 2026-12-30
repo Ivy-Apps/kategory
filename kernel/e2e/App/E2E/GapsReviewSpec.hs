@@ -408,7 +408,7 @@ spec = stateSpec $ \bin hookBin -> do
                         [ Slicing ["spawned", "f1"]
                         , Slicing ["spawned", "f2"]
                         , Commit
-                        , FixerHandback "f1" (const "READY\nDone.\nTouches: interface\n")
+                        , FixerHandback "f1" ready
                         , Commit
                         , FixerHandback "f2" ready
                         , Merged "f1"
@@ -438,10 +438,7 @@ spec = stateSpec $ \bin hookBin -> do
                                , "slice_merged -> fix"
                                , "fix.done -> re_review"
                                ]
-                (take 1 advice, filter ("  fixers touched: " `Text.isPrefixOf`) advice)
-                    `shouldBe` ( ["SPAWN review-lead background: yes"]
-                               , ["  fixers touched: interface - a --fixes review"]
-                               )
+                take 1 advice `shouldBe` ["SPAWN review-lead background: yes"]
 
         it "refuses a pick.loop past Balanced's 6 re-reviews, then exits by pick.final" $ \repo -> do
             let rounds =
@@ -577,6 +574,16 @@ spec = stateSpec $ \bin hookBin -> do
                                , "state slice change s1 --after none  # so it waits on no slice of the cycle"
                                , ["slice_added", "slice_added", "slice_spawned", "slice_changed", "slice_merged"]
                                )
+
+        it "stores a brief typed on two lines as one, and tells the lead what it read" $ \repo -> do
+            _ <- startedRun bin repo
+            told <- called bin repo ["slice", "add", "s1", "Build the parser\nand its test"]
+            types <- loggedTypes bin repo
+            brief <- called bin repo ["brief", "implementer", "--slice", "s1"]
+            take 1 told `shouldBe` ["read <brief> as Build the parser and its test"]
+            filter (`elem` ["input_repaired", "slice_added"]) types
+                `shouldBe` ["input_repaired", "slice_added"]
+            brief `shouldContain` ["Build the parser and its test"]
 
         it "refuses to drop a running slice until its stop is recorded" $ \repo -> do
             _ <- startedRun bin repo

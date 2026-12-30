@@ -120,7 +120,7 @@ import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role
 import Shared.Stored.Artifact (Uri)
 import Shared.Stored.FlowName (LedFlow (Fleet))
-import Shared.Stored.Fuel (Area, Fuel (..), unrecorded)
+import Shared.Stored.Fuel (Fuel (..), unrecorded)
 import Shared.Stored.Id (
     AgentId (..),
     EventId (..),
@@ -224,10 +224,6 @@ data RunState = RunState
     , judgement :: Maybe Picks
     {- ^ A review run's findings and verdicts, derived at @triage@ from its
     decisions and the outcome's ('Run.Fold.picksFrom'): none before.
-    -}
-    , fixTouched :: Set Area
-    {- ^ The areas the last fix's join says its round's fixers touched
-    ('FixDone'), which pick the re-review's scope: none before.
     -}
     , assessment :: Maybe NonBlank
     {- ^ The review lead's assessment its @hand_back.done@ gave, which the

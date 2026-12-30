@@ -27,6 +27,7 @@ module App.Testlib.World (
     gainedSince,
     saysAll,
     sectionOf,
+    sectionFrom,
     askedQId,
     askedToUser,
     askedHere,
@@ -180,6 +181,8 @@ module App.Testlib.World (
     unreviewedHandover,
     reviewedHandover,
     userHandover,
+    relaySuccessor,
+    relayDir,
     limited,
     limitedAt,
     limitedByFlow,
@@ -218,6 +221,7 @@ module App.Testlib.World (
     initRanBy,
     leadInitRan,
     leadInitRanIn,
+    initPrinted,
     typedSkill,
     agentStop,
     agentStopAnsweredBy,
@@ -700,10 +704,16 @@ headOf = Sha . Text.justifyRight 40 '0' . tshow
 -- | The section of the output titled so, and its indented lines.
 sectionOf :: Text -> [Text] -> [Text]
 sectionOf title = takeSection . dropWhile (/= title)
-  where
-    takeSection = \case
-        heading : rest -> heading : takeWhile ("  " `Text.isPrefixOf`) rest
-        [] -> []
+
+-- | The section of the output whose title starts so, and its indented lines.
+sectionFrom :: Text -> [Text] -> [Text]
+sectionFrom prefix = takeSection . dropWhile (not . Text.isPrefixOf prefix)
+
+-- | The first line, a section's title, and the indented lines right after it.
+takeSection :: [Text] -> [Text]
+takeSection = \case
+    heading : rest -> heading : takeWhile ("  " `Text.isPrefixOf`) rest
+    [] -> []
 
 -- | The output of a call that must succeed.
 succeeded :: (HasCallStack) => Ran -> IO [Text]
@@ -2031,6 +2041,21 @@ reviewedHandover summary = unreviewedHandover summary <> ["--reviewed"]
 userHandover :: [Text]
 userHandover = ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
 
+-- | What a launcher asks before it starts a successor.
+relaySuccessor :: [Text]
+relaySuccessor =
+    [ "relay"
+    , "successor"
+    , "--tmux-session"
+    , "run-1"
+    , "--platform"
+    , "linux"
+    ]
+
+-- | The relay's own worktree of the run, in the repo at @/work@.
+relayDir :: Text -> Text
+relayDir run' = "/work/.claude/worktrees/relay-" <> run'
+
 -- | Test-sized limits for every caller: hand over from 100 tokens, the hard stop at 200.
 limited :: IORef World -> IO ()
 limited world = limitedAt world 100 200
@@ -2268,6 +2293,10 @@ leadInitRan = initRanBy Null
 -- | The lead, its session launched in this directory, ran @state init@ there, which printed this.
 leadInitRanIn :: FilePath -> Text -> LBS.ByteString
 leadInitRanIn cwd = initRanIn cwd Null
+
+-- | The lines of @state init@ that name the run it started.
+initPrinted :: Text -> Text
+initPrinted run' = "started " <> run' <> "\nrun " <> run' <> "\n"
 
 initRanBy :: Value -> Text -> LBS.ByteString
 initRanBy = initRanIn "/work"

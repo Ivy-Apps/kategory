@@ -45,7 +45,7 @@ flowchart BT
   facts["facts: one feature per kind of state, such as review or questions"]
   flows["flows: the named flows and the blocks they share"]
   run["run: the event log, its fold, the step table, the roles"]
-  processes["processes: join facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, poster. Also evals, which judges eval runs and reads of the facts only how a review is written"]
+  processes["processes: join facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, poster, relay. Also evals, which judges eval runs and reads of the facts only how a review is written"]
   app["app: commands, advice, the effect shell, render"]
   shared --> engine
   engine --> facts
@@ -79,12 +79,13 @@ for ranks, layers and libraries, and what the code does not follow yet:
 | `Facts/` | one feature per kind of state, with its saved types and concrete steps (`Data/Stored/`), its rules (`Logic/`) and its text (`View/`): questions and the authority table, reviews, the kinds of work (epic, tasks, slices), the roadmap | [`Authority.hs`][authority], [`Evolve.hs`][evolve] |
 | `Flows/` | the blocks every flow shares and the named flows, each in `Logic/Flow.hs` (engineer, 10x, architect, upgrader, and chief for the fleet) | [`Block.hs`][block], [`flows/`][flows], [FLOWS](FLOWS.md) |
 | `Run/` | the log's events, their codec, the fold that turns a log into state, the catalog of steps, the step table, the roles that lead the flows | [`Fold.hs`][fold], [`Catalog.hs`][catalog], [RUN-LOOP](RUN-LOOP.md) |
-| `Processes/` | what joins several facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, the poster | [`Hook.hs`][hook] |
+| `Processes/` | what joins several facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, the poster, the relay that opens the next agent in a new tab | [`Hook.hs`][hook] |
 | `App/` | the command line, the effect shell, the next action, the record grammar, the Mermaid render | [`Command.hs`][command], [`Next.hs`][advice] |
 
 IO is only in the `Effects/Impl/` folders, in the mains under
-`kernel/app/mains/` (`harness-eval`'s reads and writes its files itself) and in
-`App/`, mostly its effect shell, [`App/Shell.hs`][shell] and the modules in
+`kernel/app/mains/` (`harness-eval`'s reads and writes its files itself, and
+`claude-kategory-relay` has its own shell, [`App/Relay/Shell.hs`][relayshell])
+and in `App/`, mostly its effect shell, [`App/Shell.hs`][shell] and the modules in
 `App/Shell/`. Effects are built on the
 [`effectful`](https://hackage.haskell.org/package/effectful) library. An effect
 is two files: `Effects/X` is its interface, and `Effects/Impl/X` is its real
@@ -193,6 +194,7 @@ and the tools, skills, operations and prose it needs.
 
 [advise]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L455
 [shell]: ../../kernel/app/App/Shell.hs
+[relayshell]: ../../kernel/app/mains/relay/App/Relay/Shell.hs
 [effects]: ../../kernel/shared/Shared/Effects
 [doubles]: ../../kernel/shared/testlib/Shared/Testlib/Doubles
 [kernelhooks]: ../../kernel/hooks.nix

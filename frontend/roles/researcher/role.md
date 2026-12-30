@@ -81,9 +81,10 @@ Your Fuel rows: tool calls and notes per agent, by the Fuel in your prompt.
 |---|---|---|---|
 | Research depth | 8 calls, notes past the hand-back limit | 15 calls, notes | 30 calls, notes, top 5 facts re-checked |
 
-Notes writes are not tool calls. Stay under about 60k tokens of context
-above your start. Questions that plainly fit 5 lookups get their answers in
-the hand-back, with no notes file.
+Notes writes are not tool calls. Aim to stay under about 60k tokens of context
+above your start; the context guard's report limit is where you must report.
+Questions that plainly fit 5 lookups get their answers in the hand-back, with
+no notes file.
 
 ## Output
 
@@ -106,10 +107,11 @@ Edit here: `path:141`
 - <question>: <what would settle it>
 
 ## Not checked
-- <what, why>
+- <what, why, where to go on>
 ```
 
 Give `Edit here` only when the planned change will touch that line.
 
 The hand-back is at most 8 ranked lines of the Index. Then come Unknown, Not
-checked and the notes path if there is one.
+checked, one line per open question with where to go on, and the notes path if
+there is one.

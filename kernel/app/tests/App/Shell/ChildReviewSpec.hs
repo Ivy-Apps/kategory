@@ -73,6 +73,23 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             `shouldRefuseSaying` "state record: the requirement groups - R2 sit in no group: each live requirement sits in one"
 
     it
+        "says no requirement group cap under a parent, whose log holds the requirements"
+        $ \world -> do
+            childAtPlan world
+            advice <- called world ["next"]
+
+            groupCaps advice `shouldBe` []
+
+    it
+        "says no requirement group cap in a review by --child that has no requirement"
+        $ \world -> do
+            _ <- startedIn world ["--child", "--flow", "review", "--pr", prUrl]
+            succeeds world ["override", "review_plan", "the sources are gathered"]
+            advice <- called world ["next"]
+
+            groupCaps advice `shouldBe` []
+
+    it
         "with no requirement group under a parent of none, plants the regressions reviewer too"
         $ \world -> do
             engineer <- parsedRunId =<< startedRun world
@@ -716,7 +733,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             take 10 (dropWhile (/= "## Causes you own") owner)
                 `shouldBe` [ "## Causes you own"
                            , ""
-                           , "The skeptics found these causes hold; the risk below holds each in full. File each that holds in the diff as a finding, or say in your coverage why not."
+                           , "The skeptics found these causes hold; the risk below holds each in full. File each that holds in the diff as a finding, or say on line 1 why not."
                            , ""
                            , "You own C1. Their titles, as the skeptics wrote them:"
                            , ""
@@ -1066,6 +1083,10 @@ reviewOfReview world = do
             ["--notes", "/review-2", "--parent", review, "--flow", "review", "--pr", prUrl]
     atWorktree world (ownWorktreeOf review)
 
+-- | The lines of @state next@ that cap the requirement groups.
+groupCaps :: [Text] -> [Text]
+groupCaps = filter ("requirement groups:" `Text.isInfixOf`)
+
 -- | A child review at @review_plan@, its parent holding R1 and R2.
 childAtPlan :: IORef World -> IO ()
 childAtPlan world = do
@@ -1256,10 +1277,6 @@ reviewInit parent = ["--notes", "/review", "--parent", parent, "--flow", "review
 leadBound :: IORef World -> Text -> IO ()
 leadBound world =
     hookSucceeds world "bind" . initRan "review-lead" "r1" . initPrinted
-
--- | The lines of @state init@ that name the run it started.
-initPrinted :: Text -> Text
-initPrinted run = "started " <> run <> "\nrun " <> run <> "\n"
 
 {- | A child review of this run judged R1 and R2 met and handed back by its
 own record, which removed its worktree; its id.

@@ -268,6 +268,19 @@
             touch "$out"
           '';
 
+          # That neither `just architecture`'s program nor the mutation runner
+          # holds the kernel's one big build, which any kernel edit rebuilds.
+          # Not closureInfo: it fails on the .drv the runner holds. It reads what
+          # they refer to, not what Nix builds first: a bare `state.drvPath` in
+          # the runner passes.
+          kernel-free-tools =
+            pkgs.runCommand "kernel-free-tools" { disallowedRequisites = [ state.kernelBuild ]; }
+              ''
+                mkdir "$out"
+                ln -s ${state.rulesCheck} "$out/rules-check"
+                ln -s ${ours.mutation} "$out/mutation"
+              '';
+
           # That the installed `state` names the approver's file itself, over a
           # caller's own: else an agent names who approves its merges. The
           # wrapper runs with its last word, `exec`, replaced by a print.
@@ -348,6 +361,7 @@
             in
             assert same agents.state packages.state;
             assert same default.claude-kategory packages.claude-kategory;
+            assert same default.claude-kategory.remoteControl packages.claude-kategory-rc;
             assert same default.opencode-kategory packages.opencode-kategory;
             assert same (self.lib.harness-dry-run { inherit pkgs; }).cli packages.harness-dry-run;
             assert lib.assertMsg (
@@ -602,6 +616,9 @@
               inherit inputs pkgs;
               root = self;
             }).kategory;
+          # The same as a Remote Control server, for work from the phone:
+          # `nix run "github:Ivy-Apps/kategory#claude-kategory-rc"`.
+          claude-kategory-rc = self.packages.${system}.claude-kategory.remoteControl;
           # claude-kategory with a fake gh: what `harness-dry-run` builds from
           # the checkout under test.
           harness-dry-run-harness =
@@ -684,8 +701,7 @@
           agent-context = (agentContextOf pkgs).tooling.shell;
           # What direnv loads (.envrc): `default` plus the kernel's shell, so an
           # editor's HLS finds a matching `ghc` and cabal. CI keeps the lean
-          # `default`. The Python tests' env too, so a plain `pytest` reads
-          # what it reads in python-tests.
+          # `default`. The Python tests' env too, for a plain `pytest`.
           dev = pkgs.mkShell (
             (import ./tools/mutation { inherit pkgs; }).testEnv state
             // {

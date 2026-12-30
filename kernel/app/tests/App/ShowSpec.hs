@@ -162,10 +162,10 @@ spec = describe "the texts that need no run" $ do
                             && Render.stopRule `Text.isSuffixOf` text
                     Left _ -> False
 
-        it "gives a fixer the stop rule, then the Touches line its hand-back takes" $
+        it "gives a fixer the stop rule" $
             for_ (stepsOf (AgentRole "fixer")) $ \name ->
                 briefSection steps (AgentRole "fixer") name
-                    `shouldSatisfy` either (const False) ((Render.stopRule <> Render.touchesRule) `Text.isSuffixOf`)
+                    `shouldSatisfy` either (const False) (Render.stopRule `Text.isSuffixOf`)
 
         it "gives a review-lead the plan-wrong line" $
             for_ (stepsOf (AgentRole "review-lead")) $ \name ->
@@ -325,6 +325,18 @@ spec = describe "the texts that need no run" $ do
             shown steps [fuelSet Balanced, repaired]
                 `shouldSatisfy` Text.isInfixOf
                     "observed:\n  2 input repaired: --tasks \"t1,\\nt2\" read as \"t1,t2\"\n"
+
+        it "cuts a repaired input's line short, however long its text" $ do
+            let long = Text.replicate 500 "word "
+                repaired =
+                    Observed . InputRepaired $
+                        InputRepair {flag = FlagName "<brief>", given = long <> "\n", readAs = long}
+                told = Text.lines (shown steps [fuelSet Balanced, repaired])
+            [ Text.length line < 200
+              | line <- told
+              , "input repaired: <brief>" `Text.isInfixOf` line
+              ]
+                `shouldBe` [True]
 
         it "lists no labels when no line carries one" $
             shown

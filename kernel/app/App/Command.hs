@@ -71,12 +71,13 @@ import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
-import Data.Foldable (for_, toList)
+import Data.Char (isSpace)
+import Data.Foldable (toList, traverse_)
 import Data.List (nub)
 import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -1228,18 +1229,17 @@ commandInfo steps scope argv =
                     "<path>"
                     "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
                 )
-    answerOf qid mode given by userWords quoted file = case (quoted, file) of
-        (Just line, _) -> do
-            -- The free words take an unknown option in, which would land in the answer.
-            for_ (filter ("--" `Text.isPrefixOf`) given) $ \unknown ->
-                Left (provenUsage unknown "an answer on proof has no such option")
-            RelayAnswers <$> provenAnswer whole mode by userWords line file
-        (Nothing, Just _) ->
-            Left (provenUsage "--file" "it says where a --quote stands, and there is none")
-        (Nothing, Nothing)
-            | isJust userWords || namesCode qid ->
-                RelayAnswers <$> relayedAnswers whole mode by userWords
-            | otherwise -> plainAnswer qid mode (Text.unwords given) by
+    answerOf qid mode given by userWords quoted file = do
+        traverse_ (Left . noAnswerOption) (mapMaybe optionTyped (qid : given))
+        case (quoted, file) of
+            (Just line, _) ->
+                RelayAnswers <$> provenAnswer whole mode by userWords line file
+            (Nothing, Just _) ->
+                Left (provenUsage "--file" "it says where a --quote stands, and there is none")
+            (Nothing, Nothing)
+                | isJust userWords || namesCode qid ->
+                    RelayAnswers <$> relayedAnswers whole mode by userWords
+                | otherwise -> plainAnswer qid mode (Text.unwords given) by
       where
         whole = Text.unwords (qid : given)
     plainAnswer qid mode words' by = case (mode, by) of
@@ -1248,6 +1248,31 @@ commandInfo steps scope argv =
         (AsPark, Nothing) -> OnRun . Park qid <$> oneLine words'
         (AsPark, Just _) ->
             Left (usage "--park with --by" "a park is the run's own: it names no one above")
+
+{- | The option this argument of an answer looks like, as @--later@ of
+@--later=now@: the free words take one no answer has in, which would land in
+the answer. An argument with a space in it is quoted words. This departs from
+POSIX Utility Syntax Guideline 10, by which all after a bare @--@ are operands:
+optparse drops the @--@, so the words after it look like options here.
+-}
+optionTyped :: Text -> Maybe Text
+optionTyped argument
+    | "--" `Text.isPrefixOf` name, not (Text.any isSpace name) = Just name
+    | otherwise = Nothing
+  where
+    name = Text.takeWhile (/= '=') argument
+
+noAnswerOption :: Text -> Failure
+noAnswerOption option =
+    Failure
+        BadInput
+        option
+        "state answer has no such option"
+        ( pure
+            ( "state answer --help"
+                `commented` "run the typed command again with the words quoted as one argument that does not open with --"
+            )
+        )
 
 askCommand :: Ask.Asked -> Command
 askCommand =
@@ -1273,8 +1298,10 @@ taskCommand =
 
 sliceCommand :: Task.SliceEdit -> Command
 sliceCommand = \case
-    Task.AddSlice rows rids slice -> OnRun (Record (AddsSlice rows rids slice))
-    Task.ChangeSlice slice rows rids edit -> OnRun (Record (ChangesSlice slice rows rids edit))
+    Task.AddSlice rows rids repair slice ->
+        OnRun (Record (AddsSlice rows rids repair slice))
+    Task.ChangeSlice slice rows rids repair edit ->
+        OnRun (Record (ChangesSlice slice rows rids repair edit))
     Task.DropSlice slice -> OnRun (Record (Plain (OfWorkgraph (SliceDropped slice))))
     Task.MoveSlice slice move -> OnRun (Record (MovesSlice slice move))
     Task.MergedSlice slice sha -> MergeSlice slice sha

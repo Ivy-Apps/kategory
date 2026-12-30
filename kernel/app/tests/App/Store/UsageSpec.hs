@@ -216,6 +216,39 @@ spec = describe "v_usage" $ do
             map (`column` view) ["run_id", "step"]
                 `shouldBe` [[runIdText child], ["research"]]
 
+    it
+        "puts an unbound worker's row in the child run its parent agent leads, at that run's step, not in its session's root run"
+        $ withSystemTempDirectory "state-usage"
+        $ \dir -> do
+            atStore dir $ do
+                writeLogs [contextRun]
+                record child $
+                    childLedBy "a0123456789abcdef" <> [line child 3 1 (movedTo "plan")]
+                record first [begin first 1 (ByUser OwnPr)]
+            view <- viewAt dir [workerOf "a0123456789abcdef"]
+            map (`column` view) ["run_id", "step"]
+                `shouldBe` [[runIdText child], ["plan"]]
+
+    it
+        "puts an unbound worker's row in the run of its parent agent's span, not in its session's root run"
+        $ withSystemTempDirectory "state-usage"
+        $ \dir -> do
+            atStore dir $ do
+                writeLogs [contextRun]
+                record first [begin first 1 (ByUser OwnPr)]
+            view <- viewAt dir [workerOf "a0123456789abcdef"]
+            column "run_id" view `shouldBe` [runIdText run]
+
+    it
+        "keeps an unbound worker's row in its session's root run when no run knows its parent agent"
+        $ withSystemTempDirectory "state-usage"
+        $ \dir -> do
+            atStore dir $ do
+                writeLogs [contextRun]
+                record first [begin first 1 (ByUser OwnPr)]
+            view <- viewAt dir [workerOf "a-unknown"]
+            column "run_id" view `shouldBe` [runIdText first]
+
     it "reads the later of two steps a run moved to in one instant" $
         withSystemTempDirectory "state-usage" $ \dir -> do
             atStore dir $
@@ -578,6 +611,12 @@ spec = describe "v_usage" $ do
     boundAgentRow =
         (lead "r1" "s9" 100000 (Hook Nothing Nothing))
             { agent = Just "a0123456789abcdef"
+            }
+    -- A request in session s1 of an agent no span binds, spawned by this agent.
+    workerOf parent =
+        (lead "w1" "s1" 100000 (Otel Nothing))
+            { agent = Just "a-worker"
+            , parentAgent = Just parent
             }
     -- 'contextRun' with this span's end reporting these tokens, as a log from before v_usage.
     endedWith n reported =

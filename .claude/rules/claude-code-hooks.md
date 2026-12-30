@@ -72,7 +72,7 @@ go on.
 | `PostToolUse` | `afterTool` | `additionalContext` |
 | `PostToolUseFailure` (the `afterTool` matcher) | none: no hook runs on a failed call | `{}` |
 | `PermissionDenied` (no matcher), auto mode's block | `toolDenied`, its reviewer verdict parsed from `reason`, an unseen text a denial with no rule | `{}`, never `retry` |
-| `SubagentStart` (no matcher) | `agentStart`, `agent_type` as the role | `additionalContext` |
+| `SubagentStart` (no matcher) | `agentStart`, `agent_type` as the role; a same-role sibling waits first (the hold, below) | `additionalContext` |
 | `UserPromptExpansion` (no matcher) | `promptExpansion`, `command_name` as the skill | `additionalContext` |
 | `SubagentStop` and `Stop` (no matcher) | `agentStop`, the lead's with no agent; `running`: the `background_tasks` of type `subagent` with status `running` | nothing: any context or decision there keeps the agent going |
 | `StopFailure` (no matcher) | `agentError`: `error` mapped to a neutral `error_type` (`CLAUDE_ERRORS`, an unseen one `unknown`), `detail` the `last_assistant_message`, else `error_details`, else "" | nothing: Claude ignores it |
@@ -107,7 +107,11 @@ the final request only, is never read. A log from before `v_usage` keeps
 the totals its `span_ended` events stored, and `v_spans` falls back to them
 per span. A
 `SessionStart` appends `export STATE_SESSION=<session_id>`, shell-quoted, to
-`$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session.
+`$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session, then
+`exec </dev/null`: a command that holds a `<` otherwise gets an open socket
+nobody writes to, and `rg` with no path, `cat` or `jq` hangs. That line is no
+plain assignment, so Claude's PowerShell tool would receive none of the
+variables, `STATE_SESSION` included: never turn it on without moving the line.
 
 Every subagent event names the agent's `prompt` (`agent.prompt`): the text
 of line 0 of its own transcript, a `user` line whose `message.content` is
@@ -115,6 +119,15 @@ the spawn's prompt byte for byte. Claude's hooks never send the prompt, and
 that format is undocumented: a line 0 that does not match, or none yet,
 gives none. `probe-agents-hooks` pins that there is no line 0 yet at
 `SubagentStart`: a worker binds by its prompt at its next hook.
+
+**The hold.** At `SubagentStart`, before its hooks run, an agent waits until
+3 s after the first start of its role in its session, so it reads the prompt
+cache that first agent writes (`hold_sibling`). It works because an agent's
+first request waits for these hooks: observed on 2.1.357 with a scripted API,
+not in the hooks docs. The starts are in
+`$XDG_STATE_HOME/agents/agent-starts/starts.json`, under a lock. It costs 3 s
+a burst, and a resumed agent may wait too. A fault in it is silent and starts
+the agent, with its context. An agent with no role never waits.
 
 A stop's `final_message` is Claude's `last_assistant_message` when it sends
 one, else the last text of the agent's own transcript tail, which Claude may
@@ -181,11 +194,11 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   lead's `main`) holds the run id only: the `run <id>` line `state init`
   prints. The run store places the run at its worktree, and no pointer file
   exists. `PostToolUse` on `Bash` binds the caller
-  when the command ran `state init`, `state init --resume <run>` too, and
+  when the command ran `state init` in this store, `state init --resume <run>` too, and
   records `session_started` (trigger `init`) when another session bound the run last. Its `agent` key names
   the subagent that ran it: a child run's lead, whose token rows `v_usage` then puts in that child run. A
-  same-session `state init --resume <child>` records none, so a fresh lead that resumes a child is not
-  named. A spawned worker binds at its `SubagentStart` to the newest open
+  same-session `state init --resume <child>` with no handover since records none, so a fresh lead that
+  resumes a child is not named. A spawned worker binds at its `SubagentStart` to the newest open
   span of its role no agent holds whose brief equals its `prompt`, and to
   that span's run; with no prompt yet, at its first later hook that names
   one, before a hand-back is recorded. Identical prompts of one role are
@@ -213,7 +226,7 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   bound run is denied (`ownChildInit`): its fix is to spawn the child's role
   with that line. A subagent's is not. A subagent's `chief`, `state chief` or relayed `state answer`
   (a code, `--said` or `--quote`) is denied, bound to a run or not (`chiefOnly`); its
-  plain `state answer <qid> <text>` is not. It is read past leading assignments and
+  plain `state answer <qid> <text>` and a `chief ... --help` are not. It is read past leading assignments and
   `shellPrefixes` (`timeout`, `nice`, `xargs`...), as Claude Code
   [strips those](https://code.claude.com/docs/en/permissions.md) before it
   matches an allow rule: `Bash(chief *)` approves `timeout 30 chief merge`.

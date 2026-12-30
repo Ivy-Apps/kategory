@@ -21,7 +21,12 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
-import System.Directory (createDirectory, doesDirectoryExist, doesFileExist)
+import System.Directory (
+    createDirectory,
+    createDirectoryLink,
+    doesDirectoryExist,
+    doesFileExist,
+ )
 import System.FilePath ((</>))
 import Test.Hspec (
     Spec,
@@ -655,6 +660,26 @@ spec = stateSpec $ \bin hookBin -> do
                 doesDirectoryExist relayDir `shouldReturn` False
                 listed `shouldNotSatisfy` isInfixOf relayDir
 
+            it "remove a clean one of a run launched below a bridge worktree" $ \repo -> do
+                bridge <- bridgeWorktree repo
+                let below = bridge.work </> "sub"
+                createDirectory below
+                (tenX, relayDir) <- relayedTenXFrom bin hookBin repo repo {work = below}
+
+                _ <- called bin tenX runStopped
+
+                doesDirectoryExist relayDir `shouldReturn` False
+
+            it "remove a clean one of a run launched by a link to a bridge worktree" $ \repo -> do
+                bridge <- bridgeWorktree repo
+                let link = repo.root </> "link"
+                createDirectoryLink bridge.work link
+                (tenX, relayDir) <- relayedTenXFrom bin hookBin repo repo {work = link}
+
+                _ <- called bin tenX runStopped
+
+                doesDirectoryExist relayDir `shouldReturn` False
+
             it "keep one holding an untracked file, and say why" $ \repo -> do
                 (tenX, relayDir) <- relayedTenX bin hookBin repo
                 writeFile (relayDir </> "notes.txt") "mine\n"
@@ -860,6 +885,24 @@ spec = stateSpec $ \bin hookBin -> do
                     take 1 advised
                         `shouldSatisfy` mentions "handed over (user): a fresh engineer with its spawn prompt"
 
+            it "keep the lead on its run past an init on another run store" $ \repo -> do
+                top <- topLevel repo
+                elsewhere <- worktree repo "elsewhere"
+                _ <- leadRun bin hookBin repo []
+
+                _ <-
+                    initBound
+                        bin
+                        hookBin
+                        repo
+                        Null
+                        (exporting "XDG_STATE_HOME" (repo.root </> "other-state") elsewhere)
+                        ["--notes", repo.root </> "other-notes"]
+
+                said <- hooked hookBin repo "route" (ranIn elsewhere Null "state next")
+                replyField "reason" said
+                    `shouldSatisfy` any (("fix: cd " <> top <> " && state next\n") `Text.isSuffixOf`)
+
         describe "route each agent's state calls to its run" $ do
             it
                 "deny a child engineer's state call from its parent's checkout, naming the cd to its own worktree"
@@ -993,7 +1036,7 @@ spec = stateSpec $ \bin hookBin -> do
             it "log a spawned engineer's brief as its run's goal, which the packet shows" $ \repo -> do
                 parent <- tenXAtFanOut bin repo
                 spawnBound hookBin repo Null "engineer" "e1"
-                w1 <- worktreeAt repo (repo.work </> ".claude" </> "worktrees" </> "w1") "w1"
+                w1 <- worktreeAt repo (claudeWorktree repo.work "w1") "w1"
                 _ <-
                     initBound
                         bin

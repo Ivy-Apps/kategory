@@ -35,7 +35,7 @@ compiler inside it. Two Gradle daemons running lint at once have run out of
 memory.
 
 - A lead runs Gradle with `run_in_background`. A subagent runs it in the
-  foreground, since a background task dies at its hand-back. With over 60k
+  foreground. With over 60k
   tokens of context, a subagent hands a Gradle run back to its caller for a
   fresh `checker`. A foreground run uses `timeout: 600000` as
   `timeout 590 ./gradlew ...`. A cold build downloads dependencies and can take

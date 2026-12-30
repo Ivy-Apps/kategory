@@ -2,6 +2,8 @@
 module App.Shell.Handover (
     handOver,
     relaySuccessor,
+    SuccessorFolder (..),
+    successorFolder,
     relayEnded,
     relayAwait,
     wake,
@@ -41,8 +43,10 @@ import App.Shell.Commit (
 import App.Shell.Here (
     gitAt,
     isWorktree,
+    launchFolder,
     relayLauncher,
     toplevelAt,
+    userHome,
     whyNotAdded,
     worktreeAdded,
  )
@@ -71,6 +75,7 @@ import App.Shell.Takeover (afterPages, nextStep)
 import Control.Exception (IOException)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
+import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.Functor ((<&>))
 import Data.List (partition, sortOn)
@@ -122,7 +127,6 @@ import Processes.Handover.Api (
     itemName,
     itemSeq,
     leavingList,
-    relayBase,
     relayOutcome,
     relayPoll,
     resumePages,
@@ -147,6 +151,7 @@ import Run.Title (titleCommand)
 import Run.Wake qualified as Wake
 import Shared.Console (Failure (..))
 import Shared.Effects.Clock qualified as Clock
+import Shared.Effects.Environment (Environment)
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
@@ -162,7 +167,7 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.Id (RunId, SpanId (..), numberedText, runIdText)
-import Shared.Stored.StepArtifact (mainBranch, runFlowName)
+import Shared.Stored.StepArtifact (mainBranch, runFlowName, trackingBranch)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (OneLine, flattened)
 import Shared.Stored.Tier (Tier (..))
@@ -447,15 +452,16 @@ agentsNamed = Text.intercalate ", " . map Advice.atWorkName . toList
 worktree's run on ("Processes.Handover.Logic.Relay"), and the launch or refusal
 logged. A refusal exits 2, as does a run with no handover left to relay.
 A launch names the successor's session ('Relay.sessionTitle') and the
-directory it starts in ('successorDir').
+directory it starts in ('successorFolder').
 -}
 relaySuccessor ::
     (Shell es) => Steps -> LaunchSite -> Eff es (Either Failure Text)
 relaySuccessor steps site = do
     relayed <- orNoRun <$> onRun relaying
     for relayed $ \((run, origin, worktree), text) ->
-        (text <>) <$> successorDir run origin worktree
+        (text <>) . folderLines <$> successorFolder run origin worktree
   where
+    folderLines folder = folder.notes <> "successor dir: " <> pathText folder.dir <> "\n"
     -- A refusal to relay is told, and what the relay decided is logged all the same.
     relaying stamp run =
         (*> ((starting,) <$> relayOutcome run.state.run title decided))
@@ -478,38 +484,40 @@ relaySuccessor steps site = do
                     (utctDay stamp.ts)
         successor restart = Successor (title restart) site.tmux site.platform
 
-{- | The line naming the directory a successor starts in, as
-'Place.successorDir' decides it from what git finds at the run's origin,
-the repo it names and the run's worktree. The relay's own worktree is
-added where it starts there, or found from an earlier restart; where git
-cannot add it, the run's worktree, as before there was one, and why.
+-- | Where a successor starts.
+data SuccessorFolder = SuccessorFolder
+    { dir :: AbsPath
+    , notes :: Text
+    -- ^ A line for each thing git could not do for it, empty for none.
+    }
+
+{- | The directory a successor starts in, as 'Place.successorDir' decides it
+from what git finds at the run's origin, the repo it names and the run's
+worktree. The relay's own worktree is added where it starts there, or found
+from an earlier restart, which reuses it as it is and asks origin nothing.
 -}
-successorDir ::
-    (Git :> es, RoFileSystem :> es) =>
-    RunId -> Maybe AbsPath -> AbsPath -> Eff es Text
-successorDir run launched worktree = do
-    origin <-
-        maybe (pure Place.NoOrigin) (\dir -> Place.originAt dir <$> topAt dir) launched
+successorFolder ::
+    (Environment :> es, Git :> es, RoFileSystem :> es) =>
+    RunId -> Maybe AbsPath -> AbsPath -> Eff es SuccessorFolder
+successorFolder run launched worktree = do
+    origin <- maybe (pure Place.NoOrigin) originOf launched
     repo <- maybe (pure Nothing) repoAt (Place.originRepo origin)
     common <- commonDirAt worktree
     case Place.successorDir run (Place.RunWorktree worktree common) origin repo of
-        Place.AtOrigin dir -> pure (successorDirLine dir)
-        Place.AtRunWorktree dir -> pure (successorDirLine dir)
+        Place.AtOrigin dir -> pure (asItIs dir)
+        Place.AtRunWorktree dir -> pure (asItIs dir)
         Place.AtRelay root dir ->
-            FileSystem.inDirectory (absPathText root) $ do
-                fetched <- relayBaseFetched dir
-                added <- worktreeAdded dir =<< Git.commitAt relayBase
-                pure . (fetched <>) $ case added of
-                    Right () -> successorDirLine dir
-                    Left notAdded ->
-                        "relay worktree "
-                            <> pathText dir
-                            <> " not added: "
-                            <> whyNotAdded relayBase notAdded
-                            <> "\n"
-                            <> successorDirLine worktree
+            FileSystem.inDirectory (absPathText root) $
+                isWorktree dir >>= \case
+                    True -> pure (asItIs dir)
+                    False -> relayWorktreeAdded worktree dir
   where
-    successorDirLine dir = "successor dir: " <> pathText dir <> "\n"
+    asItIs dir = SuccessorFolder {dir, notes = ""}
+    originOf dir =
+        Place.originAt
+            <$> userHome
+            <*> (Place.Launch dir <$> launchFolder dir)
+            <*> topAt dir
     topAt dir = (absPath =<<) <$> toplevelAt (absPathText dir)
     repoAt root =
         isWorktree root >>= \case
@@ -517,26 +525,35 @@ successorDir run launched worktree = do
             True -> fmap (Place.Repo root) <$> commonDirAt root
     commonDirAt dir = fmap Place.CommonDir <$> gitAt (absPathText dir) Git.commonDir
 
-{- | Origin's main fetched before the relay's own worktree is added, so it
-starts at origin's latest; nothing for one that stands, which a restart
-reuses as it is. Best effort: where the fetch fails, the worktree starts
-at the local @origin/main@, and the line says so.
+{- | The relay's own worktree added at this path, in the repo here, at the
+latest of origin's default branch. Best effort: where the fetch fails, it
+starts at the branch as the last fetch left it; where git cannot add it, the
+successor starts in the run's worktree, the first path. The notes say so.
 -}
-relayBaseFetched :: (Git :> es, RoFileSystem :> es) => AbsPath -> Eff es Text
-relayBaseFetched dir =
-    isWorktree dir >>= \case
-        True -> pure ""
-        False ->
-            Git.fetchBranch mainBranch <&> \case
-                Right () -> ""
-                Left why ->
-                    "relay worktree "
-                        <> pathText dir
-                        <> " starts at the local "
-                        <> Artifact.branchText relayBase
-                        <> ", as its fetch failed: "
-                        <> why
-                        <> "\n"
+relayWorktreeAdded ::
+    (Git :> es, RoFileSystem :> es) => AbsPath -> AbsPath -> Eff es SuccessorFolder
+relayWorktreeAdded worktree relayDir = do
+    -- Why origin named no default is not told: the fetch asks the same origin next, and tells
+    -- why it cannot. Known gap: where only the first ask fails, main is taken without a word.
+    branch <- fromRight mainBranch <$> Git.defaultBranch
+    let base = trackingBranch branch
+    fetched <- either (startsAtLocal base) (const "") <$> Git.fetchBranch branch
+    added <- worktreeAdded relayDir =<< Git.commitAt base
+    pure $ case added of
+        Right () -> SuccessorFolder {dir = relayDir, notes = fetched}
+        Left notAdded ->
+            SuccessorFolder
+                { dir = worktree
+                , notes = fetched <> note ("not added: " <> whyNotAdded base notAdded)
+                }
+  where
+    startsAtLocal base why =
+        note $
+            "starts at the local "
+                <> Artifact.branchText base
+                <> ", as its fetch failed: "
+                <> why
+    note what = "relay worktree " <> pathText relayDir <> " " <> what <> "\n"
 
 {- | @state relay ended <run>@: the predecessor session ended, logged once per
 successor launched. By the run's id: the predecessor's worktree may be gone

@@ -36,9 +36,6 @@ by `state record fuel.set <level>` at the run's first step. It decides:
 - **Review lanes and coverage**: Low seeds house-rules and blockers alone,
   and leaves a reviewer's unread files unread, listed in the review.
 - **Caps**: how far each loop may go (below).
-- **Full review**: which areas a fix gets a full review on: data model and
-  auth, plus interface at Max
-  ([`fullReview`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Fuel.hs#L101)).
 
 A cap is a **meter** on one step: what that step's outcomes spend (each
 `pick.loop` one re-review, each `adjust.done` one plan round). Its
@@ -247,9 +244,9 @@ Ten state hooks, each `state-hook <name>`
 | Hook | Event | Does | Kernel function | Kind |
 |---|---|---|---|---|
 | `state-resume` | session start | records `session_started` (harness, transcript, launch dir, source, model), and `Restarted` if agents were lost; prints `state show` and `state next`, or in its place the page of a takeover still due; after a compaction it names `state resume` | `sessionOf`, `restartOf` | best effort |
-| `state-spawn` | before a spawn | at a choice, records the spawn, which opens a child (a researcher's `spawned`), after the one pick into it when the run is back at the gather. An implementer's or reviewer's spawn is sent to its slice or reviewer. A spawn whose child is a run (a review-lead, an engineer, a delegate) opens only a telemetry span: the child's own `state init --parent` records the child. It prints the line it recorded and a warning if the spawn is off the advice. It runs after the guards: a spawn one of them denied (`denied`) logs nothing, no span and no step, only the run's own refusal if any | `spawnedAt`, `offAdvice` | best effort |
+| `state-spawn` | before a spawn | at a choice, records the spawn, which opens a child (a researcher's `spawned`), after the one pick into it when the run is back at the gather. An implementer's or reviewer's spawn is sent to its slice or reviewer. A spawn whose child is a run (a review-lead, an engineer, a delegate) opens only a telemetry span: the child's own `state init --parent` records the child. It prints the line it recorded and a warning if the spawn is off the advice. It runs after the guards: a spawn one of them denied (`denied`) logs nothing, no span and no step, only the run's own refusal if any | `spawnedAt`, `offAdvice` | best effort, denies |
 | `state-handback` | before a hand-back | records the worker's hand-back. A child run's recorded hand-back settles its parent's await. The child run's lead's own hand-back hook ends the telemetry span its spawn opened. A worker's hand-back whose line 1 opens with no token is **denied** once per agent, telling the worker to call again with a token; its retry goes through | `handbackPlan`, `handbackVerdict` | best effort, denies once |
-| `state-bind` | after a shell or a spawn | binds the agent to its run after `state init`, and a spawned worker not yet bound by its prompt at its start; records `session_started` (trigger `init`) when no session bound the run yet, another one bound it last, or another agent of the same session did and the run was handed over since | `bindOf` | best effort |
+| `state-bind` | after a shell or a spawn | binds the agent to its run after `state init` in this store, and a spawned worker not yet bound by its prompt at its start; records `session_started` (trigger `init`) when no session bound the run yet, another one bound it last, or another agent of the same session did and the run was handed over since | `bindOf` | best effort |
 | `state-route` | before a shell, edit, write or spawn | **denies** the calls listed below | `parentlessInit`, `ownChildInit`, `chiefOnly`, `route`, `gate` | deny |
 | `state-begin-*` | an agent starts, a skill is typed or called | binds a starting worker to the open span whose brief is its prompt and tells the agent how its work begins | `beginText` | best effort |
 | `state-stop`, `state-stop-call` | an agent stops, or a lead stops one | records a child run whose agent ended with no hand-back, and a slice's implementer that stopped | `agentsEnded` | best effort |
@@ -257,9 +254,9 @@ Ten state hooks, each `state-hook <name>`
 | `state-context` | after every tool | records a lead's context crossing its warn limit and its hard stop (`AGENT_CONTEXT_LIMITS`, [the limits](#guards); chief has its own): from the warn limit its run drains for a self-resume; at the hard stop the lead is told again to hand over and relay. Under a `state` call, and at a crossing before its notice, the lead sees `context 189k · handover 300k · room 111k` below its warn limit and `context 310k · draining · hard stop 600k` at or past it | `crossings` | best effort |
 | `state-denied` | after a guard or auto mode blocked a call | logs one `tool_denied` per blocker: the agent, the tool, a shell call's full command, the blocker and its reason. It goes in the agent's own run, else in the run its session's lead is bound to, a run that is over too. With neither, nothing is logged. It skips a denial the kernel's own hook logged already, as `handback_refused` or `spawn_refused`. It tells the agent nothing | `denialRun` | best effort |
 
-`state-route` is the only state hook that denies a call outright
-([`Route.hs`](../../kernel/app/App/Route.hs));
-`state-handback` only denies a token-less line 1 once. `state-route` denies:
+Three state hooks deny
+([ADR 0016](../adr/0016-hooks-drive-the-state-record.md)). `state-route`
+([`Route.hs`](../../kernel/app/App/Route.hs)) denies:
 
 - a subagent's `state init` with no `--parent`;
 - a root session's `state init --parent` naming the run it is bound to: the
@@ -270,7 +267,8 @@ Ten state hooks, each `state-hook <name>`
 - a subagent's `chief` or `state chief`, or its `state answer` by a code or
   with `--said`, which relays the user's words, or `--quote`, which gives
   chief's own answer on proof. Behind `timeout 30` and the
-  like too. It stops mistakes only: `sh -c`, `env chief`, `then chief`, a
+  like too. A `chief` call that asks for help passes: `--help` or `-h` is its
+  last word, no word before it starts with a dash, and no `xargs` runs it. It stops mistakes only: `sh -c`, `env chief`, `then chief`, a
   substitution, a script file and a crashed hook let it pass;
 - a `state` call aimed at another run than the agent's own or its child's;
 - a `state` call of a session whose run another session's `state init` took
@@ -312,8 +310,8 @@ its workers: its hooks alone record them
 | Guard | When | Denies |
 |---|---|---|
 | [secret](../../frontend/hooks/guards/secret-guard/secret-guard.py) | before a shell call, on a host with secret files | a command that names a secret file or its directory, expands a secret variable, or runs `printenv`/`env` inside a substitution |
-| [read](../../frontend/hooks/guards/read-guard/read-guard.py) | before a shell call or a read | `cat` or `git show` over the read limit to the screen, or an unlimited read of a text file over it; skills and instruction files are exempt. Also, in a role that may edit or names no role, a `sed -n`, `head` or `tail` of a git-tracked file to the screen: the hint gives the Read call, since Edit needs a Read |
-| [wait](../../frontend/hooks/guards/wait-guard/wait-guard.py) | before a shell or delegate call | a foreground sleep of 10 s or more, a sleep loop, `tail -f`; in a subagent also CI watches, a status read repeated word for word and a spawn whose `run_in_background` is not `false`. A `--help` or `-h` call reads no CI. In a role that may edit or names no role, also a bare full `nix run .#kernel-test` or `just kernel test` with no pattern, backgrounded or not: the hint names `kernel-quick-test` with a pattern |
+| [read](../../frontend/hooks/guards/read-guard/read-guard.py) | before a shell call or a read | `cat` or `git show` over the read limit to the screen, or a read with no limit of a text file over it, where a read from an offset counts only its tail; skills, instruction files and `.claude/rules/` files are exempt |
+| [wait](../../frontend/hooks/guards/wait-guard/wait-guard.py) | before a shell or delegate call | a foreground sleep of 10 s or more, a sleep loop, `tail -f`; in a subagent also CI watches, a status read repeated word for word, a status read in a loop and a spawn whose `run_in_background` is not `false`. A `for` over a list passes when the read names its variable and no loop in the command sleeps. A `--help` or `-h` call and a `command -v` lookup read no CI. In a role that may edit or names no role, also a bare full `nix run .#kernel-test` or `just kernel test` with no pattern, backgrounded or not: the hint names `kernel-quick-test` with a pattern |
 | [context](../../frontend/hooks/guards/context-guard/context-guard.py) | after every tool | nothing: it only tells the agent its context size |
 
 Guards stop common accidents before a tool runs
@@ -324,10 +322,11 @@ The limits (the read limit, the check hand-back size, the long-check
 minutes) live once in
 [`limits.nix`](../../frontend/hooks/guards/limits.nix). The scripts get
 them as placeholders, and the [`owned`](../../frontend/lib/passes/owned.nix)
-pass fails the build when `agent.md` or `engineering.md` stops naming them.
+pass fails the build when `checks.md` or `engineering.md` stops naming them.
 
 The context guard speaks at the warn limit, at the stop limit, then every
-10k tokens past it. Its limits are
+10k tokens past it. A `researcher` or a `skeptic` also sees one line at each
+other new 20k step: its size, its report limit and the room left. The limits are
 [`hooks/context.json`](../../frontend/hooks/context.json), which
 `state-context` reads too. `AGENT_CONTEXT_LIMITS` in the session's
 environment names another file of that shape for both, such as a
@@ -353,13 +352,19 @@ asks the user to run `/<role> resume <run>` in a fresh session
 Chief's drain holds nothing back. `state next` keeps every option and adds
 how to hand over. The kernel tells chief to start no new subagent but a
 `second-opinion`, and refuses none it allows before the drain. Only the
-handover itself waits: while a helper of chief's is at work,
-`state handover --reason context` is refused at any size.
+handover itself waits: while a helper of chief's other than a
+`second-opinion` is at work, `state handover --reason context` is refused at
+any size.
 
 The top-level lead's stop lies far past its warn limit (the table below): a
 whole drain grew a lead's context by about 50k (2.4k tokens per wake). It
 is never a dead stop: past it the guard and `state-context` tell the lead
 again to hand over and run the launcher `state next` names.
+
+A `researcher` or a `skeptic` has nothing to commit. At the warn limit, its
+report limit, it is told to finish the thought, write its notes and hand back,
+with each open question and where to go on. The same text comes again at the
+stop and past it. Its lead can send a fresh researcher.
 
 Everyone else is told at the warn limit to never run a long check itself,
 with the minutes from `limits.nix`, and the top-level session with no
@@ -373,6 +378,7 @@ writes a short note to its notes dir and tells the user how to resume.
 | chief, the top-level session of a `fleet` run | 180k | 600k |
 | engineer subagent | 260k | 350k |
 | implementer subagent | 120k | 160k |
+| researcher and skeptic subagents | 160k | 300k |
 | any other role | 220k | 300k |
 
 ## Hooks fail open; they are not a security boundary

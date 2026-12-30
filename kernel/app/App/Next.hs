@@ -217,7 +217,6 @@ import Facts.Review.Api (
         GatherSources,
         HandBack,
         Owners,
-        ReReview,
         ReviewGroup,
         ReviewPlanS,
         TriageS,
@@ -238,7 +237,6 @@ import Facts.Review.Api (
     gatheredText,
     groupsCapLine,
     placedSlot,
-    reReviewScope,
     readerSources,
     resumeMessage,
     reviewsLines,
@@ -294,7 +292,6 @@ import Processes.Handbacks.Api (
     awaitedStep,
     stopLine,
     tokenLine,
-    touchesText,
  )
 import Processes.Handbacks.Api qualified as Attempt
 import Processes.Handover.Api (childLeadRoom)
@@ -1947,9 +1944,6 @@ factLines g facts state =
                 || not (Work.settled Slice.sliceKind state.slices)
            , slice <- Work.nodesOf Slice.sliceKind state.slices
            ]
-        <> [ reReviewScope (touchesText state.fixTouched) (fuelOf state) state.fixTouched
-           | atState (stepName ReReview)
-           ]
         -- While the run is still where it asked, a reply that is none of the options says what it asks.
         <> [ qidText answer.about.qid
                 <> " answered: "
@@ -2735,10 +2729,11 @@ reviewFacts state = \case
   where
     planLines =
         reviewsLines state.start.flow
-            <> [ seededLine
-               , groupsCapLine
+            <> [seededLine]
+            <> [ groupsCapLine
                     (atFuel (fuelOf state) (Requirement.requirementGroups liveRequirements))
                     liveRequirements
+               | liveRequirements > 0
                ]
             <> shardsLines shardAddUsage shardDropUsage shardDeferUsage
             <> causesLines
@@ -2746,6 +2741,8 @@ reviewFacts state = \case
                 (causeSettledCommand (slotName IdSlot))
                 state.review.causes
                 state.review.owners
+    -- A child review's requirements are in its parent's log, which this does not
+    -- read: none here is not none to review, so it says no count and no cap.
     liveRequirements = genericLength (Requirement.live state.requirements)
 
 -- | What kind of step the run is at, what to do there, its facts; and what to do if a hook missed.

@@ -40,7 +40,7 @@ SECRET_GUARD: JsonObject = {
 
 @pytest.fixture(autouse=True)
 def own_state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Each test's hooks keep their agents' bindings to runs apart."""
+    """Each test's runs, and its hooks' bindings of agents to them, kept apart."""
     state_home = tmp_path / "state-home"
     monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
     return state_home
@@ -59,17 +59,22 @@ def test_a_lead_edit_waits_for_its_run(tmp_path: Path) -> None:
 
 def test_a_lead_edit_goes_on_once_its_state_init_ran(tmp_path: Path) -> None:
     own = worktree(tmp_path / "own")
-    _ = answer(
-        as_engineer(
-            ran_shell(
-                own,
-                f"state init --notes {tmp_path}/notes/ --task t2",
-                "started 0a1b2c3d\nrun 0a1b2c3d\n",
-            )
-        )
-    )
+    command = f"state init --notes {tmp_path}/notes/"
+    _ = answer(as_engineer(ran_shell(own, command, state_run(own, command))))
 
     assert "deny" not in answer(as_engineer(edit(own)))
+
+
+def test_a_lead_edit_still_waits_after_an_init_of_a_run_the_store_lacks(
+    tmp_path: Path,
+) -> None:
+    own = worktree(tmp_path / "own")
+    command = f"state init --notes {tmp_path}/notes/"
+    _ = answer(as_engineer(ran_shell(own, command, "run 0a1b2c3d\n")))
+
+    told = answer(as_engineer(edit(own)))
+
+    assert "this lead has no run" in cast("str", told["deny"])
 
 
 def test_a_completed_child_hand_back_reaches_the_kernel(
@@ -176,6 +181,18 @@ def test_crossing_300k_gives_the_lead_the_notice(tmp_path: Path) -> None:
     assert "Context 300k" in cast("str", told["context"])
 
 
+def test_a_researcher_child_crossing_160k_is_told_to_report(tmp_path: Path) -> None:
+    calls = [
+        assistant("msg_1", call_tokens(1_000, read=157_000)),
+        assistant("msg_2", call_tokens(500, read=160_000)),
+    ]
+    call = after("glob", {"pattern": "*"}, "a.py", calls, directory=tmp_path)
+
+    told = answer(in_child(call, "researcher"))
+
+    assert "160k report limit" in cast("str", told["context"])
+
+
 # ---- The plugin's side ------------------------------------------------------------------
 
 
@@ -214,3 +231,17 @@ def worktree(path: Path) -> Path:
     """A fresh git worktree at `path`, as git names its top."""
     _ = subprocess.run(["git", "init", "-q", str(path)], check=True)
     return path.resolve()
+
+
+def state_run(cwd: Path, command: str) -> str:
+    """What the real `state` printed for `command`, run in `cwd` against the
+    test's run store."""
+    done = subprocess.run(
+        [os.environ["STATE"], *command.split(" ")[1:]],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout

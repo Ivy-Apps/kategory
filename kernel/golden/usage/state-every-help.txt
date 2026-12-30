@@ -1240,7 +1240,7 @@ Usage: state cause <id> (--owner <lane>[@<shard>] | --settled --why <why>)
 
 Available options:
   --owner <lane>[@<shard>] the lane's reviewer that files the cause as a
-                           finding, or says in its coverage why not
+                           finding, or says on line 1 why not
   --settled                no lane answers for it
   --why <why>              why no reviewer needs to
   -h,--help                Show this help text
@@ -1714,7 +1714,8 @@ Available options:
 $ state chief start revive --help
 Usage: state chief start revive <run> [--repo <dir>] [--item <handle>]
 
-  A new session for a run whose own is dead, in the run's worktree
+  A new session for a run whose own is dead, in the run's worktree, a 10x's in
+  the repository it was launched in
 
 Available options:
   --repo <dir>             a directory of the run's repository, absolute: needed

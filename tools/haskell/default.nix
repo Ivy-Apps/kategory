@@ -9,7 +9,7 @@ let
   shellCheck = import ../shell-check { inherit pkgs; };
   hpkgs = pkgs.haskellPackages;
 
-  # The formatters and linter: the runners, the lint check and treefmt share
+  # The formatters and hlint: the runners, the lint check and treefmt share
   # them. Every fourmolu write goes through fourmolu-fixpoint.
   tools = rec {
     inherit (pkgs) hlint fourmolu;
@@ -25,6 +25,10 @@ let
       text = shellCheck.fragment ./fourmolu-fixpoint.sh;
     };
   };
+
+  # What the lint runner and the lint check run. typos stays out of `tools`:
+  # the default dev shell takes all of those, and has its own typos wrapper.
+  linters = lib.attrValues tools ++ [ pkgs.typos ];
 
   # The repl's GHC, heap capped: the dev shell's own ghc, found on PATH.
   ghcCapped = shellCheck.writeShellApplication {
@@ -186,6 +190,7 @@ in
           "--hint=${../../.hlint.yaml}"
         ]
         ++ languageFlags (builtins.readFile "${toString root}/${package.pname}.cabal");
+        typos_config = "${../../.typos.toml}";
         test_flags = testFlags;
         failure_report = failureReport;
         bins = testEnv.bins or { };
@@ -340,7 +345,7 @@ in
           build = cabalRunner toolchain { call = "build"; };
           coverage = testRunner "run_coverage" "coverage" testSuites.test;
           # The linters and formatters alone: no GHC toolchain to fetch or evaluate.
-          lint = cabalRunner (lib.attrValues tools) { call = "lint"; };
+          lint = cabalRunner linters { call = "lint"; };
           format = cabalRunner (lib.attrValues tools) { call = "format"; };
           accept = cabalRunner ghcidRuntime { call = "accept"; };
         };
@@ -456,7 +461,7 @@ in
         ${lib.getExe (script {
           call = "lint";
           text = cabalScript;
-          runtimeInputs = lib.attrValues tools;
+          runtimeInputs = linters;
           enter = false;
         })}
         touch "$out"
