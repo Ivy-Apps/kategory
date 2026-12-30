@@ -127,9 +127,18 @@ let
   # facts follows, on top of `rules`, the engineering set its job needs.
   researchProse = rules: [ "shared/researching.md" ] ++ rules;
 
+  # The research roles whose context limits end in a report, not a commit
+  # (REPORT_TEXTS in hooks/guards/context-guard/context-guard.py).
+  reportingProse = rules: researchProse rules ++ [ "shared/report-limit.md" ];
+
   # The researcher's own rows add its Fuel rules: of the research roles, only
   # it has Fuel rows.
-  researcherProse = researchProse thinkingProse ++ [ "topics/fuel.md" ];
+  researcherProse = reportingProse thinkingProse ++ [ "topics/fuel.md" ];
+
+  # How a research loop's lead spends its Fuel row `row` on fact groups.
+  factGroups =
+    row:
+    "merging groups to fit your ${row} Fuel row and spawning none when no decision depends on the answer. An open question in a hand-back is one more fact group, for a fresh researcher: its `known` names the old notes file, its topic has a new name. With no room left in the row, carry it as unknown";
 
   # What a research step's prompt holds, `notes` the earlier notes it names.
   researchPrompt =
@@ -338,7 +347,7 @@ in
   steps = {
     research = {
       runner = "researcher";
-      lead = "Gather: spawn a researcher per open fact group, ${spawnMode}, merging groups to fit your Researchers Fuel row and spawning none when no decision depends on the answer; the hooks record each spawn and hand-back. Each researcher's task:";
+      lead = "Gather: spawn a researcher per open fact group, ${spawnMode}, ${factGroups "Researchers"}; the hooks record each spawn and hand-back. Each researcher's task:";
       task = "Research the open fact group your prompt names, as your role says. ${researchPrompt "earlier notes paths"}";
       tools = [
         "read"
@@ -374,7 +383,7 @@ in
     };
     derisk_research = {
       runner = "researcher";
-      lead = "Derisk: spawn one skeptic first, ${spawnMode}, naming the notes so far; then a researcher per fact group it opens, merging groups to fit your Derisk researchers Fuel row and spawning none when no decision depends on the answer; the hooks record each spawn and hand-back. Each one's task:";
+      lead = "Derisk: spawn one skeptic first, ${spawnMode}, naming the notes so far; then a researcher per fact group it opens, ${factGroups "Derisk researchers"}; the hooks record each spawn and hand-back. Each one's task:";
       task = "Derisk the work before it is decided, as your role says: a skeptic runs a pre-mortem on the notes, a researcher answers the fact group your prompt names. ${researchPrompt "the notes paths so far"}";
       tools = [
         "read"
@@ -853,7 +862,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = researchProse readingProse;
+        prose = reportingProse readingProse;
         ops = [ ];
       };
       # Chief's blind check on an answer it gives alone. `read` only: with no

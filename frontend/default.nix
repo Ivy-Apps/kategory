@@ -346,6 +346,10 @@ let
       layer = "role";
       file = ./roles/shared/researching.md;
     };
+    "shared/report-limit.md" = mkFragment {
+      layer = "role";
+      file = ./roles/shared/report-limit.md;
+    };
     "topics/checks.md" = topic ./instructions/topics/checks.md;
     # replaceVars fails the build on a placeholder left over. A string, not the
     # derivation: the checks deepSeq every fragment, and deepSeq on a derivation
