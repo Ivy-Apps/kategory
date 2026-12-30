@@ -179,14 +179,30 @@ fix  the bug" ]
   [ "$(value --agent)" = engineer ]
 }
 
-@test "KATEGORY_LEAD_MODEL is the model, and an empty one is unset" {
-  KATEGORY_LEAD_MODEL=gemini-3.8-flash run launch
-  [ "$status" -eq 0 ]
-  [ "$(value --model)" = gemini-3.8-flash ]
+@test "KATEGORY_LEAD_MODEL is the model, with no effort of ours" {
+  KATEGORY_LEAD_MODEL=gemini-4-neon-low run launch
 
-  KATEGORY_LEAD_MODEL="" run launch
   [ "$status" -eq 0 ]
-  [ "$(value --model)" = gemini-4-neon ]
+  [ "$(value --model)" = gemini-4-neon-low ]
+  ! passes --effort || fail "it got --effort"
+}
+
+@test "an empty KATEGORY_LEAD_MODEL is unset" {
+  KATEGORY_LEAD_MODEL="" run launch
+
+  [ "$status" -eq 0 ]
+  [ "$(value --model) $(value --effort)" = "gemini-4-neon high" ]
+}
+
+@test "the user's --model is the only one, with no effort of ours" {
+  for flag in --model=gemini-4-neon-low -model=gemini-4-neon-low "--model gemini-4-neon-low"; do
+    # shellcheck disable=SC2086 # the last is two arguments
+    KATEGORY_LEAD_MODEL=gemini-3.8-flash run launch $flag
+
+    [ "$status" -eq 0 ]
+    [ "$(args | grep -c model)" -eq 1 ] || fail "$flag: a second model"
+    ! passes --effort || fail "$flag: it got --effort"
+  done
 }
 
 @test "the phone can join when signed in, which is asked once" {

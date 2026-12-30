@@ -566,6 +566,33 @@ def test_without_a_user_variable_the_account_s_name_counts(
 
 
 @pytest.mark.parametrize(
+    ("folder", "code", "err"),
+    [("people", 0, ""), ("people/{user}", 1, "people/{user} needs USER")],
+)
+def test_a_user_with_no_name_is_refused_only_where_it_counts(  # noqa: PLR0913
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    folder: str,
+    code: int,
+    err: str,
+) -> None:
+    def no_account(uid: int) -> pwd.struct_passwd:
+        raise KeyError(uid)
+
+    where = places(tmp_path)
+    write(where.cwd, {PERSONAL: json.dumps({"personal_customization_dir": folder})})
+    monkeypatch.chdir(where.cwd)
+    monkeypatch.delenv("USER", raising=False)
+    monkeypatch.setattr(pwd, "getpwuid", no_account)
+
+    done = main(["--lead", LEAD, "--state", str(where.state), "--"])
+
+    assert done == code
+    assert err in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
     "arguments", [[], ["--lead", LEAD, "--"], ["--lead", LEAD, "--state", "s", "-p"]]
 )
 def test_the_command_refuses_a_call_it_does_not_know(

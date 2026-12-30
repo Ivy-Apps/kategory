@@ -18,7 +18,8 @@
 #     in state/log/, agy writes it.
 # Two starts at once can lose a key agy wrote in onboarding.json at that moment.
 #
-# KATEGORY_LEAD_MODEL is the model of the lead, and so of its agents.
+# KATEGORY_LEAD_MODEL is the model of the lead, and so of its agents. The user's
+# --model wins over it. With either, the effort is agy's default for that model.
 
 refuse() {
   echo "$kategory_dir: $1" >&2
@@ -28,8 +29,8 @@ refuse() {
 # ---- What can be refused. Nothing is written before all of it has passed ------
 
 [[ ${HOME-} == /* ]] || refuse "HOME is not an absolute path." 2
-model=${KATEGORY_LEAD_MODEL:-gemini-4-neon}
-[[ $model != */* ]] || refuse "KATEGORY_LEAD_MODEL=$model is not a Gemini model's id, such as gemini-4-neon." 2
+chosen_model=${KATEGORY_LEAD_MODEL-}
+[[ $chosen_model != */* ]] || refuse "KATEGORY_LEAD_MODEL=$chosen_model is not a Gemini model's id, such as gemini-4-neon." 2
 
 root=$HOME/$kategory_dir
 state=$root/state
@@ -89,6 +90,17 @@ if [[ $interactive == true && -z ${GEMINI_API_KEY-} ]] &&
   remote=(--remote-control)
 fi
 
+# --effort only with our own model: agy exits on it for a name that ends in one,
+# such as gemini-4-neon-low, and for a model that takes none.
+model=(--model gemini-4-neon --effort high)
+[[ -z $chosen_model ]] || model=(--model "$chosen_model")
+for argument; do
+  case $argument in
+    -model | --model | -model=* | --model=*) model=() ;;
+    *) ;;
+  esac
+done
+
 settings=$(jq -c --arg home "$HOME" --arg cwd "$PWD" -f "$settings_filter" "$config/settings.json")
 export XDG_STATE_HOME=$root/xdg-state
 # No shell command of an agent runs unless the hooks do.
@@ -99,4 +111,4 @@ export BASH_ENV=$config/env.sh
 exec "$python" -E "$programs/supervise.py" --lead "$lead" --state "$state" \
   --runs "$runs" --first-answer "$first_answer" --grace "$grace" \
   -- agy --gemini_dir "$gemini" --agent "$agent" --settings "$settings" --no-server \
-  --model "$model" --effort high "${remote[@]}" -- "$@"
+  "${model[@]}" "${remote[@]}" -- "$@"

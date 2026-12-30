@@ -69,12 +69,20 @@ class Places:
     cwd: Path
     state: Path
     home: Path
-    user: str
+    # None in a container that runs as a bare number: agy starts there too.
+    user: str | None
 
 
 def places_here(state: Path) -> Places:
-    user = os.environ.get("USER") or pwd.getpwuid(os.getuid()).pw_name
+    user = os.environ.get("USER") or _account_name()
     return Places(cwd=Path.cwd(), state=state, home=Path.home(), user=user)
+
+
+def _account_name() -> str | None:
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return None
 
 
 def checked_agent(
@@ -169,7 +177,7 @@ def _added_folder(places: Places, given: str) -> Path:
         raise _UnreadableError(given, error) from error
 
 
-def _workspace(walk: "_Walk", start: Path, user: str) -> _Found:
+def _workspace(walk: "_Walk", start: Path, user: str | None) -> _Found:
     root = project_root(start)
     levels = (start, *start.parents)
     for level in levels[: levels.index(root) + 1]:
@@ -182,8 +190,11 @@ def _workspace(walk: "_Walk", start: Path, user: str) -> _Found:
         case None:
             return
         case str(path):
+            named = path if user is None else path.replace("{user}", user)
+            if "{user}" in named:
+                raise _UnreadableError(settings, f"{path} needs USER, which is unset")
             # Often missing: the project sets it for all, and not each has one.
-            personal = _absolute(root, path.replace("{user}", user), walk.home)
+            personal = _absolute(root, named, walk.home)
             for name in CONFIG_FOLDERS:
                 yield from walk.folder(personal / name, (root,))
         case _:
