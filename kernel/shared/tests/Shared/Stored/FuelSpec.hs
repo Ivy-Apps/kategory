@@ -1,18 +1,15 @@
 module Shared.Stored.FuelSpec (spec) where
 
-import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Hedgehog (assert, forAll, tripping)
 import Hedgehog.Gen qualified as Gen
 import Shared.Stored.Fuel (
-    Area (..),
     Fuel (..),
     PerFuel (..),
     SkipWhen (..),
     atFuel,
     fuelLabel,
     fuelName,
-    fullReview,
     monotone,
     parseFuel,
     skepticCalls,
@@ -80,19 +77,6 @@ spec = describe "Shared.Stored.Fuel" $ do
         $ do
             a <- forAll genSkipWhen
             assert (skipsAtMost Never a && skipsAtMost a Always)
-
-    it
-        "reviews data model and auth fixes in full below Max, and interface ones too at Max"
-        $ [(level, fullReview level) | level <- levels]
-            `shouldBe` [ (Low, Set.fromList [DataModel, Auth])
-                       , (Balanced, Set.fromList [DataModel, Auth])
-                       , (Max, Set.fromList [Interface, DataModel, Auth])
-                       ]
-
-    it
-        "full_review_is_monotone: each level reviews in full at least the areas of the one below"
-        $ monotone Set.isSubsetOf (fullReview <$> PerFuel Low Balanced Max)
-            `shouldBe` True
 
     it
         "skeptic_calls_is_monotone: each level gives the skeptic at least the calls of the one below"

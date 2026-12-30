@@ -617,11 +617,12 @@ sections steps =
 rulesOf :: Steps -> AgentRole -> Text
 rulesOf steps agent = Render.handbackRule <> "\n" <> ruleOf (familyOf steps agent)
 
--- | The rule a family's hand-back follows: the stop rule, a fixer's with its Touches line, or a review-lead's plan-wrong line.
+-- | The rule a family's hand-back follows: the stop rule, or a review-lead's plan-wrong line.
 ruleOf :: AgentRole -> Text
 ruleOf family
     | family
         `elem` [ Fan.implementer
+               , Fan.fixer
                , refactorer
                , prDescriber
                , prVisualizer
@@ -629,7 +630,6 @@ ruleOf family
                , ciFixer
                ] =
         Render.stopRule
-    | family == Fan.fixer = Render.stopRule <> Render.touchesRule
     | family == Fan.reviewLead = Render.planWrong
     | otherwise = ""
 

@@ -104,8 +104,7 @@ fixer's prompt, as for an implementer, never an id line alone. Merge each
 done slice into the PR branch and push it. Then run
 `state slice merged <id> <sha>`, with the PR branch head's full sha after
 the merge. Once all merged, record the PR head, the full sha:
-`state record fix.done <sha>`. The kernel records the union of the round's
-fixers' `Touches:` lines with it.
+`state record fix.done <sha>`.
 
 ## Final rows
 
@@ -130,9 +129,6 @@ cannot fix is a question.
 
 A requirement a `--fixes` review answers "unchanged" keeps its latest verdict.
 A `re_review` runs after the last fix slice merged, so its `--fixes`
-range holds every fixer's commits. A fix round whose recorded `Touches:` union
-names what your Full review of a fix to row names gets a review of the
-whole branch: no `--fixes`. So does an implementer's CI fix with no
-`Touches:` line. At `re_review`, `state next` prints the round's union and
-the review it calls for. A CI fix notifies nobody: the
-next notification is on ready.
+range holds every fixer's commits. Every fix round and CI fix gets `--fixes`,
+at every Fuel, whatever it touches and however large it is. A CI fix notifies
+nobody: the next notification is on ready.
