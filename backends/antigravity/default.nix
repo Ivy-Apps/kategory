@@ -66,6 +66,26 @@ let
     prelude = "${./scripted-prelude.sh}";
     scripted_model = "${./scripted-model.py}";
   };
+
+  # A check that runs agy against the scripted model with the real `state`.
+  scriptedCheck =
+    name: script:
+    pkgs.runCommand name
+      {
+        nativeBuildInputs = [
+          agy
+          # The wrapped one, which knows the roles.
+          agents.state
+          pkgs.git
+          pkgs.jq
+          pkgs.python3
+        ];
+        env = scriptedEnv;
+      }
+      ''
+        bash ${script}
+        touch "$out"
+      '';
 in
 import ./check.nix {
   inherit
@@ -82,4 +102,11 @@ import ./check.nix {
 // {
   inherit scriptedEnv;
   inherit (flavors.antigravity-kategory) hookAdapter;
+
+  # checks.antigravity-hooks: the guards, the texts and the hand-backs, see
+  # check-hooks.sh.
+  checkHooks = scriptedCheck "antigravity-hooks" ./check-hooks.sh;
+  # checks.antigravity-dead-hooks: what is refused with hooks that do not work,
+  # see check-dead-hooks.sh.
+  checkDeadHooks = scriptedCheck "antigravity-dead-hooks" ./check-dead-hooks.sh;
 }
