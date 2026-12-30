@@ -5,27 +5,15 @@
 # Mac here.
 
 load ../../../tools/shell-check/test_helper
+load wrapper-test-helper
 
 # A HERDR tab, a git repository and a claude.ai login: each refusal's test
 # takes one of them away.
 setup() {
-  export WORK="$BATS_TEST_TMPDIR"
-  export HOME="$WORK/home" GIT_CEILING_DIRECTORIES="$WORK"
-  mkdir -p "$HOME"
-  unset HERDR_PANE_ID AGENT_RELAY CLAUDE_RELAY_REMOTE_CONTROL
-
-  export store_dir="$WORK/store"
-  local files="$store_dir/files"
-  mkdir -p "$files/skills/engineer" "$files/agents"
-  echo role >"$files/agents/checker.md"
-  echo instructions >"$files/CLAUDE.md"
-  echo '{}' >"$files/settings.json"
-
-  export claude_bin=claude runtime_path="$WORK/runtime" config_dir=.claude-kategory
-  export skills_dir="$files/skills" agents_dir="$files/agents"
-  export instructions_file="$files/CLAUDE.md" settings_file="$files/settings.json"
-  declare -gA secret_files=()
-  declare -ga keep_awake=()
+  wrapper_world
+  before_load=(remote-control.sh)
+  export GIT_CEILING_DIRECTORIES="$WORK"
+  unset CLAUDE_RELAY_REMOTE_CONTROL
 
   stub claude-kategory-relay '[ "$*" = inside ] && exit "$INSIDE"'
   # `auth status` answers as Claude Code does. Anything else is the start.
@@ -42,20 +30,6 @@ setup() {
   mkdir "$WORK/repository" "$WORK/elsewhere"
   git init --quiet "$WORK/repository"
   cd "$WORK/repository" || return
-}
-
-# The whole wrapper, in the order default.nix splices its fragments.
-launch() {
-  {
-    declare -p secret_files keep_awake
-    echo "source '$BATS_TEST_DIRNAME/permission-mode.sh'"
-    echo "source '$BATS_TEST_DIRNAME/relay-host.sh'"
-    echo "source '$BATS_TEST_DIRNAME/../link/replace.sh'"
-    echo "source '$BATS_TEST_DIRNAME/link.sh'"
-    echo "source '$BATS_TEST_DIRNAME/remote-control.sh'"
-    echo "source '$BATS_TEST_DIRNAME/../load/load.sh'"
-  } >"$WORK/wrapper"
-  bash -euo pipefail "$WORK/wrapper" "$@"
 }
 
 # The last launch stopped with $1 on stderr, and no server started.
