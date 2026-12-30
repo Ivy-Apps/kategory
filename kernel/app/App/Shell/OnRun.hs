@@ -44,6 +44,7 @@ import App.Shell.Commit (
  )
 import App.Shell.Here (
     isWorktree,
+    launchFolder,
     ownWorktree,
     stateHomeHere,
     stateSession,
@@ -193,12 +194,11 @@ leaving lead run new = do
         either (const Nothing) Just (replay run.g (NonEmpty.appendList run.logged new))
     let standing = State.standingOf after
         own = Place.ownWorktreeGoes lead standing
-        relay = do
+        launch = do
             Monad.guard (Place.relayWorktreeGoes standing)
-            origin <- Relay.origin (keptEvents run <> map (.event) new)
-            Place.launchRelayWorktree origin run.state.run
-    Monad.guard (own || isJust relay)
-    Just Over {run = run.state.run, own, relay}
+            Relay.origin (keptEvents run <> map (.event) new)
+    Monad.guard (own || isJust launch)
+    Just Over {run = run.state.run, own, launch}
 
 {- | A question is handed up once, whatever the child's log grew by since,
 as @state next@ delivers it again until its answer comes; any other
@@ -463,8 +463,12 @@ runWorktreesRemoved over = do
             (pure "")
             (\at -> worktreeRemoved over.run at Git.Forced)
             (Monad.guard over.own *> ownWorktree home over.run)
+    settled <- traverse launchFolder over.launch
     relay <-
-        maybe (pure "") (\at -> worktreeRemoved over.run at Git.IfClean) over.relay
+        maybe
+            (pure "")
+            (\at -> worktreeRemoved over.run at Git.IfClean)
+            ((`Place.launchRelayWorktree` over.run) =<< settled)
     pure (own <> relay)
 
 {- | A worktree of a run that is over removed: nothing for one already

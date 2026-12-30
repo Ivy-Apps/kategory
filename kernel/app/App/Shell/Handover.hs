@@ -41,8 +41,10 @@ import App.Shell.Commit (
 import App.Shell.Here (
     gitAt,
     isWorktree,
+    launchFolder,
     relayLauncher,
     toplevelAt,
+    userHome,
     whyNotAdded,
     worktreeAdded,
  )
@@ -147,6 +149,7 @@ import Run.Title (titleCommand)
 import Run.Wake qualified as Wake
 import Shared.Console (Failure (..))
 import Shared.Effects.Clock qualified as Clock
+import Shared.Effects.Environment (Environment)
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
@@ -485,11 +488,10 @@ added where it starts there, or found from an earlier restart; where git
 cannot add it, the run's worktree, as before there was one, and why.
 -}
 successorDir ::
-    (Git :> es, RoFileSystem :> es) =>
+    (Environment :> es, Git :> es, RoFileSystem :> es) =>
     RunId -> Maybe AbsPath -> AbsPath -> Eff es Text
 successorDir run launched worktree = do
-    origin <-
-        maybe (pure Place.NoOrigin) (\dir -> Place.originAt dir <$> topAt dir) launched
+    origin <- maybe (pure Place.NoOrigin) originOf launched
     repo <- maybe (pure Nothing) repoAt (Place.originRepo origin)
     common <- commonDirAt worktree
     case Place.successorDir run (Place.RunWorktree worktree common) origin repo of
@@ -510,6 +512,11 @@ successorDir run launched worktree = do
                             <> successorDirLine worktree
   where
     successorDirLine dir = "successor dir: " <> pathText dir <> "\n"
+    originOf dir =
+        Place.originAt
+            <$> userHome
+            <*> (Place.Launch dir <$> launchFolder dir)
+            <*> topAt dir
     topAt dir = (absPath =<<) <$> toplevelAt (absPathText dir)
     repoAt root =
         isWorktree root >>= \case

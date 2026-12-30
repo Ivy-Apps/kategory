@@ -8,6 +8,7 @@ module App.E2E.Drive (
     handedOverLaunchedApart,
     bridgeWorktree,
     relayedTenX,
+    relayedTenXFrom,
     handedOverTenX,
     relayWorktreeOf,
     lawRuns,
@@ -191,8 +192,13 @@ launched in a bridge worktree of the repo, relayed once: its repo and the
 relay worktree its successor starts in, in the repo.
 -}
 relayedTenX :: FilePath -> FilePath -> Repo -> IO (Repo, FilePath)
-relayedTenX bin hookBin repo = do
-    (tenX, _, run) <- handedOverTenX bin hookBin repo
+relayedTenX bin hookBin repo =
+    relayedTenXFrom bin hookBin repo =<< bridgeWorktree repo
+
+-- | 'relayedTenX', its lead launched in this folder instead.
+relayedTenXFrom :: FilePath -> FilePath -> Repo -> Repo -> IO (Repo, FilePath)
+relayedTenXFrom bin hookBin repo launched = do
+    (tenX, run) <- handedOverTenXFrom bin hookBin repo launched
     let relayDir = relayWorktreeOf repo run
     relayed <- called bin tenX relaySuccessor
     relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack relayDir)
@@ -204,20 +210,26 @@ bridge and its id.
 -}
 handedOverTenX :: FilePath -> FilePath -> Repo -> IO (Repo, Repo, Text)
 handedOverTenX bin hookBin repo = do
+    bridge <- bridgeWorktree repo
+    (tenX, run) <- handedOverTenXFrom bin hookBin repo bridge
+    pure (tenX, bridge, run)
+
+-- | 'handedOverTenX', its lead launched in this folder instead.
+handedOverTenXFrom :: FilePath -> FilePath -> Repo -> Repo -> IO (Repo, Text)
+handedOverTenXFrom bin hookBin repo launched = do
     let tenX = repo {work = repo.root </> "tenx"}
     createDirectory tenX.work
     git tenX ["init", "-q"]
-    bridge <- bridgeWorktree repo
     run <-
         initBound
             bin
             hookBin
-            bridge
+            launched
             Null
             tenX
             ["--notes", tenX.work, "--goal", "ship it"]
     _ <- called bin tenX contextHandover
-    pure (tenX, bridge, run)
+    pure (tenX, run)
 
 -- | The relay's own worktree of the run in the repo, @<repo>/.claude/worktrees/relay-<run>@.
 relayWorktreeOf :: Repo -> Text -> FilePath

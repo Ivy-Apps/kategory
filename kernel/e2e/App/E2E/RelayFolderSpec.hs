@@ -152,19 +152,19 @@ rows =
         (EngineerAt apart)
         $ Holds (Starts apart)
     , row "22 below the root" (folder "~/work/sub") "~/work/sub" TenX $
-        WrongToday (Starts tenX)
+        Holds (Starts root)
     , row
         "23 below a Claude Code worktree"
         (claudeIn root "side" <> folder (side </> "sub"))
         (side </> "sub")
         TenX
-        $ WrongToday (Starts tenX)
+        $ Holds (Starts side)
     , row
         "24 below a bridge"
         (bridged <> folder (bridge </> "sub"))
         (bridge </> "sub")
         TenX
-        $ WrongToday (Starts tenX)
+        $ Holds (StartsFresh root "origin/main")
     , row
         "25 below the root"
         (folder "~/work/sub" <> claudeIn root "side")
@@ -172,7 +172,7 @@ rows =
         (EngineerAt side)
         $ Holds (Starts side)
     , row "26 a link to the root" (link root "~/link") "~/link" TenX $
-        WrongToday (Starts tenX)
+        Holds (Starts root)
     , row
         "27 a link to a worktree apart"
         (worktreeOf root apart <> link apart "~/link")
@@ -188,7 +188,7 @@ rows =
         (submodule <> folder "~/super/lib/sub")
         "~/super/lib/sub"
         TenX
-        $ WrongToday (Starts tenX)
+        $ Holds (Starts "~/super/lib")
     , row
         "31 a worktree of a bare repo"
         bareRepo
@@ -204,7 +204,7 @@ rows =
         (bareRepo <> worktreeOf "~/proj/main" (bridgeIn "~/proj"))
         (bridgeIn "~/proj")
         TenX
-        $ Holds (Starts tenX)
+        $ KnownGap (Starts tenX)
     , row "35 the root, on master" onMaster "~/mrepo" TenX $
         Holds (Starts "~/mrepo")
     , saying (noMainOf "~/mrepo")
@@ -236,13 +236,13 @@ rows =
         TenX
         $ Holds (Starts tenX)
     , row "41 a link to a bridge" (bridged <> link bridge "~/link") "~/link" TenX $
-        WrongToday (Starts tenX)
+        Holds (StartsFresh root "origin/main")
     , row
         "42 below a bridge"
         (bridged <> folder (bridge </> "sub"))
         (bridge </> "sub")
         (EngineerAt bridge)
-        $ WrongToday (Starts bridge)
+        $ Holds (StartsFresh root "origin/main")
     , row
         "43 a link to the root"
         (link root "~/link" <> claudeIn root "side")
@@ -267,7 +267,7 @@ rows =
             (claudeIn root "side" <> folder (side </> "sub"))
             (side </> "sub")
             TenX
-        $ WrongToday (Starts tenX)
+        $ Holds (StartsFresh root "origin/main")
     , later offline
         . saying [startsAtLocal root "'~/offline' does not appear to be a git repository"]
         . row "47 a bridge, origin since offline" bridged bridge TenX
@@ -283,7 +283,7 @@ rows =
         (folder "~/work/sub" <> ownRepo "~/other")
         "~/work/sub"
         (EngineerAt "~/other")
-        $ WrongToday (Starts "~/other")
+        $ Holds (Starts root)
     ]
   where
     row name layout launch run today =

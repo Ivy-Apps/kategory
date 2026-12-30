@@ -456,9 +456,9 @@ stamped stamp source run n event =
         }
 
 {- | A run whose worktrees go: its own, if it goes and the run has one,
-and the relay worktree its launch dir names, if one stands there.
+and the relay worktree its launch folder, as logged, names, if one stands there.
 -}
-data Over = Over {run :: RunId, own :: Bool, relay :: Maybe AbsPath}
+data Over = Over {run :: RunId, own :: Bool, launch :: Maybe AbsPath}
 
 -- | The event that writes it in the child's log, and the command that writes it there by hand.
 sentEvent :: Down -> (Event, Text)
