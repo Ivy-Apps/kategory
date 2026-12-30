@@ -118,7 +118,7 @@ import System.FilePath (isAbsolute)
 data DraftPr = DraftPr {url :: Url, base :: Branch, branch :: Branch}
     deriving stock (Eq, Show)
 
--- | A commit and the areas it touches, which decide a fix's full review.
+-- | A commit and the areas it touches: logged only, no step reads them.
 data Commit = Commit {head :: Sha, touches :: Set Area}
     deriving stock (Eq, Show)
 

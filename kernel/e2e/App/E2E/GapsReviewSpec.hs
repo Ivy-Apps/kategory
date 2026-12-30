@@ -408,7 +408,7 @@ spec = stateSpec $ \bin hookBin -> do
                         [ Slicing ["spawned", "f1"]
                         , Slicing ["spawned", "f2"]
                         , Commit
-                        , FixerHandback "f1" (const "READY\nDone.\nTouches: interface\n")
+                        , FixerHandback "f1" ready
                         , Commit
                         , FixerHandback "f2" ready
                         , Merged "f1"
@@ -438,10 +438,7 @@ spec = stateSpec $ \bin hookBin -> do
                                , "slice_merged -> fix"
                                , "fix.done -> re_review"
                                ]
-                (take 1 advice, filter ("  fixers touched: " `Text.isPrefixOf`) advice)
-                    `shouldBe` ( ["SPAWN review-lead background: yes"]
-                               , ["  fixers touched: interface - a --fixes review"]
-                               )
+                take 1 advice `shouldBe` ["SPAWN review-lead background: yes"]
 
         it "refuses a pick.loop past Balanced's 6 re-reviews, then exits by pick.final" $ \repo -> do
             let rounds =

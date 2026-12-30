@@ -1,7 +1,6 @@
 {- | How much a run spends: the user's one knob, Fuel, the tokens and time a
 task may take. A flow's term carries what each level allows as 'PerFuel'
-values, each monotone ('monotone'); 'fullReview' sets the rest. A brief spells it
-@Fuel: <level>@.
+values, each monotone ('monotone'). A brief spells it @Fuel: <level>@.
 -}
 module Shared.Stored.Fuel (
     Fuel (..),
@@ -22,8 +21,6 @@ module Shared.Stored.Fuel (
     lowSkips,
     Area (..),
     everyArea,
-    fullReview,
-    largeFixWidens,
     skepticCalls,
     UnreadFiles (..),
     unreadFiles,
@@ -124,30 +121,13 @@ every block Low drops (refine, derisk, polish) names the same rule.
 lowSkips :: PerFuel SkipWhen
 lowSkips = PerFuel Always Never Never
 
--- | The areas whose fix gets a full review rather than a quick one.
+-- | A sensitive part of a project a commit may touch, as a stored event and a @Touches:@ line name it.
 data Area = Interface | DataModel | Auth
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | What a commit touches when no one says: any area.
 everyArea :: Set Area
 everyArea = Set.fromList [minBound .. maxBound]
-
-{- | The areas whose fix gets a full review at this level: #351 decided
-interface fixes get one at the top level only. Monotone by 'Set.isSubsetOf'.
--}
-fullReview :: Fuel -> Set Area
-fullReview = \case
-    Low -> Set.fromList [DataModel, Auth]
-    Balanced -> Set.fromList [DataModel, Auth]
-    Max -> Set.fromList [Interface, DataModel, Auth]
-
-{- | What makes a re-review of large fixes widen to the whole branch at this
-level, as the review-lead's re-review reads it: rewritten history
-always, the size and file count only at the top level, like 'fullReview'.
--}
-largeFixWidens :: PerFuel Text
-largeFixWidens =
-    PerFuel "rewritten history" "rewritten history" "history, size, file count"
 
 {- | How many tool calls a pr-review's skeptic may make at this level. Only
 its brief says so: nothing counts its calls. Monotone by @<=@.
