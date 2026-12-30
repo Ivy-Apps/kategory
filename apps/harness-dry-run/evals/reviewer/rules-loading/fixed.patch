@@ -1,8 +1,8 @@
 diff --git a/hooks/opencode_adapter.py b/hooks/opencode_adapter.py
-index ccaf94d..9505056 100644
+index ccaf94d..82d36b7 100644
 --- a/hooks/opencode_adapter.py
 +++ b/hooks/opencode_adapter.py
-@@ -6,11 +6,23 @@ One envelope on stdin, a JSON object:
+@@ -6,11 +6,24 @@ One envelope on stdin, a JSON object:
  
  It prints one JSON object:
  
@@ -11,7 +11,8 @@ index ccaf94d..9505056 100644
 +                                   project's .claude/rules the call loads, each
 +                                   wrapped as OpenCode attaches instructions to
 +                                   a tool result. The plugin adds each path
-+                                   once per session.
++                                   once per session, and again after a
++                                   compaction.
 +
 +The rules are those under `directory` with no `paths:` on any call, and those a
 +read, edit or write's `filePath` matches (rule_match.py). None when
@@ -27,7 +28,7 @@ index ccaf94d..9505056 100644
  
  # A commit made through the shell: the agent is told what comes next.
  COMMITTED = "Committed. Push the branch before you hand back."
-@@ -18,7 +30,10 @@ COMMITTED = "Committed. Push the branch before you hand back."
+@@ -18,7 +31,10 @@ COMMITTED = "Committed. Push the branch before you hand back."
  
  def main() -> None:
      envelope = json.load(sys.stdin)
@@ -39,7 +40,7 @@ index ccaf94d..9505056 100644
  
  
  def answer(envelope: dict) -> dict:
-@@ -31,5 +46,36 @@ def answer(envelope: dict) -> dict:
+@@ -31,5 +47,36 @@ def answer(envelope: dict) -> dict:
              return {}
  
  
