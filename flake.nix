@@ -437,13 +437,23 @@
               && inputs.llm-agents-antigravity.packages.${pkgs.stdenv.hostPlatform.system} or { }
               ? antigravity-cli
             )
-            {
-              antigravity-validate =
-                (import ./adapters/antigravity.nix {
+            (
+              let
+                antigravity = import ./adapters/antigravity.nix {
                   inherit inputs pkgs;
                   root = self;
-                }).checkValidate;
-            }
+                };
+              in
+              {
+                antigravity-validate = antigravity.checkValidate;
+                # Its hooks against a scripted model: see check-hooks.sh and
+                # check-dead-hooks.sh there.
+                antigravity-hooks = antigravity.checkHooks;
+                antigravity-dead-hooks = antigravity.checkDeadHooks;
+                # Its hook contract: see probe-hooks.py there.
+                probe-antigravity-hooks = antigravity.checkProbeHooks;
+              }
+            )
         # The /qa runtime: the wallet helper against a synthetic dApp with a
         # generated key (EIP-6963 discovery, connect, signatures that verify,
         # the key absent from the page, a receipt wait), a recording transcoded
@@ -516,6 +526,11 @@
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
           opencode = import ./adapters/opencode.nix {
+            inherit inputs pkgs;
+            root = self;
+          };
+          # The same: its hook adapter needs no agy.
+          antigravity = import ./adapters/antigravity.nix {
             inherit inputs pkgs;
             root = self;
           };

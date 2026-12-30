@@ -21,6 +21,7 @@ let
   budget = import ./budget { inherit lib; };
   skill = import ./codegen/skill.nix { inherit pkgs lib agents; };
   rosters = import ./codegen/rosters.nix { inherit lib; };
+  secretGuardPaths = import ./secret-guard-paths.nix { inherit lib; };
   tools = import ./codegen/tools.nix;
 
   # On every flavor, `holds name flavor` for the claim `says`.
@@ -45,21 +46,46 @@ let
     map (rule: lib.removeSuffix ")" (lib.removePrefix "read_file(" rule)) (
       lib.filter (lib.hasPrefix "read_file(") flavor.settings.permissions.deny
     );
-  # Whether a rule stops the shell command. agy's `.*` spans one word.
-  deniesCommand =
+  # The patterns of the rules on a shell command.
+  commandRules =
+    flavor:
+    map (rule: lib.removeSuffix ")" (lib.removePrefix "command(regex:" rule)) (
+      lib.filter (lib.hasPrefix "command(regex:") flavor.settings.permissions.deny
+    );
+  # Whether a rule stops the shell command, given as its words. As agy does, it
+  # matches word by word, each word whole, and looks at the first words only.
+  deniesWords =
     flavor: command:
     lib.any (
       rule:
-      lib.hasPrefix "command(regex:" rule
-      &&
-        builtins.match (lib.replaceStrings [ "command(regex:" ".*" ] [ "(" "[^ ]*" ] rule) command != null
-    ) flavor.settings.permissions.deny;
+      let
+        patterns = lib.splitString " " rule;
+      in
+      lib.length patterns <= lib.length command
+      && lib.all lib.id (
+        lib.zipListsWith (pattern: word: builtins.match pattern word != null) patterns command
+      )
+    ) (commandRules flavor);
+  # The same for a command with a `$(...)`, which agy matches as one text.
+  deniesText =
+    flavor: command: lib.any (rule: builtins.match rule command != null) (commandRules flavor);
+  # The same for a command with no quotes.
+  deniesCommand = flavor: command: deniesWords flavor (lib.splitString " " command);
+  # The same for a script a shell is handed.
+  deniesScript =
+    flavor: script:
+    deniesWords flavor [
+      "bash"
+      "-c"
+      script
+    ];
 
   # agy drops a field it does not know without a word. `model` is one it knows
   # and is not here: a role runs on its lead's.
   fieldsWeWrite = [
     "agents"
     "description"
+    "hooks"
     "inheritCustomizations"
     "inheritMcp"
     "mainAgent"
@@ -89,6 +115,41 @@ let
     assert every "the lead lacks a tool of tools.nix" (
       _: flavor:
       lib.subtractLists flavor.agentFields.lead.tools (lib.concatLists (lib.attrValues tools)) == [ ]
+    );
+    true;
+
+  hookLaws =
+    assert every "the hook limits do not add up to agy's timeout" (
+      _: flavor:
+      lib.all
+        (
+          {
+            hookTimeout,
+            limit,
+            grace,
+            margin,
+          }:
+          limit > 0 && limit + grace + margin == hookTimeout
+        )
+        [
+          flavor.timing
+          flavor.promptTiming
+        ]
+    );
+    # agy's own cap on a hook of a plugin in the portable format.
+    assert every "the prompt hook may take over 30 s" (
+      _: flavor: flavor.promptTiming.hookTimeout <= 30
+    );
+    # Else a role's hooks answer for another one.
+    assert every "an agent has not its own hooks" (
+      _: flavor:
+      lib.all (agent: flavor.agentFields.${agent}.hooks == [ "../../../hooks/${agent}/hooks.json" ]) (
+        lib.attrNames flavor.agentFields
+      )
+    );
+    # agy never runs a hook of a plugin that has a relative path.
+    assert everyAgent "names a plugin by a relative path" (
+      _: fields: lib.all (lib.hasPrefix "@out@/") fields.plugins
     );
     true;
 
@@ -130,6 +191,60 @@ let
         "git push origin main:other"
         "git push origin main --force"
         "git push origin HEAD:main --force --no-verify"
+        "git -C /a/repo push origin main"
+        "git -c push.default=current push origin HEAD:main --force"
+        "git --no-pager push origin main"
+        "git -C /a/repo -c a.b=c push origin main"
+        "git -C /a/repo --no-pager push origin main"
+        "git -c a.b=c -c d.e=f push origin HEAD:main --force"
+        "git -C /a/repo -c a.b=c -c d.e=f push origin main"
+        "nix develop -c git push origin main"
+        "nix develop .#x -c git -C /a/repo push origin HEAD:main --force"
+        "nix develop --command git push origin main"
+      ]
+    );
+    assert every "a push to main in a script is not denied" (
+      _: flavor:
+      lib.all (deniesScript flavor) [
+        "git push origin main"
+        "cd /a/repo && git -C . push -f origin HEAD:main; echo done"
+        "true\ngit -c a.b=c --no-pager push origin +main"
+        "git push origin \"main\""
+        "git push origin 'HEAD:main' --force"
+        "git -P push origin main"
+        "git -P --no-pager -C /a/repo push origin main"
+      ]
+      && lib.all (shell: deniesWords flavor (shell ++ [ "git push origin main" ])) [
+        [
+          "sh"
+          "-c"
+        ]
+        [
+          "bash"
+          "-lc"
+        ]
+        [
+          "bash"
+          "-euo"
+          "pipefail"
+          "-c"
+        ]
+        [
+          "nix"
+          "develop"
+          "-c"
+          "bash"
+          "-c"
+        ]
+      ]
+    );
+    assert every "a push to main beside or in a substitution is not denied" (
+      _: flavor:
+      lib.all (deniesText flavor) [
+        "out=$(git push origin main 2>&1)"
+        "out=\"$(git -C /a/repo push origin HEAD:main)\"; echo \"$out\""
+        "echo \"$(date)\" && git push origin main"
+        "git push origin main && echo \"$(date)\""
       ]
     );
     assert every "a push to a branch like main is denied" (
@@ -138,6 +253,52 @@ let
         "git push origin maintenance"
         "git push origin maintenance --force"
         "git push origin HEAD:maintenance --force --no-verify"
+        "git -C /a/repo push origin maintenance"
+        "git --no-pager push origin fix/main"
+        "git -C /a/repo -c a.b=c push origin maintenance --force"
+        "git -C /a/repo --no-pager log main"
+        "git -C /a/repo log main"
+        "git log main"
+        "nix develop -c git push origin maintenance"
+        "nix develop .#x -c git push origin feat"
+        "nix develop -c git log main"
+      ]
+    );
+    assert every "a script that pushes no main is denied" (
+      _: flavor:
+      !lib.any (deniesScript flavor) [
+        "git push origin maintenance"
+        "git push origin feat:fix/main"
+        "git push origin feat && git log main -1"
+        "git push origin feat\ngit log main -1"
+        "git push -u origin feat; gh pr create --base main"
+        "git log --grep \"push to main branch\""
+        "git push origin \"maintenance\""
+        "git -P push origin feat && git log main"
+      ]
+      && !lib.any (shell: deniesWords flavor (shell ++ [ "git push origin feat && git log main" ])) [
+        [
+          "bash"
+          "-euo"
+          "pipefail"
+          "-c"
+        ]
+        [
+          "nix"
+          "develop"
+          "-c"
+          "bash"
+          "-c"
+        ]
+      ]
+    );
+    assert every "a command with a substitution that pushes no main is denied" (
+      _: flavor:
+      !lib.any (deniesText flavor) [
+        "out=$(git push origin feat 2>&1); git log main"
+        "git push -u origin feat && gh pr create --body \"$(date)\" --base main"
+        "git push origin \"$(git branch --show-current)\"\ngit log main"
+        "git commit -m \"$(cat <<'EOF'\nRefuse a push to main (git push origin main)\nEOF\n)\""
       ]
     );
     assert every "agy may update itself" (
@@ -206,11 +367,14 @@ in
     assert budget.check;
     assert skill.check;
     assert rosters.check agents.roles;
+    assert every "the secret guard's paths" (_: flavor: secretGuardPaths.check (deniedPaths flavor));
     assert agentLaws;
+    assert hookLaws;
     assert settingsLaws;
     assert flavorLaws;
     pkgs.runCommand "antigravity-config"
       {
+        nativeBuildInputs = [ pkgs.jq ];
         env = {
           SKILL_BYTES = budget.limits.skillBodyBytes;
           PART_LINES = budget.limits.read.lines;

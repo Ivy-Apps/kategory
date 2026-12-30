@@ -38,6 +38,7 @@ ignore = [
 "backends/claude-code/analyze/analyze.py" = ["S603", "S607"]
 # Test support, not a test: its `answer` asserts as one, on the built adapter.
 "backends/opencode/hooks/plugin_envelopes.py" = ["S101", "S603"]
+"backends/antigravity/hooks/agy_payloads.py" = ["S101", "S603"]
 "**/test_*.py" = ["S101", "S603", "S607", "PLR2004"]
 
 [tool.ruff.lint.flake8-tidy-imports]
@@ -59,11 +60,12 @@ pythonpath = [
   "frontend/skills/custom/presenting/scripts",
   "tools/mutation",
   "frontend/ctx",
-  # The hook contract, and Claude's and OpenCode's adapters, which import it as
-  # they do at run time.
+  # The hook contract, and each backend's adapter, which imports it as it does
+  # at run time.
   "frontend/hooks",
   "backends/claude-code/hooks/adapter",
   "backends/opencode/hooks",
+  "backends/antigravity/hooks",
   # The hook contract probe: probe.py imports the mock beside it.
   "backends/claude-code/hooks/contract",
   # test_post.py imports post.py.
@@ -83,6 +85,10 @@ extraPaths = ["frontend/hooks"]
 
 [[tool.basedpyright.executionEnvironments]]
 root = "backends/opencode/hooks"
+extraPaths = ["frontend/hooks", "frontend/ctx"]
+
+[[tool.basedpyright.executionEnvironments]]
+root = "backends/antigravity/hooks"
 extraPaths = ["frontend/hooks", "frontend/ctx"]
 
 # The probe imports the mock beside it.

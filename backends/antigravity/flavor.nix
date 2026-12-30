@@ -13,12 +13,13 @@
 #                    `kit`, so one relocate run sees every text
 #   settings.json    with @HOME@ for the launcher to fill in
 #   rosters.json     who may start whom
+#   hooks/, env.sh   what runs for each agy event: hooks/default.nix. The part
+#                    for a typed prompt is in `kit`
 #
 # agy puts a plugin's name before its skills' when a folder of the path is called
 # `plugins`, so none is.
 #
-# A profile's `hooks` and `runtime` are not here yet: they come with the hooks
-# and the launcher.
+# The profile's `runtime` comes with the launcher.
 {
   pkgs,
   lib,
@@ -60,7 +61,9 @@ let
           projectRules
           ;
         readSkill = skill.read;
-        skillsPlugin = "../..";
+        # agy also takes a relative path, but then never runs the plugin's hook.
+        skillsPlugin = "@out@/kit";
+        hooksDir = "../../../hooks";
       };
       # A role that leads a flow can be started as the session's own agent, but
       # its file lacks the rest of the lead's text (OpenCode's `roleLeadFiles`).
@@ -82,6 +85,18 @@ let
           lead = "${(role.lead "lead" instructions).source}";
         }
       );
+
+      hooks = import ./hooks {
+        inherit
+          pkgs
+          lib
+          agents
+          secretPaths
+          projectRules
+          ;
+        inherit (profile) hooks;
+        rostersFile = ownFiles."rosters.json";
+      };
 
       # The config folder's files: each its path in the folder, its source and
       # what it holds. The build and the manifest both read this list.
@@ -140,7 +155,8 @@ let
         }
         // {
           "config/.migrated" = pkgs.emptyFile;
-        };
+        }
+        // hooks.files;
       # Nix pins the plugins. `--strict` wants a version.
       version = "0.0.1";
       json = fileName: value: pkgs.writeText fileName (builtins.toJSON value);
@@ -163,7 +179,8 @@ let
         chmod -R u+w "$out"
         rm -r "$out/kit"
         bash ${import ../../tools/relocate} ${links}/kit "$out/kit" ${lib.escapeShellArg agents.homePathPattern}
-        substituteInPlace "$out/config/plugins.json" --subst-var out
+        substituteInPlace "$out"/config/plugins.json "$out"/hooks/config.json \
+          "$out"/hooks/*/hooks.json "$out"/kit/hook "$out"/${agentsDir}/*.md --subst-var out
       '';
 
       # Every agent's frontmatter, by file name.
@@ -181,6 +198,8 @@ let
         settings
         agentFields
         ;
+      # The launcher, which watches for the first hook, takes `timing` too.
+      inherit (hooks) hookAdapter timing promptTiming;
 
       # For check.nix: every file another one names, by its path in the folder.
       targets = lib.unique (
@@ -188,7 +207,8 @@ let
         ++ lib.concatMap (
           fields:
           map (agent: "${agentsDir}/${agent}") fields.agents
-          ++ map (plugin: "${agentsDir}/${plugin}/plugin.json") fields.plugins
+          ++ map (plugin: "${lib.removePrefix "@out@/" plugin}/plugin.json") fields.plugins
+          ++ map (file: "${agentsDir}/${file}") fields.hooks
         ) (lib.attrValues agentFields)
       );
 
