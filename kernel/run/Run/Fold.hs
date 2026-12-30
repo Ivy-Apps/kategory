@@ -332,7 +332,6 @@ import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Base,
-    Commit (..),
     DraftPr (..),
     Judgement (..),
     NonBlank,
@@ -624,7 +623,6 @@ begin g envelope = case runStart envelope.event of
                 , grouping = []
                 , tiered = Nothing
                 , judgement = Nothing
-                , fixTouched = Set.empty
                 , assessment = Nothing
                 , review = Log.empty
                 , endedUnreported = Map.empty
@@ -1766,7 +1764,6 @@ recordedBy n effect state =
         , drafted = effect.draft <|> state.drafted
         , published = effect.pr <|> state.published
         , ticket = effect.written <|> state.ticket
-        , fixTouched = fromMaybe state.fixTouched effect.touched
         , corrections = maybe id (Map.insert n) effect.corrected state.corrections
         , agreed = fromMaybe state.agreed effect.staged
         }
@@ -1860,8 +1857,6 @@ data Effect = Effect
     -- ^ The outcome needs a live slice in the engineer's plan.
     , judged :: Maybe (Set VerdictKey)
     -- ^ What a pick's or a triage's verdicts judge, which must cover the live requirements.
-    , touched :: Maybe (Set Area)
-    -- ^ The areas a fix's join says its round's fixers touched.
     , reviewing :: Maybe Reviewing
     -- ^ What a review run's outcome needs of its requirement groups and reviewers.
     , settling :: Maybe Settling
@@ -1905,7 +1900,6 @@ effects n scope (AnyOutcome l (SomeOutcome _ _ o)) = case l of
         none
             { problems = reviewProblems o
             , judged = judgedBy o
-            , touched = fixedTouches o
             }
     ReviewRunLayer ->
         none
@@ -1942,7 +1936,6 @@ effects n scope (AnyOutcome l (SomeOutcome _ _ o)) = case l of
             , staged = Nothing
             , slicing = False
             , judged = Nothing
-            , touched = Nothing
             , reviewing = Nothing
             , settling = Nothing
             , spawnsIn = Nothing
@@ -3253,19 +3246,6 @@ judgedBy = \case
     JudgedDone -> Nothing
     FixSliceDone -> Nothing
     FixDone _ -> Nothing
-    ReReviewClean _ -> Nothing
-    ReReviewRows _ -> Nothing
-
--- | The areas a fix's join says its round's fixers touched; no other review outcome says.
-fixedTouches :: Outcome (s :: ReviewStep) l -> Maybe (Set Area)
-fixedTouches = \case
-    FixDone commit -> Just commit.touches
-    PickFinal _ -> Nothing
-    PickLoop _ -> Nothing
-    ReviewClean _ -> Nothing
-    ReviewRows _ -> Nothing
-    JudgedDone -> Nothing
-    FixSliceDone -> Nothing
     ReReviewClean _ -> Nothing
     ReReviewRows _ -> Nothing
 
