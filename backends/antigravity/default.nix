@@ -70,22 +70,24 @@ let
   # A check that runs agy against the scripted model with the real `state`.
   scriptedCheck =
     name: script:
-    pkgs.runCommand name
-      {
-        nativeBuildInputs = [
-          agy
-          # The wrapped one, which knows the roles.
-          agents.state
-          pkgs.git
-          pkgs.jq
-          pkgs.python3
-        ];
-        env = scriptedEnv;
-      }
-      ''
-        bash ${script}
-        touch "$out"
-      '';
+    scriptedCommand name { } ''
+      bash ${script}
+      touch "$out"
+    '';
+  # `runCommand` with what such a run needs, and the variables `env` on top.
+  scriptedCommand =
+    name: env:
+    pkgs.runCommand name {
+      nativeBuildInputs = [
+        agy
+        # The wrapped one, which knows the roles.
+        agents.state
+        pkgs.git
+        pkgs.jq
+        pkgs.python3
+      ];
+      env = scriptedEnv // env;
+    };
 in
 import ./check.nix {
   inherit
@@ -109,4 +111,24 @@ import ./check.nix {
   # checks.antigravity-dead-hooks: what is refused with hooks that do not work,
   # see check-dead-hooks.sh.
   checkDeadHooks = scriptedCheck "antigravity-dead-hooks" ./check-dead-hooks.sh;
+  # checks.probe-antigravity-hooks: the pinned agy's hook contract, as
+  # checks.probe-agents-hooks is Claude Code's: see probe-hooks.py. Its output is
+  # its summary line. The run is a script of its own (check-probe-hooks.sh): the
+  # prelude's `fail` exits it, and set -e holds there, as it would not in the
+  # `if`.
+  checkProbeHooks =
+    scriptedCommand "probe-antigravity-hooks"
+      {
+        events = builtins.toJSON agents.hooks.vocabulary.events;
+        probe = "${./probe-hooks.py}";
+      }
+      ''
+        summary="probe-agents-hooks: antigravity ${agy.version}"
+        if bash ${./check-probe-hooks.sh}; then
+          echo "$summary PASS" | tee "$out"
+        else
+          echo "$summary FAIL"
+          exit 1
+        fi
+      '';
 }
