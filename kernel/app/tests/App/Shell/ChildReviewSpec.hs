@@ -1278,10 +1278,6 @@ leadBound :: IORef World -> Text -> IO ()
 leadBound world =
     hookSucceeds world "bind" . initRan "review-lead" "r1" . initPrinted
 
--- | The lines of @state init@ that name the run it started.
-initPrinted :: Text -> Text
-initPrinted run = "started " <> run <> "\nrun " <> run <> "\n"
-
 {- | A child review of this run judged R1 and R2 met and handed back by its
 own record, which removed its worktree; its id.
 -}

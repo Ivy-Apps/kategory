@@ -1714,7 +1714,8 @@ Available options:
 $ state chief start revive --help
 Usage: state chief start revive <run> [--repo <dir>] [--item <handle>]
 
-  A new session for a run whose own is dead, in the run's worktree
+  A new session for a run whose own is dead, in the run's worktree, a 10x's in
+  the repository it was launched in
 
 Available options:
   --repo <dir>             a directory of the run's repository, absolute: needed

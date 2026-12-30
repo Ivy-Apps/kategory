@@ -14,4 +14,5 @@ Available commands:
                            what the item builds on is merged into the PR's
                            branch first
   revive                   A new session for a run whose own is dead, in the
-                           run's worktree
+                           run's worktree, a 10x's in the repository it was
+                           launched in

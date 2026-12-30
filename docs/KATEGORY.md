@@ -84,6 +84,9 @@ copy for up to an hour and stay on an old version.
 
 To uninstall: `nix profile remove claude-kategory`.
 
+To work from your phone, install `claude-kategory-rc` too:
+[Remote Control](#remote-control-work-from-your-phone).
+
 ## What you get
 
 The skills to run, `/engineer` first:
@@ -106,10 +109,119 @@ KATEGORY_WAKE=off claude-kategory -p "<prompt>"
 
 Only the exact value `off` turns it off.
 
+## Relay: the next agent opens in a new tab of terminal or desktop HERDR
+
+An agent that runs out of context hands its task over to a fresh one. In
+HERDR, the terminal app or the desktop app, the next agent opens by itself. You
+install HERDR yourself: `claude-kategory` does not bring it.
+
+| Where you run `claude-kategory` | What happens |
+|---|---|
+| In a tab of the terminal HERDR app | The next agent opens in a new tab. Focus stays where it is. The old agent ends once the next one has the task |
+| In a tab of the desktop HERDR app | The same. The new tab opens in your space. The app [saves your variables](#desktop-herdr-saves-your-variables) |
+| Anywhere else | The agent gives you the command to resume in a fresh session, such as `/engineer resume <run>` |
+
+If the relay cannot start the next agent, you get the resume command and the
+reason. If it cannot tell, it says to look for a new tab first. An old agent
+stays open until the next one has the task.
+
+- **Your own relay:** a value you set in `AGENT_RELAY` is kept. An empty one
+  turns the relay off: `AGENT_RELAY= claude-kategory`.
+- **Login:** use `/login`, an API key or a provider such as Bedrock. With only
+  `CLAUDE_CODE_OAUTH_TOKEN` you get the resume command, as Claude Code hides
+  that variable from the relay.
+- **Permission mode:** the next agent gets the `--permission-mode` you started
+  with. A switch with Shift+Tab is not seen. `--model` and `--add-dir` are not
+  passed on.
+- **Telemetry:** `OTEL_*` variables from your shell are not passed on. Claude
+  Code hides them too.
+- **Log:** `~/.local/state/claude-kategory-relay/`, or the same folder under
+  your `XDG_STATE_HOME`. It has one `.log` file per handover, with no values of
+  your variables.
+
+### Desktop HERDR saves your variables
+
+The relay passes your environment to the new tab, tokens included. The desktop
+app saves it in a file:
+
+- **Where:** under `~/.local/state/herdr-core/`, or the same folder under your
+  `XDG_STATE_HOME`.
+- **Who can read it:** only your user. It is not encrypted.
+- **How long:** while the tab runs and about a day after. Longer when HERDR is
+  not running.
+
+Revoke a token that may have leaked.
+
+### Dev shells
+
+- The next agent keeps your dev shell: its tools and its variables.
+- Our own `git`, `jq` and `python3` come first on the `PATH`, with or without a
+  relay. `nix develop -c <command>` gives the project's own.
+- An agent that moves to a new worktree keeps the old folder's dev shell. There
+  too, `nix develop -c <command>` gives the right one.
+
+## Remote Control: work from your phone
+
+`claude-kategory-rc` runs a Claude Code Remote Control server on your computer.
+You work with its agents from the Claude app on your phone. The server opens the
+first agent itself, in the folder you start it in. Each agent you start later
+from your phone gets its own git worktree.
+
+Run it in a HERDR tab, from your project:
+
+```sh
+nix run "github:Ivy-Apps/kategory#claude-kategory-rc"
+```
+
+Or install it once, then run `claude-kategory-rc`:
+
+```sh
+nix profile add "github:Ivy-Apps/kategory#claude-kategory-rc"
+```
+
+It needs three things. If one is missing, it stops and says which:
+
+- **HERDR.** Start it first. The next agent of a relay opens there.
+- **A git repository.** Start it from inside one.
+- **A claude.ai login.** Run `claude-kategory auth login`. An API key or a
+  provider such as Bedrock does not work: unset it first.
+
+> [!WARNING]
+> - An agent you use from your phone acts as you. It can use your files and your
+>   keys.
+> - Agents start in `auto` permission mode. Pass another one with
+>   `--permission-mode`.
+> - The first agent works in your folder itself. It can change uncommitted work
+>   there. Pass `--no-create-session-in-dir` to start without it.
+
+Good to know:
+
+- **In HERDR:** a phone agent shows there only after its first relay. The next
+  agent then opens in a new tab, and you can reach it from your phone too.
+- **Old chats:** the old chat may stay open on your phone after a relay. Go on in
+  the new one.
+- **More options:** other arguments go to the server, such as `--name` and
+  `--capacity`. Do not pass `--spawn`, `--continue` or `--session-id`: this
+  program always sets `--spawn worktree` itself, and they clash with it.
+- **After a stop:** start the server again in the same folder within about 4
+  hours. Your
+  [sessions come back](https://code.claude.com/docs/en/remote-control#resume-sessions-after-stopping-the-server).
+  They do not if you started it with `--no-create-session-in-dir`, or ran a
+  second server in that folder.
+- **After an upgrade:** restart the server. Until then it runs the old version.
+- **Stop:** Ctrl-C ends the server. Agents that a relay opened in HERDR tabs run
+  on.
+- **Sleep on a Mac:** `caffeinate -i -s` keeps an idle Mac awake, only while the
+  server runs. Its `-s` part works on power only, not on battery. A relayed
+  agent alone does not keep the Mac awake.
+- **Closed lid:** the computer sleeps, so your phone cannot reach it.
+
 ## What you can change
 
 - **Yours, kept across launches:** login, `settings.json` (`/model`,
-  `/config`), plugins and MCP servers (`/mcp`, `claude-kategory mcp add ...`).
+  `/config`), plugins and MCP servers (`/mcp`, `claude-kategory mcp add ...`),
+  and your own rules in `~/.claude-kategory/rules/`. Put them there, not in
+  `CLAUDE.md`, which each launch replaces.
 - **Set by Nix on every launch:** the harness skills, roles and `CLAUDE.md`
   (rewritten on disk), and its hooks and guards (passed from the Nix store).
   Agents read the skills, roles and `CLAUDE.md` without a prompt but never
@@ -124,6 +236,8 @@ New commits land on `main` often. One command takes the latest:
 |---|---|
 | Installed | `nix profile upgrade --refresh claude-kategory` |
 | Quickstart | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory"` |
+| Remote Control, installed | `nix profile upgrade --refresh claude-kategory-rc`, then restart the server |
+| Remote Control, not installed | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory-rc"` |
 
 ## Run the usage listener (Home Manager)
 

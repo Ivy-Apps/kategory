@@ -455,10 +455,11 @@ stamped stamp source run n event =
         , event
         }
 
-{- | A run whose worktrees go: its own, if it goes and the run has one,
-and the relay worktree its launch dir names, if one stands there.
+{- | A run whose worktrees go: its own, if it goes and the run has one, and
+its relay worktree, if one stands in the repo its launch folder names. That
+folder is as logged: 'App.Shell.Here.launchFolder' settles it.
 -}
-data Over = Over {run :: RunId, own :: Bool, relay :: Maybe AbsPath}
+data Over = Over {run :: RunId, own :: Bool, launch :: Maybe AbsPath}
 
 -- | The event that writes it in the child's log, and the command that writes it there by hand.
 sentEvent :: Down -> (Event, Text)
