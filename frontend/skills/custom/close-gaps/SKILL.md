@@ -95,10 +95,12 @@ win it researched. Each tries to prove its wins wrong:
 | 5 build | probe: confirmed, maybe with another fix, and Clear win holds |
 | 6 ask | decision, from research or the probe; probe: confirmed, but Clear win does not hold; probe: unproven, recommend a cheap test first |
 
-A step 5 win is a settled decision. One too big for the PR becomes a
-roadmap item, as does a change the user approves in step 6. Name it
-`<name>-<yyyy-mm-dd>`. It has no issue and no `finalize`: its prompt holds the
-task. Ask nothing about it. Note `waits <item>: <run:seq> ...`.
+A step 5 win is a settled decision. One too big for the PR, or confirmed after
+step 5's spawn, becomes a roadmap item. So does a change the user approves in
+step 6.
+
+Name each item `<name>-<yyyy-mm-dd>`. It has no issue and no `finalize`: its
+prompt holds the task. Ask nothing about it. Note `waits <item>: <run:seq> ...`.
 
 ## 4. Close
 
@@ -110,11 +112,11 @@ A judgement call is enough: a serious gap comes back by itself.
 
 ## 5. Build the clear wins
 
-Pick `prompt`, then `spawn`: one child engineer, one PR. Its brief, and each
-roadmap prompt, lists the fixes under `## Gaps (private)`. Each line is
-`<run:seq>: <fix>`, or `saving: <fix>` with no gap. Each fix has a red-first test
-or a probe that shows the gap is gone. Go on to step 6 while it builds. Your
-report says what was built.
+Pick `prompt`, then `spawn` in the background: one child engineer, one PR. Its
+brief, and each roadmap prompt, lists the fixes under `## Gaps (private)`. Each
+line is `<run:seq>: <fix>`, or `saving: <fix>` with no gap. Each fix has a
+red-first test or a probe that shows the gap is gone. Go on to step 6 while it
+builds. Your report says what was built.
 
 ### Clear win
 
