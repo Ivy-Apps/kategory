@@ -106,15 +106,16 @@ KATEGORY_WAKE=off claude-kategory -p "<prompt>"
 
 Only the exact value `off` turns it off.
 
-## Relay: the next agent opens in a new HERDR tab
+## Relay: the next agent opens in a new tab of terminal or desktop HERDR
 
-An agent that runs out of context hands its task over to a fresh one. In the
-terminal app HERDR the next agent opens by itself. You install HERDR yourself:
-`claude-kategory` does not bring it.
+An agent that runs out of context hands its task over to a fresh one. In
+HERDR, the terminal app or the desktop app, the next agent opens by itself. You
+install HERDR yourself: `claude-kategory` does not bring it.
 
 | Where you run `claude-kategory` | What happens |
 |---|---|
-| In a HERDR tab | The next agent opens in a new tab. Focus stays where it is. The old agent ends once the next one has the task |
+| In a tab of the terminal HERDR app | The next agent opens in a new tab. Focus stays where it is. The old agent ends once the next one has the task |
+| In a tab of the desktop HERDR app | The same. The new tab opens in your space. The app [saves your variables](#desktop-herdr-saves-your-variables) |
 | Anywhere else | The agent gives you the command to resume in a fresh session, such as `/engineer resume <run>` |
 
 If the relay cannot start the next agent, you get the resume command and the
@@ -134,6 +135,19 @@ stays open until the next one has the task.
 - **Log:** `~/.local/state/claude-kategory-relay/`, or the same folder under
   your `XDG_STATE_HOME`. It has one `.log` file per handover, with no values of
   your variables.
+
+### Desktop HERDR saves your variables
+
+The relay passes your environment to the new tab, tokens included. The desktop
+app saves it in a file:
+
+- **Where:** under `~/.local/state/herdr-core/`, or the same folder under your
+  `XDG_STATE_HOME`.
+- **Who can read it:** only your user. It is not encrypted.
+- **How long:** while the tab runs and about a day after. Longer when HERDR is
+  not running.
+
+Revoke a token that may have leaked.
 
 ### Dev shells
 
