@@ -184,9 +184,9 @@ endedBy act stamp run =
 
 {- | The run and which of its worktrees go once these events are in: its
 own by what its lead did ('Place.ownWorktreeGoes'), its relay worktree
-once the run is over ('Place.relayWorktreeGoes'). The one decision of
-every path that ends a run, each of which then removes them
-('runWorktreesRemoved').
+once the run is over ('Place.relayWorktreeGoes'), told by the launch folder
+alone, whether or not that names one. The one decision of every path that
+ends a run, each of which then removes them ('runWorktreesRemoved').
 -}
 leaving :: Place.Lead -> Loaded -> [Envelope] -> Maybe Over
 leaving lead run new = do
@@ -458,18 +458,12 @@ runWorktreesRemoved ::
     Over -> Eff es Text
 runWorktreesRemoved over = do
     home <- stateHomeHere
-    own <-
-        maybe
-            (pure "")
-            (\at -> worktreeRemoved over.run at Git.Forced)
-            (Monad.guard over.own *> ownWorktree home over.run)
+    own <- goes Git.Forced (Monad.guard over.own *> ownWorktree home over.run)
     settled <- traverse launchFolder over.launch
-    relay <-
-        maybe
-            (pure "")
-            (\at -> worktreeRemoved over.run at Git.IfClean)
-            ((`Place.launchRelayWorktree` over.run) =<< settled)
+    relay <- goes Git.IfClean ((`Place.launchRelayWorktree` over.run) =<< settled)
     pure (own <> relay)
+  where
+    goes removal = maybe (pure "") (\at -> worktreeRemoved over.run at removal)
 
 {- | A worktree of a run that is over removed: nothing for one already
 gone. It stays while another live run works there ('Place.heldBy'), as one

@@ -8,11 +8,16 @@ in an answer @RUN@ is the run's id.
 -}
 module App.E2E.RelayFolderSpec (spec) where
 
-import App.E2E.Drive (contextHandover, relaySuccessor, relayWorktreeOf)
+import App.E2E.Drive (
+    claudeWorktree,
+    contextHandover,
+    relaySuccessor,
+    relayWorktreeOf,
+ )
 import App.E2E.Harness
 import Control.Monad (void)
 import Data.Aeson (Value (Null))
-import Data.Foldable (for_, traverse_)
+import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import System.Directory (
@@ -325,7 +330,9 @@ and id as the table writes them.
 -}
 relayed :: FilePath -> FilePath -> Repo -> Row -> IO (Text, [Text])
 relayed bin hookBin repo row = do
-    traverse_ ($ repo) [ownRepo tenX | TenX <- [row.run]]
+    case row.run of
+        TenX -> ownRepo tenX repo
+        EngineerAt _ -> pure ()
     let at = within repo (worktreeOfRun row.run)
     run <-
         initBound bin hookBin (within repo row.launch) Null at (initFlags repo row.run)
@@ -378,10 +385,6 @@ laidOut temp = do
     gitIn root ["commit", "-q", "--allow-empty", "-m", "ahead"] repo
     gitIn "~/origin.git" ["symbolic-ref", "HEAD", "refs/heads/main"] repo
     pure repo
-
--- | Where Claude Code puts a worktree of this name in a repo.
-claudeWorktree :: FilePath -> FilePath -> FilePath
-claudeWorktree top name = top </> ".claude" </> "worktrees" </> name
 
 claudeIn :: FilePath -> FilePath -> Layout
 claudeIn top = worktreeOf top . claudeWorktree top

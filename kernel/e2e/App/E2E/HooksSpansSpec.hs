@@ -1018,7 +1018,7 @@ spec = stateSpec $ \bin hookBin -> do
             it "log a spawned engineer's brief as its run's goal, which the packet shows" $ \repo -> do
                 parent <- tenXAtFanOut bin repo
                 spawnBound hookBin repo Null "engineer" "e1"
-                w1 <- worktreeAt repo (repo.work </> ".claude" </> "worktrees" </> "w1") "w1"
+                w1 <- worktreeAt repo (claudeWorktree repo.work "w1") "w1"
                 _ <-
                     initBound
                         bin

@@ -287,9 +287,9 @@ data RunWorktree = RunWorktree {at :: AbsPath, common :: Maybe CommonDir}
     deriving stock (Eq, Show)
 
 {- | Where a relayed successor starts: where the run's lead was launched, or
-the worktree top above that; the run's worktree; or a worktree the relay makes for the run in the
-launch's repo ('relayWorktree'), which only this case adds, so it names
-the repo's top to add it from, then the worktree.
+the worktree top above that; the run's worktree; or a worktree the relay
+makes for the run in the launch's repo ('relayWorktree'), which only this
+case adds, so it names the repo's top to add it from, then the worktree.
 -}
 data SuccessorDir
     = AtOrigin AbsPath
