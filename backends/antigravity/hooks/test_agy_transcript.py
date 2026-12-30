@@ -170,9 +170,10 @@ def test_a_whole_line_that_is_not_agys_is_refused(line: bytes) -> None:
 
 def test_a_transcript_is_read_from_its_file(tmp_path: Path) -> None:
     path = tmp_path / "transcript_full.jsonl"
-    _ = path.write_bytes(transcript_log(answer_row(text="report")))
+    row = answer_row() | {"response_id": ""}
+    _ = path.write_bytes(transcript_log(row))
 
-    assert last_text(read_answers(LEAD, path)) == "report"
+    assert read_answers(LEAD, path) == answers(row)
 
 
 def test_a_transcript_not_there_yet_holds_no_answers(tmp_path: Path) -> None:

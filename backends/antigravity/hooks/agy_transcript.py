@@ -103,8 +103,8 @@ def parse_line(conversation: ConversationId, line: str) -> Answer | None:
             )
         case dict():
             return None
-        case other:
-            raise ValueError(f"not a transcript line: {other!r}")
+        case _:
+            raise ValueError("a transcript line is not a JSON object")
 
 
 def parse_request(conversation: ConversationId, row: JsonObject) -> Request:
@@ -128,7 +128,7 @@ def parse_request(conversation: ConversationId, row: JsonObject) -> Request:
                 output=known_count(row.get("output_tokens")),
             )
         case _:
-            raise ValueError(f"an answer lacks its step, time or model: {row!r}")
+            raise ValueError("an answer lacks its step, time or model")
 
 
 def request_id(conversation: ConversationId, step: int, response: Json) -> RequestId:
