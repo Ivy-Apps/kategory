@@ -474,6 +474,24 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 ["ci-fixer", "fixer", "researcher"]
                 `shouldBe` [[True], [True], [False]]
 
+        it "counts the open researcher of a holder that only drafted the PR" $
+            workingOn
+                ( tenX
+                    [spawned]
+                    [engineer "c1" (drafted one <> [leadSpawn (AgentRole "researcher")])]
+                )
+                `shouldBe` [[engineerC1, span' (runId "c1") 4 "researcher"]]
+
+        it "counts an open fixer of a run below a holder that handed its PR over" $
+            workingOn
+                ( member
+                    run
+                    start {Event.flow = Leads Architect}
+                    (fuelSet Balanced : spawnPrompt <> [childSpawned, artifact])
+                    [engineer "c1" [fixer]]
+                )
+                `shouldBe` [[span' (runId "c1") 1 "fixer"]]
+
         it "counts a child recorded as gone no more, but the workers it left open" $
             map
                 (workingOn . tenX [spawned, released])

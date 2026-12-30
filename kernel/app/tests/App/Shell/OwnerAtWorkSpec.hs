@@ -37,7 +37,7 @@ spec = describe "an approved PR" $ before newWorld $ do
     it "is held by the busy lead of a run that stopped with it only registered" $ \world -> do
         _ <- handedOver world
         takenOverBy world "s3" Null =<< startedAtThird world []
-        succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+        registersPr world
         stopRun world
         atWorktree world "/work"
         sessionsAre world [("s2", Idle), ("s3", AtWork "busy")]

@@ -805,10 +805,6 @@ leadBy flow world calls =
         $ \run ->
             takenOverBy world "s2" Null run *> calls run
 
-registersPr :: IORef World -> IO ()
-registersPr world =
-    succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
-
 sessionsAre :: IORef World -> [(Text, SessionState)] -> IO ()
 sessionsAre world states =
     modifyIORef' world $ \w -> w {sessions = map (first SessionId) states}
