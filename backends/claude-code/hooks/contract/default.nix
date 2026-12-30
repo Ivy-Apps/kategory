@@ -123,7 +123,30 @@ in
           lib.mapAttrs (flavor: host: host // namesIn installed.${flavor}.files) {
             claude-kategory = {
               program = lib.getExe kategory;
-              links = { };
+              # A user's own ~/.claude must not reach claude-kategory: any of
+              # these texts in a capture fails `claude-delivery`.
+              # claude-factory gets none, since ~/.claude is its own.
+              links = {
+                ".claude/CLAUDE.md" = pkgs.writeText "users-own-memory" ''
+                  USERS-OWN-MEMORY must not reach claude-kategory.
+                '';
+                ".claude/skills/users-own-skill/SKILL.md" = pkgs.writeText "users-own-skill" ''
+                  ---
+                  name: users-own-skill
+                  description: USERS-OWN-SKILL must not reach claude-kategory.
+                  ---
+
+                  USERS-OWN-SKILL
+                '';
+                ".claude/agents/users-own-agent.md" = pkgs.writeText "users-own-agent" ''
+                  ---
+                  name: users-own-agent
+                  description: USERS-OWN-AGENT must not reach claude-kategory.
+                  ---
+
+                  USERS-OWN-AGENT
+                '';
+              };
             };
             claude-factory = {
               program = lib.getExe factory;
