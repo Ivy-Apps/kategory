@@ -163,7 +163,7 @@ spec = do
         it "gives a wrapped refusal its inner code" $
             map
                 (refusalCode . StepRefused . Steps.ByFold)
-                [NotAllowed (Ask.NoBasis ids.qid), childRefused (Work.AtWork ids.task)]
+                [NotAllowed (Ask.NoBasis ids.qid Security), childRefused (Work.AtWork ids.task)]
                 `shouldBe` [RefusalCode "no_basis", RefusalCode "at_work"]
 
         it "names a void that breaks the log void_breaks, whatever it breaks" $

@@ -3036,8 +3036,13 @@ forTriage state qid =
     Bifunctor.first (questionRefusal state) (Ask.forTriage qid state.pending)
 
 -- | What the run may do with a question in triage.
-data Triaging = RulesOrForwards | RulesOnly | ForwardsOnly
-    deriving stock (Eq, Show)
+data Triaging
+    = RulesOrForwards
+    | -- | It rules with the id of the event that settles the question, or forwards.
+      RulesSettledOrForwards
+    | RulesOnly
+    | ForwardsOnly
+    deriving stock (Eq, Show, Enum, Bounded)
 
 {- | What the run's row allows of a question in triage ('byRow'). Once a
 forward would stay with the run ('Ask.sendUp'), every question is only ruled.
@@ -3058,6 +3063,7 @@ byRow state asking = case Ask.authority rung kind of
     Ask.AnswersIf Ask.OneRetry | retrySpent state asking.from -> ForwardsOnly
     Ask.AnswersIf Ask.OneRetry -> ruledOrPassed
     Ask.AnswersIf Ask.RuleTest -> ruledOrPassed
+    Ask.AnswersIf Ask.PlanSettles -> ForwardsOnly
     Ask.AnswersIf Ask.FitsBreakdown -> ruledOrPassed
     Ask.AnswersIf Ask.ObviousOrAnswered -> ruledOrPassed
     Ask.Answers -> ruledOrPassed

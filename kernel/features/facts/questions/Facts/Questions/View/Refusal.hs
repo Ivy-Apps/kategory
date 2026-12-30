@@ -74,7 +74,7 @@ explainQuestion open = \case
                 (ruleCommand qid)
         NeverAskedOf _ kind ->
             refused (kindName kind) "such a question never reaches this run" goOn
-        NoBasis qid ->
+        NoBasis qid _ ->
             refused
                 ("a ruling on " <> qidText qid)
                 "a Security ruling names its basis"

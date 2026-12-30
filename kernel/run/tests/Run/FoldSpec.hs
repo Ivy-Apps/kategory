@@ -3568,7 +3568,7 @@ questions = describe "questions" $ do
             , OfQuestion (RetaggedSecurity (q 1))
             , OfQuestion (RuledOn (q 1) proposal)
             ]
-            `shouldBe` Left (NotAllowed (NoBasis (q 1)))
+            `shouldBe` Left (NotAllowed (NoBasis (q 1) Security))
 
     it
         "refuses a ruling whose basis names no line this run logged, and takes another run's line"

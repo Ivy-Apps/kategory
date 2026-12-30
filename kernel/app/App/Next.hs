@@ -2402,6 +2402,7 @@ triageLine question how = "RUN " <> commands <> " - " <> questionLine question
   where
     commands = case how of
         RulesOrForwards -> rule <> " | " <> forward
+        RulesSettledOrForwards -> rule <> " | " <> forward
         RulesOnly -> rule
         ForwardsOnly -> forward
     forward = forwardCommand question.qid

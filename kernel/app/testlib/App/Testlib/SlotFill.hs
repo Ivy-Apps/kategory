@@ -28,6 +28,8 @@ filler = \case
     ShaSlot -> "0123456789abcdef0123456789abcdef01234567"
     PrSlot -> "https://github.com/o/r/pull/1"
     SeqSlot -> "3"
+    -- Another run's line: every run takes one unread.
+    EventIdSlot -> "0a1b2c3d:3"
     NotesSlot -> "/tmp/notes-x/"
     RequirementsSlot -> "/tmp/notes-x/requirements.md"
     RunSlot -> "0a1b2c3d"

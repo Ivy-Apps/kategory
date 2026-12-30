@@ -14,14 +14,15 @@ spec = describe "Facts.Questions.Logic.Authority" $ do
             `shouldBe` table
 
 {- | #360's table, a row per kind, a column per rung: Worker, Lead, ReviewLead,
-Orchestrator, User. The review-lead's column is P17's.
+Orchestrator, User. The review-lead's column is P17's, and a lead's
+'PlanSettles' cells came later.
 -}
 table :: [(Kind, [Rule])]
 table =
     [ (Fact, [Forwards, Answers, Answers, Answers, NeverAsked])
     , (Pick, [Forwards, Answers, Answers, Answers, Answers])
-    , (Design, [Forwards, Forwards, Answers, AnswersIf RuleTest, Answers])
-    , (Scope, [Forwards, Forwards, Answers, AnswersIf RuleTest, Answers])
+    , (Design, [Forwards, AnswersIf PlanSettles, Answers, AnswersIf RuleTest, Answers])
+    , (Scope, [Forwards, AnswersIf PlanSettles, Answers, AnswersIf RuleTest, Answers])
     ,
         ( Confirm
         , [Forwards, Forwards, Answers, AnswersIf FitsBreakdown, Answers]

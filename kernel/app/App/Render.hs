@@ -470,6 +470,7 @@ kinds =
         User -> "user"
     condText = \case
         RuleTest -> "it passes the rule test"
+        PlanSettles -> "its plan or brief settles it, in a child run"
         FitsBreakdown -> "the task plan fits the confirmed breakdown"
         ObviousOrAnswered -> "the user already answered it, or it is obvious"
         OneRetry -> "no retry was spent on it yet"
