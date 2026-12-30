@@ -420,9 +420,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
         it "is refused while a root run that names it does not read, its session dead" $ \world -> do
             unheld world ofLower
-            run <-
-                unreadRunOfS2 world $
-                    succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+            run <- unreadRunOfS2 world $ registersPr world
             sessionsAre world [("s2", Dead)]
             refusedAsUnread world run
 
@@ -551,6 +549,26 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 (ran.code, ran.out)
                     `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText approvedSha])
 
+    describe "a PR whose agent still talks" $ do
+        for_
+            [ ("an architect whose engineer handed it over", busy, architectOver)
+            , ("an architect that registered it, a researcher open", busy, architectItself)
+            , ("an engineer that has it ready", busy, readyByEngineer)
+            ,
+                ( "an engineer that has it ready, its session unreadable"
+                , CannotTell "no answer"
+                , readyByEngineer
+                )
+            ]
+            $ \(name, is, handsOverIn) -> it ("is approved and merges: " <> name) $ \world -> do
+                unheld world []
+                handsOverIn world
+                sessionsAre world [("s2", is)]
+
+                watched <- watchedAWhile world
+                watched.out `shouldSatisfy` elem ("a PR is approved: chief merge " <> prUrl)
+                mergeOutcome world [] `shouldReturn` (0, True)
+
     describe "a PR of an item that a run does hold" $ do
         for_
             [ ("at work on it", \world -> taskMoved world [["ci", prUrl]])
@@ -562,7 +580,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 ( "which another agent started"
                 , \world ->
                     inRunWith world ["--child"] "/other" otherNotes . const $
-                        succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+                        registersPr world
                 )
             ]
             $ \(name, holds) -> it ("is refused, the run " <> name) $ \world -> do
@@ -758,6 +776,34 @@ itemRunRevived :: IORef World -> IO Text
 itemRunRevived world =
     bySession world "s2" "/work" . inRunAt world "/other" otherNotes $ \run ->
         run <$ takenOverBy world "s3" Null run
+
+busy :: SessionState
+busy = AtWork "busy"
+
+-- | An architect of session @s2@ registered the PR, and its child engineer handed it over and back.
+architectOver :: IORef World -> IO ()
+architectOver world = leadBy "architect" world $ \architect -> do
+    registersPr world
+    _ <- untaskedChild world architect
+    handsOver world
+
+-- | An architect of session @s2@ registered the PR itself, a researcher of its still open.
+architectItself :: IORef World -> IO ()
+architectItself world = do
+    leadBy "architect" world . const $ registersPr world
+    editLogIn world otherNotes (appendSpan "researcher")
+
+-- | An engineer of session @s2@ has the PR ready and goes on.
+readyByEngineer :: IORef World -> IO ()
+readyByEngineer world = leadBy "engineer" world . const $ readied world
+
+-- | These calls in a root run of this flow that session @s2@ leads.
+leadBy :: Text -> IORef World -> (Text -> IO ()) -> IO ()
+leadBy flow world calls =
+    bySession world "s2" "/work"
+        . inRunWith world ["--flow", flow] "/other" otherNotes
+        $ \run ->
+            takenOverBy world "s2" Null run *> calls run
 
 sessionsAre :: IORef World -> [(Text, SessionState)] -> IO ()
 sessionsAre world states =
