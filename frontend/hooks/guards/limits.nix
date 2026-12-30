@@ -3,7 +3,7 @@
 # (the `owned` pass in frontend/default.nix).
 {
   # read-guard: the most bytes one read may put into context.
-  readBytes = 16 * 1024;
+  readBytes = 24 * 1024;
   # wait-guard: past this many tokens of context, a long check is handed back.
   checkHandbackTokens = 60000;
   # wait-guard and context-guard: a check longer than this many minutes is long.

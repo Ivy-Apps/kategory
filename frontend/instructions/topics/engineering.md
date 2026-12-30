@@ -89,7 +89,7 @@ Every claim in a hand-back or PR matches the diff or a command you ran.
 Every line you read is carried, and paid for, on every later call.
 
 - Find, then read: `rg -n`, then only that range. Never `cat` a large file or
-  `git show <ref>:<file>` in full. Small files together are fine up to 16KB
+  `git show <ref>:<file>` in full. Small files together are fine up to 24KB
   combined; a hook blocks more where it is installed. Skills and instruction
   files are read in full.
 - Diffs: `ctx diff <base>`, then its `index`, then ranges of its `diff`. When

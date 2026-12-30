@@ -35,9 +35,9 @@ from hypothesis import strategies as st
 
 GUARD = os.environ["READ_GUARD"]
 SOURCE = Path(os.environ["READ_GUARD_SOURCE"])
-LARGE = 9000  # Under the limit alone, over it together.
-HUGE = 20000  # Over the limit alone.
-LIMIT = 16 * 1024  # The most bytes one read may show.
+LIMIT = 24 * 1024  # The most bytes one read may show.
+LARGE = LIMIT // 2 + 1  # Under the limit alone, over it together.
+HUGE = LIMIT + 1  # Over the limit alone.
 
 type ToolInput = dict[str, int]
 
@@ -312,7 +312,7 @@ READ_CASES: list[Case[tuple[str, ToolInput]]] = [
     (BLOCKED, "a whole Read of a large file is blocked", ("$DIR/huge", {})),
     (BLOCKED, "a relative Read resolves against cwd", ("huge", {})),
     (BLOCKED, "a dotfile named like an image is sized", ("..png", {})),
-    # `long` holds 200 lines of 100 bytes: 16,400 are left from line 37.
+    # `long` holds lines of 100 bytes: from line 37 the tail is just over `LIMIT`.
     (BLOCKED, "a Read from line 0 takes the whole file", ("long", {"offset": 0})),
     (BLOCKED, "a Read from line 1 takes the whole file", ("long", {"offset": 1})),
     (BLOCKED, "a tail one line too long is blocked", ("long", {"offset": 37})),
@@ -537,7 +537,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Project]:
         "rules/huge.md",
     )
     sized(1, root, "small-a", "small-b", "sub/small-c", "sub/small-d")
-    _ = (root / "long").write_text(("x" * 99 + "\n") * 200)
+    _ = (root / "long").write_text(("x" * 99 + "\n") * (LIMIT // 100 + 37))
     (root / "admin/CLAUDE.md").symlink_to("hm_CLAUDE.md")
     skills = home / ".claude/skills"
     skills.mkdir(parents=True)
