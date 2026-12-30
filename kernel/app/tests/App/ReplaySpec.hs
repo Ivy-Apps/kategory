@@ -380,7 +380,7 @@ spec = describe "an in-flight log, as stored" $ do
             (views steps g implemented)
         )
     it
-        "replays a fix round's two fix slices, merged and joined, to re_review with their fixers' Touches"
+        "replays a fix round's two fix slices, merged and joined, to re_review"
         ( golden
             "replay/engineer-fix-slices.txt"
             (views steps g fixSlices)

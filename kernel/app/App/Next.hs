@@ -217,7 +217,6 @@ import Facts.Review.Api (
         GatherSources,
         HandBack,
         Owners,
-        ReReview,
         ReviewGroup,
         ReviewPlanS,
         TriageS,
@@ -238,7 +237,6 @@ import Facts.Review.Api (
     gatheredText,
     groupsCapLine,
     placedSlot,
-    reReviewScope,
     readerSources,
     resumeMessage,
     reviewsLines,
@@ -294,7 +292,6 @@ import Processes.Handbacks.Api (
     awaitedStep,
     stopLine,
     tokenLine,
-    touchesText,
  )
 import Processes.Handbacks.Api qualified as Attempt
 import Processes.Handover.Api (childLeadRoom)
@@ -1946,9 +1943,6 @@ factLines g facts state =
                 || atWhere Fan.awaitsSlices
                 || not (Work.settled Slice.sliceKind state.slices)
            , slice <- Work.nodesOf Slice.sliceKind state.slices
-           ]
-        <> [ reReviewScope (touchesText state.fixTouched) (fuelOf state) state.fixTouched
-           | atState (stepName ReReview)
            ]
         -- While the run is still where it asked, a reply that is none of the options says what it asks.
         <> [ qidText answer.about.qid
