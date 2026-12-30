@@ -1,5 +1,8 @@
-"""The payloads agy 1.6.5 gives a hook on stdin, built as it was recorded to
-send them, with made-up paths: every test of the translator draws on these."""
+"""The payloads agy 1.6.5 gives a hook on stdin and the transcript it writes,
+built as they were recorded, with made-up paths: every test of the translator
+draws on these."""
+
+import json
 
 from agent_hook import Json, JsonObject
 
@@ -110,3 +113,49 @@ def prompt_submit(prompt: str) -> JsonObject:
         "prompt": prompt,
         "session_id": LEAD_ID,
     }
+
+
+def answer_row(  # noqa: PLR0913 - each a fact of the row a test sets
+    *,
+    step: int = 2,
+    text: str | None = "done",
+    sent: int = 700,
+    cached: int = 300,
+    output: int = 27,
+    ran_tool: bool = False,
+) -> JsonObject:
+    """The transcript's row of a model's answer. `sent` leaves out `cached`; a
+    row has no content or no tool_calls key when there is none."""
+    call: JsonObject = {"name": "run_command", "args": {"CommandLine": "true"}}
+    content: JsonObject = {} if text is None else {"content": text}
+    calls: JsonObject = {"tool_calls": [call]} if ran_tool else {}
+    row: JsonObject = {
+        "step_index": step,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": "2026-12-30T13:51:39Z",
+        "model": MODEL,
+        "input_tokens": sent,
+        "cache_read_tokens": cached,
+        "output_tokens": output,
+        "response_id": f"resp-{step}",
+    }
+    return row | content | calls
+
+
+def result_row(result: str) -> JsonObject:
+    """The transcript's row of a tool's result."""
+    return {
+        "step_index": 3,
+        "source": "MODEL",
+        "type": "GENERIC",
+        "status": "DONE",
+        "exit_code": 0,
+        "created_at": "2026-12-30T13:51:39Z",
+        "content": result,
+    }
+
+
+def transcript_log(*rows: JsonObject) -> bytes:
+    return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode()
