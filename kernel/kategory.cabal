@@ -1193,6 +1193,40 @@ library processes-poster
     , time
     , transformers
 
+library processes-relay
+  import:          shared-properties
+  hs-source-dirs:  features/processes/relay
+  exposed-modules:
+    Processes.Relay.Api
+    Processes.Relay.Data.Derived.Answer
+    Processes.Relay.Data.Derived.Backend
+    Processes.Relay.Data.Derived.Environment
+    Processes.Relay.Data.Derived.Host
+    Processes.Relay.Data.Derived.Limits
+    Processes.Relay.Data.Derived.Process
+    Processes.Relay.Data.Derived.Successor
+    Processes.Relay.Data.Derived.Ticket
+    Processes.Relay.Logic.Carried
+    Processes.Relay.Logic.Flags
+    Processes.Relay.Logic.Inside
+    Processes.Relay.Logic.Launch
+    Processes.Relay.Logic.Process
+    Processes.Relay.Logic.Tab
+    Processes.Relay.View.Backend
+    Processes.Relay.View.Herdr
+    Processes.Relay.View.Host
+    Processes.Relay.View.Messages
+    Processes.Relay.View.ProcessFacts
+    Processes.Relay.View.Successor
+    Processes.Relay.View.Ticket
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , kategory:shared
+    , text
+
 library processes-steps
   import:          shared-properties
   hs-source-dirs:  features/processes/steps
@@ -1775,6 +1809,19 @@ library processes-poster-testlib
     , kategory:shared-testlib
     , text
     , time
+
+library processes-relay-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/relay/testlib
+  exposed-modules:
+    Processes.Relay.Testlib.ProcessGen
+    Processes.Relay.Testlib.TicketGen
+
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:processes-relay
+    , kategory:shared-testlib
 
 library processes-roadmap-commands-testlib
   import:          shared-properties, test-code
@@ -2741,6 +2788,40 @@ library processes-poster-tests
     , text
     , time
 
+library processes-relay-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/relay/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesRelaySpecs
+  other-modules:
+    Processes.Relay.Data.Derived.LimitsSpec
+    Processes.Relay.Logic.CarriedSpec
+    Processes.Relay.Logic.FlagsSpec
+    Processes.Relay.Logic.InsideSpec
+    Processes.Relay.Logic.LaunchSpec
+    Processes.Relay.Logic.ProcessSpec
+    Processes.Relay.Logic.TabSpec
+    Processes.Relay.View.BackendSpec
+    Processes.Relay.View.HerdrSpec
+    Processes.Relay.View.HostSpec
+    Processes.Relay.View.MessagesSpec
+    Processes.Relay.View.ProcessFactsSpec
+    Processes.Relay.View.SuccessorSpec
+    Processes.Relay.View.TicketSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:processes-relay
+    , kategory:processes-relay-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 library processes-roadmap-commands-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/roadmap-commands/tests
@@ -3027,6 +3108,13 @@ test-suite processes-poster-test
   main-is:        Main.hs
   build-depends:  kategory:processes-poster-tests
 
+test-suite processes-relay-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-relay-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-relay-tests
+
 test-suite processes-roadmap-commands-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -3086,6 +3174,7 @@ test-suite unit-test
     , kategory:processes-handover-tests
     , kategory:processes-hooks-tests
     , kategory:processes-poster-tests
+    , kategory:processes-relay-tests
     , kategory:processes-roadmap-commands-tests
     , kategory:processes-roadmap-start-tests
     , kategory:processes-roadmap-watch-tests
@@ -3114,6 +3203,28 @@ executable harness-eval
     , optparse-applicative
     , text
     , transformers
+
+-- For the product's plugin alone (`agents.state.relay`).
+-- Threaded: it waits on the old agent while the new one runs.
+executable claude-kategory-relay
+  import:         shared-properties
+  hs-source-dirs: app/mains/relay
+  main-is:        Main.hs
+  other-modules:  App.Relay.Shell
+  ghc-options:    -threaded
+  build-depends:
+    , async
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , kategory:processes-relay
+    , kategory:shared
+    , network
+    , process
+    , text
+    , time
+    , unix
 
 -- Check-only: `just architecture` runs it; no profile installs it.
 executable rules-check
@@ -3182,6 +3293,7 @@ test-suite state-e2e
     App.E2E.ProvenAnswerSpec
     App.E2E.RelayedAnswerSpec
     App.E2E.RelayFolderSpec
+    App.E2E.RelaySpec
     App.E2E.ResumeSpec
     App.E2E.ReviewerResumeSpec
     App.E2E.RoadmapHubSpec
@@ -3201,6 +3313,7 @@ test-suite state-e2e
 
   build-depends:
     , aeson
+    , async
     , bytestring
     , containers
     , directory
@@ -3230,3 +3343,4 @@ test-suite state-e2e
     , temporary
     , text
     , time
+    , unix

@@ -65,6 +65,6 @@ review:
 C1. A retried webhook charges twice - verified, client.ts:41
 ```
 
-Then three lists: fact groups for researchers, questions for the user, each
-with the decision it feeds, and known unknowns for the work. Last, the notes
-path.
+Then three lists: fact groups for researchers, each with where to go on, and
+questions for the user, both with the decision each feeds, and known unknowns
+for the work. Last, the notes path.
