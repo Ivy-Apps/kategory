@@ -260,6 +260,12 @@ detached() { harness_dry_run --detach "$@" 3>&-; }
   [[ $stderr == *"probe exit codes: 0 no new failure, 1 a new failure, 2 usage or bad input,"*"3 a run gave no usable check, 4 the store failed"* ]]
 }
 
+@test "usage names a flow's exit codes" {
+  run --separate-stderr harness_dry_run
+
+  [[ $stderr == *"flow exit codes: 0 every check passed, 1 "*", 2 usage,"*"3 no result: Claude refused to resume the session"* ]]
+}
+
 @test "a detached probe gets every argument" {
   git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m base
   local head
@@ -374,6 +380,14 @@ plays() { printf '%s\n' "$2" >"$BATS_TEST_TMPDIR/session.$1"; }
 
 root_is() { printf 'echo "%s" >"%s/root"' "$1" "$BATS_TEST_TMPDIR"; }
 
+# A session snippet: Claude refuses to resume the session.
+resume_refused() {
+  cat <<'EOF'
+echo '{"session_id":"sid-2","duration_ms":0,"num_turns":0,"subtype":"error_during_execution","permission_denials":[],"resume_failed":true,"errors":["the session is gone","start a new one"]}'
+exit 1
+EOF
+}
+
 @test "happy wakes an engineer run until its root run finishes, then verifies the run dir" {
   logged_in
   scripted_sessions
@@ -453,6 +467,20 @@ printf '%s\n' r 1 '/engineer resume r' '$origin' >\"\$HARNESS_DRY_RUN_RELAY_DIR/
   [ "$(cat "$BATS_TEST_TMPDIR/count")" -eq 4 ]
   [[ $stderr == *"the run is still active at merge after 3 Continue answers in a row; stopping it as failed"* ]]
   [[ $stderr == *"4 sessions, 3 wakes"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/verified" ]
+}
+
+@test "a resume Claude refuses ends the dry run as no result with 3 and the reason, unverified" {
+  logged_in
+  scripted_sessions
+  plays 1 "$(root_is "active	0	slice	")"
+  plays 2 "$(resume_refused)"
+
+  run --separate-stderr harness_dry_run happy Low
+
+  [ "$status" -eq 3 ] || fail "exit $status: $stderr"
+  [[ $stderr == *"harness-dry-run: no result: the session is gone; start a new one"* ]]
+  [ "$(cat "$BATS_TEST_TMPDIR/count")" -eq 2 ]
   [ ! -e "$BATS_TEST_TMPDIR/verified" ]
 }
 
@@ -768,6 +796,24 @@ $(root_is "finished	0	exit	")"
   [[ $stderr == *"main's warn limit is now 1"* ]]
   [[ $stderr == *"main's limits are out of reach again"* ]]
   [[ $stderr != *"watcher failed"* ]]
+}
+
+@test "in a 10x run a resume Claude refuses after the watcher returned is still no result with 3" {
+  logged_in
+  scripted_sessions
+  plays 1 "printf '1\t0\n' >\"\$t/watch\"
+$(main_warn_becomes 1 limits.low)
+printf '1\t1\n' >\"\$t/watch\"
+$(main_warn_becomes 100000000 limits.restored)
+$(root_is "active	0	slice	")"
+  plays 2 "$(resume_refused)"
+
+  run --separate-stderr harness_dry_run 10x Low
+
+  [ "$status" -eq 3 ] || fail "exit $status: $stderr"
+  [[ $stderr == *"main's limits are out of reach again"* ]]
+  [[ $stderr == *"harness-dry-run: no result: the session is gone; start a new one"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/verified" ]
 }
 
 @test "in a 10x run the watcher outlives a failed poll of a busy store" {

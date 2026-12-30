@@ -48,6 +48,8 @@ flows: smoke | happy | unhappy | 10x | 10x-unhappy | architect | review | review
        | pr-review | pr-review-adversarial
        (probe: every flow but smoke)
 fuel:  Low | Balanced | Max (a 10x's tasks': the 10x itself runs at Max)
+flow exit codes: 0 every check passed, 1 a check failed, or the run got stuck or never started, 2 usage,
+       3 no result: Claude refused to resume the session. smoke exits as Claude does
 probe exit codes: 0 no new failure, 1 a new failure, 2 usage or bad input,
        3 a run gave no usable check, 4 the store failed
 eval exit codes: 0 compared or saved, 1 it broke, 2 usage or uncommitted files,
