@@ -45,7 +45,7 @@ let
       options = "((-[cC]${blank}[^[:space:]]+|--no-pager)${blank})*";
       before = "([^;&|[:space:]]+${blank})+";
     in
-    "command(regex:(ba)?sh -[a-z]*c ${any}git${blank}${options}push${blank}${before}${main}([[:space:];&|)]${any})?)";
+    "command(regex:(bash|sh) -[a-z]*c ${any}git${blank}${options}push${blank}${before}${main}([[:space:];&|)]${any})?)";
 
   # A read rule stops a write and an edit of the path too.
   secrets = map (path: "read_file(${path})") secretPaths;
