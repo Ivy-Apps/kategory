@@ -1627,6 +1627,19 @@ spec = describe "state over the doubles" $ do
                             recorded (planned <> advised <> concat passed) `shouldBe` transcript
                             filter (== "asked") <$> loggedEvents world `shouldReturn` []
 
+            it "confirms a child's plan its parent decided, its own Confirm still open" $ \world -> do
+                parent <- tenXAtFanOutOf world [(plainTask "t1" []) {plan = ParentDecided}]
+                _ <- childRun world parent "/child" "t1"
+                qid <- askedQId world ["--kind", "Confirm", "the", "plan", "holds?"]
+                succeeds world ["override", "present", "the", "test", "starts", "here"]
+
+                advised <- called world ["next"]
+                pending <- called world ["pending"]
+
+                recorded advised
+                    `shouldBe` ["present.done -> confirm", "confirm.confirmed -> draft"]
+                pending `shouldSatisfy` any (qid `Text.isInfixOf`)
+
             it
                 "resumes a child that asked, was resumed, then lost its agent as a fresh agent, with the answer"
                 $ \world -> do

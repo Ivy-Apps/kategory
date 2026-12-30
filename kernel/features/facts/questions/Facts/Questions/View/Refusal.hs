@@ -7,7 +7,6 @@ module Facts.Questions.View.Refusal (
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Engine.Run.Stored.Principal (Principal (..))
 import Facts.Questions.Data.Derived.Ruling (Refusal (..))
 import Facts.Questions.Data.Derived.State (EventRefusal (..))
@@ -18,9 +17,14 @@ import Facts.Questions.Data.Stored.Question (
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Questions.Logic.Route qualified as Ask
-import Facts.Questions.View.Lines (answerCommand, forwardCommand, replyWords)
+import Facts.Questions.View.Lines (
+    answerCommand,
+    forwardCommand,
+    replyWords,
+    ruleCommand,
+ )
 import Shared.Console (Exit (..), Failure (..), choose, refused)
-import Shared.FixLine (Slot (..), commented, goOn, orNext, slot, slotName)
+import Shared.FixLine (Slot (..), commented, goOn, orNext, slotName)
 import Shared.Stored.Id (EventRef, eventIdText, eventRefText, runIdText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.Words (tshow)
@@ -67,7 +71,7 @@ explainQuestion open = \case
             refused
                 ("a forward of " <> kindName kind)
                 ("this run answers a " <> kindName kind <> " question itself")
-                (rule qid)
+                (ruleCommand qid)
         NeverAskedOf _ kind ->
             refused (kindName kind) "such a question never reaches this run" goOn
         NoBasis qid ->
@@ -79,7 +83,7 @@ explainQuestion open = \case
             refused
                 ("a forward of " <> kindName kind <> " to the user")
                 "the plan is confirmed: this run rules on it, the user reviews the PR"
-                (rule qid)
+                (ruleCommand qid)
     NotAbove qid _ ->
         refused
             "the answer"
@@ -96,27 +100,14 @@ explainQuestion open = \case
             "the run logged no open need at this seq: none, or one done already"
             (needCloses open)
 
-rule :: QId -> Text
-rule qid =
-    Text.unwords
-        [ "state rule"
-        , qidText qid
-        , "--answer"
-        , slot AnswerSlot
-        , "--why"
-        , slot WhySlot
-        , "--cost"
-        , slot CostSlot
-        ]
-
 triage :: QId -> NonEmpty Text
 triage qid =
-    (rule qid `commented` "to rule on it here")
+    (ruleCommand qid `commented` "to rule on it here")
         :| [forwardCommand qid `commented` "to send it up"]
 
 basedRule :: QId -> Text
 basedRule qid =
-    rule qid
+    ruleCommand qid
         <> " --basis \"obvious:"
         <> slotName WhySlot
         <> "\""
