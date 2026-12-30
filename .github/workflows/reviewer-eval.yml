@@ -49,10 +49,12 @@ jobs:
       actions: read # the run to compare with
     outputs:
       trials: ${{ steps.trials.outputs.trials }}
+      earlier: ${{ steps.earlier.outputs.report }}
     steps:
       # pr-review-dogfood.yml too: a branch can start this workflow under that
       # name before main has this file.
       - name: Check the run to compare with
+        id: earlier
         if: inputs.against != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,12 +74,21 @@ jobs:
               exit 1
               ;;
           esac
-          report="$(gh api --paginate "repos/$GH_REPO/actions/runs/$AGAINST/artifacts?per_page=100" \
-            --jq '.artifacts[] | select((.name | startswith("reviewer-eval-report-")) and (.expired | not)) | .name')"
-          if [ -z "$report" ]; then
+          reports="$(gh api --paginate "repos/$GH_REPO/actions/runs/$AGAINST/artifacts?per_page=100" \
+            --jq '.artifacts[] | select((.name | test("^reviewer-eval-report-[0-9]+$")) and (.expired | not)) | .name')"
+          if [ -z "$reports" ]; then
             echo "::error::Run $AGAINST has no report of a reviewer eval, or it expired."
             exit 1
           fi
+          # A run judged more than once: its last report has the most trials.
+          report="$(sort -V <<<"$reports" | tail -n 1)"
+          gh run download "$AGAINST" --name "$report" --dir "$RUNNER_TEMP/earlier"
+          # A grader that broke leaves none, and its report is uploaded all the same.
+          if [ ! -s "$RUNNER_TEMP/earlier/run.json" ]; then
+            echo "::error::$report of run $AGAINST holds no run.json, so there is nothing to compare with."
+            exit 1
+          fi
+          echo "report=$report" >>"$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,33 +147,46 @@ jobs:
           echo "tool=$out/bin/eval-trial" >>"$GITHUB_OUTPUT"
 
       # /tmp/work names no pair, side or eval: the agents see the path.
+      # The runner logs this step's env, and holds the last 5 KB or so of the
+      # job's log in memory. The zeros push the names out to the file, which
+      # the next step empties: else they would land there during the review.
       - name: Seed the repository under review
         env:
           TOOL: ${{ steps.build.outputs.tool }}
           CASE: ${{ matrix.case }}
           SIDE: ${{ matrix.side }}
-        run: '"$TOOL" seed "apps/harness-dry-run/evals/reviewer/$CASE" "$SIDE" /tmp/work'
-
-      # The pairs lie in the checkout and in the flake's source, which Nix
-      # copied to its store. A search finds that copy by a file each pair has:
-      # finding none means the search is broken, so it fails too. The runner's
-      # own log holds the matrix.
-      - name: Remove the answers from the machine
         run: |
-          pairs() { find /nix/store -name case.json; }
-          copies="$(pairs | cut -d / -f 1-4 | sort -u)"
-          if [ -z "$copies" ]; then
-            echo '::error::No pair found in /nix/store: this step no longer knows where they are.'
+          "$TOOL" seed "apps/harness-dry-run/evals/reviewer/$CASE" "$SIDE" /tmp/work
+          printf '%08192d\n' 0
+
+      # The pairs lie in the checkout, and in the flake's source where Nix
+      # copied that to its store: 2.34 does, 2.36 does not. A search finds a
+      # copy by a file each pair has. It may find none, so it first has to find
+      # the trial's tool, which is there.
+      # The runner's own logs name the job, so the pair and the side. The runner
+      # still writes to its pages and blocks and uploads them, so those are
+      # emptied in place.
+      - name: Remove the answers from the machine
+        env:
+          TOOL: ${{ steps.build.outputs.tool }}
+        run: |
+          in_store() { find /nix/store -name "$1"; }
+          tools="$(in_store "${TOOL##*/}")"
+          if ! grep -qxF -- "$TOOL" <<<"$tools"; then
+            echo "::error::The search of /nix/store misses $TOOL, so it could miss the pairs."
             exit 1
           fi
           find "$GITHUB_WORKSPACE" -mindepth 1 -delete
-          xargs nix store delete <<<"$copies"
-          left="$(pairs)"
+          copies="$(in_store case.json)"
+          cut -d / -f 1-4 <<<"$copies" | sort -u | xargs --no-run-if-empty nix store delete
+          left="$(in_store case.json)"
           if [ -n "$left" ]; then
             echo "::error::The agents could read the pairs: $left"
             exit 1
           fi
-          sudo find / -xdev -ignore_readdir_race -path '*/_diag/Worker_*.log' -delete
+          sudo find / -xdev -ignore_readdir_race -type f \( \
+            \( -path '*/_diag/Worker_*.log' -o -path '*/_diag/Runner_*.log' \) -delete -o \
+            \( -path '*/_diag/pages/*' -o -path '*/_diag/blocks/*' \) -exec truncate --no-create --size=0 {} + \)
 
       # The kernel ends its reviewers at three quarters of the deadline. A lead
       # that hangs is stopped at `timeout`, 3 minutes past the deadline: the
@@ -280,7 +304,7 @@ jobs:
             echo "session=$session"
           } >>"$GITHUB_OUTPUT"
 
-      # Each artifact in a folder of its own name.
+      # Each artifact in a folder of its own name, but a lone one right in `path`.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: trial-*
@@ -289,7 +313,7 @@ jobs:
       - if: inputs.against != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: reviewer-eval-report-*
+          name: ${{ needs.plan.outputs.earlier }}
           path: ${{ runner.temp }}/earlier
           run-id: ${{ inputs.against }}
           github-token: ${{ github.token }}
@@ -306,16 +330,18 @@ jobs:
           pairs=apps/harness-dry-run/evals/reviewer
           run="$RUNNER_TEMP/run"
           mkdir "$run"
-          # <artifact>/<case>/<side>/<trial>/trial.json: a lost trial has none.
+          # <case>/<side>/<trial>/trial.json in each: a lost trial has none.
           # The first attempt's comes first and stays, as a result is never
           # replaced by a later one.
-          for use in "$RUNNER_TEMP"/trials/*/*/*/*/trial.json; do
-            from="${use%/trial.json}"
-            to="$run/${from#"$RUNNER_TEMP"/trials/*/}"
-            if [ ! -e "$to" ]; then
-              mkdir -p "${to%/*}"
-              mv "$from" "$to"
-            fi
+          for artifact in "$RUNNER_TEMP/trials" "$RUNNER_TEMP"/trials/trial-*; do
+            for use in "$artifact"/*/*/*/trial.json; do
+              from="${use%/trial.json}"
+              to="$run/${from#"$artifact"/}"
+              if [ ! -e "$to" ]; then
+                mkdir -p "${to%/*}"
+                mv "$from" "$to"
+              fi
+            done
           done
 
           commit="$(git rev-parse --verify HEAD)"
@@ -325,9 +351,7 @@ jobs:
 
           args=(--cases "$pairs" --run "$run")
           if [ -n "$AGAINST" ]; then
-            # A run judged more than once: its last report has the most trials.
-            earlier="$(printf '%s\n' "$RUNNER_TEMP"/earlier/* | sort -V | tail -n 1)"
-            args+=(--against "$earlier")
+            args+=(--against "$RUNNER_TEMP/earlier")
           fi
           code=0
           "$GRADER" reviews report "${args[@]}" >>"$GITHUB_STEP_SUMMARY" || code=$?
