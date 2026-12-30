@@ -57,7 +57,9 @@ class Loop(IntEnum):
     """What repeats a command. Nested, the larger wins: `max` of the two."""
 
     NONE = auto()
-    OVER_LIST = auto()  # `for` and `select`
+    # A `for` or `select` whose variable the command names: a new command each turn.
+    OVER_ITEMS = auto()
+    OVER_LIST = auto()  # any other command in a `for` or `select`
     ON_CONDITION = auto()  # `while` and `until`
 
 
@@ -216,9 +218,24 @@ def prefixed(node: Node, around: Simple, source: bytes) -> Iterator[Simple]:
 
 
 def for_clause(node: Node, around: Simple, source: bytes) -> Iterator[Simple]:
-    yield from substitutions(node["Loop"], around, source)
-    looped = replace(around, looped=max(around.looped, Loop.OVER_LIST))
-    yield from statements(children(node, "Do"), looped, source)
+    loop = child(node, "Loop")
+    yield from substitutions(loop, around, source)
+    for simple in statements(children(node, "Do"), around, source):
+        yield replace(simple, looped=max(simple.looped, list_loop(loop, simple.words)))
+
+
+def list_loop(loop: Node, words: tuple[str, ...]) -> Loop:
+    """How a `for` or `select` repeats a command in its body, given its words.
+
+    Words have lost their quotes, so a literal `'$i'` counts as naming `i` too.
+    """
+    match loop["Type"]:
+        case "WordIter":
+            name = string(child(loop, "Name"), "Value")
+            named = re.compile(rf"\$\{{?{name}\b")
+            return Loop.OVER_ITEMS if any(map(named.search, words)) else Loop.OVER_LIST
+        case _:  # a C-style `for` counts, over no items
+            return Loop.OVER_LIST
 
 
 def if_clause(node: Node, around: Simple, source: bytes) -> Iterator[Simple]:
