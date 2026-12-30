@@ -1,10 +1,14 @@
 {- | The @harness-eval@ command. @report@ grades an eval run and compares it
 with the baseline on main, or saves it as the new baseline. @check@ proves with
 no model that each case of a suite grades its own acts as it lists them.
+@reviews@ holds the same for the review eval: @report@ judges a run by its bar,
+@check@ proves each pair's words on its own sentences, and @trials@ lists what
+a full run reviews.
 
 Exit 0 when it compared, saved or found no problem, 1 when a file is missing or
 broken or a case has a problem, 2 on bad usage, 3 when the runs cannot be
-compared or the run is not fit to be saved.
+compared, the run is not fit to be saved or a review run has no verdict. A
+review run that fails its bar exits 0: that is a result.
 -}
 module Main (main) where
 
@@ -15,9 +19,10 @@ import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.Foldable (fold)
+import Data.Foldable (fold, traverse_)
 import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
@@ -72,7 +77,7 @@ data Stop = Broken Text | BadUsage Text | Refused Text
 command :: Optparse.ParserInfo (ExceptT Stop IO Text)
 command =
     Optparse.info
-        ( Optparse.hsubparser (reportCommand <> checkCommand)
+        ( Optparse.hsubparser (reportCommand <> checkCommand <> reviewsCommand)
             Optparse.<**> Optparse.helper
         )
         ( Optparse.progDesc "Judge an eval run, or check the cases of a suite"
@@ -86,9 +91,32 @@ command =
         Optparse.command "check" . Optparse.info (check <$> suiteFolder) $
             Optparse.progDesc
                 "Grade each act a case lists, and name each one graded otherwise"
-    suiteFolder =
-        Optparse.strArgument
-            (Optparse.metavar "DIR" <> Optparse.help "The suite's folder of cases")
+    reviewsCommand =
+        Optparse.command "reviews" . Optparse.info (Optparse.hsubparser reviews) $
+            Optparse.progDesc "Judge a run of the review eval, or check its pairs"
+
+-- | The commands of the review eval.
+reviews :: Optparse.Mod Optparse.CommandFields (ExceptT Stop IO Text)
+reviews =
+    named
+        "report"
+        (reviewsReport <$> reviewsOptions)
+        "Judge a run by its bar, write its run.json and report.md, print its page"
+        <> named
+            "check"
+            (reviewsCheck <$> suiteFolder)
+            "Check each pair's words on its own two sentences"
+        <> named
+            "trials"
+            (reviewsTrials <$> suiteFolder)
+            "Print the trials of a full run as JSON, for a GitHub matrix"
+  where
+    named name parser = Optparse.command name . Optparse.info parser . Optparse.progDesc
+
+suiteFolder :: Optparse.Parser FilePath
+suiteFolder =
+    Optparse.strArgument
+        (Optparse.metavar "DIR" <> Optparse.help "The suite's folder of cases")
 
 reportOptions :: Optparse.Parser Report
 reportOptions =
@@ -101,6 +129,7 @@ reportOptions =
         <*> path "baseline" "FILE" "The baseline to compare with, or to write"
         <*> (save <|> Compare <$> optional start)
   where
+    path = pathOption
     save =
         Optparse.flag'
             Save
@@ -108,9 +137,28 @@ reportOptions =
                 <> Optparse.help "Write the run to the baseline, compare nothing"
             )
     start = path "start" "FILE" "The run of the branch's start, to confirm a change"
-    path name metavar help =
-        Optparse.strOption
-            (Optparse.long name <> Optparse.metavar metavar <> Optparse.help help)
+
+data ReviewsReport = ReviewsReport
+    { cases :: FilePath
+    , run :: FilePath
+    , against :: Maybe FilePath
+    }
+
+reviewsOptions :: Optparse.Parser ReviewsReport
+reviewsOptions =
+    ReviewsReport
+        <$> pathOption "cases" "DIR" "The folder of pairs"
+        <*> pathOption
+            "run"
+            "DIR"
+            "The run's folder: its meta.json, and PAIR/bug|twin/TRIAL/ with review.json and trial.json"
+        <*> optional
+            (pathOption "against" "DIR" "An earlier run's folder: its meta.json and run.json")
+
+pathOption :: String -> String -> String -> Optparse.Parser FilePath
+pathOption name metavar help =
+    Optparse.strOption
+        (Optparse.long name <> Optparse.metavar metavar <> Optparse.help help)
 
 answer :: Report -> ExceptT Stop IO Text
 answer wanted = do
@@ -152,14 +200,49 @@ compared out runs = case result of
     text = report out runs result
 
 check :: FilePath -> ExceptT Stop IO Text
-check suite = do
+check = checkWith caseProblems
+
+-- | How many cases the suite has, or each problem that this finds in a @case.json@.
+checkWith :: (ByteString -> [Text]) -> FilePath -> ExceptT Stop IO Text
+checkWith problemsOf suite = do
     cases <- readCaseFiles suite
     let counted = Text.pack . show . length $ cases
     case foldMap problems cases of
         [] -> pure ("cases checked: " <> counted <> "\n")
         found -> throwE . Broken . Text.unlines $ found
   where
-    problems (CaseId name, bytes) = map ((name <> ": ") <>) (caseProblems bytes)
+    problems (CaseId name, bytes) = map ((name <> ": ") <>) (problemsOf bytes)
+
+-- * The review eval
+
+-- | The run's page, once its files are written. All is read before the first write.
+reviewsReport :: ReviewsReport -> ExceptT Stop IO Text
+reviewsReport wanted = do
+    suite <- suiteName wanted.cases
+    cases <- readCaseFiles wanted.cases
+    meta <- readReviewMetaIn wanted.run
+    onlyFoldersOf wanted.cases (fmap fst cases) wanted.run
+    pairs <- traverse (readPair wanted.cases wanted.run) cases
+    earlier <- traverse readEarlier wanted.against
+    let run = reviewRun suite meta pairs
+        report' = reviewReport wanted.run meta run pairs earlier
+    writeIn "run.json" (encodeRun run)
+    writeIn "report.md" (fullReport report')
+    case barVerdict (foldMap pairScore pairs) of
+        NoVerdict -> throwE (Refused (runPage report'))
+        Pass -> pure (runPage report')
+        Fail -> pure (runPage report')
+  where
+    writeIn name = orBroken . replaceWhole (wanted.run </> name) . encodeUtf8
+    readEarlier folder =
+        (,) <$> readReviewMetaIn folder <*> readRun (folder </> "run.json")
+    readReviewMetaIn folder = readAs readReviewMeta (folder </> "meta.json")
+
+reviewsCheck :: FilePath -> ExceptT Stop IO Text
+reviewsCheck = checkWith reviewCaseProblems
+
+reviewsTrials :: FilePath -> ExceptT Stop IO Text
+reviewsTrials = fmap (trialList . fmap fst) . readCaseFiles
 
 -- * Files
 
@@ -191,13 +274,47 @@ readCaseFiles suite = do
 -- | The case's trials in the run's folder, one folder a trial. None when the case has no folder there.
 readTrials ::
     FilePath -> (CaseId, ByteString) -> ExceptT Stop IO (CaseId, [Trial])
-readTrials run (caseId@(CaseId name), caseFile) = do
+readTrials run (caseId@(CaseId name), caseFile) =
+    (caseId,)
+        <$> (foldersIn (run </> Text.unpack name) >>= traverse (readTrial caseFile))
+
+-- | The paths of the folders in this one, sorted. None when it is not there.
+foldersIn :: FilePath -> ExceptT Stop IO [FilePath]
+foldersIn folder = do
     entries <- fold <$> ifThere (listDirectory folder)
-    folders <-
-        orBroken . filterM doesDirectoryExist . map (folder </>) . sort $ entries
-    (caseId,) <$> traverse (readTrial caseFile) folders
+    orBroken . filterM doesDirectoryExist . map (folder </>) . sort $ entries
+
+{- | Stops at a folder of the run that is none of these cases. Left out in
+silence, it would hide a mistyped name.
+-}
+onlyFoldersOf :: FilePath -> NonEmpty CaseId -> FilePath -> ExceptT Stop IO ()
+onlyFoldersOf suite cases run =
+    foldersIn run
+        >>= traverse_ (throwE . stray) . filter (`notElem` cases) . map named
   where
-    folder = run </> Text.unpack name
+    named = CaseId . Text.pack . takeFileName
+    stray (CaseId name) =
+        broken run ("no case in " <> Text.pack suite <> " for its folder " <> name)
+
+-- | A pair of the suite with what the run's folder holds of it, one folder a trial on each side.
+readPair ::
+    FilePath -> FilePath -> (CaseId, ByteString) -> ExceptT Stop IO ReviewedPair
+readPair suite run (caseId@(CaseId name), caseFile) = do
+    answer' <- parsed (suite </> folder </> "case.json") (readReviewCase caseFile)
+    results <- traverse (readSide . Text.unpack) sideNames
+    pure ReviewedPair {caseId, answer = answer', results}
+  where
+    folder = Text.unpack name
+    readSide side =
+        Map.fromList
+            <$> (foldersIn (run </> folder </> side) >>= traverse readResult)
+
+-- | What a trial of the review eval left, under the name of its folder.
+readResult :: FilePath -> ExceptT Stop IO (Text, TrialResult)
+readResult folder = do
+    trial <- readAs readReview (folder </> "review.json")
+    use <- readAs readTrialUse (folder </> "trial.json")
+    pure (Text.pack (takeFileName folder), TrialResult {trial, use})
 
 -- | The runner leaves no @act.jsonl@ for a trial that the service failed.
 readTrial :: ByteString -> FilePath -> ExceptT Stop IO Trial

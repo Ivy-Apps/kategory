@@ -10,7 +10,7 @@ import Engine.Run.Stored.Span (ModelId (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Evals.Api
+import Processes.Evals.Api hiding (ReviewMeta (..))
 import Processes.Evals.Testlib.RunGen (genRun, genTokens)
 import Processes.Evals.Testlib.Turns (genCase, genFinal, genSteps, ran)
 import Shared.Stored.StepArtifact (Sha (..))

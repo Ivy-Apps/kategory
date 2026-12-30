@@ -113,6 +113,7 @@ import Run.Role (
  )
 import Run.Role qualified as Role
 import Run.Table (Row (runner), Runner (..), Steps, row)
+import Shared.MarkdownTable (table)
 import Shared.Stored.FlowName (FlowName (..), flowText)
 import Shared.Stored.Fuel (
     Fuel (..),
@@ -637,17 +638,3 @@ handbackRule =
             <> Text.intercalate ", " ["`" <> word <> "`" | word <- tokenWords]
             <> "."
         ]
-
--- | A Markdown table: the header, its rule, then a line per row.
-table :: [Text] -> [[Text]] -> Text
-table header body =
-    Text.unlines
-        [line header, "|" <> Text.intercalate "|" (map (const "---") header) <> "|"]
-        <> rows body
-
-rows :: [[Text]] -> Text
-rows = Text.unlines . map line
-
--- | A row: a cell's own pipe is escaped, so it cannot split the cell (GFM).
-line :: [Text] -> Text
-line cells = "| " <> Text.intercalate " | " (map (Text.replace "|" "\\|") cells) <> " |"

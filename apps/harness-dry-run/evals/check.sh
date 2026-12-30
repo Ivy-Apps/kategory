@@ -2,7 +2,7 @@
 # The eval cases, checked with no model and no network: checks.harness-evals.
 # Each first-call case is seeded in its own world, then a new session starts
 # there by the real hook and reads `state next`. Then `harness-eval check` on the
-# suite. Then the reviewer's pairs: see reviewer/check.sh. Last, a scan for
+# suite, and `harness-eval reviews check` on the reviewer's pairs. Then those pairs' proofs: see reviewer/check.sh. Last, a scan for
 # private data.
 #
 # On PATH: the dry run harness's runtime (state, state-hook, the fake gh, git,
@@ -72,6 +72,8 @@ main() {
   done <"$work/table"
   # shellcheck disable=SC2310 # its exit code is the verdict, and later checks still run
   acts_graded_as_listed || bad=1
+  # shellcheck disable=SC2310 # its exit code is the verdict, and later checks still run
+  words_grade_their_sentences || bad=1
   bash "$evals/reviewer/check.sh" || bad=1
   # shellcheck disable=SC2310 # its exit code is the verdict, and later checks still run
   no_secret || bad=1
@@ -173,10 +175,14 @@ red() { # <why> [file that shows it]
   exit 1
 }
 
-acts_graded_as_listed() {
-  "$HARNESS_EVAL" check "$evals/first-call" >"$work/acts" 2>&1 || {
-    echo "RED   harness-eval check"
-    sed 's/^/      /' "$work/acts"
+acts_graded_as_listed() { graded check "$evals/first-call"; }
+
+words_grade_their_sentences() { graded reviews check "$evals/reviewer"; }
+
+graded() { # <harness-eval's arguments>
+  "$HARNESS_EVAL" "$@" >"$work/graded" 2>&1 || {
+    echo "RED   harness-eval ${*:1:$#-1}"
+    sed 's/^/      /' "$work/graded"
     return 1
   }
 }

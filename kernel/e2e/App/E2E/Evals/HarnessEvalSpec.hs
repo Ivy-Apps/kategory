@@ -1,31 +1,23 @@
--- | The built @harness-eval@ (@$HARNESS_EVAL_BIN@) on made-up runs and cases.
+-- | @harness-eval@ on made-up runs and cases.
 module App.E2E.Evals.HarnessEvalSpec (spec) where
 
-import App.E2E.Effects.TempRepo (writeIn)
+import App.E2E.Effects.TempRepo (inTree)
+import App.E2E.Testlib.HarnessEval (findHarnessEval)
 import Data.ByteString qualified as ByteString
-import Data.Foldable (traverse_)
 import Data.List (isInfixOf)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Shared.Stored.Words (tshow)
 import System.Directory (listDirectory)
-import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.IO.Temp (withSystemTempDirectory)
-import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 
 spec :: Spec
 spec = describe "harness-eval" $ do
-    bin <- runIO (getEnv "HARNESS_EVAL_BIN")
-    -- In a locale of ASCII, as in a sandbox: the files are UTF-8 all the same.
-    let harnessEval root args =
-            readCreateProcessWithExitCode
-                (proc bin args) {cwd = Just root, env = Just [("LC_ALL", "C")]}
-                ""
-        reportOn files args =
+    harnessEval <- runIO findHarnessEval
+    let reportOn files args =
             inTree files $ \root -> harnessEval root (against "baseline.json" <> args)
 
         savedOf files = inTree files $ \root -> do
@@ -259,11 +251,6 @@ against = reportOf "evals/first/"
 reportOf :: FilePath -> FilePath -> [String]
 reportOf suite file =
     ["report", "--suite", suite, "--run", "out", "--baseline", file]
-
--- | The action on a temp directory holding these files, by path and content.
-inTree :: [(FilePath, Text)] -> (FilePath -> IO a) -> IO a
-inTree files act = withSystemTempDirectory "harness-eval-e2e" $ \root ->
-    traverse_ (writeIn root) files *> act root
 
 -- | A run whose one case passed this many of 6 trials, and that case: the one to judge.
 now :: Int -> [(FilePath, Text)]

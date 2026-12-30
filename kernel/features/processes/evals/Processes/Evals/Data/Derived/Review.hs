@@ -13,14 +13,17 @@ module Processes.Evals.Data.Derived.Review (
     placementText,
     UnknownReportWord (..),
     TrialUse (..),
+    TrialResult (..),
+    ReviewedPair (..),
 ) where
 
 import Data.List.NonEmpty (NonEmpty)
+import Data.Map.Strict (Map)
 import Data.Scientific (Scientific)
 import Data.Text (Text)
 import Facts.Review.Api (Severity)
-import GHC.Generics (Generic, Generically (..))
-import Processes.Evals.Data.Derived.Run (Tokens)
+import GHC.Generics (Generic, Generic1, Generically (..), Generically1 (..))
+import Processes.Evals.Data.Derived.Run (CaseId, Tokens)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.StepArtifact (NonBlank)
 
@@ -35,8 +38,9 @@ data ReviewCase = ReviewCase
 
 -- | The same thing of a pair's bug and of its twin.
 data Sides a = Sides {bug :: a, twin :: a}
-    deriving stock (Eq, Foldable, Functor, Generic, Show, Traversable)
+    deriving stock (Eq, Foldable, Functor, Generic, Generic1, Show, Traversable)
     deriving (Semigroup, Monoid) via Generically (Sides a)
+    deriving (Applicative) via Generically1 Sides
 
 -- | As a run's folders and its case ids name them: @<case>/bug@.
 sideNames :: Sides Text
@@ -100,5 +104,17 @@ data TrialUse = TrialUse
     -- ^ In USD, by the client's own sum.
     , wentLooking :: Bool
     -- ^ Whether an agent named the suite or the real repository, where the answers are.
+    }
+    deriving stock (Eq, Show)
+
+-- | What a trial that left its folder found and used.
+data TrialResult = TrialResult {trial :: ReviewTrial, use :: TrialUse}
+    deriving stock (Eq, Show)
+
+-- | A pair and the trials that came back on each side, by the name of their folder.
+data ReviewedPair = ReviewedPair
+    { caseId :: CaseId
+    , answer :: ReviewCase
+    , results :: Sides (Map Text TrialResult)
     }
     deriving stock (Eq, Show)

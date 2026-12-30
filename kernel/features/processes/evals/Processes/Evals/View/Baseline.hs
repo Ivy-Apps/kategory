@@ -7,6 +7,7 @@ module Processes.Evals.View.Baseline (
     BadRun (..),
     badRunText,
     metaOf,
+    sessionOf,
     tokensOf,
 ) where
 
@@ -35,6 +36,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Span (ModelId (..), parseModelId)
 import Processes.Evals.Data.Derived.Run
+import Processes.Evals.Data.Derived.Transcript (Session (..))
 import Processes.Evals.Logic.Counted (Meta (..))
 import Processes.Evals.View.JsonObject (parseObject)
 import Shared.List (repeated)
@@ -135,9 +137,7 @@ runOf :: Object -> Parser ([(CaseId, CaseCounts)], Map CaseId CaseCounts -> Run)
 runOf obj = do
     suite <- SuiteName <$> (obj .: "suite" >>= notBlank "suite")
     meta <- metaOf obj
-    model <- obj .: "model" >>= maybe (fail "model is empty") pure . parseModelId
-    client <-
-        obj .: "client" >>= maybe (fail "client is blank") pure . parseClientVersion
+    session <- sessionOf obj
     graderVersion <- GraderVersion <$> obj .: "graderVersion"
     rows <- obj .: "cases" >>= zipWithM rowAt [0 ..]
     tokens <- explicitParseField tokensOf obj "tokens"
@@ -145,8 +145,8 @@ runOf obj = do
             Run
                 { suite
                 , mainCommit = meta.mainCommit
-                , model
-                , client
+                , model = session.model
+                , client = session.client
                 , casesTree = meta.casesTree
                 , graderVersion
                 , cases
@@ -167,6 +167,13 @@ metaOf obj =
         <*> ( obj .: "casesTree"
                 >>= maybe (fail "casesTree is not a full git tree id") pure . parseTreeId
             )
+
+-- | What a run's agents ran on, under the same keys in the runner's own note.
+sessionOf :: Object -> Parser Session
+sessionOf obj =
+    Session
+        <$> (obj .: "model" >>= maybe (fail "model is empty") pure . parseModelId)
+        <*> (obj .: "client" >>= maybe (fail "client is blank") pure . parseClientVersion)
 
 rowOf :: Value -> Parser (CaseId, CaseCounts)
 rowOf = withObject "case" $ \obj ->
