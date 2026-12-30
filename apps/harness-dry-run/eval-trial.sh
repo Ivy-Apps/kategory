@@ -43,7 +43,9 @@ seed() { # <pair's folder> <bug|twin> <dir>
   mkdir -- "$3"
   dir=$(realpath -- "$3")
   mkdir -p "$dir/home" "$dir/gh/prs"
-  export HOME=$dir/home
+  # HOME alone is not enough: git would write to the caller's
+  # $XDG_CONFIG_HOME/git/config where that is there.
+  export HOME=$dir/home GIT_CONFIG_GLOBAL=$dir/home/.gitconfig
   git config --global user.name dev
   git config --global user.email dev@example.invalid
   git config --global "url.$dir/origin.git.insteadOf" "$repo_url"
