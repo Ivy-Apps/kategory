@@ -566,7 +566,7 @@ class TestEffectiveCost:
         "cache_read_input_tokens": 1000,
         "cache_creation_input_tokens": 400,
         "output_tokens": 20,
-    }  # 10 + 100 + 500 + 100 = 710
+    }  # 10 + 50 + 500 + 100 = 660
 
     def test_a_call_is_weighed_by_what_it_pays(self, home: Home) -> None:
         # Given: a main call and a subagent call of the same usage, the subagent's reported twice
@@ -581,9 +581,9 @@ class TestEffectiveCost:
         # When
         report = home.report()
         # Then: every view sums weighted calls, counting a split response once
-        assert "effective 2k = main 710, subagents 1k" in section(report, "summary")
+        assert "effective 2k = main 660, subagents 1k" in section(report, "summary")
         assert row(report, "sessions", "s1")[-1] == "2k"
-        assert row(report, "agent-types", "main")[-1] == "710"
+        assert row(report, "agent-types", "main")[-1] == "660"
         assert row(report, "agent-types", "general-purpose")[-1] == "1k"
         assert row(report, "subagents", "s1")[-1] == "1k"
         assert row(report, "loop-steps", "implement")[-1] == "1k"

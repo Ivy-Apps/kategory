@@ -116,7 +116,7 @@ A short answer to a specific question:
 **`[Implementation]` ↓ refine**
 
 🎯 **Answer:** one pure function picks the
-next action, `App/Next.hs:774`:
+next action, `src/Next.hs:41`:
 
 ```haskell
 advise :: Steps -> OpenGraph -> Facts

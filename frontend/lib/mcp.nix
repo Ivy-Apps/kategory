@@ -16,8 +16,8 @@ let
   # A local server, which the agent spawns as a subprocess.
   #
   # `env` maps an environment variable to the NAME of the secret that fills it,
-  # never to a path and never to a value: which hosts provide that secret is
-  # decided by modules/secrets.nix.
+  # never to a path and never to a value: whether a host provides that
+  # secret is decided by the `secrets` map the host passes.
   #
   # A server needing no secrets declares no `env`. That is an empty attrset
   # rather than a special case: every rule below reads as "for all the secrets
