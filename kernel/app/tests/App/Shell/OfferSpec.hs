@@ -82,8 +82,6 @@ isCalm scene = case (scene.standing, scene.cause) of
     -- The other agent still asks.
     (StoppedShort, SharesCode) -> False
     (StoppedShort, _) -> scene.sessions `elem` [Busy, Unlisted]
-    -- It is merged once its run is over.
-    (GoesOn, HoldsPr IsApproved) -> scene.sessions /= Gone
     (Finished, HoldsPr IsMerged) -> scene.sessions /= Alive
     (GoesOn, HoldsPr IsMerged) -> scene.sessions == Unlisted
     (_, HoldsPr _) -> False

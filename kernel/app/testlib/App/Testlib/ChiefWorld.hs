@@ -5,6 +5,7 @@ module App.Testlib.ChiefWorld (
     handedOver,
     handedOverThen,
     otherRun,
+    registersPr,
     clearedTo,
     launchedOnto,
     inLaunchedRun,
@@ -155,6 +156,11 @@ otherRun :: IORef World -> IO RunId
 otherRun world =
     maybe (fail "no other run") (pure . (.run)) . listToMaybe
         =<< loggedIn world otherNotes
+
+-- | The run here names the PR in an artifact, and hands nothing over.
+registersPr :: IORef World -> IO ()
+registersPr world =
+    succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
 
 -- | A @/clear@ in the run at @/other@ started this session there.
 clearedTo :: IORef World -> Text -> IO ()
