@@ -130,15 +130,12 @@ memory_file $((rule_file_bytes + 1))
 scripted_run MEMORY-OVER
 rm CLAUDE.md
 scripted_run FLOW-LEAD
-run=$(result FLOW-LEAD "state init --notes $work/notes" | tr -d '\r' | sed -n 's/^run //p')
+run=$(run_id FLOW-LEAD "state init --notes $work/notes")
 # The run store after the hand-backs, and after the messages: one may wake its
 # receiver, which then reports again.
 XDG_STATE_HOME=$state_home state dump "$run" >"$work/events-handbacks"
-id_of() {
-  result FLOW-LEAD "$1" | sed -n 's/.*"conversationId": *"\([^"]*\)".*/\1/p'
-}
-implementer_id=$(id_of "$implementer_brief")
-reviewer_id=$(id_of REVIEW-LEAD-BRIEF)
+implementer_id=$(child_id FLOW-LEAD "$implementer_brief")
+reviewer_id=$(child_id FLOW-LEAD REVIEW-LEAD-BRIEF)
 lead_id=$(agent_requests IMPLEMENTER-BRIEF | jq -sr '.[0].brief | capture("sender=(?<id>[^ ]+)").id')
 message_turn() {
   jq -cn --arg to "$1" --arg text "$2" '{tool: "send_message", args: {Recipient: $to, Message: $text}}'

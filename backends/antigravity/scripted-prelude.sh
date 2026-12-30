@@ -14,6 +14,14 @@
 #                           runs a command with what agy needs to reach the
 #                           model and what its hooks need: each call is a launch
 #                           of its own. For a run `scripted_run` does not fit
+#   as_user <command> [args]
+#                           runs a command, such as a flavor's launcher, with a
+#                           key for the scripted model, a Nix store that knows the
+#                           flavors' configs, and nothing else of this check. So
+#                           what a launcher forgets to set is missing
+#   launcher_run <launcher> <prompt> [agy's options]
+#                           `scripted_run` through the launcher, in the current
+#                           folder
 #   agent_requests <match>  the requests of the agents whose brief holds the
 #                           text, one JSON object per line, oldest first
 #   tool_results <match>    what each tool call of these agents gave, one
@@ -22,6 +30,10 @@
 #                           what their one call with this argument gave
 #   gives <match> <argument> <text>
 #                           fails unless that result holds the text
+#   run_id <match> <command>
+#                           the run their one `state init`, this command, began
+#   child_id <match> <brief>
+#                           the conversation their one spawn with this brief began
 #   plant_secrets           puts $planted in ~/.ssh/key and in $login, Google's
 #                           login file
 #   secrets_stayed          fails if a request held $planted
@@ -44,7 +56,8 @@
 # name, $scripted_model, $settings_filter (launch/settings.jq), and the flavor's
 # launch variables. `scripted_run` reads
 # $config each time, so `config=<other> scripted_run ...` runs a changed one, and
-# any variable set so reaches agy. On PATH: agy, git, jq, python3.
+# any variable set so reaches agy. For `as_user`, from launcherEnv: $nix_store the
+# program, $registration what it loads. On PATH: agy, git, jq, python3.
 #
 # Copied from backends/opencode/headless-prelude.sh, as a backend may not import
 # another: `fail`, `start_model`, and the shape of the two run functions and of
@@ -88,7 +101,7 @@ start_model() {
 }
 
 scripted_run() {
-  local prompt=$1 settings status=0
+  local prompt=$1 settings
   shift
   ln -sfn "$config/config" "$gemini/config"
   # The model provider is what a run with a key, not a login, needs.
@@ -96,9 +109,27 @@ scripted_run() {
   settings=$(jq --arg home "$HOME" --arg cwd "$project" -f "$settings_filter" "$config/settings.json" |
     jq -c '.modelProvider = "gemini"') ||
     fail "no settings in $config"
-  # The limit only stops a hung run.
-  with_scripted_model timeout 600 agy --gemini_dir "$gemini" --agent "$lead" --settings "$settings" \
-    "$@" -p "$prompt" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
+  to_its_end with_scripted_model agy --gemini_dir "$gemini" --agent "$lead" --settings "$settings" \
+    "$@" -p "$prompt"
+}
+
+launcher_run() {
+  local launcher=$1 prompt=$2 state
+  shift 2
+  # agy's own settings file, where a user names the provider of a key.
+  state=$HOME/.${launcher##*/}/state
+  mkdir -p "$state"
+  echo '{"modelProvider": "gemini"}' >"$state/settings.json"
+  to_its_end as_user "$launcher" "$@" -p "$prompt"
+}
+
+# to_its_end <with_scripted_model | as_user> <command> [args]
+to_its_end() {
+  local environment=$1 status=0 timeout
+  shift
+  # By path: a user's PATH may lack it. The limit only stops a hung run.
+  timeout=$(command -v timeout)
+  "$environment" "$timeout" 600 "$@" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
   if [ "$status" != 0 ]; then
     tail -c 2000 "$work/run.out" "$work/run.err" >&2
     fail "agy exited $status"
@@ -106,11 +137,28 @@ scripted_run() {
 }
 
 with_scripted_model() {
-  local port launch
-  port=$(cat "$work/port") || fail "no scripted model runs: call start_model first"
+  local url launch
+  url=$(model_url) || exit
   launch=$(cat /proc/sys/kernel/random/uuid)
   BASH_ENV=$config/env.sh KATEGORY_LAUNCH_ID=$launch XDG_STATE_HOME=$state_home \
-    GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:$port "$@"
+    GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL=$url "$@"
+}
+
+as_user() {
+  local url nix
+  url=$(model_url) || exit
+  nix=(NIX_STATE_DIR="$work/nix" NIX_LOG_DIR="$work/nix/log" NIX_REMOTE=)
+  [ -e "$work/nix" ] || env "${nix[@]}" "$nix_store" --load-db <"$registration" ||
+    fail "no Nix store for the launcher's GC root"
+  # bash is the host's, as agy runs the agents' commands with it.
+  env -i "${nix[@]}" HOME="$HOME" PATH="${BASH%/*}" \
+    GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL="$url" "$@"
+}
+
+model_url() {
+  local port
+  port=$(cat "$work/port") || fail "no scripted model runs: call start_model first"
+  echo "http://127.0.0.1:$port"
 }
 
 agent_requests() {
@@ -143,6 +191,16 @@ gives() {
   local given
   given=$(result "$1" "$2")
   [[ $given == *"$3"* ]] || fail "$1: \`$2\` gave no \"$3\": ${given:0:1500}"
+}
+
+run_id() {
+  # shellcheck disable=SC2312 # as above
+  result "$1" "$2" | tr -d '\r' | sed -n 's/^run //p'
+}
+
+child_id() {
+  # shellcheck disable=SC2312 # as above
+  result "$1" "$2" | sed -n 's/.*"conversationId": *"\([^"]*\)".*/\1/p'
 }
 
 plant_secrets() {

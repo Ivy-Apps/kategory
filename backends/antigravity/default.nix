@@ -72,6 +72,15 @@ let
     scripted_model = "${./scripted-model.py}";
   };
 
+  # What the prelude's `as_user` reads on top, for a check that starts a launcher:
+  # the launcher's GC root needs a Nix store that knows the config folders.
+  launcherEnv = {
+    nix_store = lib.getExe' pkgs.nix "nix-store";
+    registration = "${
+      pkgs.closureInfo { rootPaths = lib.mapAttrsToList (_: flavor: flavor.configDir) flavors; }
+    }/registration";
+  };
+
   # A check that runs agy against the scripted model with the real `state`.
   # `env` is the variables the script takes on top of `scriptedEnv`.
   scriptedCheck =
@@ -148,6 +157,14 @@ import ./check.nix {
   # checks.antigravity-dead-hooks: what is refused with hooks that do not work,
   # see check-dead-hooks.sh.
   checkDeadHooks = scriptedCheck "antigravity-dead-hooks" { } ./check-dead-hooks.sh;
+  # checks.antigravity-e2e: the packages as a user starts them, see check-e2e.sh.
+  checkE2e = scriptedCheck "antigravity-e2e" (
+    launcherEnv
+    // {
+      kategory = lib.getExe flavors.antigravity-kategory.launcher;
+      review = lib.getExe flavors.antigravity-kategory-review.launcher;
+    }
+  ) ./check-e2e.sh;
   # checks.probe-antigravity-hooks: the pinned agy's hook contract, as
   # checks.probe-agents-hooks is Claude Code's: see probe-hooks.py. Its output is
   # its summary line, by check-probe-summary.sh.
