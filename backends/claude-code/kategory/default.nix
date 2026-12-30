@@ -2,7 +2,8 @@
 # config dir. A pure half, the factory profile as Claude Code's files under
 # ~/.claude-kategory in the store, and an effect half, the wrapper that links
 # them in and starts Claude Code. Nothing of the user's ~/.claude or
-# ~/.claude.json is read or written.
+# ~/.claude.json is read or written. `passthru.remoteControl` is
+# claude-kategory-rc: the same, started as a Remote Control server.
 {
   pkgs,
   lib,
@@ -156,10 +157,67 @@ let
       pkgs.linkFarm "${name}-links" (foldTargets (map (row: { ${row.path} = row.source; }) rows))
     } "$out" ${configDir} ${lib.escapeShellArg homePathPattern}
   '';
+
+  # A program over these files that starts Claude Code, with `beforeStart`
+  # spliced in once they are linked: the one list of what both programs share.
+  mkWrapper =
+    { beforeStart, ... }@args:
+    shellCheck.writeShellApplication (
+      removeAttrs args [ "beforeStart" ]
+      // {
+        text = lib.concatLines (
+          [
+            (lib.toShellVars {
+              claude_bin = "${claude-code}/bin/claude";
+              config_dir = configDir;
+              store_dir = builtins.storeDir;
+              skills_dir = "${files}/${home.skillsDir}";
+              agents_dir = "${files}/${home.agentsDir}";
+              instructions_file = "${files}/${home.instructions}";
+              settings_file = target.settingsFile;
+              runtime_path = runtimePath;
+              secret_files = target.secretFiles;
+            })
+            (shellCheck.fragment ./permission-mode.sh)
+            (shellCheck.fragment ./relay-host.sh)
+            (shellCheck.fragment ../link/replace.sh)
+            (shellCheck.fragment ./link.sh)
+          ]
+          ++ beforeStart
+          ++ [ (shellCheck.fragment ../load/load.sh) ]
+        );
+      }
+    );
+
+  # claude-kategory-rc: a Remote Control server, for work from the phone.
+  remoteControl = mkWrapper {
+    name = "${name}-rc";
+    runtimeInputs = [
+      pkgs.coreutils
+      kategoryRelay
+      pkgs.git
+      pkgs.jq
+    ];
+    beforeStart = [
+      (lib.toShellVars {
+        # Holds an idle Mac awake while the server runs. Apple's caffeinate
+        # execs the program in the parent, so pid, terminal and exit code are
+        # the server's. -s holds on AC power only.
+        keep_awake = lib.optionals pkgs.stdenv.isDarwin [
+          "/usr/bin/caffeinate"
+          "-i"
+          "-s"
+        ];
+      })
+      (shellCheck.fragment ./remote-control.sh)
+    ];
+  };
 in
-shellCheck.writeShellApplication {
+mkWrapper {
   inherit name;
   passthru = {
+    # The flake's packages.claude-kategory-rc.
+    inherit remoteControl;
     # For the check that both credential deny rules and the read-only allow
     # rules reach `--settings`.
     inherit (target) settingsFile;
@@ -176,22 +234,5 @@ shellCheck.writeShellApplication {
     }) rows;
   };
   runtimeInputs = [ pkgs.coreutils ];
-  text = lib.concatLines [
-    (lib.toShellVars {
-      claude_bin = "${claude-code}/bin/claude";
-      config_dir = configDir;
-      store_dir = builtins.storeDir;
-      skills_dir = "${files}/${home.skillsDir}";
-      agents_dir = "${files}/${home.agentsDir}";
-      instructions_file = "${files}/${home.instructions}";
-      settings_file = target.settingsFile;
-      runtime_path = runtimePath;
-      secret_files = target.secretFiles;
-    })
-    (shellCheck.fragment ./permission-mode.sh)
-    (shellCheck.fragment ./relay-host.sh)
-    (shellCheck.fragment ../link/replace.sh)
-    (shellCheck.fragment ./link.sh)
-    (shellCheck.fragment ../load/load.sh)
-  ];
+  beforeStart = [ ];
 }

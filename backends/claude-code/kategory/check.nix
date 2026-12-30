@@ -15,6 +15,10 @@
 # PATH as it was. Every name the factory's relay clears by name is one it
 # drops, and its trust program refuses a folder the user never trusted.
 #
+# claude-kategory-rc marks its sessions with a variable the relay's
+# --remote-control rule reads and never drops, and the built program refuses to
+# start outside HERDR.
+#
 # It also pins the context cuts and telemetry env it shares with
 # claude-factory (../context-cuts.jq), its own SessionStart hook that starts
 # the listener the telemetry goes to, and that a plugin the harness's settings enable
@@ -31,6 +35,7 @@ let
 
   inherit (pkgs.lib) getExe;
   relay = claude-kategory.kategoryRelay;
+  rc = claude-kategory.remoteControl;
 
   # The wrapper over a stand-in for the program, which prints what it got.
   relayEnvironment = relay.override {
@@ -77,6 +82,17 @@ pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
   jq -e --rawfile names factory-drops \
     '($names | split("\n") | map(select(. != ""))) - .drop == []' ${relay.data} ||
     fail "claude-kategory-relay passes on a name the factory's relay clears"
+
+  jq -e '(.flags[] | select(.flag == "--remote-control") | .when)
+      == ["CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_RELAY_REMOTE_CONTROL"]
+    and (.drop | index("CLAUDE_RELAY_REMOTE_CONTROL")) == null' ${relay.data} ||
+    fail "claude-kategory-relay does not keep the next session under Remote Control"
+  grep -qx 'export CLAUDE_RELAY_REMOTE_CONTROL=1' ${getExe rc} ||
+    fail "claude-kategory-rc does not mark its sessions for the relay"
+  status=0
+  env -i HOME="$HOME" ${getExe rc} 2>refusal || status=$?
+  [ "$status" = 1 ] || fail "claude-kategory-rc exits $status, not 1, outside HERDR"
+  grep -q "start HERDR first" refusal || fail "claude-kategory-rc outside HERDR says: $(cat refusal)"
 
   # trust_of <dir>: the exit code of the data file's trust program.
   trust=$(jq -r .trust ${relay.data})
