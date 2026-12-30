@@ -1,10 +1,11 @@
 # shellcheck shell=bash
 # checks.antigravity-validate: agy on one built config folder, offline.
 #
-# Usage: check-agy.sh <config folder> <lead's name> <skills> <agents>
-# The last two are how many of each agy must find.
+# Usage: check-agy.sh <config folder> <lead's name> <skills> <agents> <settings filter>
+# <skills> and <agents> are how many of each agy must find. The filter is the
+# launcher's, launch/settings.jq.
 set -euo pipefail
-folder=$1 lead=$2 skills=$3 agents=$4
+folder=$1 lead=$2 skills=$3 agents=$4 settings_filter=$5
 
 work=$(mktemp -d)
 export HOME=$work/home AGY_CLI_DISABLE_AUTO_UPDATE=1
@@ -36,8 +37,9 @@ start() {
   gemini=$(mktemp -d "$work/gemini.XXXX")
   ln -s "$1/config" "$gemini/config"
   # The model provider is what a run with a key, not a login, needs.
-  settings=$(jq --arg home "$HOME" \
-    '.modelProvider = "gemini" | .permissions.deny |= map(sub("@HOME@"; $home))' "$1/settings.json")
+  # shellcheck disable=SC2312 # pipefail is on
+  settings=$(jq --arg home "$HOME" --arg cwd "$PWD" -f "$settings_filter" "$1/settings.json" |
+    jq -c '.modelProvider = "gemini"')
   GEMINI_API_KEY=none GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:9 \
     timeout 10 agy --gemini_dir "$gemini" --agent "$lead" --settings "$settings" \
     -p hello </dev/null >"$work/log" 2>&1 || status=$?

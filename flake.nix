@@ -92,6 +92,7 @@
           agents = args: import ./adapters/agents.nix (ours args);
           claude-code = args: import ./adapters/claude-code.nix (ours args);
           opencode = args: import ./adapters/opencode.nix (ours args);
+          antigravity = args: import ./adapters/antigravity.nix (ours args);
           harness-dry-run = args: import ./adapters/harness-dry-run.nix (ours args);
         };
 
@@ -314,7 +315,7 @@
             }).check;
           # Each `lib` function evaluates with this flake's pkgs and builds
           # the same derivation as the package it overlaps. Each `profiles`
-          # slot reaches exactly its Claude and OpenCode flavors.
+          # slot reaches exactly its flavors of each client.
           flake-lib =
             let
               inherit (pkgs) lib;
@@ -334,12 +335,13 @@
                   ];
                 };
               };
-              # Every Claude and OpenCode flavor, by binary name.
+              # Every flavor of each client, by binary name.
               flavors =
                 profiles:
                 let
                   claude = self.lib.claude-code { inherit pkgs profiles; };
                   opencode = self.lib.opencode { inherit pkgs profiles; };
+                  antigravity = self.lib.antigravity { inherit pkgs profiles; };
                 in
                 lib.listToAttrs (map (flavor: lib.nameValuePair flavor.name flavor) claude.packages)
                 // {
@@ -348,6 +350,9 @@
                   opencode-kategory = opencode.kategory;
                   opencode-kategory-headless = opencode.kategoryHeadless;
                   opencode-kategory-review = opencode.kategoryReview;
+                  antigravity-kategory = antigravity.kategory;
+                  antigravity-kategory-headless = antigravity.kategoryHeadless;
+                  antigravity-kategory-review = antigravity.kategoryReview;
                 };
               default = flavors { };
               changed =
@@ -356,6 +361,8 @@
               # The flavors each slot reaches.
               slotFlavors = {
                 local = [
+                  "antigravity-kategory"
+                  "antigravity-kategory-headless"
                   "claude"
                   "claude-all"
                   "claude-ts"
@@ -374,6 +381,7 @@
             assert same default.claude-kategory packages.claude-kategory;
             assert same default.claude-kategory.remoteControl packages.claude-kategory-rc;
             assert same default.opencode-kategory packages.opencode-kategory;
+            assert same default.antigravity-kategory packages.antigravity-kategory;
             assert same (self.lib.harness-dry-run { inherit pkgs; }).cli packages.harness-dry-run;
             assert lib.assertMsg (
               explicit == [ ]
@@ -460,6 +468,7 @@
               in
               {
                 antigravity-validate = antigravity.checkValidate;
+                antigravity-launch = antigravity.checkLaunch;
                 # Its hooks against a scripted model: see check-hooks.sh and
                 # check-dead-hooks.sh there.
                 antigravity-hooks = antigravity.checkHooks;
@@ -532,10 +541,12 @@
             # Its suite runs the real binary, in checks.agent-context.
             ./apps/agent-context
           ]
-          # eval-wall runs them. Strings, as extraFiles.
+          # eval-wall runs the first two, checks.antigravity-launch the last.
+          # Strings, as extraFiles.
           ++ map (pkgs.lib.path.append ./.) [
             "apps/harness-dry-run/eval-wall.bats"
             "apps/harness-dry-run/wall.bats"
+            "backends/antigravity/launch/launch.bats"
           ];
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
@@ -707,6 +718,21 @@
           # reviews --help`.
           harness-eval = state.evalPackage;
         }
+        # The same harness in Google's Antigravity CLI, experimental, in
+        # ~/.antigravity-kategory: see backends/antigravity/launch/launch.sh. Not
+        # on x86_64-darwin: `llm-agents` has no agy there.
+        //
+          pkgs.lib.optionalAttrs (inputs.llm-agents-antigravity.packages.${system} or { } ? antigravity-cli)
+            (
+              let
+                antigravity = self.lib.antigravity { inherit pkgs; };
+              in
+              {
+                antigravity-kategory = antigravity.kategory;
+                antigravity-kategory-headless = antigravity.kategoryHeadless;
+                antigravity-kategory-review = antigravity.kategoryReview;
+              }
+            )
         # One trial of the reviewer eval: see apps/harness-dry-run/eval-trial.sh.
         # Linux only, as it stops its agents through /proc.
         // pkgs.lib.optionalAttrs (pkgs.stdenv.isLinux && inputs.llm-agents-opencode.packages ? ${system}) {

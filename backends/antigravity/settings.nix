@@ -1,6 +1,6 @@
 # agy's settings, as a value for its settings.json, and the environment its
-# launcher adds. The launcher fills in @HOME@: see secret-paths.nix, which
-# `secretPaths` comes from.
+# launcher adds. The launcher fills in @HOME@ (launch/settings.jq): see
+# secret-paths.nix, which `secretPaths` comes from.
 #
 # No `modelProvider`: a Google login needs none.
 { lib, secretPaths }:
@@ -92,6 +92,12 @@ in
     };
   };
 
-  # Nix pins the version. agy has no settings key for this.
-  launchEnv.AGY_CLI_DISABLE_AUTO_UPDATE = "1";
+  # agy has no settings key for these.
+  launchEnv = {
+    # Nix pins the version.
+    AGY_CLI_DISABLE_AUTO_UPDATE = "1";
+    # The login in agy's state folder, where secret-paths.nix guards it, not in the
+    # machine's keyring.
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE = "1";
+  };
 }

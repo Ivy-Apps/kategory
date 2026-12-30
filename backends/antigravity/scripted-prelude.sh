@@ -41,7 +41,8 @@
 # every request.
 #
 # Inputs, from scriptedEnv: $config a flavor's config folder, $lead its lead's
-# name, $scripted_model, and the flavor's launch variables. `scripted_run` reads
+# name, $scripted_model, $settings_filter (launch/settings.jq), and the flavor's
+# launch variables. `scripted_run` reads
 # $config each time, so `config=<other> scripted_run ...` runs a changed one, and
 # any variable set so reaches agy. On PATH: agy, git, jq, python3.
 #
@@ -52,7 +53,8 @@
 work=$PWD
 export HOME=$work/home
 project=$HOME/project
-# The launcher's layout: the config per build, the state beside it.
+# The launcher's layout (launch/launch.sh), with one build. These checks start agy
+# without it, to change what it would set.
 gemini=$HOME/.antigravity-kategory/build
 agy_state=$HOME/.antigravity-kategory/state
 state_home=$HOME/.local/state
@@ -90,9 +92,9 @@ scripted_run() {
   shift
   ln -sfn "$config/config" "$gemini/config"
   # The model provider is what a run with a key, not a login, needs.
-  settings=$(jq -c --arg home "$HOME" --arg project "$project" \
-    '.modelProvider = "gemini" | .trustedWorkspaces = [$project]
-    | .permissions.deny |= map(sub("@HOME@"; $home))' "$config/settings.json") ||
+  # shellcheck disable=SC2312 # pipefail is on in every check
+  settings=$(jq --arg home "$HOME" --arg cwd "$project" -f "$settings_filter" "$config/settings.json" |
+    jq -c '.modelProvider = "gemini"') ||
     fail "no settings in $config"
   # The limit only stops a hung run.
   with_scripted_model timeout 600 agy --gemini_dir "$gemini" --agent "$lead" --settings "$settings" \

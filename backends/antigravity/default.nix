@@ -9,12 +9,12 @@
 #   profiles, for a PR review in CI. The reviewed PR is untrusted input, so its
 #   agents do not get the repo's own CLAUDE.md and AGENTS.md as rules.
 #
-# Experimental: nothing here can be launched yet, so it returns only checks
-# and `hookAdapter`, which python-tests runs.
+# Experimental. The gaps: docs/KATEGORY.md.
 {
   pkgs,
   lib ? pkgs.lib,
-  # The pinned antigravity-cli. Only the checks that run it force it.
+  # The pinned antigravity-cli. Only the packages and the checks that run it force
+  # it.
   agy,
   # secrets -> the frontend, on a host that has these secrets.
   agentsFor,
@@ -28,7 +28,7 @@ let
   flavorFor =
     secrets:
     import ./flavor.nix {
-      inherit pkgs lib;
+      inherit pkgs lib agy;
       agents = agentsFor secrets;
       secretPaths = import ./secret-paths.nix {
         inherit lib otherFlavors;
@@ -47,13 +47,17 @@ let
   flavors = lib.mapAttrs (name: flavor: mkFlavor (flavor // { inherit name; })) definitions;
   definitions = {
     antigravity-kategory.profiles = localProfiles;
-    antigravity-kategory-headless.profiles = localProfiles ++ [ agents.profiles.headless ];
+    antigravity-kategory-headless = {
+      profiles = localProfiles ++ [ agents.profiles.headless ];
+      interactive = false;
+    };
     antigravity-kategory-review = {
       profiles = [
         agents.profiles.base
         agents.profiles.headless
       ];
       projectRules = false;
+      interactive = false;
     };
   };
 
@@ -63,6 +67,7 @@ let
   scriptedEnv = flavors.antigravity-kategory.launchEnv // {
     config = "${flavors.antigravity-kategory.configDir}";
     lead = flavors.antigravity-kategory.leadName;
+    settings_filter = "${./launch/settings.jq}";
     prelude = "${./scripted-prelude.sh}";
     scripted_model = "${./scripted-model.py}";
   };
@@ -101,7 +106,39 @@ import ./check.nix {
     ;
 }
 // {
+  # The packages, each the launcher of its flavor.
+  kategory = flavors.antigravity-kategory.launcher;
+  kategoryHeadless = flavors.antigravity-kategory-headless.launcher;
+  kategoryReview = flavors.antigravity-kategory-review.launcher;
+  # Flavor name -> its entry in `agents.manifest`.
+  flavors = lib.mapAttrs (_: flavor: flavor.manifest) flavors;
+  # For `python-tests`.
   inherit (flavors.antigravity-kategory) hookAdapter;
+
+  # checks.antigravity-launch: the launcher with a fake agy, see
+  # launch/launch.bats.
+  checkLaunch =
+    pkgs.runCommand "antigravity-launch"
+      {
+        nativeBuildInputs = [
+          pkgs.bats
+          pkgs.jq
+        ];
+        env =
+          import ./launch/programs.nix {
+            inherit pkgs lib;
+            agentHook = agents.hooks.module;
+            hookModules = flavors.antigravity-kategory.hookModules;
+          }
+          // {
+            BATS_LIB_PATH = "${../../tools/shell-check}";
+            keyed_json_update = lib.getExe (import ../../tools/keyed-json { inherit pkgs; });
+          };
+      }
+      ''
+        bats --formatter tap ${./launch}/launch.bats
+        touch "$out"
+      '';
 
   # checks.antigravity-hooks: the guards, the texts and the hand-backs, see
   # check-hooks.sh.
