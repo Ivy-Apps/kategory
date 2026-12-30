@@ -1,5 +1,6 @@
 {- | The relay's words. What a log gets holds no value from outside. What the
-user reads holds the prompt it was given, or @state@'s own refusal.
+user reads holds the prompt it was given, the new tab's label, or @state@'s own
+refusal.
 -}
 module Processes.Relay.View.Messages (
     endingText,
@@ -13,6 +14,7 @@ module Processes.Relay.View.Messages (
     reportText,
 ) where
 
+import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Relay.Data.Derived.Answer (
@@ -25,28 +27,31 @@ import Processes.Relay.Data.Derived.Answer (
 import Processes.Relay.Logic.Inside (Doubt (..))
 import Processes.Relay.Logic.Launch (Ending (..), WhyNot (..))
 import Processes.Relay.Logic.Tab (NotTaken (..), Outcome (..))
+import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Words (tshow)
 
 -- | What the old agent reads, given the prompt that resumes the run.
 endingText :: Text -> Ending -> Text
 endingText prompt = \case
-    Started ->
-        "the next agent started in a new tab: it ends this session once it has the run"
-    AlreadyStarted -> "this handover already has its tab: the next agent started there"
+    Started label ->
+        "the next agent started in the new tab \""
+            <> nonBlankText label
+            <> "\": it ends this session once it has the run"
+    AlreadyStarted -> "this handover already has its tab, or is starting: look for the new tab"
     NoAgent why ->
         "no agent was started: " <> whyNotText why <> "\n" <> resumeText prompt
-    StateRefused why -> why
+    StateRefused why -> Text.unlines (map nonBlankText (toList why))
     MayHaveStarted ->
         "it is not known whether the next agent started: look for its new tab.\n"
             <> "Only if there is none, end this session and resume by hand with `"
             <> prompt
             <> "`"
 
--- | The same for the log: without the prompt and the words of @state@.
+-- | The same for the log: without the prompt, the tab's label and the words of @state@.
 endingLogText :: Ending -> Text
 endingLogText = \case
-    Started -> "the new tab took the ticket"
-    AlreadyStarted -> "an earlier tab has the ticket"
+    Started _ -> "the new tab took the ticket"
+    AlreadyStarted -> "an earlier relay has its tab, or is starting"
     NoAgent why -> "no agent was started: " <> whyNotText why
     StateRefused _ -> "state refused the launch"
     MayHaveStarted -> "it is not known whether the new tab took the ticket"
@@ -73,8 +78,10 @@ whyNotText = \case
     InsideUnclear doubt -> "the terminal app gave no clear answer (" <> doubtText doubt <> ")"
     NoWorkspace -> "the terminal app did not say where this tab is"
     LoggedOut -> "the next agent would not be logged in"
+    LoginSilent -> "the login check of the next agent did not end in time"
     StateSilent -> "`state relay successor` gave no answer the relay can read"
     NotTrusted -> "the next agent's folder is not trusted"
+    TrustSilent -> "the trust check of the next agent's folder did not end in time"
     NoTicket -> "the relay could not write its ticket"
     TabRefused -> "the terminal app opened no tab"
     TabTookNothing -> "the new tab did not start it in time, or could not enter its folder"
@@ -94,6 +101,7 @@ outcomeText :: Outcome -> Text
 outcomeText = \case
     OldEnded -> "the old agent ended"
     OldStillRuns -> "the old agent still runs after both signals"
+    OldUnreadable -> "the old agent's process cannot be read: it may still run"
     NeverBound -> "the next agent cannot take the run: the old one lives"
 
 -- | Why the relay cannot tell if it is in a host's pane, for the log.

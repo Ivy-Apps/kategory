@@ -8,6 +8,7 @@ module Processes.Relay.Data.Derived.Ticket (
     launchNameText,
     ticketFile,
     takenFile,
+    lockFile,
     logFile,
     Ticket (..),
 ) where
@@ -44,17 +45,18 @@ parseLaunchName raw
 launchNameText :: LaunchName -> Text
 launchNameText (LaunchName name) = name
 
-ticketFile, takenFile, logFile :: LaunchName -> FilePath
+-- | The lock file is never deleted: a second relay could then lock a new one.
+ticketFile, takenFile, lockFile, logFile :: LaunchName -> FilePath
 ticketFile = fileOf ".ticket"
 takenFile = fileOf ".taken"
+lockFile = fileOf ".lock"
 logFile = fileOf ".log"
 
 fileOf :: Text -> LaunchName -> FilePath
 fileOf ending name = Text.unpack (launchNameText name <> ending)
 
 data Ticket = Ticket
-    { name :: LaunchName
-    , run :: RunId
+    { run :: RunId
     , runFolder :: AbsPath
     -- ^ Where @state@ finds the run.
     , nextFolder :: AbsPath

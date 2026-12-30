@@ -13,9 +13,10 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Processes.Relay.Data.Derived.Backend
 import Processes.Relay.Data.Derived.Environment (knownName)
+import Processes.Relay.Data.Derived.Limits (limitsOf)
 import Processes.Relay.View.Backend (readBackend)
 import Shared.Stored.StepArtifact (knownNonBlank)
-import Shared.Testlib.Spelled (absolutePath)
+import Shared.Testlib.Spelled (absolutePath, spelled)
 import Test.Hspec (Expectation, Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -42,7 +43,7 @@ spec = describe "the backend's data file" $ do
                                 )
                             ]
                     , trust = absolutePath "/bin/trust"
-                    , limits = Limits {open = 20, answer = 5, idle = 30, end = 10, poll = 60}
+                    , limits = spelled "no limits" id (limitsOf 20 5 30 10 60)
                     }
 
     it "is refused when it is no JSON object" $

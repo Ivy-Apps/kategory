@@ -28,8 +28,15 @@ spec = do
 
     describe "a launch's name" $ do
         it "names its files after the run and the restart" $
-            fmap (\name -> map ($ name) [ticketFile, takenFile, logFile]) (named "f3f84609")
-                `shouldBe` Just ["f3f84609-2.ticket", "f3f84609-2.taken", "f3f84609-2.log"]
+            fmap
+                (\name -> map ($ name) [ticketFile, takenFile, lockFile, logFile])
+                (named "f3f84609")
+                `shouldBe` Just
+                    [ "f3f84609-2.ticket"
+                    , "f3f84609-2.taken"
+                    , "f3f84609-2.lock"
+                    , "f3f84609-2.log"
+                    ]
 
         it "is none for a run whose id could leave the folder" $
             for_ ["../x", "a/b", "a.b", "a b", "\233"] $ \run ->

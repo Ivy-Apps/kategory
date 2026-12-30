@@ -4,9 +4,9 @@ import Data.ByteString qualified as ByteString
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromJust)
+import Data.Maybe (fromJust, listToMaybe)
 import Data.Text qualified as Text
-import Hedgehog (Gen, assert, cover, forAll, (===))
+import Hedgehog (Gen, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Relay.Data.Derived.Answer
@@ -17,9 +17,10 @@ import Processes.Relay.Data.Derived.Host (
     Place (..),
     WorkspaceId (..),
  )
+import Processes.Relay.Data.Derived.Limits (limitsOf)
 import Processes.Relay.Data.Derived.Process (Process (..), StartTime (..))
 import Processes.Relay.Data.Derived.Successor
-import Processes.Relay.Data.Derived.Ticket (Ticket, launchName)
+import Processes.Relay.Data.Derived.Ticket (Ticket)
 import Processes.Relay.Logic.Inside (Doubt (..), Inside (..))
 import Processes.Relay.Logic.Launch
 import Processes.Relay.Logic.Tab (TabAction (..), tab)
@@ -28,35 +29,56 @@ import Processes.Relay.Testlib.TicketGen (mostly)
 import Processes.Relay.View.Messages (endingLogText, endingText, resumeText)
 import Processes.Relay.View.Ticket (ticketBytes)
 import Shared.Stored.Artifact (AbsPath)
-import Shared.Stored.StepArtifact (knownNonBlank)
+import Shared.Stored.StepArtifact (NonBlank, knownNonBlank)
 import Shared.Testlib.Spelled (absolutePath, runId)
-import Test.Hspec (Spec, describe, it, shouldBe)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = do
-    describe "the relay and its tab, at any pace" $ do
+    modifyMaxSuccess (const 1000) . describe "the relay and its tab, at any pace" $ do
         it "give the resume command only when no agent can start any more" . hedgehog $ do
             world <- forAll (raced NoFile (launch order))
 
-            cover 10 "started" (world.ending == Started)
-            cover 5 "withdrawn from an open tab" (world.ending == NoAgent TabTookNothing)
+            cover 3 "started" (world.agents == 1)
+            cover 3 "withdrawn from an open tab" (world.ending == NoAgent TabTookNothing)
             cover 1 "refused" (world.ending == NoAgent TabRefused)
-            cover 5 "no tab asked for" (world.opens == 0)
-            cover 3 "a ticket whose fate is not known" world.lost
-            (world.ending == MayHaveStarted) === world.lost
-            (world.ending == Started) === (world.agents == 1 && not world.lost)
-            assert (world.opens <= 1 && world.agents <= 1)
+            cover 3 "a ticket whose fate is not known" (world.ending == MayHaveStarted)
+            assert (world.opens <= 1)
             case world.ending of
+                Started label -> (label, world.agents) === (successor.sessionName, 1)
                 NoAgent _ -> (world.file, world.agents) === (NoFile, 0)
-                _ -> pure ()
+                StateRefused _ -> (world.file, world.agents) === (NoFile, 0)
+                MayHaveStarted -> assert world.troubled
+                AlreadyStarted -> failure
 
         it "open no second tab for a handover that has one" . hedgehog $ do
             world <- forAll (raced TakenFile (launch order))
 
             cover 20 "told so" (world.ending == AlreadyStarted)
-            world.ending === if world.lost then MayHaveStarted else AlreadyStarted
+            world.ending === if world.troubled then MayHaveStarted else AlreadyStarted
             (world.opens, world.agents) === (0, 0)
+
+        it "give no resume command to a second relay while the first one runs"
+            . hedgehog
+            $ do
+                world <- forAll (raced NoFile (launch order))
+
+                cover 3 "before the first one's ticket" (world.early > 0)
+                cover 3 "after it" (length world.rivals > world.early)
+                assert (all (== AlreadyStarted) world.rivals)
+
+        it "open no tab after a check that did not pass, and say which" . hedgehog $ do
+            world <- forAll (raced NoFile (launch order))
+
+            cover 1 "logged out" (world.denied == Just (NoAgent LoggedOut))
+            cover 1 "no login answer" (world.denied == Just (NoAgent LoginSilent))
+            cover 1 "refused by state" (world.denied == Just refusal)
+            cover 1 "no answer of state" (world.denied == Just (NoAgent StateSilent))
+            cover 1 "not trusted" (world.denied == Just (NoAgent NotTrusted))
+            cover 1 "no trust answer" (world.denied == Just (NoAgent TrustSilent))
+            for_ world.denied $ \ending ->
+                (world.ending, world.opens, world.tickets) === (ending, 0, [])
 
         it "write no variable's value to the ticket" . hedgehog $ do
             world <- forAll (raced NoFile (launch order))
@@ -86,13 +108,25 @@ spec = do
                 (resumeText prompt `Text.isInfixOf` endingText prompt ending)
                     `shouldBe` (code == 1)
 
-        it "keeps the prompt and the words of state out of the log" $
-            for_ (NoAgent RunUnfit : StateRefused "s3cret" : map fst endings) $ \ending ->
+        it "keeps the prompt, the tab's label and the words of state out of the log" $
+            for_ (NoAgent RunUnfit : map fst endings) $ \ending ->
                 [word | word <- [prompt, "s3cret"], word `Text.isInfixOf` endingLogText ending]
                     `shouldBe` []
 
         it "passes the words of state on" $
-            endingText prompt (StateRefused "why") `shouldBe` "why"
+            endingText
+                prompt
+                (StateRefused (knownNonBlank "why" :| [knownNonBlank "fix: x"]))
+                `shouldBe` "why\nfix: x\n"
+
+        it "names the new tab by its label" $
+            endingText prompt (Started (knownNonBlank "fix it"))
+                `shouldSatisfy` Text.isInfixOf "\"fix it\""
+
+        it "says of a check that did not end just that, never that the answer was no" $
+            for_ [LoginSilent, TrustSilent] $ \why ->
+                endingText prompt (NoAgent why)
+                    `shouldSatisfy` Text.isInfixOf "did not end in time"
 
     it "starts the agent with the backend's arguments, the flags, then the prompt" $
         (agentCommand backend [("MODE", "auto")] prompt (knownNonBlank "fix it")).arguments
@@ -100,10 +134,11 @@ spec = do
   where
     prompt = "/engineer resume r"
     endings =
-        [ (Started, 0)
+        [ (Started (knownNonBlank "s3cret"), 0)
         , (NoAgent LoggedOut, 1)
+        , (NoAgent LoginSilent, 1)
         , (AlreadyStarted, 2)
-        , (StateRefused "why", 2)
+        , (StateRefused (knownNonBlank "s3cret" :| []), 2)
         , (MayHaveStarted, 2)
         ]
     backend =
@@ -118,20 +153,17 @@ spec = do
                     , (knownNonBlank "--mode", FromVariable (knownName "MODE" :| []))
                     ]
             , trust = folder
-            , limits = Limits {open = 1, answer = 1, idle = 1, end = 1, poll = 1}
+            , limits = fromJust (limitsOf 1 1 1 1 1)
             }
 
 order :: Order
 order =
     Order
-        { name = fromJust (launchName run 2)
-        , run
+        { run = runId "r"
         , environment = Map.fromList [(knownName "TOKEN", "s3cret")]
         , agent = const (Command {program = folder, arguments = []})
         , tabCommand = Command {program = folder, arguments = ["tab"]}
         }
-  where
-    run = runId "r"
 
 folder :: AbsPath
 folder = absolutePath "/work"
@@ -140,69 +172,120 @@ folder = absolutePath "/work"
 data World = World
     { ending :: Ending
     , file :: File
+    , locked :: Bool
     , opens :: Int
     , agents :: Int
     , tickets :: [Ticket]
-    , lost :: Bool
-    -- ^ A withdrawal could not tell what became of the ticket.
+    , rivals :: [Ending]
+    -- ^ Of each other relay of the handover that ran while this one did.
+    , early :: Int
+    -- ^ How many of them ran before this one wrote a ticket.
+    , denied :: Maybe Ending
+    -- ^ What a check that did not pass must lead to.
+    , troubled :: Bool
+    -- ^ The system failed a deletion or the last look for the taken file.
     }
     deriving stock (Show)
 
 data File = NoFile | TicketFile | TakenFile
     deriving stock (Eq, Show)
 
--- | Runs the old side, the tab taking none or more of its steps between any two.
+{- | Runs the old side. Between any two of its steps the tab takes none or more of
+its own, and a second relay may run from start to end.
+-}
 raced :: File -> LaunchAction -> Gen World
 raced found =
-    go
+    walked
+        rivalled
         Nothing
         World
             { ending = MayHaveStarted
             , file = found
+            , locked = False
             , opens = 0
             , agents = 0
             , tickets = []
-            , lost = False
+            , rivals = []
+            , early = 0
+            , denied = Nothing
+            , troubled = False
             }
+
+rivalled :: World -> Gen World
+rivalled world
+    | world.locked = Gen.frequency [(19, pure world), (1, beside <$> rival)]
+    | otherwise = pure world
   where
-    go side before action = do
-        steps <- Gen.int (Range.constant 0 2)
-        let (side', world) = iterate tabStep (side, before) !! steps
-            on = go side' world
-        case action of
-            FindRunFolder next -> on . next =<< mostly (Just folder) [Nothing]
-            FindOld next -> on . next =<< mostly (Just old) [Nothing]
-            AskInside next -> on . next =<< mostly (Inside place) [Outside, Unknown NoProcessFacts]
-            AskWorkspace _ next -> on . next =<< mostly (Clear workspace) unclear
-            CheckLogin next -> on . next =<< mostly True [False]
-            AskState next -> on . next =<< mostly (Goes successor) [Refuses "no", NoAnswer]
-            Trust _ next -> on . next =<< mostly True [False]
-            WriteTicket ticket next ->
-                mostly True [False] >>= \case
-                    True ->
-                        go side' world {file = TicketFile, tickets = ticket : world.tickets} (next True)
-                    -- A part of it may be there.
-                    False -> do
-                        file <- Gen.element [NoFile, TicketFile]
-                        go side' world {file} (next False)
-            OpenTab _ _ next -> do
-                (opened, answer) <-
-                    Gen.element $
-                        [(True, Clear ()), (False, Clear ()), (True, Unclear silent)]
-                            <> [(False, Unclear silent), (False, Refused LayoutApplyFailed), (False, Gone)]
-                let tabSide = if opened then tab <$> firstOf world.tickets else Nothing
-                go tabSide world {opens = world.opens + 1} (next answer)
-            AwaitTaken next -> on next
-            Withdraw next -> do
-                known <- Gen.frequency [(9, pure True), (1, pure False)]
-                case (known, world.file) of
-                    (False, _) -> go side' world {lost = True} (next NotKnown)
-                    (True, TakenFile) -> on (next Taken)
-                    (True, _) -> go side' world {file = NoFile} (next Withdrawn)
-            End ending -> pure (snd (iterate tabStep (side', world {ending}) !! 5))
-    unclear = [Refused PaneNotFound, Gone, Unclear silent]
-    silent = Report {method = "ask", cause = Silent TimedOut}
-    firstOf = foldr (const . Just) Nothing
+    rival = walked pure Nothing world (launch order)
+    beside after =
+        after
+            { ending = world.ending
+            , locked = True
+            , rivals = after.ending : world.rivals
+            , early = world.early + if null world.tickets then 1 else 0
+            , denied = world.denied
+            }
+
+walked ::
+    (World -> Gen World) -> Maybe TabAction -> World -> LaunchAction -> Gen World
+walked between side before action = do
+    steps <- Gen.int (Range.constant 0 2)
+    let (side', stepped) = iterate tabStep (side, before) !! steps
+    world <- between stepped
+    let go = walked between side'
+        on = go world
+        check no silent next =
+            mostly Passed [Failed, NoVerdict] >>= \case
+                Passed -> on (next Passed)
+                Failed -> go world {denied = Just (NoAgent no)} (next Failed)
+                NoVerdict -> go world {denied = Just (NoAgent silent)} (next NoVerdict)
+    case action of
+        TakeLock next
+            | world.locked -> on (next False)
+            | otherwise -> go world {locked = True} (next True)
+        FindRunFolder next -> on . next =<< mostly (Just folder) [Nothing]
+        FindOld next -> on . next =<< mostly (Just old) [Nothing]
+        AskInside next -> on . next =<< mostly (Inside place) [Outside, Unknown NoProcessFacts]
+        AskWorkspace _ next -> on . next =<< mostly (Clear workspace) unclear
+        CheckLogin next -> check LoggedOut LoginSilent next
+        AskState next ->
+            mostly (Goes successor) [Refuses refusalWords, NoAnswer] >>= \case
+                Goes to -> on (next (Goes to))
+                Refuses why -> go world {denied = Just refusal} (next (Refuses why))
+                NoAnswer -> go world {denied = Just (NoAgent StateSilent)} (next NoAnswer)
+        Trust _ next -> check NotTrusted TrustSilent next
+        WriteTicket ticket next ->
+            mostly True [False] >>= \case
+                True -> go world {file = TicketFile, tickets = ticket : world.tickets} (next True)
+                -- A part of it may be there.
+                False -> do
+                    file <- Gen.element [NoFile, TicketFile]
+                    go world {file} (next False)
+        OpenTab _ _ next -> do
+            (opened, answer) <-
+                Gen.element $
+                    [(True, Clear ()), (False, Clear ()), (True, Unclear silence)]
+                        <> [(False, Unclear silence), (False, Refused LayoutApplyFailed), (False, Gone)]
+            let tabSide = if opened then tab <$> listToMaybe world.tickets else Nothing
+            walked between tabSide world {opens = world.opens + 1} (next answer)
+        AwaitTaken next -> on next
+        RemoveTicket next ->
+            Gen.frequency [(3, pure True), (1, pure False)] >>= \deleted ->
+                case (world.file, deleted) of
+                    (TicketFile, True) -> go world {file = NoFile} next
+                    (TicketFile, False) -> go world {troubled = True} next
+                    (NoFile, _) -> on next
+                    (TakenFile, _) -> on next
+        FindTicket next -> on (next (if world.file == TicketFile then There else Absent))
+        FindTaken next ->
+            Gen.frequency [(29, pure True), (1, pure False)] >>= \case
+                True -> on (next (if world.file == TakenFile then There else Absent))
+                False -> go world {troubled = True} (next Unsure)
+        End ending ->
+            pure (snd (iterate tabStep (side', world {ending, locked = False}) !! 5))
+  where
+    unclear = [Refused PaneNotFound, Gone, Unclear silence]
+    silence = Report {method = "ask", cause = Silent TimedOut}
 
 tabStep :: (Maybe TabAction, World) -> (Maybe TabAction, World)
 tabStep (side, world) = case side of
@@ -226,3 +309,9 @@ workspace = WorkspaceId (knownNonBlank "w1")
 
 successor :: Successor
 successor = Successor {sessionName = knownNonBlank "fix it", folder}
+
+refusal :: Ending
+refusal = StateRefused refusalWords
+
+refusalWords :: NonEmpty NonBlank
+refusalWords = knownNonBlank "no" :| []

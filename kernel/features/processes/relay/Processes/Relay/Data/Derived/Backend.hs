@@ -7,15 +7,14 @@ module Processes.Relay.Data.Derived.Backend (
     commandWords,
     FlagValue (..),
     When (..),
-    Limits (..),
 ) where
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Set (Set)
 import Data.Text (Text)
-import Numeric.Natural (Natural)
 import Processes.Relay.Data.Derived.Environment (Name)
+import Processes.Relay.Data.Derived.Limits (Limits)
 import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.StepArtifact (NonBlank)
 
@@ -53,19 +52,4 @@ data When
     = Always
     | -- | One of these is set and not empty.
       AnyOf (NonEmpty Name)
-    deriving stock (Eq, Show)
-
--- | How long the relay waits, in whole seconds, each above 0.
-data Limits = Limits
-    { open :: Natural
-    -- ^ For the new tab to take the handover.
-    , answer :: Natural
-    -- ^ For one answer of the terminal app.
-    , idle :: Natural
-    -- ^ For the old agent to end its turn.
-    , end :: Natural
-    -- ^ For the old agent to end after a signal.
-    , poll :: Natural
-    -- ^ One round of the wait for the next agent to take the run.
-    }
     deriving stock (Eq, Show)

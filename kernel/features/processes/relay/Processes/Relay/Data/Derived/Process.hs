@@ -8,6 +8,7 @@ module Processes.Relay.Data.Derived.Process (
     Process (..),
     Standing (..),
     Facts (..),
+    Observed (..),
 ) where
 
 import Data.Bits (toIntegralSized)
@@ -52,4 +53,12 @@ data Facts = Facts
     , start :: StartTime
     , standing :: Standing
     }
+    deriving stock (Eq, Show)
+
+-- | One look at a process id.
+data Observed
+    = NoProcess
+    | -- | It may run, or not.
+      Unreadable
+    | Observed Facts
     deriving stock (Eq, Show)

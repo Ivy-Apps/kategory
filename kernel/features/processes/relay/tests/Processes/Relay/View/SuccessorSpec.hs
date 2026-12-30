@@ -2,6 +2,7 @@ module Processes.Relay.View.SuccessorSpec (spec) where
 
 import Data.ByteString (ByteString)
 import Data.Foldable (for_)
+import Data.List.NonEmpty (NonEmpty (..))
 import Processes.Relay.Data.Derived.Successor
 import Processes.Relay.View.Successor (readAsked, utf8Path)
 import Shared.Stored.Artifact (absPath)
@@ -16,7 +17,11 @@ spec = describe "the answer of state relay successor" $ do
 
     it "is its refusal, in its own words" $
         readAsked 2 "" "no handover\nfix: x\n"
-            `shouldBe` Refuses "no handover\nfix: x\n"
+            `shouldBe` Refuses (knownNonBlank "no handover" :| [knownNonBlank "fix: x"])
+
+    it "is no refusal when it says nothing" $
+        for_ ["", "\n", " \n\n"] $ \errors ->
+            readAsked 2 "" errors `shouldBe` NoAnswer
 
     it "is none without a name, or a folder that is absolute UTF-8"
         $ for_

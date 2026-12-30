@@ -37,6 +37,7 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Either (isRight)
 import Data.Foldable (traverse_)
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -45,6 +46,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Text.IO qualified as TextIO
 import Data.Time (defaultTimeLocale, formatTime, getCurrentTime)
 import GHC.IO.Exception (ioe_errno)
+import GHC.IO.Handle.Lock (LockMode (ExclusiveLock), hTryLock)
 import Network.Socket (
     Family (AF_UNIX),
     SockAddr (SockAddrUnix),
@@ -84,7 +86,7 @@ import System.Posix.Files (
  )
 import System.Posix.IO (
     OpenFileFlags (..),
-    OpenMode (WriteOnly),
+    OpenMode (ReadWrite, WriteOnly),
     defaultFileFlags,
     fdToHandle,
     openFd,
@@ -149,8 +151,11 @@ backendIn file =
 refuse :: Text -> IO a
 refuse why = printError why *> exitNumber 2
 
+{- | An error nobody can be told of is passed over: the exit code still tells, and
+an exception here would change it to 1.
+-}
 printError :: Text -> IO ()
-printError = TextIO.hPutStrLn stderr
+printError = void . try @IOException . TextIO.hPutStrLn stderr
 
 exitNumber :: Int -> IO a
 exitNumber = \case
@@ -162,15 +167,16 @@ numberOf = \case
     ExitSuccess -> 0
     ExitFailure n -> n
 
--- The three files of one launch.
+-- The files of one launch.
 
-data Files = Files {ticket, taken, log :: FilePath}
+data Files = Files {ticket, taken, lock, log :: FilePath}
 
 filesOf :: FilePath -> LaunchName -> Files
 filesOf folder name =
     Files
         { ticket = folder </> ticketFile name
         , taken = folder </> takenFile name
+        , lock = folder </> lockFile name
         , log = folder </> logFile name
         }
 
@@ -188,25 +194,25 @@ writeTicket :: FilePath -> ByteString -> IO Bool
 writeTicket path bytes =
     fmap isRight . try @IOException $
         bracket
-            (fdToHandle =<< openFd path WriteOnly flags)
+            (fdToHandle =<< openFd path WriteOnly ownFile {exclusive = True})
             hClose
             (`ByteString.hPut` bytes)
-  where
-    flags =
-        defaultFileFlags
-            { exclusive = True
-            , creat = Just (unionFileModes ownerReadMode ownerWriteMode)
-            , cloexec = True
-            }
 
-{- | The ticket first, the taken file second: see 'withdrawal'. A deletion that
-fails shows in the first look.
+{- | Runs the rest with the lock, or with False when another process has it. The
+system releases it when this process ends, however it does.
 -}
-withdraw :: Files -> IO Withdrawal
-withdraw files = do
-    deleteTicket files
-    ticket <- look files.ticket
-    withdrawal ticket <$> look files.taken
+withLock :: FilePath -> (Bool -> IO a) -> IO a
+withLock path act =
+    bracket (fdToHandle =<< openFd path ReadWrite ownFile) hClose $ \file ->
+        act =<< hTryLock file ExclusiveLock
+
+-- | Closed in each child: one that outlives the relay would keep the lock.
+ownFile :: OpenFileFlags
+ownFile =
+    defaultFileFlags
+        { creat = Just (unionFileModes ownerReadMode ownerWriteMode)
+        , cloexec = True
+        }
 
 deleteTicket :: Files -> IO ()
 deleteTicket files = void (found (removeLink files.ticket))
@@ -229,37 +235,35 @@ data Old = Old
     { environment :: RawEnvironment
     , place :: Maybe Place
     , above :: [Process]
-    , answerSeconds :: Natural
     }
 
-readOld :: Backend -> IO Old
-readOld backend = do
+readOld :: IO Old
+readOld = do
     environment <- getEnvironment
     own <- pidOf . fromIntegral <$> getProcessID
-    above <- foldMap (ancestors factsOf) own
+    above <- foldMap (ancestors observe) own
     pure
         Old
             { environment
             , place = placeOf herdr.variables environment
             , above
-            , answerSeconds = backend.limits.answer
             }
 
 tellInside :: Backend -> IO ()
 tellInside backend = do
-    old <- readOld backend
-    answer <- askInside old
+    old <- readOld
+    answer <- askInside backend.limits.answer old
     case answer of
         Unknown doubt -> printError (doubtText doubt)
         Inside _ -> pure ()
         Outside -> pure ()
     exitNumber (insideExit answer)
 
-askInside :: Old -> IO (Inside Place)
-askInside old = inside old.above <$> traverse withRoot old.place
+askInside :: Natural -> Old -> IO (Inside Place)
+askInside seconds old = inside old.above <$> traverse withRoot old.place
   where
     withRoot place =
-        (place,) <$> askAt old.answerSeconds place (herdr.rootPid place.pane)
+        (place,) <$> askAt seconds place (herdr.rootPid place.pane)
 
 openNext :: AbsPath -> Backend -> RunId -> Natural -> Text -> IO ()
 openNext dataFile backend run restart prompt = case launchName run restart of
@@ -269,12 +273,11 @@ openNext dataFile backend run restart prompt = case launchName run restart of
         createPrivateDirectory folder
         let files = filesOf folder name
         program <- maybe (refuse crashText) pure . absPath =<< getExecutablePath
-        old <- readOld backend
+        old <- readOld
         let sent = carried backend.drops old.environment
             order =
                 Order
-                    { name
-                    , run
+                    { run
                     , environment = sent.kept
                     , agent = agentCommand backend old.environment prompt
                     , tabCommand =
@@ -286,20 +289,29 @@ openNext dataFile backend run restart prompt = case launchName run restart of
         unless (null sent.leftOut) . note files $
             "variables left out, as they are not UTF-8: " <> Text.unwords sent.leftOut
         ending <-
-            runLaunch (OldSide {backend, files, old, order, prompt}) (launch order)
+            runLaunch
+                OldSide {backend, files, old, name, environment = sent.kept, prompt}
+                (launch order)
         note files (endingLogText ending)
         finish ending
   where
     finish ending = do
-        let say = if ending == Started then TextIO.putStrLn else printError
-        say (Text.stripEnd (endingText prompt ending))
+        say ending (Text.stripEnd (endingText prompt ending))
         exitNumber (endingExit ending)
+    say = \case
+        Started _ -> TextIO.putStrLn
+        AlreadyStarted -> printError
+        NoAgent _ -> printError
+        StateRefused _ -> printError
+        MayHaveStarted -> printError
 
 data OldSide = OldSide
     { backend :: Backend
     , files :: Files
     , old :: Old
-    , order :: Order
+    , name :: LaunchName
+    , environment :: Map Name Text
+    -- ^ The next agent's.
     , prompt :: Text
     }
 
@@ -307,15 +319,18 @@ runLaunch :: OldSide -> LaunchAction -> IO Ending
 runLaunch side = go
   where
     go = \case
+        TakeLock next -> withLock side.files.lock (go . next)
         FindRunFolder next -> go . next . utf8Path =<< getWorkingDirectory
         FindOld next ->
             go . next $
                 oldAgent side.backend.pidVariable side.old.environment side.old.above
-        AskInside next -> go . next =<< askInside side.old
+        AskInside next -> go . next =<< askInside side.backend.limits.answer side.old
         AskWorkspace place next -> go . next =<< ask place (herdr.workspace place.pane)
-        CheckLogin next -> go . next =<< loggedIn side.backend side.order
-        Withdraw next -> go . next =<< withdraw side.files
-        AskState next -> go . next =<< askState side.order.name
+        CheckLogin next -> go . next =<< loggedIn side.backend side.environment
+        RemoveTicket next -> deleteTicket side.files *> go next
+        FindTicket next -> go . next =<< look side.files.ticket
+        FindTaken next -> go . next =<< look side.files.taken
+        AskState next -> go . next =<< askState side.name
         Trust folder next -> go . next =<< trusts side.backend.trust folder (resumeText side.prompt)
         WriteTicket ticket next ->
             go . next =<< writeTicket side.files.ticket (ticketBytes ticket)
@@ -326,7 +341,7 @@ runLaunch side = go
         End ending -> pure ending
     ask :: Place -> Request a -> IO (Answer a)
     ask place request = do
-        answer <- askAt side.old.answerSeconds place request
+        answer <- askAt side.backend.limits.answer place request
         case answer of
             Unclear report -> note side.files (reportText report)
             Refused code -> note side.files (doubtText (RefusedWith code))
@@ -335,23 +350,27 @@ runLaunch side = go
         pure answer
 
 -- | In the next agent's exact environment, not the old one's.
-loggedIn :: Backend -> Order -> IO Bool
-loggedIn backend order = do
+loggedIn :: Backend -> Map Name Text -> IO Check
+loggedIn backend environment = do
     check <- apart (commandProcess backend.command {arguments = arguments})
-    passes check {env = Just (map variable (Map.toList order.environment))}
+    passes check {env = Just (map variable (Map.toList environment))}
   where
     variable (name, value) = (Text.unpack (nameText name), Text.unpack value)
     arguments = backend.command.arguments <> foldMap pure backend.login
 
 -- | Its errors tell the user why not, and the fix.
-trusts :: AbsPath -> AbsPath -> Text -> IO Bool
+trusts :: AbsPath -> AbsPath -> Text -> IO Check
 trusts program folder next = do
     check <-
         apart (commandProcess Command {program, arguments = [pathText folder, next]})
     passes check {std_err = Inherit}
 
-passes :: CreateProcess -> IO Bool
-passes check = (== Just ExitSuccess) <$> within childSeconds (runs check)
+passes :: CreateProcess -> IO Check
+passes check = maybe NoVerdict verdict <$> within childSeconds (runs check)
+  where
+    verdict = \case
+        ExitSuccess -> Passed
+        ExitFailure _ -> Failed
 
 {- | In the old agent's own environment: @state@ knows by @STATE_SESSION@ who
 hands over.
@@ -376,6 +395,7 @@ runTab limits files = do
     go ticket = \case
         EnterFolder folder next -> go ticket . next =<< succeeds (changeWorkingDirectory (absPathText folder))
         DeleteTicket next -> deleteTicket files *> go ticket next
+        -- No fsync: a power cut ends the host and both sides too.
         TakeTicket next -> go ticket . next =<< succeeds (rename files.ticket files.taken)
         StartAgent command sent waiting -> do
             setEnvironment . forAgent sent =<< getEnvironment
@@ -425,7 +445,7 @@ runEnd :: Limits -> Files -> EndOld -> IO Outcome
 runEnd limits files = go
   where
     go = \case
-        ReadFacts pid next -> go . next =<< factsOf pid
+        ReadFacts pid next -> go . whenRead next =<< observe pid
         Send signal pid next -> do
             let (name, number) = case signal of
                     Interrupt -> ("SIGINT", sigINT)
@@ -436,7 +456,7 @@ runEnd limits files = go
                 signalProcess number (CPid (pidNumber pid))
             go next
         AwaitGone process next -> do
-            pollUntil limits.end (not . alive process <$> factsOf process.pid)
+            pollUntil limits.end (gone process <$> observe process.pid)
             go next
         RecordEnded run next -> do
             noteFailure files "ended" =<< stateExit "/" ["ended", runIdText run]
@@ -490,19 +510,19 @@ captured process = do
   where
     contents = foldMap ByteString.hGetContents
 
--- | Nothing when no process has the id.
-factsOf :: Pid -> IO (Maybe Facts)
-factsOf pid
+observe :: Pid -> IO Observed
+observe pid
     | os == "darwin" = do
-        (code, out, _) <-
+        (code, out, err) <-
             captured (proc "/bin/ps" ps) {env = Just [("LC_ALL", "C"), ("TZ", "UTC")]}
-        pure (guard (code == ExitSuccess) *> readPs out)
+        pure (readPs (numberOf code) out err)
     | otherwise =
-        either (const Nothing) readProcStat
-            <$> tryJust
-                (guard . isDoesNotExistError)
-                (ByteString.readFile ("/proc/" <> number <> "/stat"))
+        either unread readProcStat
+            <$> try (ByteString.readFile ("/proc/" <> number <> "/stat"))
   where
+    unread failure
+        | isDoesNotExistError failure = NoProcess
+        | otherwise = Unreadable
     number = show (pidNumber pid)
     ps = ["-o", "ppid=", "-o", "stat=", "-o", "lstart=", "-p", number]
 

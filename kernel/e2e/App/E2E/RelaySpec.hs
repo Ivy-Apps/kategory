@@ -37,7 +37,7 @@ import Data.ByteString.Char8 qualified as BS8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef, newIORef, readIORef)
-import Data.List (find, isPrefixOf)
+import Data.List (find, isPrefixOf, isSuffixOf)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
@@ -157,16 +157,33 @@ spec = stateSpec $ \bin hookBin -> describe "the product relay" $ do
                 last next.arguments `shouldBe` promptOf old.run
 
         it "refuses a second launch of the handover, with no resume command" $
-            world (ours Opens) {launches = 2} $ \old -> do
-                first <- launch old 1
-                second <- launch old 2
+            world (ours Opens) {launches = Twice} refusesTheSecond
 
-                first.code `shouldBe` 0
-                second.code `shouldBe` 2
-                second.out `shouldBe` []
-                Text.unlines second.err `shouldSatisfy` Text.isInfixOf "already has its tab"
-                Text.unlines second.err `shouldNotSatisfy` Text.isInfixOf (promptOf old.run)
-                length <$> old.tabs `shouldReturn` 1
+        it "refuses a second launch while the first still checks the login" $
+            world (ours Opens) {launches = TwiceAtOnce} refusesTheSecond
+
+        it
+            "sends SIGTERM to one that SIGINT did not end, also when the next agent is gone"
+            $ world (ours Opens) {lastAct = const "return 0", endSeconds = 3}
+            $ \old -> do
+                tab <- openedTab old
+                void (nextAgent old)
+
+                old.taken
+                void (eventually "SIGINT arrives" (contentOf (old.root </> "interrupted")))
+                quitNextAgent old
+
+                ended old.agent `shouldReturn` ExitFailure (negate (fromIntegral sigTERM))
+                ended tab `shouldReturn` ExitFailure 7
+                endLogged old
+
+        it "names a variable that is not UTF-8 in the log, without its value" $
+            world (ours Opens) $ \old -> do
+                void (launch old 1)
+
+                logs <- traverse TextIO.readFile . filter (isSuffixOf ".log") =<< relayFiles old
+                logs `shouldSatisfy` any (Text.isInfixOf "NOT_UTF8")
+                logs `shouldNotSatisfy` any (Text.isInfixOf "odd-value")
 
         it "hands a provider's variable to the login check and to the next agent" $
             world (ours Opens) $ \old -> do
@@ -218,7 +235,7 @@ spec = stateSpec $ \bin hookBin -> describe "the product relay" $ do
                 tab <- openedTab old
                 waitedInVain old
 
-                writeFile (old.root </> "agent.quit") ""
+                quitNextAgent old
 
                 ended tab `shouldReturn` ExitFailure 7
                 nothingLeft old
@@ -275,6 +292,22 @@ spec = stateSpec $ \bin hookBin -> describe "the product relay" $ do
             withHerdr (Answers own Opens) repo $ \_ ->
                 insideCode relayBin (inPane repo) broken `shouldReturn` 2
 
+        it "answers 2 when it crashes, with a fixed text and none of the exception's" $ \repo -> do
+            ran <- insideRan relayBin (inPane repo) (repo.root </> "missing.json")
+
+            ran.code `shouldBe` 2
+            ran.err
+                `shouldBe` ["the relay crashed: look for a new tab before you resume the run by hand"]
+
+        it "answers 2 when it crashes and cannot write its errors" $ \repo -> do
+            sh <- shPath
+            let program = repo.root </> "mute"
+            -- Open for reading only: each write to it fails.
+            writeExecutable program . unlines $
+                ["#!" <> sh, "exec '" <> relayBin <> "' \"$@\" 2</dev/null"]
+
+            insideCode program (inPane repo) (repo.root </> "missing.json") `shouldReturn` 2
+
 -- What a scenario starts from.
 
 data Programs = Programs {bin, hookBin, relayBin :: FilePath}
@@ -283,14 +316,29 @@ data Given = Given
     { herdr :: Herdr
     , openSeconds :: Int
     -- ^ How long the relay waits for the tab to take over.
-    , launches :: Int
-    -- ^ How often the old agent runs the relay.
+    , endSeconds :: Int
+    -- ^ How long the tab waits for the old agent's end after a signal.
+    , launches :: Launches
     , lastAct :: FilePath -> String
     -- ^ What it runs when interrupted, given its folder.
     }
 
+-- | How the old agent runs the relay.
+data Launches
+    = Once
+    | Twice
+    | -- | The second while the first one's login check has not ended.
+      TwiceAtOnce
+
 given :: Herdr -> Given
-given herdr = Given {herdr, openSeconds = 20, launches = 1, lastAct = const ":"}
+given herdr =
+    Given
+        { herdr
+        , openSeconds = 20
+        , endSeconds = 20
+        , launches = Once
+        , lastAct = const ":"
+        }
 
 -- | An old agent that runs the relay in a handed over run's worktree.
 data Old = Old
@@ -314,7 +362,7 @@ inWorld programs start act bare = do
         everywhere = repo {work = repo.root}
     launchedIn <- handedOverLaunchedApart programs.bin programs.hookBin repo
     run <- runOf programs.bin repo
-    file <- dataFileOpening start.openSeconds repo 10
+    file <- dataFileOf start.openSeconds start.endSeconds repo 10
     onPath repo programs.bin
     old <- oldAgent programs.relayBin start repo file run
     withHerdr start.herdr repo $ \tabs ->
@@ -376,10 +424,10 @@ socketOf repo = repo.root </> "herdr.sock"
 
 -- | The backend's data file, with this limit in seconds on each answer.
 dataFile :: Repo -> Int -> IO FilePath
-dataFile = dataFileOpening 20
+dataFile = dataFileOf 20 20
 
-dataFileOpening :: Int -> Repo -> Int -> IO FilePath
-dataFileOpening open repo each = do
+dataFileOf :: Int -> Int -> Repo -> Int -> IO FilePath
+dataFileOf open end repo each = do
     sh <- shPath
     script sh "agent" (nextAgentScript repo.root)
     script sh "trust" ["exit 0"]
@@ -402,7 +450,7 @@ dataFileOpening open repo each = do
                     [ "open" .= open
                     , "answer" .= each
                     , "idle" .= (30 :: Int)
-                    , "end" .= (20 :: Int)
+                    , "end" .= end
                     , "poll" .= (1 :: Int)
                     ]
             ]
@@ -441,29 +489,43 @@ oldAgent relayBin start repo file run = do
         , "}"
         , "trap interrupted INT"
         , "export CLAUDE_PID=$$"
+        , "export NOT_UTF8=$(printf 'odd-value\\377')"
         ]
-            <> foldMap (launching . show) [1 .. start.launches]
+            <> launching start.launches
             <> ["state wake arm", "while :; do sleep 0.1; done"]
     pure (proc (at "old") []) {cwd = Just repo.work, env = Just repo.env}
   where
     at = (repo.root </>)
+    launching = \case
+        Once -> relayed "1"
+        Twice -> relayed "1" <> relayed "2"
+        TwiceAtOnce ->
+            [": >'" <> at "login.wait" <> "'", "{"]
+                <> relayed "1"
+                <> ["} &", "while [ ! -e '" <> at "login.env" <> "' ]; do sleep 0.1; done"]
+                <> relayed "2"
+                <> ["rm '" <> at "login.wait" <> "'"]
     -- The code comes last and whole: a reader waits for it.
-    launching n =
+    relayed n =
         [ unwords
             [ "'" <> relayBin <> "' --data '" <> file <> "'"
             , "'" <> Text.unpack run <> "' 1 '" <> Text.unpack (promptOf run) <> "'"
             , ">'" <> at ("launch.out" <> n) <> "' 2>'" <> at ("launch.err" <> n) <> "'"
             ]
-        , "echo $? >'" <> at "code" <> "'"
-        , "mv '" <> at "code" <> "' '" <> at ("launch.code" <> n) <> "'"
+        , "echo $? >'" <> at ("code" <> n) <> "'"
+        , "mv '" <> at ("code" <> n) <> "' '" <> at ("launch.code" <> n) <> "'"
         ]
 
--- | Logged in, and an agent that lives until the test lets it quit.
+{- | Logged in, once no file @login.wait@ is there, and an agent that lives until
+the test lets it quit.
+-}
 nextAgentScript :: FilePath -> [String]
 nextAgentScript root =
-    [ "case \"$*\" in *' auth status') env >'"
-        <> at "login.env"
-        <> "'; exit 0 ;; esac"
+    [ "case \"$*\" in *' auth status')"
+    , "    env >'" <> at "login.env" <> "'"
+    , "    while [ -e '" <> at "login.wait" <> "' ]; do sleep 0.1; done"
+    , "    exit 0 ;;"
+    , "esac"
     , "echo \"$$ agent\" >>'" <> at "calls" <> "'"
     , "pwd >'" <> at "agent.folder" <> "'"
     , "printf '%s\\n' \"$@\" >'" <> at "agent.arguments" <> "'"
@@ -492,6 +554,19 @@ ran `handsBackTo` old = do
     ran.out `shouldBe` []
     Text.unlines ran.err `shouldSatisfy` Text.isInfixOf (promptOf old.run)
 
+-- | One tab, and the user is not told to start another agent.
+refusesTheSecond :: Old -> IO ()
+refusesTheSecond old = do
+    second <- launch old 2
+    first <- launch old 1
+
+    first.code `shouldBe` 0
+    second.code `shouldBe` 2
+    second.out `shouldBe` []
+    Text.unlines second.err `shouldSatisfy` Text.isInfixOf "already has its tab"
+    Text.unlines second.err `shouldNotSatisfy` Text.isInfixOf (promptOf old.run)
+    length <$> old.tabs `shouldReturn` 1
+
 data Next = Next {folder :: FilePath, arguments, environment :: [Text]}
 
 nextAgent :: Old -> IO Next
@@ -502,6 +577,9 @@ nextAgent old = do
     pure Next {folder, arguments, environment = Text.lines environment}
   where
     at = (old.root </>)
+
+quitNextAgent :: Old -> IO ()
+quitNextAgent old = writeFile (old.root </> "agent.quit") ""
 
 loginEnvironment :: Old -> IO [Text]
 loginEnvironment old = linesOf (old.root </> "login.env")
@@ -569,8 +647,11 @@ relayFiles old = map (folder </>) <$> listDirectory folder
 
 -- | The answer of @inside@: its exit code.
 insideCode :: FilePath -> Repo -> FilePath -> IO Int
-insideCode relayBin repo file =
-    (.code) <$> ranToFile repo.work repo.env "" relayBin ["--data", file, "inside"]
+insideCode relayBin repo = fmap (.code) . insideRan relayBin repo
+
+insideRan :: FilePath -> Repo -> FilePath -> IO Ran
+insideRan relayBin repo file =
+    ranToFile repo.work repo.env "" relayBin ["--data", file, "inside"]
 
 -- | Nothing while the file is not there.
 contentOf :: FilePath -> IO (Maybe Text)
