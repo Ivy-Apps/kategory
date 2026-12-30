@@ -287,6 +287,7 @@ def test_a_start_names_the_model_without_its_effort(
 @pytest.mark.parametrize(
     ("own", "number", "steps", "again"),
     [
+        (CHILD_ID, 0, 1, True),
         (CHILD_ID, 0, 4, True),
         (CHILD_ID, 0, 0, False),
         (CHILD_ID, 1, 4, False),
@@ -346,9 +347,15 @@ def test_only_a_new_run_of_a_child_starts_it_again(
         ),
         (
             "read_file",
-            {"Path": f"/tmp/link/..{SKILLS_DIR}/qa/SKILL.md"},  # noqa: S108
+            {"Path": f"{SKILLS_DIR}/../SKILL.md"},
             Tool.READ,
-            {"file_path": f"/tmp/link/..{SKILLS_DIR}/qa/SKILL.md"},  # noqa: S108
+            {"file_path": f"{SKILLS_DIR}/../SKILL.md"},
+        ),
+        (
+            "write_file",
+            {"Path": f"{SKILLS_DIR}/qa/SKILL.md"},
+            Tool.WRITE,
+            {"file_path": f"{SKILLS_DIR}/qa/SKILL.md"},
         ),
     ],
 )
