@@ -48,21 +48,30 @@ Claude names in CLAUDE_ENV_FILE, which Claude sources before each shell
 command: so an agent's own `state` calls name their session. `exec </dev/null`
 follows it, so no command waits on a stdin nobody writes to (shell_setup).
 
+A subagent's start waits, before its hooks run, until 3 s after the first
+start of its role in its session: Claude sends the agent's first request only
+once this answers, so siblings read the prompt cache the first one writes
+instead of each writing it again. The starts are in
+$XDG_STATE_HOME/agents/agent-starts/starts.json, under a lock. A map or lock
+it cannot use is lost silently: the agent starts, with its context.
+
 Input it cannot read exits 1 with the error on stderr: Claude shows it and lets
 the call go on. A hook's own failure is the dispatcher's, and becomes context.
 """
 
+import fcntl
 import json
 import os
 import re
 import shlex
 import sys
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import assert_never
+from typing import NewType, TextIO, assert_never
 
 from agent_hook import (
     AfterTool,
@@ -135,6 +144,7 @@ from agent_hook import (
     parse_launch_dir,
     parse_manifest,
     parse_transcript,
+    private_folder,
     record_denials,
     run_note_hook,
     run_verdict_hook,
@@ -194,6 +204,17 @@ def main() -> None:
         case SessionStart(session=session), str(env_file):
             with Path(env_file).open("a") as file:
                 _ = file.write(shell_setup(session))
+        case _:
+            pass
+    # Before the hooks run: they queue on the run store.
+    match event, state_home(os.environ):
+        case AgentStart(session=session, agent=agent), Path() as home if agent.role:
+            # A failed hold only costs a cache read: the agent still starts.
+            with suppress(OSError):
+                # `time.monotonic` is one clock for all processes, since Python
+                # 3.5 (https://docs.python.org/3/library/time.html#time.monotonic),
+                # and no wall-clock step stretches a wait.
+                hold_sibling(home, session, agent.role, time.monotonic, time.sleep)
         case _:
             pass
     output, denials = answer(manifest, event)
@@ -337,6 +358,130 @@ def shell_setup(session: SessionId) -> str:
     line is not a plain assignment, as the `exec` is not. Never turn that tool
     on without moving the `exec`, or its calls lose STATE_SESSION."""
     return f"export STATE_SESSION={shlex.quote(session)}\nexec </dev/null\n"
+
+
+# How long, in seconds, a role's later agents wait for its first one. A prompt
+# cache entry can be read only once the first response has started
+# (https://platform.claude.com/docs/en/build-with-claude/prompt-caching). In
+# real transcripts siblings read it all from 1 s after the first; the rest is
+# margin.
+HOLD = 3.0
+# Between two tries of the lock, in seconds.
+LOCK_POLL = 0.01
+
+# Whose start an entry of the map is: a role's in one session, so a role alone
+# cannot name one and hold agents across sessions. `start_key` makes it.
+StartKey = NewType("StartKey", str)
+
+
+def hold_sibling(
+    home: Path,
+    session: SessionId,
+    role: Role,
+    now: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> None:
+    """Returns at once for the first agent of `role` in `session`, and HOLD
+    seconds after that one's start for the others; never later than HOLD after
+    the call, the wait for the lock included. `now` must be a clock all
+    processes share. Raises OSError when the map cannot be used, a lock still
+    taken after HOLD among them."""
+    begin = now()
+
+    def left() -> float:
+        return HOLD - (now() - begin)
+
+    # The state home, not XDG's runtime directory: a Mac has none, and
+    # private_folder is there already. Nothing here needs to outlive a boot.
+    starts = private_folder(home, "agent-starts") / "starts.json"
+    with starts.open("a+", encoding="utf-8") as file:
+        take_lock(file, left, sleep)
+        # `now` once the lock is held: a sibling may have started meanwhile.
+        mine = take_turn(file, start_key(session, role), now())
+    # The close above wrote the map out, then unlocked it. An explicit LOCK_UN
+    # would let the next process read it before the write.
+    match mine:
+        case Lead():
+            pass
+        case Wait(seconds=seconds):
+            sleep(max(0.0, min(seconds, left())))
+
+
+def start_key(session: SessionId, role: Role) -> StartKey:
+    return StartKey(f"{session} {role}")
+
+
+def take_lock(
+    file: TextIO, left: Callable[[], float], sleep: Callable[[float], None]
+) -> None:
+    """Locks `file` until it is closed, or raises BlockingIOError once nothing
+    is `left`: a stopped process may keep the lock for ever."""
+    while True:
+        try:
+            return fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            remaining = left()
+            if remaining <= 0:
+                raise
+            sleep(min(LOCK_POLL, remaining))
+
+
+@dataclass(frozen=True, slots=True)
+class Lead:
+    """No sibling started just before: go at once."""
+
+
+@dataclass(frozen=True, slots=True)
+class Wait:
+    """A sibling did: go once `seconds` have passed."""
+
+    seconds: float
+
+
+def take_turn(file: TextIO, key: StartKey, now: float) -> Lead | Wait:
+    """The turn of the agent `key` names, its start written down if it leads.
+    `file` is the locked map, opened to append."""
+    starts = read_starts(file)
+    mine = turn(now, starts.get(key))
+    match mine:
+        case Lead():
+            live = {
+                other: started
+                for other, started in starts.items()
+                if turn(now, started) != Lead()
+            }
+            # In place: a rename would leave the lock on the old file.
+            _ = file.truncate(0)
+            _ = file.write(json.dumps(live | {key: now}))
+        case Wait():
+            pass
+    return mine
+
+
+def read_starts(file: TextIO) -> Mapping[StartKey, float]:
+    """Each start in the map; none in one that cannot be parsed. `time.monotonic`
+    writes only floats, so any other value is no start."""
+    _ = file.seek(0)
+    try:
+        starts = as_object(parse_json(file.read()))
+    except (ValueError, RecursionError):  # not UTF-8, not JSON, nested too deep
+        return {}
+    return {
+        StartKey(key): start
+        for key, start in starts.items()
+        if isinstance(start, float)
+    }
+
+
+def turn(now: float, started: float | None) -> Lead | Wait:
+    """What an agent does at `now` when its role's last leader went at
+    `started`. A start in the future is no start: a reboot sets the clock back."""
+    match started:
+        case None:
+            return Lead()
+        case _:
+            elapsed = now - started
+            return Wait(HOLD - elapsed) if 0 <= elapsed < HOLD else Lead()
 
 
 def answer(

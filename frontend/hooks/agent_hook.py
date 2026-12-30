@@ -1919,12 +1919,7 @@ def append_tool_call(line: bytes, end: datetime, home: Path) -> None:
     """Appends `line` to the day file of `end` (its UTC date) under the state
     home `home`. Raises OSError on any failure, a short write too: a line
     glued to the next would lose both."""
-    folder = home / "agents" / "tool-calls"
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # XDG leaves an existing directory's mode alone, and mkdir's mode yields
-    # to the umask; this leaf is ours, so it is made private every time.
-    folder.chmod(0o700)
-    day = folder / f"{end.astimezone(UTC):%Y-%m-%d}.jsonl"
+    day = private_folder(home, "tool-calls") / f"{end.astimezone(UTC):%Y-%m-%d}.jsonl"
     fd = os.open(day, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     try:
         written = os.write(fd, line)
@@ -1932,3 +1927,14 @@ def append_tool_call(line: bytes, end: datetime, home: Path) -> None:
         os.close(fd)
     if written != len(line):
         raise OSError(f"wrote {written} of {len(line)} bytes to {day}")
+
+
+def private_folder(home: Path, name: str) -> Path:
+    """The harness's own folder `name` under the state home `home`, there and
+    readable by its owner alone."""
+    folder = home / "agents" / name
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # XDG leaves an existing directory's mode alone, and mkdir's mode yields
+    # to the umask; this leaf is ours, so it is made private every time.
+    folder.chmod(0o700)
+    return folder
