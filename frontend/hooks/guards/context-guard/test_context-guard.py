@@ -362,14 +362,20 @@ def test_silence(want: Note, given: tuple[Caller, ContextSize | None]) -> None:
     assert observe([GUARD], after_tool_event(context, agent)) == want
 
 
-# The 20k steps below the 160k report limit, and a size's place inside one.
+# The 20k steps below the 160k report limit, those below the 300k stop, and a
+# size's place inside one.
 STEP = 20_000
-steps = st.integers(0, 7)
+steps_below_report = st.integers(0, 7)
+steps_below_stop = st.integers(0, 14)
 places = st.integers(0, STEP - 1)
 
 
 @settings(max_examples=40)
-@given(st.lists(steps, min_size=2, max_size=2, unique=True).map(sorted), places, places)
+@given(
+    st.lists(steps_below_report, min_size=2, max_size=2, unique=True).map(sorted),
+    places,
+    places,
+)
 def test_a_new_step_below_the_report_limit_shows_sizes_adding_up_to_it(
     entered: list[int], before: int, after: int
 ) -> None:
@@ -384,7 +390,7 @@ def test_a_new_step_below_the_report_limit_shows_sizes_adding_up_to_it(
 
 
 @settings(max_examples=40)
-@given(steps, places, places)
+@given(steps_below_stop, places, places)
 def test_a_call_inside_a_step_says_nothing(step: int, before: int, after: int) -> None:
     context = ContextSize(step * STEP + after, step * STEP + before)
 
