@@ -40,7 +40,9 @@ if TYPE_CHECKING:
 
 TOP = 8  # rows per table, which keeps the report near 15 KB
 INPUT_WEIGHT = 1
-CACHE_READ_WEIGHT = 0.1
+# Opus's and Sonnet's (5.5, 5.6), used for every model:
+# https://platform.claude.com/docs/en/about-claude/pricing
+CACHE_READ_WEIGHT = 0.05
 CACHE_WRITE_WEIGHT = 1.25
 OUTPUT_WEIGHT = 5
 WEIGHTS = (

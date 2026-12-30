@@ -299,7 +299,9 @@ docs/adr/            current ADRs,
   Windows clones lose them. An existing CLAUDE.md moves its content into
   AGENTS.md.
 - **Rules** stay real files in `.claude/rules` with `paths:` frontmatter.
-  Claude Code never loads a symlinked `paths:` rule (claude-code#90523).
+  Claude Code never loads a `paths:` rule symlinked to a target outside the
+  working directory
+  (https://code.claude.com/docs/en/memory#share-rules-across-projects-with-symlinks).
 - **Skills** live in `.agents/skills/<n>/`, each `name` matching its
   directory. Each gets a `.claude/skills/<n>` symlink for Claude Code.
   Cursor and Codex read AGENTS.md and `.agents/skills`.

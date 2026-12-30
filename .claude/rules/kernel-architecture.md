@@ -39,6 +39,9 @@ A module imports its own rank and the ranks below it, highest first here:
 - `Engine/Store` reaches no run word, flow graph or plan, `Upcast` aside. The
   rest of `engine` imports no store.
 - An executable but `state`, `state-hook` and `poster` reaches no `Run`.
+- `app/checks` is its own library, `app-checks`: `App.Cli` and `App.RulesCheck.*`.
+  It imports no other kernel library, so it reaches no run, and Nix builds
+  `rules-check` from it without the rest of the kernel.
 
 ### Layers
 

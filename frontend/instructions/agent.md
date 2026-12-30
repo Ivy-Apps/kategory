@@ -55,10 +55,7 @@ the full check on the final state of every change. Ours fill the gaps.
 ## Tool calls
 
 - Batch independent reads, searches and edits as parallel tool calls in one
-  turn. A call that needs an earlier result waits for it. Edits to one file
-  depend on each other, so only edits to different files run together.
-- Edit refuses a file you did not Read, and a shell print (`cat`, `sed -n`,
-  `head`, `tail`) does not count.
+  turn. A call that needs an earlier result waits for it.
 - Search with `rg`: `grep` may be ugrep, which rejects bounded repeats
   (`.{0,250}`).
 
