@@ -416,7 +416,7 @@ Then comes the record:
 engineer run's gaps are in `state report gaps --run <run>`. Each child ran
 its own `gaps` step. Log a gap only the children together show, such as one
 friction three of them hit, and fix each wrong source. Link a clear
-duplicate a `similar:` line names with `state gap same`. Fix or close none.
+duplicate a `similar:` line names with `state gap same`.
 
 ## Epics
 
