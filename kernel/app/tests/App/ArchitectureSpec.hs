@@ -54,8 +54,7 @@ spec = describe "kernel architecture" $ do
             Set.toList
                 . Set.fromList
                 . (cabalFile :)
-                . filter (not . isSuffixOf ".actual")
-                . concat
+                . foldMap (filter (not . isSuffixOf ".actual"))
                 <$> traverse packageFiles (nub dirs)
         sources <- traverse (\file -> (file,) <$> ByteString.readFile file) files
         [ file
