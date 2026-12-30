@@ -87,6 +87,8 @@ rules:
       - "backends/opencode/check-probe-hooks.sh"
       # The setup the five above source: their checks run it.
       - "backends/opencode/headless-prelude.sh"
+      # The setup Antigravity's checks of the real agy source.
+      - "backends/antigravity/scripted-prelude.sh"
     exists:
       - module: "{{TARGET_DIR}}/{{script-name}}.bats"
     fix: Add {{TARGET_DIR}}/{{script-name}}.bats.

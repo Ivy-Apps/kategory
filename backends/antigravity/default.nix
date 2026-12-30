@@ -9,7 +9,8 @@
 #   profiles, for a PR review in CI. The reviewed PR is untrusted input, so its
 #   agents do not get the repo's own CLAUDE.md and AGENTS.md as rules.
 #
-# Experimental: nothing here can be launched yet, so it returns only checks.
+# Experimental: nothing here can be launched yet, so it returns only checks
+# and `scriptedEnv`, what they run agy offline with.
 {
   pkgs,
   lib ? pkgs.lib,
@@ -54,6 +55,16 @@ let
       projectRules = false;
     };
   };
+
+  # What scripted-prelude.sh reads, for each check that runs agy against the
+  # scripted model. The flavor is the one with every skill and the project's
+  # rules.
+  scriptedEnv = flavors.antigravity-kategory.launchEnv // {
+    config = "${flavors.antigravity-kategory.configDir}";
+    lead = flavors.antigravity-kategory.leadName;
+    prelude = "${./scripted-prelude.sh}";
+    scripted_model = "${./scripted-model.py}";
+  };
 in
 import ./check.nix {
   inherit
@@ -66,4 +77,7 @@ import ./check.nix {
     flavorFor
     refusals
     ;
+}
+// {
+  inherit scriptedEnv;
 }
