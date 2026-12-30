@@ -18,8 +18,8 @@ and has to see the same XDG_STATE_HOME and HOME as this.
 Two files of agy 1.6.5 tell it, both undocumented. The log at `--log-file`
 names each conversation this agy sent a message in, on a resume, a `/clear` and
 a `/fork` too. It names one that is only looked at in other words, which matters:
-another agy may be running that one. The transcript holds the rows. A child is
-in no log, but our own hooks list it under its root.
+another agy may be running that one. The transcript holds the rows. A subagent is
+in no log and not judged: it shares the hooks of its lead, which is.
 """
 
 import os
@@ -41,7 +41,7 @@ from uuid import uuid4
 
 from agent_names import Agent, BadArguments, Refused, checked_agent, places_here
 from agy_protocol import ConversationId, conversation_id
-from agy_store import LaunchId, Store, children, open_store, parse_launch, read_launch
+from agy_store import LaunchId, Store, open_store, parse_launch, read_launch
 from agy_transcript import parse_answers, parse_messages
 
 HOOKS_DEAD = 97
@@ -155,8 +155,6 @@ class Watch:
     clock: Callable[[], float]
     today: Callable[[], datetime]
     _ends: dict[str, int] = field(init=False)
-    _log_read: int = field(init=False, default=0)
-    _sent: dict[ConversationId, None] = field(init=False, default_factory=dict)
     _seen: dict[ConversationId, _Seen] = field(init=False, default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -171,32 +169,23 @@ class Watch:
 
     def look(self) -> tuple[Conversation, ...]:
         try:
-            ours = self._ours()
+            self._read_log()
         except (OSError, ValueError) as error:
             return (Unreadable(str(error)),)
-        return tuple(self._conversation(each) for each in ours)
+        return tuple(self._conversation(*each) for each in self._seen.items())
 
-    def _ours(self) -> tuple[ConversationId, ...]:
-        """Those the log names, then their children."""
-        for line in SENT.finditer(self._new_log()):
-            self._sent[conversation_id(line[1].decode())] = None
-        below = [child for root in self._sent for child in children(self.store, root)]
-        return tuple(dict.fromkeys([*self._sent, *below]))
-
-    def _new_log(self) -> bytes:
-        """The whole lines written since the last look."""
+    def _read_log(self) -> None:
+        """Adds the conversations it names now. A line half written has no space
+        after its id yet, so it does not match."""
         try:
-            with self.log.open("rb") as stream:
-                _ = stream.seek(self._log_read)
-                new = stream.read()
+            log = self.log.read_bytes()
         except FileNotFoundError:
-            return b""
-        whole = new[: new.rfind(b"\n") + 1]
-        self._log_read += len(whole)
-        return whole
+            return
+        since = self.today() - SEEN_WITHIN
+        for line in SENT.finditer(log):
+            _ = self._seen.setdefault(conversation_id(line[1].decode()), _Seen(since))
 
-    def _conversation(self, own: ConversationId) -> Conversation:
-        seen = self._seen.setdefault(own, _Seen(self.today() - SEEN_WITHIN))
+    def _conversation(self, own: ConversationId, seen: _Seen) -> Conversation:
         # It stays so: another agy that opens the conversation later writes its
         # own launch id over ours.
         if seen.hooked:

@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 import pytest
 from agent_hook import JsonObject
 from agent_names import Agent, BadArguments, Refused
-from agy_payloads import CHILD_ID, LEAD_ID, SIBLING_ID, answer_row, transcript_log
+from agy_payloads import LEAD_ID, SIBLING_ID, answer_row, transcript_log
 from agy_protocol import conversation_id
 from agy_store import (
     LaunchId,
@@ -192,17 +192,6 @@ def test_a_conversation_after_a_healthy_one_is_watched_too(world: World) -> None
     assert world.verdict() == NO_HOOK
 
 
-def test_a_child_is_watched_too(world: World) -> None:
-    _ = world.watch()
-    world.send()
-    world.hook()
-    lead, child = conversation_id(LEAD_ID), conversation_id(CHILD_ID)
-    register_child(world.store, lead, child, StartedBy(lead))
-    world.answer(CHILD_ID)
-
-    assert world.verdict() == NO_HOOK
-
-
 def test_another_agy_that_opens_a_healthy_conversation_changes_nothing(
     world: World,
 ) -> None:
@@ -229,7 +218,7 @@ def test_what_another_agy_answered_before_the_message_is_not_judged(
 
 
 @given(
-    foreign=st.lists(st.sampled_from(["answer", "message", "look"])),
+    foreign=st.lists(st.sampled_from(["answer", "message", "look", "child"])),
     sent=st.booleans(),
     hooked=st.booleans(),
 )
@@ -255,6 +244,9 @@ def test_rows_that_are_not_this_run_s_never_change_the_verdict(
                     world.answer(SIBLING_ID)
                 case "message":
                     world.row({"type": "USER_INPUT"}, SIBLING_ID)
+                case "child":
+                    lead, child = conversation_id(LEAD_ID), conversation_id(SIBLING_ID)
+                    register_child(world.store, lead, child, StartedBy(lead))
                 case _:
                     world.log(f"Streaming conversation {SIBLING_ID}")
 
@@ -348,7 +340,16 @@ def test_dead_hooks_are_retried_and_then_told(
     told = capsys.readouterr().err
     assert "run 4 of 4: it answered and none of our hooks had run." in told
     assert told.count("Send your first message again") == 3
+    assert "Starting run 4." in told
     assert "the last try" in told
+
+
+def test_an_agy_no_hook_answers_in_is_stopped_in_time(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(world, FakeAgy(world, [world.send]), runs=1) == 97
+    assert FIRST_ANSWER <= world.second < FIRST_ANSWER + 1
+    assert "none of our hooks ran in time" in capsys.readouterr().err
 
 
 def test_a_second_run_can_be_healthy(world: World) -> None:
@@ -406,7 +407,21 @@ def test_files_it_cannot_read_are_told_once_after_the_end(
     agy = FakeAgy(world, [odd, lambda: None, lambda: None, 0])
 
     assert run(world, agy) == 0
-    assert capsys.readouterr().err.count("Could not check") == 1
+    told = capsys.readouterr().err
+    assert told.count("Could not check") == 1
+    assert "a transcript line is not a JSON object" in told
+
+
+def test_a_log_it_cannot_read_is_told_after_the_end(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def odd() -> None:
+        world.log("Sending user message to conversation seven (items=1)")
+
+    assert run(world, FakeAgy(world, [odd, lambda: None, 0])) == 0
+    told = capsys.readouterr().err
+    assert told.count("Could not check") == 1
+    assert "UUID" in told
 
 
 def test_a_signal_reaches_agy(world: World) -> None:
@@ -415,6 +430,21 @@ def test_a_signal_reaches_agy(world: World) -> None:
 
     assert run(world, agy, signals=signals) == 130
     assert agy.got == [signal.SIGINT]
+
+
+def test_a_signal_that_came_while_agy_started_reaches_it(world: World) -> None:
+    signals = Signals()
+    agy = FakeAgy(world, [])
+
+    def start(_: Watch) -> FakeAgy:
+        signals.receive(signal.SIGTERM)
+        return agy
+
+    limits = Limits(1, FIRST_ANSWER, 5)
+    code = supervise(limits, signals, world.watch, start, lambda: LEAD_AGENT)
+
+    assert code == 143
+    assert agy.got == [signal.SIGTERM]
 
 
 def test_a_signal_while_a_dead_agy_is_stopped_ends_the_runs(world: World) -> None:
@@ -545,6 +575,37 @@ OWN_TERMINAL = """
 import fcntl, os, sys, termios
 fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 os.execv(sys.argv[1], sys.argv[1:])
+"""
+
+
+def test_in_the_background_it_leaves_the_terminal_alone(tmp_path: Path) -> None:
+    """Setting the terminal's modes there would stop it, with nobody to go on."""
+    ours, theirs = os.openpty()
+
+    done = subprocess.run(
+        [sys.executable, "-c", IN_BACKGROUND, *program(tmp_path, "sys.exit(7)")],
+        env=environment(tmp_path),
+        stdin=theirs,
+        capture_output=True,
+        check=False,
+        start_new_session=True,
+    )
+
+    assert done.returncode == 7
+    os.close(ours)
+    os.close(theirs)
+
+
+# As a shell runs `command &`. 99: it was stopped.
+IN_BACKGROUND = """
+import fcntl, os, signal, subprocess, sys, termios
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+child = subprocess.Popen(sys.argv[1:], process_group=0)
+_, status = os.waitpid(child.pid, os.WUNTRACED)
+if os.WIFSTOPPED(status):
+    os.killpg(child.pid, signal.SIGKILL)
+    sys.exit(99)
+sys.exit(os.waitstatus_to_exitcode(status))
 """
 
 

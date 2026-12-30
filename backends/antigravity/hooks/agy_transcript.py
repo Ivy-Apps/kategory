@@ -11,8 +11,7 @@ PreInvocation, so a missing one holds no answers.
 
     parse_messages(log: bytes) -> tuple[datetime, ...]
 
-When the user sent each message. It raises as those two do. A child has none:
-agy gives it its brief as a system message.
+When the user sent each message. It raises as those two do.
 
     last_text(answers) -> str                      "" when there is none
     requests(answers) -> tuple[Request, ...]       one per answer

@@ -23,6 +23,7 @@ tests = [
   "frontend/hooks/guards/shared/guard_harness.py",
   "backends/opencode/hooks/plugin_envelopes.py",
   "backends/antigravity/hooks/agy_payloads.py",
+  "backends/antigravity/hooks/agy_store.py",
   "frontend/hooks/json_strategies.py",
   "kernel/golden/schema-open.sql",
 ]
