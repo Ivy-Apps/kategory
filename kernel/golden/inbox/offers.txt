@@ -48,6 +48,7 @@ TheUser Alive GoesOn ArchitectQuiet:
 TheUser Alive StoppedShort ArchitectQuiet:
   an agent stopped before it was done: archive
 TheUser Alive GoesOn MainIsRed:
+  a PR is approved: merge
   the main branch is red: tell, seen
 TheUser Alive Finished MainIsRed:
   a PR is approved: merge
@@ -55,6 +56,7 @@ TheUser Alive Finished MainIsRed:
 TheUser Alive StoppedShort MainIsRed:
   an agent stopped before it was done: seen
 TheUser Alive GoesOn HoldsPr IsApproved:
+  a PR is approved: merge
 TheUser Alive Finished HoldsPr IsApproved:
   a PR is approved: merge
 TheUser Alive StoppedShort HoldsPr IsApproved:
@@ -192,6 +194,7 @@ TheUser Unlisted StoppedShort TurnedQuiet:
 TheUser Unlisted GoesOn ArchitectQuiet:
 TheUser Unlisted StoppedShort ArchitectQuiet:
 TheUser Unlisted GoesOn MainIsRed:
+  a PR is approved: merge
   the main branch is red: tell, seen
 TheUser Unlisted Finished MainIsRed:
   a PR is approved: merge
@@ -200,6 +203,7 @@ TheUser Unlisted StoppedShort MainIsRed:
   a PR is approved: merge
   the main branch is red: tell, seen
 TheUser Unlisted GoesOn HoldsPr IsApproved:
+  a PR is approved: merge
 TheUser Unlisted Finished HoldsPr IsApproved:
   a PR is approved: merge
 TheUser Unlisted StoppedShort HoldsPr IsApproved:
@@ -281,6 +285,7 @@ ThisChief Alive GoesOn ArchitectQuiet:
 ThisChief Alive StoppedShort ArchitectQuiet:
   an agent stopped before it was done: archive
 ThisChief Alive GoesOn MainIsRed:
+  a PR is approved: merge
   the main branch is red: tell, seen
 ThisChief Alive Finished MainIsRed:
   a PR is approved: merge
@@ -288,6 +293,7 @@ ThisChief Alive Finished MainIsRed:
 ThisChief Alive StoppedShort MainIsRed:
   an agent stopped before it was done: seen
 ThisChief Alive GoesOn HoldsPr IsApproved:
+  a PR is approved: merge
 ThisChief Alive Finished HoldsPr IsApproved:
   a PR is approved: merge
 ThisChief Alive StoppedShort HoldsPr IsApproved:
@@ -425,6 +431,7 @@ ThisChief Unlisted StoppedShort TurnedQuiet:
 ThisChief Unlisted GoesOn ArchitectQuiet:
 ThisChief Unlisted StoppedShort ArchitectQuiet:
 ThisChief Unlisted GoesOn MainIsRed:
+  a PR is approved: merge
   the main branch is red: tell, seen
 ThisChief Unlisted Finished MainIsRed:
   a PR is approved: merge
@@ -433,6 +440,7 @@ ThisChief Unlisted StoppedShort MainIsRed:
   a PR is approved: merge
   the main branch is red: tell, seen
 ThisChief Unlisted GoesOn HoldsPr IsApproved:
+  a PR is approved: merge
 ThisChief Unlisted Finished HoldsPr IsApproved:
   a PR is approved: merge
 ThisChief Unlisted StoppedShort HoldsPr IsApproved:
