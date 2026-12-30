@@ -84,6 +84,9 @@ copy for up to an hour and stay on an old version.
 
 To uninstall: `nix profile remove claude-kategory`.
 
+To work from your phone, install `claude-kategory-rc` too:
+[Remote Control](#remote-control-work-from-your-phone).
+
 ## What you get
 
 The skills to run, `/engineer` first:
@@ -157,6 +160,62 @@ Revoke a token that may have leaked.
 - An agent that moves to a new worktree keeps the old folder's dev shell. There
   too, `nix develop -c <command>` gives the right one.
 
+## Remote Control: work from your phone
+
+`claude-kategory-rc` runs a Claude Code Remote Control server on your computer.
+You work with its agents from the Claude app on your phone. The server opens the
+first agent itself, in the folder you start it in. Each agent you start later
+from your phone gets its own git worktree.
+
+Run it in a HERDR tab, from your project:
+
+```sh
+nix run "github:Ivy-Apps/kategory#claude-kategory-rc"
+```
+
+Or install it once, then run `claude-kategory-rc`:
+
+```sh
+nix profile add "github:Ivy-Apps/kategory#claude-kategory-rc"
+```
+
+It needs three things. If one is missing, it stops and says which:
+
+- **HERDR.** Start it first. The next agent of a relay opens there.
+- **A git repository.** Start it from inside one.
+- **A claude.ai login.** Run `claude-kategory auth login`. An API key or a
+  provider such as Bedrock does not work: unset it first.
+
+> [!WARNING]
+> - An agent you use from your phone acts as you. It can use your files and your
+>   keys.
+> - Agents start in `auto` permission mode. Pass another one with
+>   `--permission-mode`.
+> - The first agent works in your folder itself. It can change uncommitted work
+>   there. Pass `--no-create-session-in-dir` to start without it.
+
+Good to know:
+
+- **In HERDR:** a phone agent shows there only after its first relay. The next
+  agent then opens in a new tab, and you can reach it from your phone too.
+- **Old chats:** the old chat may stay open on your phone after a relay. Go on in
+  the new one.
+- **More options:** other arguments go to the server, such as `--name` and
+  `--capacity`. Do not pass `--spawn`, `--continue` or `--session-id`: this
+  program always sets `--spawn worktree` itself, and they clash with it.
+- **After a stop:** start the server again in the same folder within about 4
+  hours. Your
+  [sessions come back](https://code.claude.com/docs/en/remote-control#resume-sessions-after-stopping-the-server).
+  They do not if you started it with `--no-create-session-in-dir`, or ran a
+  second server in that folder.
+- **After an upgrade:** restart the server. Until then it runs the old version.
+- **Stop:** Ctrl-C ends the server. Agents that a relay opened in HERDR tabs run
+  on.
+- **Sleep on a Mac:** `caffeinate -i -s` keeps an idle Mac awake, only while the
+  server runs. Its `-s` part works on power only, not on battery. A relayed
+  agent alone does not keep the Mac awake.
+- **Closed lid:** the computer sleeps, so your phone cannot reach it.
+
 ## What you can change
 
 - **Yours, kept across launches:** login, `settings.json` (`/model`,
@@ -177,6 +236,8 @@ New commits land on `main` often. One command takes the latest:
 |---|---|
 | Installed | `nix profile upgrade --refresh claude-kategory` |
 | Quickstart | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory"` |
+| Remote Control, installed | `nix profile upgrade --refresh claude-kategory-rc`, then restart the server |
+| Remote Control, not installed | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory-rc"` |
 
 ## Run the usage listener (Home Manager)
 

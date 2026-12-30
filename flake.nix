@@ -348,6 +348,7 @@
             in
             assert same agents.state packages.state;
             assert same default.claude-kategory packages.claude-kategory;
+            assert same default.claude-kategory.remoteControl packages.claude-kategory-rc;
             assert same default.opencode-kategory packages.opencode-kategory;
             assert same (self.lib.harness-dry-run { inherit pkgs; }).cli packages.harness-dry-run;
             assert lib.assertMsg (
@@ -602,6 +603,9 @@
               inherit inputs pkgs;
               root = self;
             }).kategory;
+          # The same as a Remote Control server, for work from the phone:
+          # `nix run "github:Ivy-Apps/kategory#claude-kategory-rc"`.
+          claude-kategory-rc = self.packages.${system}.claude-kategory.remoteControl;
           # claude-kategory with a fake gh: what `harness-dry-run` builds from
           # the checkout under test.
           harness-dry-run-harness =

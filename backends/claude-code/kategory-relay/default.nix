@@ -110,9 +110,15 @@ let
           flag = "--permission-mode";
           value = "variable";
         }
-        # Set in a session under Remote Control: the next one is too.
+        # Set in a session under Remote Control: the next one is too. The
+        # second is ../kategory/remote-control.sh's own, as Claude Code unsets
+        # its bridge id while offline. It is not in `drop`: every later
+        # session needs it.
         {
-          when = [ "CLAUDE_CODE_BRIDGE_SESSION_ID" ];
+          when = [
+            "CLAUDE_CODE_BRIDGE_SESSION_ID"
+            "CLAUDE_RELAY_REMOTE_CONTROL"
+          ];
           flag = "--remote-control";
           value = "session-name";
         }
