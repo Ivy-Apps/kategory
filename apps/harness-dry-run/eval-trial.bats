@@ -6,7 +6,7 @@
 load ../../tools/shell-check/test_helper
 
 setup() {
-  export seed_pair="$BATS_TEST_DIRNAME/evals/reviewer/seed.sh" offline_review=opencode-review
+  export seed_pair="$BATS_TEST_DIRNAME/evals/reviewer/seed.sh" offline_review=opencode-review model=provider/model
   export DEEPSEEK_API_KEY=dummy REVIEW_DEADLINE=1900000000
   pair=$BATS_TEST_TMPDIR/greeting-lost world=$BATS_TEST_TMPDIR/world out=$BATS_TEST_TMPDIR/run/out
   mkdir "$pair"

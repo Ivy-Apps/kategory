@@ -172,7 +172,12 @@ rec {
       reviewLoop,
       # That review's kernel.
       state,
+      # The version of the OpenCode that runs that review.
+      client,
     }:
+    let
+      model = "deepseek/deepseek-flash";
+    in
     shellCheck.writeShellApplication {
       name = "eval-trial";
       runtimeInputs = [
@@ -184,10 +189,13 @@ rec {
         reviewLoop
         state
       ];
+      # What every trial runs on, as the run's meta.json names it.
+      passthru.session = { inherit model client; };
       text = pkgs.lib.concatStringsSep "\n" [
         (pkgs.lib.toShellVars {
           seed_pair = "${./evals/reviewer/seed.sh}";
           offline_review = pkgs.lib.getExe reviewOffline;
+          inherit model;
         })
         (shellCheck.fragment ./eval-trial.sh)
       ];

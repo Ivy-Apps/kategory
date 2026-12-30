@@ -536,6 +536,9 @@ differs from [Review](#review) in four places:
 
 Source: `prReview` in [`Flow.hs`](../../kernel/features/flows/review/Flows/Review/Logic/Flow.hs).
 It starts with `state init --flow pr-review --pr <url>`.
+[`reviewer-eval.yml`](../../.github/workflows/reviewer-eval.yml) measures if it
+still finds real bugs: started by hand, never a gate
+([when to run it](../../.claude/rules/evals.md)).
 
 ```mermaid
 
