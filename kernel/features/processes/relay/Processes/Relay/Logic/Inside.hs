@@ -5,6 +5,7 @@ module Processes.Relay.Logic.Inside (
     placeOf,
     connectFailure,
     inside,
+    insideExit,
 ) where
 
 import Control.Monad ((>=>))
@@ -29,6 +30,7 @@ import Processes.Relay.Data.Derived.Host (
  )
 import Processes.Relay.Data.Derived.Process (Pid, Process (..))
 import Shared.Stored.StepArtifact (parseNonBlank)
+import System.Exit (ExitCode (..))
 
 data Inside host
     = Inside host
@@ -77,3 +79,10 @@ inside above = \case
         | null above -> Unknown NoProcessFacts
         | any ((== root) . (.pid)) above -> Inside host
         | otherwise -> Outside
+
+-- | As @grep@ does: 0 yes, 1 no, 2 not known.
+insideExit :: Inside host -> ExitCode
+insideExit = \case
+    Inside _ -> ExitSuccess
+    Outside -> ExitFailure 1
+    Unknown _ -> ExitFailure 2

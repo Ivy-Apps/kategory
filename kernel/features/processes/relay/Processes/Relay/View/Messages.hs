@@ -1,5 +1,15 @@
--- | The relay's words. No value from outside is in any of them.
-module Processes.Relay.View.Messages (doubtText, reportText) where
+{- | The relay's words. What a log gets holds no value from outside. What the
+user reads holds the prompt it was given, or @state@'s own refusal.
+-}
+module Processes.Relay.View.Messages (
+    endingText,
+    resumeText,
+    crashText,
+    notTakenText,
+    outcomeText,
+    doubtText,
+    reportText,
+) where
 
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -13,7 +23,64 @@ import Processes.Relay.Data.Derived.Answer (
     Silence (..),
  )
 import Processes.Relay.Logic.Inside (Doubt (..))
+import Processes.Relay.Logic.Launch (Ending (..), WhyNot (..))
+import Processes.Relay.Logic.Tab (NotTaken (..), Outcome (..))
 import Shared.Stored.Words (tshow)
+
+-- | What the old agent reads, given the prompt that resumes the run.
+endingText :: Text -> Ending -> Text
+endingText prompt = \case
+    Started ->
+        "the next agent started in a new tab: it ends this session once it has the run"
+    AlreadyStarted -> "this handover already has its tab: the next agent started there"
+    NoAgent why ->
+        "no agent was started: " <> whyNotText why <> "\n" <> resumeText prompt
+    StateRefused why -> why
+    MayHaveStarted ->
+        "it is not known whether the next agent started: look for its new tab.\n"
+            <> "Only if there is none, end this session and resume by hand with `"
+            <> prompt
+            <> "`"
+
+{- | The words @state@ has for a run no relay takes on
+(@Processes.Handover.View.Relay@).
+-}
+resumeText :: Text -> Text
+resumeText prompt =
+    "end this session and tell the user to resume the run in a fresh one with `"
+        <> prompt
+        <> "`"
+
+-- | For any exception: its own text could hold a value.
+crashText :: Text
+crashText = "the relay crashed: look for a new tab before you resume the run by hand"
+
+whyNotText :: WhyNot -> Text
+whyNotText = \case
+    FolderNotUtf8 -> "this folder's path is not UTF-8"
+    NoOldAgent -> "the relay does not run under the agent it should end"
+    NotInside -> "this is no tab of a terminal app the relay can open one in"
+    InsideUnclear doubt -> "the terminal app gave no clear answer (" <> doubtText doubt <> ")"
+    NoWorkspace -> "the terminal app did not say where this tab is"
+    LoggedOut -> "the next agent would not be logged in"
+    StateSilent -> "`state relay successor` gave no answer the relay can read"
+    NotTrusted -> "the next agent's folder is not trusted"
+    NoTicket -> "the relay could not write its ticket"
+    TabRefused -> "the terminal app opened no tab"
+    TabTookNothing -> "the new tab did not start it in time, or could not enter its folder"
+
+-- | Why a tab started no agent, for the log.
+notTakenText :: NotTaken -> Text
+notTakenText = \case
+    NoFolder -> "no agent started: the folder cannot be entered"
+    TicketLost -> "no agent started: the ticket was withdrawn"
+
+-- | How the wait for the old agent's end came out, for the log.
+outcomeText :: Outcome -> Text
+outcomeText = \case
+    OldEnded -> "the old agent ended"
+    OldStillRuns -> "the old agent still runs after both signals"
+    NeverBound -> "the next agent cannot take the run: the old one lives"
 
 -- | Why the relay cannot tell if it is in a host's pane, for the log.
 doubtText :: Doubt -> Text

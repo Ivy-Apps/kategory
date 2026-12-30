@@ -1203,15 +1203,22 @@ library processes-relay
     Processes.Relay.Data.Derived.Environment
     Processes.Relay.Data.Derived.Host
     Processes.Relay.Data.Derived.Process
+    Processes.Relay.Data.Derived.Successor
+    Processes.Relay.Data.Derived.Ticket
     Processes.Relay.Logic.Carried
     Processes.Relay.Logic.Flags
     Processes.Relay.Logic.Inside
+    Processes.Relay.Logic.Launch
+    Processes.Relay.Logic.Limits
     Processes.Relay.Logic.Process
+    Processes.Relay.Logic.Tab
     Processes.Relay.View.Backend
     Processes.Relay.View.Herdr
     Processes.Relay.View.Host
     Processes.Relay.View.Messages
     Processes.Relay.View.ProcessFacts
+    Processes.Relay.View.Successor
+    Processes.Relay.View.Ticket
 
   build-depends:
     , aeson
@@ -1806,10 +1813,16 @@ library processes-poster-testlib
 library processes-relay-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/relay/testlib
-  exposed-modules: Processes.Relay.Testlib.ProcessGen
+  exposed-modules:
+    Processes.Relay.Testlib.ProcessGen
+    Processes.Relay.Testlib.TicketGen
+
   build-depends:
+    , containers
     , hedgehog
     , kategory:processes-relay
+    , kategory:shared-testlib
+    , text
 
 library processes-roadmap-commands-testlib
   import:          shared-properties, test-code
@@ -2785,12 +2798,17 @@ library processes-relay-tests
     Processes.Relay.Logic.CarriedSpec
     Processes.Relay.Logic.FlagsSpec
     Processes.Relay.Logic.InsideSpec
+    Processes.Relay.Logic.LaunchSpec
+    Processes.Relay.Logic.LimitsSpec
     Processes.Relay.Logic.ProcessSpec
+    Processes.Relay.Logic.TabSpec
     Processes.Relay.View.BackendSpec
     Processes.Relay.View.HerdrSpec
     Processes.Relay.View.HostSpec
     Processes.Relay.View.MessagesSpec
     Processes.Relay.View.ProcessFactsSpec
+    Processes.Relay.View.SuccessorSpec
+    Processes.Relay.View.TicketSpec
 
   build-depends:
     , aeson

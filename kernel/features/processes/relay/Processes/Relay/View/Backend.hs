@@ -1,5 +1,5 @@
 -- | The backend's data file (RFC 8259).
-module Processes.Relay.View.Backend (readBackend) where
+module Processes.Relay.View.Backend (readBackend, commandOf, nameOf) where
 
 import Control.Monad ((>=>))
 import Data.Aeson (Object, Value, decodeStrict, parseJSON, withObject, (.:))
@@ -21,6 +21,7 @@ import Processes.Relay.Data.Derived.Backend (
     When (..),
  )
 import Processes.Relay.Data.Derived.Environment (Name, parseName)
+import Processes.Relay.Logic.Limits (inTime)
 import Shared.Stored.Codec (keyed, named, nonBlankAt, pathOf, unknownCase)
 import Shared.Stored.StepArtifact (NonBlank)
 import Shared.Stored.Words (positive)
@@ -66,13 +67,17 @@ whenOf = \case
     listed -> AnyOf <$> (parseJSON listed >>= traverse nameOf)
 
 limitsOf :: Value -> Parser Limits
-limitsOf = closed "seconds" ["open", "answer", "idle", "end", "poll"] $ \obj ->
-    Limits
-        <$> secondsAt "open" obj
-        <*> secondsAt "answer" obj
-        <*> secondsAt "idle" obj
-        <*> secondsAt "end" obj
-        <*> secondsAt "poll" obj
+limitsOf = closed "seconds" ["open", "answer", "idle", "end", "poll"] $ \obj -> do
+    limits <-
+        Limits
+            <$> secondsAt "open" obj
+            <*> secondsAt "answer" obj
+            <*> secondsAt "idle" obj
+            <*> secondsAt "end" obj
+            <*> secondsAt "poll" obj
+    if inTime limits
+        then pure limits
+        else fail "the relay could be cut before it knows if a tab took over"
 
 secondsAt :: Key -> Object -> Parser Natural
 secondsAt key obj = obj .: key >>= maybe (fail "0 seconds") pure . positive
