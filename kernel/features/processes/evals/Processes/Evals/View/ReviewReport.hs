@@ -341,7 +341,7 @@ postedFindings shown = case (.trial) <$> shown.result of
                     (Text.intercalate "\n\n" (finding.title : foldMap pure finding.why))
                 )
             <> "\n\n"
-    word known = either (\(UnknownReportWord unknown) -> unknown) known
+    word = either (\(UnknownReportWord unknown) -> unknown)
 
 -- * Markdown
 
