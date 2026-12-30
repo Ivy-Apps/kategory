@@ -62,8 +62,8 @@ type ChoiceS a ss bs = DoS (Pick a ss) :>> CaseS bs
 
 {- | The agent's choice, round after round, of one of the actions, or
 @enough@, which runs its own flow and leaves: Elgot's iteration of a
-'choice'. Each action goes back to the pick; a capped step in the actions
-bounds the rounds ('Engine.Graph.Graph.graph' refuses a loop with none).
+'choice'. Each action goes back to the pick; the actions hold a
+capped step ('Engine.Graph.Graph.graph' refuses a loop with none).
 Law, the Kleene star of a sum: the order of the actions does not matter.
 -}
 choiceLoop ::
