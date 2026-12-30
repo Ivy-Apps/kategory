@@ -1,12 +1,14 @@
-"""afterTool hook on every tool: tell an agent its context is past the budget.
+"""afterTool hook on every tool: tell an agent its context size when it matters.
 
 Reads a neutral event (agent_hook.py) on stdin, whose `context` holds the
 tokens the newest model call sent and those of the last earlier call that ran a
 tool, the last the hook saw. So it needs no state, loses no crossing on a
 text-only reply, and speaks only when the context crosses a line: once at the
-warn limit, at the stop limit, then every STOP_STEP past it. The limits depend
-on who calls: the top-level session (`main`), an agent by its role, or `other`
-for any role the table does not name. They come from hooks/context.json, which
+warn limit, at the stop limit, then every STOP_STEP past it. A role whose texts
+hold a size line, `researcher` and `skeptic`, also sees that line at each new
+LINE_STEP that crosses no limit. The limits depend on who calls: the top-level
+session (`main`), an agent by its role, or `other` for any role the table does
+not name. They come from hooks/context.json, which
 the kernel's `state-hook context` reads too; AGENT_CONTEXT_LIMITS names another
 file of that shape at run time, such as a test-sized one for a probe. With no
 earlier call the newest one counts as a crossing. Calls sent together share a
@@ -42,6 +44,9 @@ from agent_hook import (
 LIMITS_FILE = "@context@"
 LIMITS_ENV = "AGENT_CONTEXT_LIMITS"
 STOP_STEP = 10_000
+# Not every call: a constant countdown can make a model wrap up too early
+# (Anthropic's prompting guidance on context awareness).
+LINE_STEP = 20_000
 WARN = (
     "Context {size}k, budget {stop}k: stop there. Until then, never run a check "
     "over about @longCheckMinutes@ minutes yourself: commit, push and hand back naming it."
@@ -118,6 +123,16 @@ RESUME = (
     )
 )
 
+# A role that reports and commits nothing: one text, true at its warn limit and
+# past its stop. "Output shape" wins over the committing worker's note in
+# roles/shared/common.md.
+REPORT = (
+    "Context {size}k: you reached your {warn}k report limit. No tool is blocked. "
+    "Finish the thought, write your notes file, then hand back in your Output "
+    "shape, with each open question as not checked and where to go on. Your "
+    "caller can send a fresh researcher."
+)
+
 
 class Limits(NamedTuple):
     """Context sizes in tokens: warn once at `warn`, stop at `stop`."""
@@ -134,15 +149,36 @@ class Table(NamedTuple):
     other: Limits
 
 
+class Line(NamedTuple):
+    """A caller's size line: below its warn limit, and past it."""
+
+    below: str
+    past: str
+
+
 class Texts(NamedTuple):
-    """What a caller is told at its warn limit and past its stop limit."""
+    """What a caller is told at its warn limit and past its stop limit, and
+    its size line for the calls that cross neither, if it has one."""
 
     warn: str
     stop: str
+    line: Line | None = None
 
 
 LEAD_TEXTS = Texts(warn=LEAD_WARN, stop=RESUME)
-ROLE_TEXTS = {Role("engineer"): Texts(warn=ENGINEER_WARN, stop=ENGINEER_HAND_BACK)}
+REPORT_TEXTS = Texts(
+    warn=REPORT,
+    stop=REPORT,
+    line=Line(
+        below="context {size}k · report {warn}k · room {room}k",
+        past="context {size}k · past the {warn}k report limit",
+    ),
+)
+ROLE_TEXTS = {
+    Role("engineer"): Texts(warn=ENGINEER_WARN, stop=ENGINEER_HAND_BACK),
+    Role("researcher"): REPORT_TEXTS,
+    Role("skeptic"): REPORT_TEXTS,
+}
 OTHER_TEXTS = Texts(warn=WARN, stop=HAND_BACK)
 
 
@@ -201,14 +237,22 @@ def caller(table: Table, who: Caller) -> tuple[Limits, Texts]:
 def notice(previous: int, current: int, limit: Limits, texts: Texts) -> str | None:
     """What to say when the context moved from previous to current."""
     before, after = band(previous, limit), band(current, limit)
-    match (before < after, after):
-        case (False, _):
-            return None
-        case (True, 1):
+    new_step = previous // LINE_STEP < current // LINE_STEP
+    match (before < after, after, texts.line):
+        case (True, 1, _):
             template = texts.warn
-        case _:
+        case (True, _, _):
             template = texts.stop
-    return template.format(size=current // 1000, stop=limit.stop // 1000)
+        case (False, 0, Line(below=below)) if new_step:
+            template = below
+        case (False, _, Line(past=past)) if new_step:
+            template = past
+        case _:
+            return None
+    size, warn = current // 1000, limit.warn // 1000
+    return template.format(
+        size=size, warn=warn, stop=limit.stop // 1000, room=warn - size
+    )
 
 
 def band(size: int, limit: Limits) -> int:

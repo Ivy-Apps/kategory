@@ -2,7 +2,9 @@
   "main": { "warn": 300000, "stop": 600000 },
   "roles": {
     "engineer": { "warn": 260000, "stop": 350000 },
-    "implementer": { "warn": 120000, "stop": 160000 }
+    "implementer": { "warn": 120000, "stop": 160000 },
+    "researcher": { "warn": 160000, "stop": 300000 },
+    "skeptic": { "warn": 160000, "stop": 300000 }
   },
   "flows": {
     "fleet": { "warn": 180000, "stop": 600000 }
