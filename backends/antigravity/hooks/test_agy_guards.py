@@ -132,6 +132,20 @@ def test_a_refused_hand_back_continues_once_and_the_next_is_recorded_whole(
     assert (end["status_code"], end["handback"]) == ("ok", report)
 
 
+# ---- The read guard ----------------------------------------------------------
+
+
+def test_a_made_up_offset_does_not_hide_a_whole_file_read(tmp_path: Path) -> None:
+    big = tmp_path / "big.txt"
+    _ = big.write_text("a line\n" * 10_000)
+    read = pre_tool("read_file", {"Path": str(big), "offset": 1_000_000})
+
+    answer = answered(config(tmp_path), read)
+
+    assert answer["decision"] == "deny"
+    assert "this Read takes 70000 bytes" in cast("str", answer["reason"])
+
+
 # ---- A guard that breaks -----------------------------------------------------
 
 

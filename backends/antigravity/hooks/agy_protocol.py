@@ -120,7 +120,7 @@ CHILD_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # means the same. An agent's own is dropped, also when there is nothing to fill in.
 OURS: Mapping[Tool, frozenset[str]] = {
     Tool.DELEGATE: frozenset({"model"}),
-    Tool.READ: frozenset({"limit"}),
+    Tool.READ: frozenset({"limit", "offset"}),
 }
 
 # agy's error text names a google.rpc.Code.
