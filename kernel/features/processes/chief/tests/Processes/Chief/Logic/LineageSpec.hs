@@ -144,7 +144,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 `shouldBe` [[], [(one, PrReady)], [(one, PrMerged)]]
 
         it
-            "claims what an artifact only names as working until its run finished, a voided one not at all"
+            "claims what an artifact only names as ready, but a stopped run's as working and a voided one not at all"
             $ map
                 (claims . engineer "c1")
                 [ [artifact]
@@ -152,7 +152,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 , registered
                 , [artifact, OfEngine (Voided 1 "wrong PR")]
                 ]
-                `shouldBe` [[(one, PrWorking)], [(one, PrWorking)], [(one, PrReady)], []]
+                `shouldBe` [[(one, PrReady)], [(one, PrWorking)], [(one, PrReady)], []]
 
         it "claims what a READY names as ready, whatever its child registered" $
             map
@@ -458,8 +458,21 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 )
                 `shouldBe` [[span' (runId "c1") 1 "fixer"]]
 
-        it "counts the turn of a root that holds the PR itself" $
-            workingOn (led run start (map a (ready one))) `shouldBe` [[Turn]]
+        it "counts the turn of a root that holds the PR itself until it hands it over" $
+            map
+                (\events -> workingOn (led run start (map a (events one))))
+                [drafted, ready]
+                `shouldBe` [[[Turn]], [[]]]
+
+        it "counts an open fixer of a root that handed its PR over, not its researcher" $
+            map
+                ( \role ->
+                    map
+                        (not . null)
+                        (workingOn (led run start (map a (ready one <> [leadSpawn (AgentRole role)]))))
+                )
+                ["ci-fixer", "fixer", "researcher"]
+                `shouldBe` [[True], [True], [False]]
 
         it "counts a child recorded as gone no more, but the workers it left open" $
             map

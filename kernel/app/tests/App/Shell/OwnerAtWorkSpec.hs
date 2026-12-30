@@ -23,13 +23,40 @@ spec = describe "an approved PR" $ before newWorld $ do
         ]
         $ \(which, states) ->
             it
-                ("is held while the session of " <> which <> " of two runs that hold it is busy")
+                ( "is not held by the busy session of "
+                    <> which
+                    <> " of two runs that handed it over"
+                )
                 $ \world -> do
                     _ <- handedOver world
                     alsoHandedOver world (takenOverBy world "s3" Null)
                     sessionsAre world states
 
-                    standing world `shouldReturn` ("held", "someone is at work")
+                    standing world `shouldReturn` ("approved", "bbbbbbb")
+
+    it "is held by the busy lead of a run that stopped with it only registered" $ \world -> do
+        _ <- handedOver world
+        takenOverBy world "s3" Null =<< startedAtThird world []
+        succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+        stopRun world
+        atWorktree world "/work"
+        sessionsAre world [("s2", Idle), ("s3", AtWork "busy")]
+
+        standing world `shouldReturn` ("held", "someone is at work")
+
+    it "is not held by the busy lead of a 10x that stopped with its task in CI" $ \world -> do
+        _ <- handedOver world
+        addWorktree world "/third"
+        atWorktree world "/third"
+        tenX <-
+            tenXAtFanOutBy world ["--notes", Text.pack thirdNotes] [plainTask "t1" []]
+        takenOverBy world "s3" Null tenX
+        succeeds world ["record", "task", "t1", "ci", prUrl]
+        stopRun world
+        atWorktree world "/work"
+        sessionsAre world [("s2", Idle), ("s3", AtWork "busy")]
+
+        standing world `shouldReturn` ("approved", "bbbbbbb")
 
     it "is not held by the busy lead of a 10x, which serves its other tasks too" $ \world -> do
         _ <- handedOver world
@@ -69,11 +96,11 @@ spec = describe "an approved PR" $ before newWorld $ do
             atWorktree world "/work"
             standing world `shouldReturn` ("held", "someone is at work")
 
-    it "is held by a run that no session took over" $ \world -> do
+    it "is not held by a run that handed it over and no session took over" $ \world -> do
         _ <- handedOver world
         alsoHandedOver world (const (pure ()))
 
-        standing world `shouldReturn` ("held", "a session cannot be read")
+        standing world `shouldReturn` ("approved", "bbbbbbb")
 
     for_ [("the newer", thirdNotes), ("the older", otherNotes)] $ \(which, itsNotes) ->
         it ("is held by an open fixer of " <> which <> " of two idle runs that hold it") $ \world -> do
