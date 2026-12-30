@@ -72,6 +72,19 @@ _prelude-io-fault:
       exit 1
     }
 
+# typos never says that a pattern in .typos.toml ignores too much or too little:
+# a word of the letters a-f is a typo, and one with a digit is a hash. The typo
+# is split so that this file has none.
+[private]
+_typos-hash-fault:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    found=$(printf '%s\n' 'ebe''dded' 1ba2dbe7 | nix run --inputs-from . nixpkgs#typos -- --format brief - || true)
+    [[ $found == '-:1:1: error: `ebe''dded` should be `embedded`' ]] || {
+      printf 'ERROR: .typos.toml must catch a typo of a-f letters alone, and take a hash for none. typos found:\n%s\n' "$found" >&2
+      exit 1
+    }
+
 # Format all files through treefmt; pass --ci to check without writing
 format *ARGS:
     nix fmt -- {{ ARGS }}
@@ -98,7 +111,7 @@ not_in_ci := "eval-wall"
 
 # The checks that are no flake check and need no build.
 [private]
-_static: lint architecture (format "--ci")
+_static: lint architecture (format "--ci") _typos-hash-fault
 
 # Prints `All good (N)`, or every failure in full and exits nonzero, so never
 # pipe it through grep. See docs/adr/0009-tech-checks.md.

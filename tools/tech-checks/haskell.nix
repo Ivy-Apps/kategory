@@ -20,8 +20,8 @@ let
       # compiles them: the installed package skips them.
       "${prefix}-tests" = dev.tests.test;
 
-      # hlint, fourmolu and cabal-fmt, as `nix run .#<name>-lint -- --full`
-      # runs them: the sandbox has no git, so the runner lints every file.
+      # hlint, fourmolu, cabal-fmt and typos, as
+      # `nix run .#<name>-lint -- --full` runs them: the sandbox has no git, so the runner lints every file.
       # The format half repeats `just format --ci`, so a miss shows in this
       # job too.
       "${prefix}-lint" = dev.lint;
