@@ -34,6 +34,7 @@ import App.Testlib.World (
     removeWorktree,
     reviewedHandover,
     runOf,
+    sectionFrom,
     sessionStart,
     shouldRefuseWith,
     spawnResultOf,
@@ -1721,12 +1722,6 @@ wholePacket world = foldl' joined [] <$> pagesFrom world ["resume"]
             (heading, body) | all (`elem` before') heading -> body
             (first, body) -> first <> body
     dropEnd1 = maybe [] fst . unsnoc
-
--- | The section whose title starts so, and its indented lines.
-sectionFrom :: Text -> [Text] -> [Text]
-sectionFrom prefix out = case linesFrom prefix out of
-    [] -> []
-    heading : rest -> heading : takeWhile (Text.isPrefixOf "  ") rest
 
 -- | The lines from the first one that starts so.
 linesFrom :: Text -> [Text] -> [Text]
