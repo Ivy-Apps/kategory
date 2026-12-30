@@ -3,7 +3,6 @@ module Processes.Evals.View.ReviewTrialSpec (spec) where
 import Data.Aeson (
     Object,
     Value (..),
-    decodeStrict,
     eitherDecodeFileStrict,
     encode,
     object,
@@ -11,9 +10,7 @@ import Data.Aeson (
     (.:),
     (.=),
  )
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair, Parser, parseEither)
-import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -22,6 +19,7 @@ import Data.Time (fromGregorian)
 import Facts.Review.Api (Lane (..), ReviewerId (..), Severity (..))
 import Facts.Review.Testlib.Fixtures (path)
 import Processes.Evals.Api hiding (report)
+import Processes.Evals.Testlib.PrintedReport (edited, finishedReport)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -30,7 +28,7 @@ spec = do
         it
             "reads what the kernel's own report keeps, each with its why, wherever it is placed"
             $ do
-                report <- ByteString.readFile finishedReport
+                report <- finishedReport
 
                 readReview report
                     `shouldBe` Right
@@ -158,18 +156,6 @@ spec = do
                 , "cost" .= (0.0123 :: Double)
                 , "lookedAt" .= ["{\"path\":\"evals/reviewer\"}" :: Text]
                 ]
-
--- | A real printed report: three of its seven findings are dropped.
-finishedReport :: FilePath
-finishedReport = "golden/report/review-report.v3.run.json"
-
--- | The report with these keys in place of its own.
-edited :: [(KeyMap.Key, Value)] -> IO ByteString
-edited changes = do
-    report <- ByteString.readFile finishedReport
-    pure $ case decodeStrict report :: Maybe Object of
-        Just obj -> ByteString.toStrict . encode $ KeyMap.fromList changes <> obj
-        Nothing -> ""
 
 placementEnum :: Object -> Parser [Text]
 placementEnum schema =

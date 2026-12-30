@@ -164,7 +164,7 @@ reviewsOptions =
             ( pathOption
                 "against"
                 "DIR"
-                "An earlier run's folder: its meta.json and run.json, and the trial.json of each trial"
+                "An earlier run's folder: its run.json, and the trial.json of each trial"
             )
 
 pathOption :: String -> String -> String -> Optparse.Parser FilePath

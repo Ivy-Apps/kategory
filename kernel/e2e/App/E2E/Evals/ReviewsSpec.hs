@@ -4,22 +4,18 @@ module App.E2E.Evals.ReviewsSpec (spec) where
 import App.E2E.Effects.TempRepo (inTree)
 import App.E2E.Testlib.HarnessEval (findHarnessEval)
 import Data.Aeson (
-    Object,
+    Key,
     Value (Array, String),
-    decodeStrict,
-    encode,
     object,
     toJSON,
     (.=),
  )
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.ByteString qualified as ByteString
-import Data.ByteString.Lazy qualified as Lazy
 import Data.Foldable (traverse_)
 import Data.List (isInfixOf)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8, encodeUtf8)
+import Data.Text.Encoding (decodeUtf8)
+import Processes.Evals.Testlib.PrintedReport (edited, finishedReport)
 import System.Directory (doesFileExist)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -38,14 +34,9 @@ spec :: Spec
 spec = describe "harness-eval reviews" $ do
     harnessEval <- runIO findHarnessEval
     -- A real report, whose findings say that the limiter resets on restart.
-    found <-
-        runIO
-            (decodeUtf8 <$> ByteString.readFile "golden/report/review-report.v3.run.json")
-    quiet <-
-        runIO
-            (maybe (fail "the golden report is no object") pure (withoutFindings found))
-    unfinished <-
-        runIO (maybe (fail "the golden report is no object") pure (cutShort found))
+    found <- runIO (decodeUtf8 <$> finishedReport)
+    quiet <- runIO (decodeUtf8 <$> edited withoutFindings)
+    unfinished <- runIO (decodeUtf8 <$> edited cutShort)
 
     let fullRun out bug twin = runOf out (tenPairs [bug, bug, bug] [twin, twin, twin])
         tenPairs bug twin = [(pair, bug, twin) | pair <- tenNames]
@@ -276,24 +267,15 @@ trialOn day out pair side (trial, review) =
     folder = out </> pair </> side </> show trial
 
 -- | The same report, had the review found nothing, so with a verdict of mergeable.
-withoutFindings :: Text -> Maybe Text
-withoutFindings =
-    edited [("findings", Array mempty), ("verdict", String "mergeable")]
+withoutFindings :: [(Key, Value)]
+withoutFindings = [("findings", Array mempty), ("verdict", String "mergeable")]
 
 -- | The same report, had the review stopped before its end.
-cutShort :: Text -> Maybe Text
+cutShort :: [(Key, Value)]
 cutShort =
-    edited
-        [ ("verdict", String "incomplete")
-        , ("shortfalls", toJSON [object ["kind" .= String "not_terminal"]])
-        ]
-
--- | The report with these keys in place of its own.
-edited :: [(KeyMap.Key, Value)] -> Text -> Maybe Text
-edited changes =
-    fmap (decodeUtf8 . Lazy.toStrict . encode . (KeyMap.fromList changes <>))
-        . decodeStrict @Object
-        . encodeUtf8
+    [ ("verdict", String "incomplete")
+    , ("shortfalls", toJSON [object ["kind" .= String "not_terminal"]])
+    ]
 
 holds :: String -> [String] -> Expectation
 holds text = traverse_ (\part -> text `shouldSatisfy` isInfixOf part)
