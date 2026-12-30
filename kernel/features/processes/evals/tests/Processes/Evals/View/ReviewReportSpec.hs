@@ -79,8 +79,8 @@ spec = do
                         (pairOf "p" (tried [Finished [bugFinding, unproven]]) (tried [found]) :| [])
                 unproven = bugFinding {title = "Only a guess", placement = Right Unproven}
             text
-                `holds` [ "`p/bug/1`, `major`, `inline`, `src/a.sh`, a hit:\n\n```\nThe retry never ends\n\nSeen in the diff.\n```\n"
-                        , "`p/twin/1`, `major`, `inline`, `src/a.sh`, a false alarm:"
+                `holds` [ "`p/bug/1`, `Major`, `inline`, `src/a.sh`, a hit:\n\n```\nThe retry never ends\n\nSeen in the diff.\n```\n"
+                        , "`p/twin/1`, `Major`, `inline`, `src/a.sh`, a false alarm:"
                         ]
             text `shouldNotSatisfy` Text.isInfixOf "Only a guess"
 
