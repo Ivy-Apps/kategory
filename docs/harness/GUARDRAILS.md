@@ -36,9 +36,6 @@ by `state record fuel.set <level>` at the run's first step. It decides:
 - **Review lanes and coverage**: Low seeds house-rules and blockers alone,
   and leaves a reviewer's unread files unread, listed in the review.
 - **Caps**: how far each loop may go (below).
-- **Full review**: which areas a fix gets a full review on: data model and
-  auth, plus interface at Max
-  ([`fullReview`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Fuel.hs#L101)).
 
 A cap is a **meter** on one step: what that step's outcomes spend (each
 `pick.loop` one re-review, each `adjust.done` one plan round). Its
@@ -327,7 +324,8 @@ them as placeholders, and the [`owned`](../../frontend/lib/passes/owned.nix)
 pass fails the build when `agent.md` or `engineering.md` stops naming them.
 
 The context guard speaks at the warn limit, at the stop limit, then every
-10k tokens past it. Its limits are
+10k tokens past it. A `researcher` or a `skeptic` also sees one line at each
+other new 20k step: its size, its report limit and the room left. The limits are
 [`hooks/context.json`](../../frontend/hooks/context.json), which
 `state-context` reads too. `AGENT_CONTEXT_LIMITS` in the session's
 environment names another file of that shape for both, such as a
@@ -361,6 +359,11 @@ whole drain grew a lead's context by about 50k (2.4k tokens per wake). It
 is never a dead stop: past it the guard and `state-context` tell the lead
 again to hand over and run the launcher `state next` names.
 
+A `researcher` or a `skeptic` has nothing to commit. At the warn limit, its
+report limit, it is told to finish the thought, write its notes and hand back,
+with each open question and where to go on. The same text comes again at the
+stop and past it. Its lead can send a fresh researcher.
+
 Everyone else is told at the warn limit to never run a long check itself,
 with the minutes from `limits.nix`, and the top-level session with no
 `state` run to note what remains. Past the stop, a subagent commits, pushes and hands back a short
@@ -373,6 +376,7 @@ writes a short note to its notes dir and tells the user how to resume.
 | chief, the top-level session of a `fleet` run | 180k | 600k |
 | engineer subagent | 260k | 350k |
 | implementer subagent | 120k | 160k |
+| researcher and skeptic subagents | 160k | 300k |
 | any other role | 220k | 300k |
 
 ## Hooks fail open; they are not a security boundary

@@ -496,7 +496,6 @@ module Facts.Review.Api (
     -- * Plan
     causesLines,
     groupsCapLine,
-    reReviewScope,
     reviewsLines,
     seededLine,
     shardsLines,
@@ -1083,7 +1082,6 @@ import Facts.Review.View.Packet (
 import Facts.Review.View.Plan (
     causesLines,
     groupsCapLine,
-    reReviewScope,
     reviewsLines,
     seededLine,
     shardsLines,

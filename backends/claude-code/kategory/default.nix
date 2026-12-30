@@ -2,7 +2,8 @@
 # config dir. A pure half, the factory profile as Claude Code's files under
 # ~/.claude-kategory in the store, and an effect half, the wrapper that links
 # them in and starts Claude Code. Nothing of the user's ~/.claude or
-# ~/.claude.json is read or written.
+# ~/.claude.json is read or written. `passthru.remoteControl` is
+# claude-kategory-rc: the same, started as a Remote Control server.
 {
   pkgs,
   lib,
@@ -29,6 +30,9 @@
   gh ? pkgs.gh,
   # flags -> claude-relay starting its sessions with them (../relay).
   mkRelay,
+  # { flags, configDir } -> claude-kategory-relay starting its sessions with
+  # them (../kategory-relay).
+  mkKategoryRelay,
   # flags -> chief starting its sessions with them (../chief).
   mkChief,
   # The grep -E pattern a ~/.claude path hits: relocate.sh fails on one left.
@@ -110,17 +114,23 @@ let
     "${target.settingsFile}"
   ];
   relay = mkRelay sessionFlags;
+  kategoryRelay = mkKategoryRelay {
+    flags = sessionFlags;
+    inherit configDir;
+  };
   chief = mkChief sessionFlags;
 
-  # What load.sh puts ahead of the caller's PATH. tmux and claude-relay start
-  # the session that takes a run on after a context handover, but only when
-  # opted in with `AGENT_RELAY=claude-relay claude-kategory`. chief starts the
-  # agents of a fleet run.
+  # What load.sh puts ahead of the caller's PATH. claude-kategory-relay starts
+  # the session that takes a run on after a context handover, in a HERDR tab
+  # (relay-host.sh). tmux and claude-relay do it only when opted in with
+  # `AGENT_RELAY=claude-relay claude-kategory`. chief starts the agents of a
+  # fleet run.
   runtimePath = lib.makeBinPath (
     target.runtime
     ++ [
       claude-code
       relay
+      kategoryRelay
       chief
       pkgs.tmux
       gh
@@ -147,15 +157,74 @@ let
       pkgs.linkFarm "${name}-links" (foldTargets (map (row: { ${row.path} = row.source; }) rows))
     } "$out" ${configDir} ${lib.escapeShellArg homePathPattern}
   '';
+
+  # A program over these files that starts Claude Code, with `beforeStart`
+  # spliced in once they are linked: the one list of what both programs share.
+  mkWrapper =
+    { beforeStart, ... }@args:
+    shellCheck.writeShellApplication (
+      removeAttrs args [ "beforeStart" ]
+      // {
+        text = lib.concatLines (
+          [
+            (lib.toShellVars {
+              claude_bin = "${claude-code}/bin/claude";
+              config_dir = configDir;
+              store_dir = builtins.storeDir;
+              skills_dir = "${files}/${home.skillsDir}";
+              agents_dir = "${files}/${home.agentsDir}";
+              instructions_file = "${files}/${home.instructions}";
+              settings_file = target.settingsFile;
+              runtime_path = runtimePath;
+              secret_files = target.secretFiles;
+            })
+            (shellCheck.fragment ./permission-mode.sh)
+            (shellCheck.fragment ./relay-host.sh)
+            (shellCheck.fragment ../link/replace.sh)
+            (shellCheck.fragment ./link.sh)
+          ]
+          ++ beforeStart
+          ++ [ (shellCheck.fragment ../load/load.sh) ]
+        );
+      }
+    );
+
+  # claude-kategory-rc: a Remote Control server, for work from the phone.
+  remoteControl = mkWrapper {
+    name = "${name}-rc";
+    runtimeInputs = [
+      pkgs.coreutils
+      kategoryRelay
+      pkgs.git
+      pkgs.jq
+    ];
+    beforeStart = [
+      (lib.toShellVars {
+        # Holds an idle Mac awake while the server runs. Apple's caffeinate
+        # execs the program in the parent, so pid, terminal and exit code are
+        # the server's. -s holds on AC power only.
+        keep_awake = lib.optionals pkgs.stdenv.isDarwin [
+          "/usr/bin/caffeinate"
+          "-i"
+          "-s"
+        ];
+      })
+      (shellCheck.fragment ./remote-control.sh)
+    ];
+  };
 in
-shellCheck.writeShellApplication {
+mkWrapper {
   inherit name;
   passthru = {
+    # The flake's packages.claude-kategory-rc.
+    inherit remoteControl;
     # For the check that both credential deny rules and the read-only allow
     # rules reach `--settings`.
     inherit (target) settingsFile;
     # For the check that a swapped-in gh is the one hooks and the kernel find.
     inherit runtimePath;
+    # For the checks that run the built relay.
+    inherit kategoryRelay;
     # For `flavors` (../default.nix): the config dir as the files' text spells
     # it, and each relocated file with what it holds.
     configDir = "~/${configDir}";
@@ -165,21 +234,5 @@ shellCheck.writeShellApplication {
     }) rows;
   };
   runtimeInputs = [ pkgs.coreutils ];
-  text = lib.concatLines [
-    (lib.toShellVars {
-      claude_bin = "${claude-code}/bin/claude";
-      config_dir = configDir;
-      store_dir = builtins.storeDir;
-      skills_dir = "${files}/${home.skillsDir}";
-      agents_dir = "${files}/${home.agentsDir}";
-      instructions_file = "${files}/${home.instructions}";
-      settings_file = target.settingsFile;
-      runtime_path = runtimePath;
-      secret_files = target.secretFiles;
-    })
-    (shellCheck.fragment ./permission-mode.sh)
-    (shellCheck.fragment ../link/replace.sh)
-    (shellCheck.fragment ./link.sh)
-    (shellCheck.fragment ../load/load.sh)
-  ];
+  beforeStart = [ ];
 }

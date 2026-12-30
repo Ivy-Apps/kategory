@@ -16,6 +16,7 @@ module Shared.Stored.StepArtifact (
     Url (..),
     Branch (..),
     mainBranch,
+    trackingBranch,
     Label (..),
     Check (..),
     TaskId (..),
@@ -118,7 +119,7 @@ import System.FilePath (isAbsolute)
 data DraftPr = DraftPr {url :: Url, base :: Branch, branch :: Branch}
     deriving stock (Eq, Show)
 
--- | A commit and the areas it touches, which decide a fix's full review.
+-- | A commit and the areas it touches: logged only, no step reads them.
 data Commit = Commit {head :: Sha, touches :: Set Area}
     deriving stock (Eq, Show)
 
@@ -172,9 +173,13 @@ newtype Url = Url Text
 newtype Branch = Branch Text
     deriving stock (Eq, Show)
 
--- | The branch of origin a relay's own worktree starts at, and chief's proof quotes.
+-- | The branch of origin chief's proof quotes, and a relay's own worktree starts at where origin names no default.
 mainBranch :: Branch
 mainBranch = Branch "main"
+
+-- | Origin's branch as the last fetch left it, by the name git gives it here: @origin/main@ for @main@.
+trackingBranch :: Branch -> Branch
+trackingBranch (Branch name) = Branch ("origin/" <> name)
 
 newtype Label = Label Text
     deriving stock (Eq, Ord, Show)

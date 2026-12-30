@@ -6,7 +6,7 @@ module App.Shell.SliceSpec (spec) where
 
 import App.Testlib.World
 import Control.Monad (void)
-import Data.Foldable (traverse_)
+import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
@@ -21,13 +21,14 @@ import Facts.Workgraph.Api (
  )
 import Run.Catalog (AnyOutcome (..), Layer (ReviewLayer))
 import Run.Event (Envelope (..), Event (OfWorkgraph, Took))
-import Shared.Stored.Fuel (Area (..))
+import Shared.Stored.Fuel (Area (..), Fuel (Balanced), fuelName)
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
     Commit (touches),
     Label (..),
     VerdictKey (..),
+    areaText,
     shaText,
  )
 import Shared.Testlib.Spelled (requirementId, titled)
@@ -40,7 +41,9 @@ import Test.Hspec (
     shouldBe,
     shouldContain,
     shouldNotContain,
+    shouldNotSatisfy,
     shouldReturn,
+    shouldSatisfy,
  )
 
 spec :: Spec
@@ -605,21 +608,23 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
 
             joinedTouches world `shouldReturn` [Set.fromList [Interface, Auth], Set.empty]
 
-        it
-            "asks the re-review for the whole branch once a fixer touched an area its Fuel reviews whole"
-            $ \world -> do
-                _ <- drive world (atFirstPick 3 <> touchedRound "f1" "f2" "auth" "none")
+        for_ [(level, area) | level <- [minBound ..], area <- [minBound ..]] $ \(level, area) ->
+            it
+                ( "asks the re-review for the fixes alone at "
+                    <> Text.unpack (fuelName level)
+                    <> " once a fixer touched "
+                    <> Text.unpack (areaText area)
+                )
+                $ \world -> do
+                    _ <-
+                        drive
+                            world
+                            (atFirstPickOf level 3 <> touchedRound "f1" "f2" (areaText area) "none")
 
-                said <- called world ["next"]
+                    said <- Text.unlines <$> called world ["next"]
 
-                said `shouldContain` ["  fixers touched: auth - a full review, no --fixes"]
-
-        it "asks the re-review for the fixes alone when no fixer touched such an area" $ \world -> do
-            _ <- drive world (atFirstPick 3 <> touchedRound "f1" "f2" "interface" "none")
-
-            said <- called world ["next"]
-
-            said `shouldContain` ["  fixers touched: interface - a --fixes review"]
+                    said `shouldSatisfy` ("Re-review with `--fixes <sha>`" `Text.isInfixOf`)
+                    said `shouldNotSatisfy` ("full review" `Text.isInfixOf`)
   where
     -- Slice s1 drawn and the run at the slices' await, no worker sent.
     drawnOnly = atSliceStep <> [Slicing ["add", "s1", "Build", "it"], Record ["slice.done"]]
@@ -639,8 +644,14 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
     sentDoneMerged slice = [Slicing ["spawned", slice], SliceHandback slice ready, Merged slice]
     handBack world slice report =
         succeeded =<< stateIn world report ["handback", "implementer", "--slice", slice]
-    -- At Balanced, the first pick after a child review that kept this many rows ('childFindings').
-    atFirstPick kept = atReview <> [Commit, ChildReview [] kept []]
+    -- The first pick, at Balanced or this level, after a child review that kept this many rows ('childFindings').
+    atFirstPick = atFirstPickOf Balanced
+    atFirstPickOf level kept =
+        [ Record ["fuel.set", fuelName level]
+        , Override "spawn_review"
+        , Commit
+        , ChildReview [] kept []
+        ]
     -- At the first pick of four rows: row 1 in both fix slices, rows 2 and 3 in none.
     atOverlappingSlices world =
         void . drive world $

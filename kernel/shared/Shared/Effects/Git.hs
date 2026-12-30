@@ -65,7 +65,14 @@ import Shared.Stored.FilePath (FileAt (..), Path)
 import Shared.Stored.GitTree (BlobId (..), Listed (..), Spec (..))
 import Shared.Stored.LineCounts (LineCounts, lineCountsOf)
 import Shared.Stored.MergedTree (Merged (..), TreeId (..))
-import Shared.Stored.StepArtifact (Branch (..), Repo, Sha (..), shaText)
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    Repo,
+    Sha (..),
+    branchText,
+    shaText,
+    trackingBranch,
+ )
 import Shared.Stored.Words (tshow)
 
 data Git :: Effect where
@@ -140,7 +147,7 @@ data Since = OriginBranch Branch | BaseCommit Sha | NamedRef Branch
 -- | The revision git reads for a 'Since'.
 sinceRevision :: Since -> Text
 sinceRevision = \case
-    OriginBranch (Branch base) -> "origin/" <> base
+    OriginBranch base -> branchText (trackingBranch base)
     BaseCommit sha -> shaText sha
     NamedRef (Branch ref) -> ref
 

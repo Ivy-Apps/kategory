@@ -30,14 +30,14 @@ refactors, DRY and large files do not.
   acts only on the run here: voiding the `gap_same` line undoes a link on
   one of this run's own gaps. A link on another run's gap stays.
 - `state resume` lists the open gaps by `<run:seq>`. Run
-  `state gap proposed <run:seq> --pr <url>` when the fix PR opens and
-  `state gap fixed <run:seq> --pr <url>` when it merges, or
-  `state gap wontfix <run:seq> "<reason>"`.
+  `state gap fixed <run:seq> --pr <url>` once the fix's PR is open, without
+  waiting for the merge, or `state gap wontfix <run:seq> "<reason>"`.
 - `state report gaps [--since <t>] [--run <id>] [--repo <owner/name>]
   [--json]` lists every run's gaps. Each JSON row holds `ref`, `run`,
   `repo`, `kind`, `source`, `severity`, `status`, `root` and `text`.
 - Only [close-gaps](../../frontend/skills/custom/close-gaps/SKILL.md)
-  fixes or closes gaps, and only the clear wins its test names.
+  picks which gaps to fix or close. An engineer marks `fixed` only the gaps
+  its brief names that its PR fixes.
 
 ### Idle wake
 

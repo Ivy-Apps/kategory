@@ -264,6 +264,7 @@
       "frontend/roles/shared/common.md",
       "frontend/roles/researcher/role.md",
       "frontend/roles/shared/researching.md",
+      "frontend/roles/shared/report-limit.md",
       "frontend/instructions/topics/engineering.md",
       "frontend/instructions/topics/fuel.md"
     ],
@@ -311,6 +312,7 @@
       "frontend/roles/shared/common.md",
       "frontend/roles/skeptic/role.md",
       "frontend/roles/shared/researching.md",
+      "frontend/roles/shared/report-limit.md",
       "frontend/instructions/topics/engineering.md",
       "frontend/instructions/topics/path-rules.md"
     ],
@@ -1281,7 +1283,7 @@
       ["brief.task", 286, "beaf64c73e5f"],
       ["confirm.task", 790, "5c4d1b7f6036"],
       ["derisk_interview.task", 855, "62c6371e516b"],
-      ["derisk_research.lead", 322, "93e8fce7dba0"],
+      ["derisk_research.lead", 517, "7a05080c08c0"],
       ["derisk_research.task", 472, "478a20df8952"],
       ["describe.lead", 68, "307befed37f3"],
       ["describe.task", 55, "43e0cb81b676"],
@@ -1296,7 +1298,7 @@
       ["fix_slice.lead", 479, "9efa42f7b1e1"],
       ["fix_slice.task", 38, "830022598879"],
       ["fuel.task", 113, "8482f23297d7"],
-      ["gaps.task", 753, "43bbc4939bdc"],
+      ["gaps.task", 862, "64c0f600a86f"],
       ["gather.task", 254, "8fdec2f6e20c"],
       ["generalize_plan.lead", 109, "c96a0e5cdc5a"],
       ["generalize_plan.task", 771, "1f0d46cb9713"],
@@ -1317,7 +1319,7 @@
       ["ready.task", 231, "2074970b0d12"],
       ["refactor.lead", 22, "30de76e7f342"],
       ["refactor.task", 79, "806f99aaf32e"],
-      ["research.lead", 269, "26314a01fd3d"],
+      ["research.lead", 464, "05292aac2284"],
       ["research.task", 382, "3a3c77cd8319"],
       ["review_code.lead", 207, "27089fcc29b7"],
       ["review_code.task", 139, "5c389e5499b8"],
@@ -1402,7 +1404,7 @@
       ["Runs and flows", 2815, "1c3cd9745217"],
       ["Agents", 1556, "0eabd9f33720"],
       ["Work", 449, "41aa231fd279"],
-      ["Review", 1224, "e1d8dd25e834"],
+      ["Review", 1088, "cf8d626456f6"],
       ["Instructions", 403, "5182880bc5c7"]
     ],
     "frontend/instructions/topics/path-rules.md": [
@@ -1516,9 +1518,9 @@
       ["Fixer", 58, "df7b461856cf"],
       ["Task", 119, "1f472308ec43"],
       ["Where to look", 379, "8f5574000480"],
-      ["Example", 572, "261535df7698"],
+      ["Example", 644, "dca865b0ba0b"],
       ["Steps", 449, "561d4256814e"],
-      ["Output", 203, "41c6c03c53eb"]
+      ["Output", 124, "a5cb7c22ac5c"]
     ],
     "frontend/roles/generalizer/role.md": [
       ["Generalizer", 88, "068bc7684843"],
@@ -1623,15 +1625,15 @@
       ["Task", 181, "a17529505221"],
       ["Where to look", 779, "d7cda808ad77"],
       ["Example", 732, "e674c919de9a"],
-      ["Steps", 2037, "b334af6cab26"],
-      ["Output", 590, "e61050364f26"]
+      ["Steps", 2103, "3daf2d5ab546"],
+      ["Output", 655, "f8d82c781328"]
     ],
     "frontend/roles/review-lead/role.md": [
       ["Review lead", 104, "67998027ac56"],
       ["Task", 1157, "0bdbe94832e9"],
       ["Where to look", 1000, "22d4cfef6443"],
       ["Example", 958, "3b65f26d7301"],
-      ["Steps", 24345, "4d74a17905f2"],
+      ["Steps", 24093, "e0d482167fa1"],
       ["Output", 2508, "ce5a27854e65"],
       ["Read when needed", 163, "1ff3e3c99031"]
     ],
@@ -1674,6 +1676,9 @@
     "frontend/roles/shared/regressions.md": [
       ["Regressions", 3352, "6eaff77aa690"]
     ],
+    "frontend/roles/shared/report-limit.md": [
+      ["Report limit", 264, "a1c66cbc9b7c"]
+    ],
     "frontend/roles/shared/researching.md": [
       ["Researching", 773, "7a247198743e"]
     ],
@@ -1691,7 +1696,7 @@
       ["Where to look", 250, "4d47f653770a"],
       ["Example", 416, "24fafa75bd72"],
       ["Steps", 732, "13395c815e79"],
-      ["Output", 544, "08b222976e8b"]
+      ["Output", 576, "3607f3e56149"]
     ],
     "frontend/roles/skill-dry-run/role.md": [
       ["Skill dry run", 262, "c739f4a679fc"],
@@ -1747,7 +1752,7 @@
       ["Rules", 4277, "09225171719b"],
       ["Fuel rows", 238, "71ecdafe1afa"],
       ["States", 1599, "4b6f7e275223"],
-      ["Steps", 15179, "62fd08482736"],
+      ["Steps", 15160, "c1bb26464fb5"],
       ["Epics", 2144, "d1908f4f0406"],
       ["Failures", 4931, "ac4c9f89768e"],
       ["Resume", 2085, "6646b202b625"]
@@ -2021,10 +2026,10 @@
       ["Requirements", 526, "832341610f60"],
       ["Each round", 2474, "9eb28ea4e4a5"],
       ["Picking rows", 1382, "32330f03b6b7"],
-      ["Fix slices", 1280, "2fede737dc7a"],
+      ["Fix slices", 1202, "348dfc8a5b2f"],
       ["Final rows", 608, "f0d0b5fd713d"],
       ["Not met always", 255, "762ec6a60b8b"],
-      ["Later rounds and the CI fix", 559, "f789e631ef4f"]
+      ["Later rounds and the CI fix", 379, "7706cfb418a4"]
     ],
     "frontend/skills/custom/grilling/SKILL.md": [
       ["(start)", 2236, "3486929a925d"]

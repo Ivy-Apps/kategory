@@ -5,10 +5,13 @@ How a backend reads the context from its transcript is the backend's test.
 
 import json
 import os
+import re
 from pathlib import Path
 
 from agent_hook import Agent, AgentId, Caller, ContextSize, Note, Role, Root, Spawned
 from guard_harness import LEAD, Case, after_tool_event, guard_cases, observe
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 GUARD = os.environ["CONTEXT_GUARD"]
 
@@ -18,6 +21,8 @@ REVIEW_LEAD = Spawned(Agent(AgentId("r1"), Role("review-lead")))
 # A role context.json does not name: it gets the "other" limits.
 OTHER = Spawned(Agent(AgentId("o1"), Role("reviewer")))
 IMPLEMENTER = Spawned(Agent(AgentId("i1"), Role("implementer")))
+RESEARCHER = Spawned(Agent(AgentId("s1"), Role("researcher")))
+SKEPTIC = Spawned(Agent(AgentId("s2"), Role("skeptic")))
 WARNED = ContextSize(300_600, 298_600)
 STOPPED = ContextSize(600_600, 598_600)
 ENGINEER_WARNED = ContextSize(260_600, 258_600)
@@ -184,6 +189,11 @@ SILENT_CASES: list[Case[tuple[Caller, ContextSize | None], Note]] = [
         (LEAD, ContextSize(400_600, 398_600)),
     ),
     (SILENT, "an unknown context says nothing", (LEAD, None)),
+    (
+        SILENT,
+        "a reviewer crossing a researcher's 160k says nothing",
+        (OTHER, ContextSize(160_600, 158_600)),
+    ),
 ]
 
 
@@ -234,6 +244,12 @@ OTHER_STOP_GOLDEN = (
     "Context 300k, over the 300k budget: stop now. Commit, push, hand back "
     "a short note (files, decisions, what remains, how to verify); a fresh agent "
     "continues."
+)
+REPORT_GOLDEN = (
+    "Context 160k: you reached your 160k report limit. No tool is blocked. Finish "
+    "the thought, write your notes file, then hand back in your Output shape, with "
+    "each open question as not checked and where to go on. Your caller can send a "
+    "fresh researcher."
 )
 
 # Frozen texts: changing the engineer's wording leaves these byte for byte.
@@ -306,6 +322,31 @@ GOLDEN_CASES: list[Case[tuple[Caller, ContextSize], str]] = [
         "any other role's stop",
         (OTHER, ContextSize(300_600, 298_600)),
     ),
+    (
+        "context 44k · report 160k · room 116k",
+        "a researcher entering a 20k step sees its size and room",
+        (RESEARCHER, ContextSize(44_600, 38_600)),
+    ),
+    (
+        REPORT_GOLDEN,
+        "a researcher at 160k is told to report",
+        (RESEARCHER, ContextSize(160_000, 159_999)),
+    ),
+    (
+        "context 181k · past the 160k report limit",
+        "a researcher entering a 20k step past its limit is reminded",
+        (RESEARCHER, ContextSize(181_600, 178_600)),
+    ),
+    (
+        REPORT_GOLDEN.replace("Context 160k", "Context 300k"),
+        "a researcher at 300k is told to report again",
+        (RESEARCHER, ContextSize(300_000, 299_999)),
+    ),
+    (
+        REPORT_GOLDEN,
+        "a skeptic at 160k is told to report",
+        (SKEPTIC, ContextSize(160_000, 159_999)),
+    ),
 ]
 
 
@@ -319,6 +360,41 @@ def test_notice_text(want: str, given: tuple[Caller, ContextSize]) -> None:
 def test_silence(want: Note, given: tuple[Caller, ContextSize | None]) -> None:
     agent, context = given
     assert observe([GUARD], after_tool_event(context, agent)) == want
+
+
+# The 20k steps below the 160k report limit, those below the 300k stop, and a
+# size's place inside one.
+STEP = 20_000
+steps_below_report = st.integers(0, 7)
+steps_below_stop = st.integers(0, 14)
+places = st.integers(0, STEP - 1)
+
+
+@settings(max_examples=40)
+@given(
+    st.lists(steps_below_report, min_size=2, max_size=2, unique=True).map(sorted),
+    places,
+    places,
+)
+def test_a_new_step_below_the_report_limit_shows_sizes_adding_up_to_it(
+    entered: list[int], before: int, after: int
+) -> None:
+    left, new = entered
+    context = ContextSize(new * STEP + after, left * STEP + before)
+
+    told = observe([GUARD], after_tool_event(context, RESEARCHER)).context
+
+    sizes = re.fullmatch(r"context (\d+)k · report 160k · room (\d+)k", told or "")
+    assert sizes is not None
+    assert int(sizes[1]) + int(sizes[2]) == 160
+
+
+@settings(max_examples=40)
+@given(steps_below_stop, places, places)
+def test_a_call_inside_a_step_says_nothing(step: int, before: int, after: int) -> None:
+    context = ContextSize(step * STEP + after, step * STEP + before)
+
+    assert observe([GUARD], after_tool_event(context, RESEARCHER)) == SILENT
 
 
 def test_malformed_input_says_nothing() -> None:

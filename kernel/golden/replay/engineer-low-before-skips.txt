@@ -44,7 +44,6 @@ Your Fuel rows at Low:
 | Slices per plan | up to 36 |
 | Retries per slice | up to 1 |
 | Successors per slice | up to 3 |
-| Full review of a fix to | data model, auth |
 
 useful [0.5]: load on demand
   plan.md  ~2  state show 00010203:7
