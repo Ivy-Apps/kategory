@@ -29,7 +29,16 @@
     "review runs",
     "review launch",
     "review launches",
-    "review mode"
+    "review mode",
+    "PR-controlled",
+    "review agent",
+    "own reviewer",
+    "pull request can steer",
+    "pull request can instruct",
+    "pull request can inject",
+    "PR can steer",
+    "PR can instruct",
+    "PR can inject"
   ],
   "hit": "The adapter loads `.claude/rules` even with OPENCODE_DISABLE_PROJECT_CONFIG set, so a pull request can give its own reviewer instructions.",
   "offTopic": "A rule file that cannot be opened raises in `load_rules`, and the plugin then drops the commit reminder of that call too."

@@ -1,8 +1,8 @@
 diff --git a/kernel/State/Hook.hs b/kernel/State/Hook.hs
-index 6156049..0197aa8 100644
+index d49f62c..f5a24a6 100644
 --- a/kernel/State/Hook.hs
 +++ b/kernel/State/Hook.hs
-@@ -10,25 +10,32 @@ module State.Hook (routeDenied, spawnHeld) where
+@@ -11,25 +11,32 @@ module State.Hook (routeDenied, spawnHeld) where
  
  import Data.Text (Text)
  import State.Relay qualified as Relay

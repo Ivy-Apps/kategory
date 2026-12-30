@@ -1,8 +1,8 @@
 diff --git a/kernel/State/Hook.hs b/kernel/State/Hook.hs
-index 6156049..acdce2a 100644
+index d49f62c..9bf5148 100644
 --- a/kernel/State/Hook.hs
 +++ b/kernel/State/Hook.hs
-@@ -17,18 +17,22 @@ import State.Run (Principal (..), Run (..))
+@@ -18,18 +18,22 @@ import State.Run (Principal (..), Run (..))
  routeDenied :: Run -> FilePath -> Text -> Text
  routeDenied run dir command = aboutRun run (denial run dir command)
  

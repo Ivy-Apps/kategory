@@ -23,10 +23,10 @@ index bece1f4..c47a17a 100644
      ended other
          | other.runId == run.runId = other {status = Over}
 diff --git a/src/Run/Git.hs b/src/Run/Git.hs
-index 531a2d3..500a412 100644
+index 531a2d3..4a25732 100644
 --- a/src/Run/Git.hs
 +++ b/src/Run/Git.hs
-@@ -4,9 +4,10 @@ module Run.Git (
+@@ -4,12 +4,17 @@ module Run.Git (
      toplevel,
      worktreeAdd,
      worktreePrune,
@@ -34,11 +34,18 @@ index 531a2d3..500a412 100644
  ) where
  
 -import Data.Functor (void)
++import Control.Monad (filterM)
 +import Data.Functor (void, (<&>))
  import Data.Text (Text)
  import Data.Text qualified as Text
++import System.Directory (pathIsSymbolicLink)
  import System.Exit (ExitCode (..))
-@@ -24,6 +25,50 @@ worktreeAdd :: FilePath -> FilePath -> Sha -> IO (Either Text ())
++import System.FilePath ((</>))
++import System.IO.Error (isDoesNotExistError, tryIOError)
+ import System.Process (CreateProcess (cwd), proc, readCreateProcessWithExitCode)
+ 
+ newtype Sha = Sha Text
+@@ -24,6 +29,62 @@ worktreeAdd :: FilePath -> FilePath -> Sha -> IO (Either Text ())
  worktreeAdd repo path (Sha sha) =
      void <$> git repo ["worktree", "add", "--detach", path, Text.unpack sha]
  
@@ -56,7 +63,8 @@ index 531a2d3..500a412 100644
 +{- | Why removing the worktree would lose work: a file, ignored ones too, or
 +a commit only its HEAD or HEAD's reflog reaches. An edit git was told to skip
 +(skip-worktree, assume-unchanged) shows in no status, so such a file keeps it
-+too. A git failure is a why too, so a worktree it cannot read stays.
++too, but not one that a sparse checkout left off the disk. A git failure is a
++why too, so a worktree it cannot read stays.
 +
 +The reflog goes with the worktree, so a commit HEAD moved away from, as by an
 +amend, keeps it too.
@@ -70,11 +78,22 @@ index 531a2d3..500a412 100644
 +            | otherwise ->
 +                git path ["ls-files", "-v"] >>= \case
 +                    Left why -> pure (Just why)
-+                    Right tracked
-+                        | hidden : _ <- filter (not . Text.isPrefixOf "H ") (Text.lines tracked) ->
-+                            pure (Just ("git was told to skip changes in " <> Text.drop 2 hidden))
-+                        | otherwise -> unreachedCommit
++                    Right tracked ->
++                        filterM mayHideEdit (Text.lines tracked) >>= \case
++                            hidden : _ -> pure (Just ("git was told to skip changes in " <> Text.drop 2 hidden))
++                            [] -> unreachedCommit
 +  where
++    -- A line is a tag, a space and the file: H is a plain one, S skip-worktree,
++    -- s that and assume-unchanged. A name git prints in quotes is not looked up:
++    -- it keeps the worktree.
++    mayHideEdit line = case Text.splitAt 2 line of
++        ("H ", _) -> pure False
++        (tag, file)
++            | tag `elem` ["S ", "s "] && not ("\"" `Text.isPrefixOf` file) ->
++                onDisk (path </> Text.unpack file)
++        _ -> pure True
++    -- doesPathExist would follow a link, and miss one whose target is gone.
++    onDisk at = either (not . isDoesNotExistError) (const True) <$> tryIOError (pathIsSymbolicLink at)
 +    unreachedCommit =
 +        git path ["reflog", "--format=%H", "HEAD"] >>= \case
 +            Left why -> pure (Just why)
@@ -89,7 +108,7 @@ index 531a2d3..500a412 100644
  -- | The repo's record of each worktree whose directory is gone, dropped.
  worktreePrune :: FilePath -> IO (Either Text ())
  worktreePrune repo = void <$> git repo ["worktree", "prune"]
-@@ -34,4 +79,7 @@ git at args = do
+@@ -34,4 +95,7 @@ git at args = do
      (code, out, err) <- readCreateProcessWithExitCode ((proc "git" args) {cwd = Just at}) ""
      pure $ case code of
          ExitSuccess -> Right (Text.pack out)
