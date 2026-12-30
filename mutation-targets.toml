@@ -6,6 +6,7 @@
 # could ever be killed.
 [python.modules]
 agy_protocol = "backends/antigravity/hooks/agy_protocol.py"
+agy_transcript = "backends/antigravity/hooks/agy_transcript.py"
 analyze = "backends/claude-code/analyze/analyze.py"
 bash_commands = "frontend/hooks/guards/shared/bash_commands.py"
 post = "apps/pr-review/post.py"
