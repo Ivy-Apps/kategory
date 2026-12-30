@@ -5,24 +5,33 @@
 #
 #   fail <why>              ends the check
 #   start_model <script>    starts the scripted model on a script file. Its
-#                           format: scripted-model.py's header. Once per check
+#                           format: scripted-model.py's header. Called again,
+#                           the new script replaces the old one
 #   scripted_run <prompt> [agy's options]
 #                           runs the lead on the prompt to its end. The check
 #                           fails if agy does. Output: $work/run.out, run.err
 #   with_scripted_model <command> [args]
 #                           runs a command with what agy needs to reach the
-#                           model, for a run that `scripted_run` does not fit
+#                           model and what its hooks need: each call is a launch
+#                           of its own. For a run `scripted_run` does not fit
 #   agent_requests <match>  the requests of the agents whose brief holds the
 #                           text, one JSON object per line, oldest first
+#   tool_results <match>    what each tool call of these agents gave, one
+#                           {name, args, result} per line, oldest first
 #   shell_turn <command>    a script's turn: agy's shell tool
+#   read_turn <path>        a script's turn: agy's file reader
 #   spawn_turn <role> <brief>
 #                           a script's turn: starts a subagent
+#   agent <match> <turn>... an agent of the script, one JSON object
+#   write_script <agent>... writes $work/script.json, for start_model
+#   copy_config <folder>    a copy of $config to change, its paths its own
 #
 # A turn is JSON: add a wait with `jq '. + {after: "..."}'`.
 #
 # Paths: $work the check's working dir, $project the git project, $gemini agy's
-# own folder, $agy_state its state (login, sessions), $work/requests every
-# request.
+# own folder, $agy_state its state (login, sessions), $state_home what
+# XDG_STATE_HOME is for agy: the run store and the hooks' files. $work/requests
+# every request.
 #
 # Inputs, from scriptedEnv: $config a flavor's config folder, $lead its lead's
 # name, $scripted_model, and the flavor's launch variables. `scripted_run` reads
@@ -39,6 +48,7 @@ project=$HOME/project
 # The launcher's layout: the config per build, the state beside it.
 gemini=$HOME/.antigravity-kategory/build
 agy_state=$HOME/.antigravity-kategory/state
+state_home=$HOME/.local/state
 mkdir -p "$gemini" "$agy_state"
 ln -s ../state "$gemini/antigravity-cli"
 git init -q --initial-branch=main "$project"
@@ -50,6 +60,11 @@ fail() {
 }
 
 start_model() {
+  if [ -n "${model-}" ]; then
+    kill "$model"
+    wait "$model" || true
+    rm "$work/port"
+  fi
   touch "$work/requests"
   python3 -I "$scripted_model" "$work/port" "$work/requests" "$1" &
   model=$!
@@ -80,13 +95,28 @@ scripted_run() {
 }
 
 with_scripted_model() {
-  local port
+  local port launch
   port=$(cat "$work/port") || fail "no scripted model runs: call start_model first"
-  GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:$port "$@"
+  launch=$(cat /proc/sys/kernel/random/uuid)
+  BASH_ENV=$config/env.sh KATEGORY_LAUNCH_ID=$launch XDG_STATE_HOME=$state_home \
+    GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:$port "$@"
 }
 
 agent_requests() {
   jq -c --arg match "$1" 'select(.brief | contains($match))' "$work/requests"
+}
+
+# The last request of a conversation holds all its calls before it. Conversations
+# of the same brief are told apart by their first call's id.
+tool_results() {
+  agent_requests "$1" | jq -sc '
+    [.[] | [.contents[].parts[]?] as $parts
+      | [$parts[].functionCall // empty] as $calls
+      | [$parts[].functionResponse // empty] as $results
+      | select(($calls | length) > 0)
+      | {first: $calls[0].id, rows: ([($calls | length), ($results | length)] | min as $n
+          | [range($n) | {name: $calls[.].name, args: $calls[.].args, result: ($results[.].response | .error // .output)}])}]
+    | group_by(.first)[] | max_by(.rows | length) | .rows[]'
 }
 
 shell_turn() {
@@ -97,4 +127,25 @@ shell_turn() {
 spawn_turn() {
   jq -cn --arg role "$1" --arg brief "$2" \
     '{tool: "invoke_subagent", args: {TypeName: $role, Role: $role, Prompt: $brief}}'
+}
+
+read_turn() {
+  jq -cn --arg path "$1" '{tool: "read_file", args: {Path: $path}}'
+}
+
+agent() {
+  local match=$1
+  shift
+  printf '%s\n' "$@" | jq -sc --arg match "$match" '{match: $match, turns: .}'
+}
+
+write_script() {
+  printf '%s\n' "$@" | jq -s '{agents: .}' >"$work/script.json"
+}
+
+copy_config() {
+  cp -r "$config" "$1"
+  chmod -R u+w "$1"
+  # The build wrote the folder's own path into these files.
+  grep -rlF "$config" "$1" | xargs sed -i "s|$config|$1|g"
 }
