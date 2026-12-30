@@ -98,16 +98,17 @@ final=https://github.com/harness-dry-run/toy/pull/3
 }
 
 @test "a commit and its push in the world start no git maintenance" {
-  make_world "$BATS_TEST_TMPDIR/run" "$PATH"
-  in_world git init -q --bare "$run/origin.git"
-  in_world git init -q --initial-branch=topic "$run/repo"
+  local world_dir=$BATS_TEST_TMPDIR/run
+  make_world "$world_dir" "$PATH"
+  in_world git init -q --bare "$world_dir/origin.git"
+  in_world git init -q --initial-branch=topic "$world_dir/repo"
 
-  in_world GIT_TRACE="$run/trace" git -C "$run/repo" -c user.name=t -c user.email=t@example.invalid \
+  in_world GIT_TRACE="$world_dir/trace" git -C "$world_dir/repo" -c user.name=t -c user.email=t@example.invalid \
     commit -q --allow-empty -m base
-  in_world GIT_TRACE="$run/trace" git -C "$run/repo" push -q "$run/origin.git" topic
+  in_world GIT_TRACE="$world_dir/trace" git -C "$world_dir/repo" push -q "$world_dir/origin.git" topic
 
-  grep -qF "receive-pack" "$run/trace"
-  ! grep -F "maintenance run" "$run/trace" || fail "git maintenance started"
+  grep -qF "receive-pack" "$world_dir/trace"
+  ! grep -F "maintenance run" "$world_dir/trace" || fail "git maintenance started"
 }
 
 # A claude-kategory in harness dir $1 that records its argv as argv.<n> and
