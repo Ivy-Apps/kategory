@@ -1404,7 +1404,7 @@
       ["Runs and flows", 2815, "1c3cd9745217"],
       ["Agents", 1556, "0eabd9f33720"],
       ["Work", 449, "41aa231fd279"],
-      ["Review", 1224, "e1d8dd25e834"],
+      ["Review", 1088, "cf8d626456f6"],
       ["Instructions", 403, "5182880bc5c7"]
     ],
     "frontend/instructions/topics/path-rules.md": [
@@ -1518,9 +1518,9 @@
       ["Fixer", 58, "df7b461856cf"],
       ["Task", 119, "1f472308ec43"],
       ["Where to look", 379, "8f5574000480"],
-      ["Example", 572, "261535df7698"],
+      ["Example", 644, "dca865b0ba0b"],
       ["Steps", 449, "561d4256814e"],
-      ["Output", 203, "41c6c03c53eb"]
+      ["Output", 124, "a5cb7c22ac5c"]
     ],
     "frontend/roles/generalizer/role.md": [
       ["Generalizer", 88, "068bc7684843"],
@@ -1633,7 +1633,7 @@
       ["Task", 1157, "0bdbe94832e9"],
       ["Where to look", 1000, "22d4cfef6443"],
       ["Example", 958, "3b65f26d7301"],
-      ["Steps", 24345, "4d74a17905f2"],
+      ["Steps", 24093, "e0d482167fa1"],
       ["Output", 2508, "ce5a27854e65"],
       ["Read when needed", 163, "1ff3e3c99031"]
     ],
@@ -2026,10 +2026,10 @@
       ["Requirements", 526, "832341610f60"],
       ["Each round", 2474, "9eb28ea4e4a5"],
       ["Picking rows", 1382, "32330f03b6b7"],
-      ["Fix slices", 1280, "2fede737dc7a"],
+      ["Fix slices", 1202, "348dfc8a5b2f"],
       ["Final rows", 608, "f0d0b5fd713d"],
       ["Not met always", 255, "762ec6a60b8b"],
-      ["Later rounds and the CI fix", 559, "f789e631ef4f"]
+      ["Later rounds and the CI fix", 379, "7706cfb418a4"]
     ],
     "frontend/skills/custom/grilling/SKILL.md": [
       ["(start)", 2236, "3486929a925d"]

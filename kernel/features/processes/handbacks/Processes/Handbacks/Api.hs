@@ -8,7 +8,6 @@ module Processes.Handbacks.Api (
     Need (..),
     parseHandback,
     handoverHandback,
-    touchesText,
     LoggedLine (..),
     loggedLines,
     lineEvent,
@@ -28,7 +27,6 @@ module Processes.Handbacks.Api (
     refusalCase,
     refusalCaseText,
     refusalText,
-    areaNames,
     tokenWords,
 
     -- * What the run records
@@ -134,10 +132,9 @@ import Processes.Handbacks.Logic.Handback (
     loggedLines,
     parseHandback,
     tokenPayload,
-    touchesText,
     unloggedLines,
  )
-import Processes.Handbacks.Logic.Refusal (areaNames, refusalText, tokenWords)
+import Processes.Handbacks.Logic.Refusal (refusalText, tokenWords)
 import Processes.Handbacks.Logic.Step (awaitedStep, stepArea, stepHere)
 import Processes.Handbacks.Logic.TokenLine (
     handbackEnding,
