@@ -7,13 +7,16 @@ module Processes.Relay.Data.Derived.Answer (
     Answer (..),
     ErrorCode (..),
     codeText,
+    codeOf,
     Report (..),
     Cause (..),
     Oddity (..),
 ) where
 
 import Data.ByteString (ByteString)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Shared.Stored.Fuel (parseByName)
 
 -- | How one request over the socket ended.
 data Reply
@@ -36,7 +39,9 @@ data Silence
 
 data Answer a
     = Clear a
-    | -- | The host did not do it.
+    | {- | The host answered with an error. For a new tab that does not prove that
+      none started.
+      -}
       Refused ErrorCode
     | -- | No host is running, so it did nothing.
       Gone
@@ -50,6 +55,8 @@ data ErrorCode
     | LayoutApplyFailed
     | InvalidLayout
     | InvalidRequest
+    | SpawnFailed
+    | Unavailable
     | -- | One we do not know. Its text is dropped, as it could be anything.
       OtherCode
     deriving stock (Bounded, Enum, Eq, Show)
@@ -62,7 +69,12 @@ codeText = \case
     LayoutApplyFailed -> "layout_apply_failed"
     InvalidLayout -> "invalid_layout"
     InvalidRequest -> "invalid_request"
+    SpawnFailed -> "spawn_failed"
+    Unavailable -> "unavailable"
     OtherCode -> "other"
+
+codeOf :: Text -> ErrorCode
+codeOf = fromMaybe OtherCode . parseByName codeText
 
 -- | All a log may hold of an unclear answer.
 data Report = Report

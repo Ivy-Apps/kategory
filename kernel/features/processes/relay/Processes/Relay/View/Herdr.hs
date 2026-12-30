@@ -9,9 +9,9 @@ here, so another app is another 'Host'. The variables of its tabs are in
 module Processes.Relay.View.Herdr (herdr) where
 
 import Data.Aeson (Value (String), object, withObject, (.:), (.=))
+import Data.Aeson.Types (parseMaybe)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
-import Processes.Relay.Data.Derived.Answer (ErrorCode (..), codeText)
+import Processes.Relay.Data.Derived.Answer (ErrorCode, codeOf)
 import Processes.Relay.Data.Derived.Backend (commandWords)
 import Processes.Relay.Data.Derived.Environment (nameText)
 import Processes.Relay.Data.Derived.Host (
@@ -19,19 +19,16 @@ import Processes.Relay.Data.Derived.Host (
     Tab (..),
     WorkspaceId (..),
  )
-import Processes.Relay.Data.Derived.Process (Pid, pidOf)
-import Processes.Relay.Logic.Carried (tabVariables)
-import Processes.Relay.View.Host (Host (..), Request (..))
+import Processes.Relay.Data.Derived.Process (Pid)
+import Processes.Relay.View.Host (Host (..), Request (..), pidAt)
 import Shared.Stored.Artifact (pathText)
 import Shared.Stored.Codec (nonBlankAt)
-import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.StepArtifact (nonBlankText)
 
 herdr :: Host
 herdr =
     Host
-        { variables = tabVariables
-        , envelope = mempty
+        { envelope = mempty
         , errorCode
         , rootPid
         , workspace
@@ -39,18 +36,15 @@ herdr =
         }
 
 errorCode :: Value -> Maybe ErrorCode
-errorCode = \case
-    String code -> Just (fromMaybe OtherCode (parseByName codeText code))
-    _ -> Nothing
+errorCode = fmap codeOf . parseMaybe (withObject "error" (.: "code"))
 
 rootPid :: PaneId -> Request Pid
 rootPid pane =
     Request
         { method = "pane.process_info"
         , params = ofPane pane
-        , result = withObject "result" $ \result -> do
-            info <- result .: "process_info"
-            info .: "shell_pid" >>= maybe (fail "no process id") pure . pidOf
+        , result = withObject "result" $ \result ->
+            result .: "process_info" >>= pidAt "shell_pid"
         }
 
 workspace :: PaneId -> Request WorkspaceId

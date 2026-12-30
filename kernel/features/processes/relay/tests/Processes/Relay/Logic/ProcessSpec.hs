@@ -42,7 +42,8 @@ spec = do
                 `shouldBe` [Process {pid = child, start = StartTime "5"}]
 
         it "are none when the process itself cannot be read" $
-            ancestorsIn Map.empty child `shouldBe` []
+            for_ [NoProcess, Unreadable] $ \seen ->
+                runIdentity (ancestors (const (Identity seen)) child) `shouldBe` []
 
     describe "the old agent" $ do
         it "is the process above the relay that the variable names" $

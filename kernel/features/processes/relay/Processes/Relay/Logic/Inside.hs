@@ -5,10 +5,13 @@ module Processes.Relay.Logic.Inside (
     placeOf,
     connectFailure,
     inside,
+    nearest,
     insideExit,
 ) where
 
 import Control.Monad ((>=>))
+import Data.List (sortOn)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Foreign.C.Error (Errno (..), eCONNREFUSED, eNOENT)
 import Foreign.C.Types (CInt)
 import Processes.Relay.Data.Derived.Answer (
@@ -24,11 +27,13 @@ import Processes.Relay.Data.Derived.Environment (
     utf8Text,
  )
 import Processes.Relay.Data.Derived.Host (
+    App,
     PaneId (..),
     Place (..),
     Variables (..),
  )
 import Processes.Relay.Data.Derived.Process (Pid, Process (..))
+import Processes.Relay.Logic.Carried (tabVariables)
 import Shared.Stored.StepArtifact (parseNonBlank)
 
 data Inside host
@@ -45,13 +50,14 @@ data Doubt
       NoProcessFacts
     deriving stock (Eq, Show)
 
--- | Nothing when a variable is missing or empty: this is no pane of the host.
-placeOf :: Variables -> RawEnvironment -> Maybe Place
-placeOf variables environment =
-    Place
+-- | Nothing when a variable is missing or empty: this is no pane of the app.
+placeOf :: App -> RawEnvironment -> Maybe Place
+placeOf app environment =
+    Place app
         <$> filled environment variables.socket
         <*> (PaneId <$> (paneText =<< filled environment variables.pane))
   where
+    variables = tabVariables app
     paneText = utf8Text >=> parseNonBlank
 
 {- | Reads the error number of a failed @connect@. Only a missing socket and a
@@ -78,6 +84,17 @@ inside above = \case
         | null above -> Unknown NoProcessFacts
         | any ((== root) . (.pid)) above -> Inside host
         | otherwise -> Outside
+
+{- | Which of the places the relay runs in, given each one's answer in any order.
+One app can run in a tab of the other: the nearer one has the tab the user sees.
+A doubt about either is a doubt, as the relay must not open a tab in the wrong app.
+-}
+nearest :: [Process] -> [(Place, Answer Pid)] -> Inside Place
+nearest above answers = fromMaybe Outside (listToMaybe (doubts <> found))
+  where
+    doubts = [doubt | doubt@(Unknown _) <- verdicts above]
+    found = [here | process <- above, here@(Inside _) <- verdicts [process]]
+    verdicts processes = map (inside processes . Just) (sortOn ((.app) . fst) answers)
 
 -- | The exit code, as @grep@ has them: 0 yes, 1 no, 2 not known.
 insideExit :: Inside host -> Int

@@ -1213,6 +1213,7 @@ library processes-relay
     Processes.Relay.Logic.Process
     Processes.Relay.Logic.Tab
     Processes.Relay.View.Backend
+    Processes.Relay.View.Desktop
     Processes.Relay.View.Herdr
     Processes.Relay.View.Host
     Processes.Relay.View.Messages
@@ -2802,6 +2803,7 @@ library processes-relay-tests
     Processes.Relay.Logic.ProcessSpec
     Processes.Relay.Logic.TabSpec
     Processes.Relay.View.BackendSpec
+    Processes.Relay.View.DesktopSpec
     Processes.Relay.View.HerdrSpec
     Processes.Relay.View.HostSpec
     Processes.Relay.View.MessagesSpec

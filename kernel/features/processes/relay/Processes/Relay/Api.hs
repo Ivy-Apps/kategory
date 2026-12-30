@@ -17,6 +17,7 @@ module Processes.Relay.Api (
     module Processes.Relay.Logic.Process,
     module Processes.Relay.Logic.Tab,
     module Processes.Relay.View.Backend,
+    module Processes.Relay.View.Desktop,
     module Processes.Relay.View.Herdr,
     module Processes.Relay.View.Host,
     module Processes.Relay.View.Messages,
@@ -40,6 +41,7 @@ import Processes.Relay.Logic.Launch
 import Processes.Relay.Logic.Process
 import Processes.Relay.Logic.Tab
 import Processes.Relay.View.Backend (readBackend)
+import Processes.Relay.View.Desktop
 import Processes.Relay.View.Herdr
 import Processes.Relay.View.Host
 import Processes.Relay.View.Messages

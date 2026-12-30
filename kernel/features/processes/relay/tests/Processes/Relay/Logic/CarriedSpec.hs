@@ -2,8 +2,10 @@ module Processes.Relay.Logic.CarriedSpec (spec) where
 
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
+import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -19,7 +21,8 @@ import Processes.Relay.Data.Derived.Environment (
     nameBytes,
  )
 import Processes.Relay.Logic.Carried (Carried (..), carried, forAgent)
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Processes.Relay.Logic.Inside (placeOf)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -96,6 +99,21 @@ spec = do
             (carried sessionNames [("CLAUDE_PID", "\xff")]).leftOut `shouldBe` []
 
     describe "what the tab gives its agent" $ do
+        it "never holds what the desktop app's server has of another tab" $
+            relayed
+                (Map.fromList (map (,"server's") ["HC_RUNTIME", "HC_SOCKET", "OSC7577_TOKEN"]))
+                []
+                `shouldBe` ownTab
+
+        it "names the new tab to the relay, relay after relay" $
+            for_ [minBound ..] $ \app -> do
+                let first = relayed mempty (map (,"of the first tab") tabBytes)
+                    second = relayed mempty first
+                    place = placeOf app ownTab
+
+                (placeOf app first, placeOf app second) `shouldBe` (place, place)
+                place `shouldSatisfy` isJust
+
         it "is the names sent and HERDR's own for the tab" $
             forAgent
                 (Set.singleton (knownName "EDITOR"))
@@ -146,12 +164,13 @@ sessionBytes, tabBytes, terminalBytes, tempBytes :: [ByteString]
 sessionBytes = map nameBytes (Set.toList sessionNames)
 tabBytes =
     Char8.words
-        "COLORTERM HERDR_BIN_PATH HERDR_ENV HERDR_PANE_ID HERDR_SOCKET_PATH HERDR_TAB_ID \
+        "COLORTERM HC_SCOPE HC_SESSION HC_TERMINAL_ID HC_TERMINAL_SOCKET \
+        \HERDR_BIN_PATH HERDR_ENV HERDR_PANE_ID HERDR_SOCKET_PATH HERDR_TAB_ID \
         \HERDR_WORKSPACE_ID TERM TERM_PROGRAM TERM_PROGRAM_VERSION"
 terminalBytes =
     Char8.words
-        "COLUMNS HERDR_AGENT ITERM_SESSION_ID KITTY_WINDOW_ID LC_TERMINAL LC_TERMINAL_VERSION \
-        \LINES OLDPWD PWD SHLVL STY TMUX TMUX_PANE WEZTERM_PANE WT_SESSION ZELLIJ \
+        "COLUMNS HC_RUNTIME HC_SOCKET HERDR_AGENT ITERM_SESSION_ID KITTY_WINDOW_ID LC_TERMINAL LC_TERMINAL_VERSION \
+        \LINES OLDPWD OSC7577_TOKEN PWD SHLVL STY TMUX TMUX_PANE WEZTERM_PANE WT_SESSION ZELLIJ \
         \ZELLIJ_PANE_ID ZELLIJ_SESSION_NAME _"
 tempBytes = Char8.words "NIX_BUILD_TOP TEMP TEMPDIR TMP TMPDIR"
 
