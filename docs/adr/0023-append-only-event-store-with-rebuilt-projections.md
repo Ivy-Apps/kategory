@@ -91,9 +91,11 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   - **200 after the commit**, so a row is in the store once Claude Code's
     export returns.
   - **A newer schema stops it.** Its start opens the store as every command
-    does: it migrates and rebuilds stale projections. Each batch's open
-    still migrates but leaves the projections alone: `usage` needs none, and
-    an old binary must not rebuild a newer kernel's. A newer schema gets the
+    but `state wake ended` does: it migrates and rebuilds stale projections.
+    Each batch's open still migrates but leaves the projections alone:
+    `usage` needs none, and an old binary must not rebuild a newer kernel's.
+    `state wake ended` opens the same way: an old session's sleeper polls it
+    every few seconds and it appends nothing. A newer schema gets the
     batch 503, and the listener exits non-zero. Its next start runs the new
     binary.
   - **A taken port** makes it exit 1 with one stderr line naming the port.

@@ -3,6 +3,7 @@ module App.Shell.Program (
     Shell,
     runArgvIO,
     storeDurability,
+    onStaleFor,
     Told (..),
     saying,
     toldOut,
@@ -24,7 +25,7 @@ import Data.Text.IO qualified as TextIO
 import Effectful (Eff, IOE, runEff, (:>))
 import Effectful.Error.Static (Error, catchError, runErrorNoCallStack)
 import Effectful.Exception (try)
-import Engine.Store.Effects.Impl.Connection (Durability (..), OnStale (Refresh))
+import Engine.Store.Effects.Impl.Connection (Durability (..), OnStale (..))
 import Engine.Store.Effects.Impl.Migration (applicationId)
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Facts.Review.Effects.Ctx (Ctx)
@@ -89,10 +90,11 @@ runArgvIO program = do
         Left failure -> TextIO.hPutStr stderr (failureText "argv" failure) $> exitOf failure.exit
         Right decoded ->
             let (durability, rest) = storeDurability decoded
-             in runShellIO durability (program rest)
+             in runShellIO (onStaleFor rest) durability (program rest)
 
 -- | A shell program against the real world: the process, its files, git, ctx and GitHub.
 runShellIO ::
+    OnStale ->
     Durability ->
     Eff
         '[ Random
@@ -112,7 +114,7 @@ runShellIO ::
          ]
         a ->
     IO a
-runShellIO durability =
+runShellIO onStale durability =
     either told pure
         <=< runEff
             . runClockIO
@@ -125,7 +127,7 @@ runShellIO durability =
             . runGitIO
             . runListenerIO (appendedIO durability) Listener.idleAfter
             . runErrorNoCallStack
-            . runLogIO Refresh durability
+            . runLogIO onStale durability
             . runRandomIO
   where
     -- 'App.Shell.main' and 'App.Shell.hook' tell each refusal themselves: one past them is a bug.
@@ -139,6 +141,15 @@ storeDurability :: [Text] -> (Durability, [Text])
 storeDurability = \case
     "--store-durability" : "unsynced" : argv -> (Unsynced, argv)
     argv -> (Full, argv)
+
+{- | What a command's open does with another kernel's projections. A sleeper
+of an older session polls every few seconds: it must not rebuild a newer
+kernel's store each time.
+-}
+onStaleFor :: [Text] -> OnStale
+onStaleFor = \case
+    ["wake", "ended"] -> LeaveStale
+    _ -> Refresh
 
 {- | What a command ends with: text for stdout, or a wake check's own
 outcomes ("Run.Wake"), which are no failures.

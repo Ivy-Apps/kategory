@@ -3,6 +3,8 @@ module App.E2E.Testlib.StoreRows (
     appendByHand,
     replaceByHand,
     storedRows,
+    othersProjections,
+    projectionsOf,
     OlderEvent (..),
     olderOf,
     olderEvent,
@@ -11,6 +13,7 @@ module App.E2E.Testlib.StoreRows (
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
@@ -45,6 +48,28 @@ storedRows store run = SQLite.withConnection store $ \c ->
         c
         "SELECT seq, schema_version, type, time, session_id, head_sha, hook_digest, data FROM events WHERE run_id = ? ORDER BY seq"
         (SQLite.Only run)
+
+{- | Marks the store's projections as another kernel's: each at another
+version, one table gone.
+-}
+othersProjections :: FilePath -> IO ()
+othersProjections store = SQLite.withConnection store $ \c ->
+    for_
+        [ "UPDATE projection_versions SET version = version + 1"
+        , "DROP TABLE round_problems"
+        ]
+        (SQLite.execute_ c)
+
+-- | The store's projection versions and its tables, read raw: no open of the kernel's.
+projectionsOf :: FilePath -> IO ([(Text, Int)], [Text])
+projectionsOf store = SQLite.withConnection store $ \c ->
+    (,)
+        <$> SQLite.query_ c "SELECT name, version FROM projection_versions ORDER BY name"
+        <*> ( map SQLite.fromOnly
+                <$> SQLite.query_
+                    c
+                    "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name"
+            )
 
 -- | An event row's payload version, type and data.
 data OlderEvent = OlderEvent Int Text Text
