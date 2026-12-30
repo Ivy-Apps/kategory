@@ -1,5 +1,9 @@
 # What every agent file opens with: the instructions and skills name Claude
-# Code's tools, and stay as they are; agy's names come from tools.nix.
+# Code's tools, and stay as they are; agy's names come from tools.nix. Its twin,
+# whose rows this one follows: backends/opencode/codegen/glossary.nix.
+#
+# A subagent may end its turn to wait for its command: agy 1.6.5 wakes the caller
+# only once the command has ended and the subagent has answered it.
 #
 # In the agent's own body, not a file its `rules:` names: agy cuts those.
 { pkgs, lib }:

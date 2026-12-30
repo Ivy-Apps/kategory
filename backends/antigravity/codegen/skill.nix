@@ -32,19 +32,22 @@ let
   inParts =
     name:
     let
-      parts = partsOf name;
+      parts = partsOf readLimits name;
       whole = (agents.holds.skill name).folder;
-      pointer = pkgs.writeText "${name}-SKILL.md" (pointerText name (map (part: part.path) parts));
+      ours = pkgs.linkFarm "${name}-parts" (
+        {
+          "SKILL.md" = pkgs.writeText "${name}-SKILL.md" (pointerText name (map (part: part.path) parts));
+        }
+        // lib.listToAttrs (
+          map (part: lib.nameValuePair part.path (pkgs.writeText (baseNameOf part.path) part.text)) parts
+        )
+      );
     in
     {
       source = pkgs.runCommand "${name}-in-parts" { } ''
         cp -r ${agents.skills.all.${name}} "$out"
         chmod -R u+w "$out"
-        mkdir -p "$out/references"
-        cp ${pointer} "$out/SKILL.md"
-        ${lib.concatMapStringsSep "\n" (
-          part: ''cp ${pkgs.writeText (baseNameOf part.path) part.text} "$out/${part.path}"''
-        ) parts}
+        cp -rL ${ours}/. "$out"
       '';
       holds.folder =
         whole
@@ -59,11 +62,11 @@ let
   # [ { path = where in the skill's folder; text; } ], in reading order. The
   # zero keeps them in that order by name too.
   partsOf =
-    name:
+    max: name:
     lib.imap1 (number: text: {
       path = "references/FULL-${lib.fixedWidthNumber 2 number}.md";
       inherit text;
-    }) (budget.split readLimits (read name).body);
+    }) (budget.split max (read name).body);
 
   readLimits = limits.read // {
     bytes = limits.read.bytes - limits.growthBytes;
@@ -114,6 +117,17 @@ let
     let
       names = lib.attrNames agents.skills.all;
       isSplit = name: (placement name).source != agents.skills.all.${name};
+      joins =
+        max: name:
+        lib.assertMsg (
+          "---\n${(read name).frontmatter}---\n${lib.concatMapStrings (part: part.text) (partsOf max name)}"
+          == textOf name
+        ) "skill: the parts of ${name} do not join to its SKILL.md";
+      # Every skill fits one part today, so these make several.
+      small = {
+        lines = 50;
+        bytes = 4000;
+      };
     in
     assert lib.assertMsg (
       parse "---\nname: a\n---\n\nb\n---\nc" == {
@@ -121,20 +135,19 @@ let
         body = "\nb\n---\nc";
       }
     ) "skill: a rule in the body is taken for the frontmatter's end";
+    assert lib.all (joins readLimits) names;
     assert lib.all (
       name:
-      lib.assertMsg (
-        "---\n${(read name).frontmatter}---\n${lib.concatMapStrings (part: part.text) (partsOf name)}"
-        == textOf name
-      ) "skill: the parts of ${name} do not join to its SKILL.md"
-    ) names;
+      lib.assertMsg (lib.length (partsOf small name) > 1) "skill: small limits leave ${name} in one part"
+      && joins small name
+    ) (lib.filter isSplit names);
     # Not vacuous: check-config.sh fails where no skill is in parts.
     assert lib.all (
       name:
       lib.assertMsg (lib.all (
         part:
         (placement name).holds.folder.${part.path} or null == (agents.holds.skill name).folder."SKILL.md"
-      ) (partsOf name)) "skill: a part of ${name} does not say what it holds"
+      ) (partsOf readLimits name)) "skill: a part of ${name} does not say what it holds"
     ) (lib.filter isSplit names);
     true;
 in

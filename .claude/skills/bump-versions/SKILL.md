@@ -67,7 +67,8 @@ OpenCode and Antigravity each in its own PR.
   not a keyword scan: a renamed key hides in a line about something else.
   Claude Code: `CHANGELOG.md` in `anthropics/claude-code`. OpenCode: the
   releases of `anomalyco/opencode` (`sst/opencode` redirects there; check
-  with `gh api repos/sst/opencode -q .full_name`).
+  with `gh api repos/sst/opencode -q .full_name`). Antigravity:
+  `CHANGELOG.md` in `google-antigravity/antigravity-cli`.
 - Read the current docs for the surfaces we use: hooks, settings,
   permissions, skills, managed settings, statusline, Remote Control.
   Claude Code's docs are at `https://code.claude.com/docs`.
@@ -129,6 +130,10 @@ A change with an effect on us gets a probe in step 4.
   .#checks.x86_64-linux.opencode-review-closure
   .#checks.x86_64-linux.probe-opencode-hooks
   .#checks.x86_64-linux.opencode-delivery`.
+- An Antigravity bump is proven by its own two checks, the second of which runs
+  the new `agy`:
+  `nix build --no-link .#checks.x86_64-linux.antigravity-config
+  .#checks.x86_64-linux.antigravity-validate`.
 - Run `nix develop -c just check` once, on the final state. Past about 60k
   tokens of context, hand it to a fresh `checker` agent instead.
 

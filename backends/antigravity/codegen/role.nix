@@ -1,6 +1,7 @@
 # Renders the agent-agnostic subagent records, and the session's lead, as the
 # agent files agy reads from a plugin's agents/. Everything agy-specific about a
-# role is here.
+# role is here. Its twin, whose `preload` this one copies:
+# backends/opencode/codegen/role.nix.
 #
 # agy ignores a field it does not know, and a path that leads nowhere, without a
 # word: check.nix looks at both. Not written:

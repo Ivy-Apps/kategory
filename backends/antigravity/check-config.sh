@@ -33,6 +33,8 @@ for part in "${parts[@]}"; do
   size=$((size - 1))
   [ "$lines" -le "$PART_LINES" ] || fail "$part: $lines lines, over $PART_LINES"
   [ "$size" -le "$PART_BYTES" ] || fail "$part: $size bytes as printed, over $PART_BYTES"
+  # As relocated, and in backquotes: the whole path, not the start of another.
+  grep -qF "\`$part\`" "${part%/references/*}/SKILL.md" || fail "$part: its SKILL.md does not name it"
 done
 
 for target in "$@"; do

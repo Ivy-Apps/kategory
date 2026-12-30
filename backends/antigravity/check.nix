@@ -12,6 +12,8 @@
   agents,
   flavors,
   mkFlavor,
+  # secrets -> { mkFlavor; ... } of a host that has them.
+  flavorFor,
   refusals,
 }:
 
@@ -20,7 +22,6 @@ let
   skill = import ./codegen/skill.nix { inherit pkgs lib agents; };
   rosters = import ./codegen/rosters.nix { inherit lib; };
   tools = import ./codegen/tools.nix;
-  secretPaths = import ./secret-paths.nix;
 
   # On every flavor, `holds name flavor` for the claim `says`.
   every =
@@ -38,7 +39,12 @@ let
         lib.assertMsg (holds flavorName flavor.agentFields.${agent}) "${flavorName}: ${agent} ${says}"
       ) (lib.attrNames flavor.agentFields)
     );
-  denies = flavor: rule: lib.elem rule flavor.settings.permissions.deny;
+  # The paths a flavor's agents may not read.
+  deniedPaths =
+    flavor:
+    map (rule: lib.removeSuffix ")" (lib.removePrefix "read_file(" rule)) (
+      lib.filter (lib.hasPrefix "read_file(") flavor.settings.permissions.deny
+    );
   # Whether a rule stops the shell command. agy's `.*` spans one word.
   deniesCommand =
     flavor: command:
@@ -87,15 +93,30 @@ let
     true;
 
   settingsLaws =
+    # Literal, so a path lost from secret-paths.nix fails. Each flavor also
+    # denies the other flavors' logins.
     assert every "a secret path is not denied" (
-      name: flavor: lib.all (path: denies flavor "read_file(${path})") (secretPaths name)
-    );
-    assert every "Google's login file is not denied" (
-      name: flavor: denies flavor "read_file(@HOME@/.${name}/state/antigravity-oauth-token)"
+      _: flavor:
+      lib.subtractLists (deniedPaths flavor) [
+        "@HOME@/.ssh"
+        "/run/secrets"
+        "@HOME@/.claude/.credentials.json"
+        "@HOME@/.claude-kategory/.credentials.json"
+        "@HOME@/.opencode-kategory/data/opencode"
+        "@HOME@/.opencode-kategory-headless/data/opencode"
+        "@HOME@/.opencode-kategory-review/data/opencode"
+        "@HOME@/.antigravity-kategory/state/antigravity-oauth-token"
+        "@HOME@/.antigravity-kategory-headless/state/antigravity-oauth-token"
+        "@HOME@/.antigravity-kategory-review/state/antigravity-oauth-token"
+        "@HOME@/.antigravity-kategory-review/state/antigravity-oauth-token-unified"
+        "@HOME@/.antigravity-kategory-review/state/antigravity-oauth-token-unified-session"
+        "@HOME@/.antigravity-kategory-review/state/mcp_oauth_tokens.json"
+        "@HOME@/.gemini/antigravity-cli/antigravity-oauth-token"
+      ] == [ ]
     );
     # agy ignores any other path without a word.
     assert every "a secret path is not absolute, or has a `~` or a glob" (
-      name: _: lib.all (path: builtins.match "(@HOME@)?/[^*~]+" path != null) (secretPaths name)
+      _: flavor: lib.all (path: builtins.match "(@HOME@)?/[^*~]+" path != null) (deniedPaths flavor)
     );
     assert every "a push to main is not denied" (
       _: flavor:
@@ -152,6 +173,15 @@ let
         }).configDir.drvPath
       ).success
     ) "refusals: a flavor with the pm profile, which has MCP servers, builds";
+    # The flavors above fold `qa` too, and build: they have no secret.
+    assert lib.assertMsg (
+      !(builtins.tryEval
+        ((flavorFor { qa-sepolia-key = "/run/secrets/qa-sepolia-key"; }).mkFlavor {
+          name = "antigravity-qa";
+          profiles = [ agents.profiles.qa ];
+        }).configDir.drvPath
+      ).success
+    ) "refusals: a flavor with the qa profile builds on a host that has its secret";
     true;
 
   # `script` once per flavor, with the arguments `argsOf` gives.

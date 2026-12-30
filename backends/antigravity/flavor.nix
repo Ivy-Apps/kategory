@@ -1,6 +1,7 @@
 # One Antigravity flavor, `name`: the profiles it folds in agy's format, as one
 # read-only config folder in the store. agy itself is no argument, so the folder
-# also builds on a system it has no package for.
+# also builds on a system it has no package for. Its twin, which `placements`,
+# the build and the manifest follow: backends/opencode/flavor.nix.
 #
 # `projectRules`: whether its agents get the project's own CLAUDE.md and
 # AGENTS.md.
@@ -22,6 +23,8 @@
   pkgs,
   lib,
   agents,
+  # What secret-paths.nix gives.
+  secretPaths,
 }:
 
 let
@@ -44,7 +47,7 @@ let
       inherit (profile) instructions;
       # chief needs what agy does not offer it yet.
       skills = lib.remove "chief" profile.skills;
-      inherit (import ./settings.nix { inherit lib name; }) settings launchEnv;
+      inherit (import ./settings.nix { inherit lib secretPaths; }) settings launchEnv;
 
       agentsDir = "kit/roles/agents";
       role = import ./codegen/role.nix {
@@ -59,6 +62,9 @@ let
         readSkill = skill.read;
         skillsPlugin = "../..";
       };
+      # A role that leads a flow can be started as the session's own agent, but
+      # its file lacks the rest of the lead's text (OpenCode's `roleLeadFiles`).
+      # The launcher, which starts it, is to add that.
       roleFiles = role.roles instructions;
       leadFile = role.lead leadName instructions;
       contents = agents.holds.contents instructions;
@@ -77,9 +83,8 @@ let
         }
       );
 
-      # The config folder's files but config/plugins.json, which the build below
-      # adds: each its path in the folder, its source and what it holds. The
-      # build and the manifest both read this list.
+      # The config folder's files: each its path in the folder, its source and
+      # what it holds. The build and the manifest both read this list.
       placements = besideLead ++ [
         {
           path = "${agentsDir}/lead.md";
@@ -124,6 +129,8 @@ let
           };
           "settings.json" = settings;
           "rosters.json" = rosters;
+          # agy takes absolute paths only, so the build fills in @out@.
+          "config/plugins.json".entries = map (plugin: { path = "@out@/${plugin}"; }) plugins;
           # agy's own plugin that starts agents, beside our roles.
           "config/config.json".plugins.swarm.enabled = false;
           # agy writes each of these where it is missing, and this folder is
@@ -138,8 +145,7 @@ let
       version = "0.0.1";
       json = fileName: value: pkgs.writeText fileName (builtins.toJSON value);
 
-      # The plugins' folders. agy takes absolute paths only, so the build writes
-      # them.
+      # The plugins' folders.
       plugins = [
         "kit"
         "kit/roles"
@@ -152,13 +158,12 @@ let
 
       # relocate runs on the agents' texts alone: the deny rules name ~/.claude
       # paths that must stay.
-      configDir = pkgs.runCommand "${name}-config" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      configDir = pkgs.runCommand "${name}-config" { } ''
         cp -rL ${links} "$out"
         chmod -R u+w "$out"
         rm -r "$out/kit"
         bash ${import ../../tools/relocate} ${links}/kit "$out/kit" ${lib.escapeShellArg agents.homePathPattern}
-        jq -n --arg out "$out" '{entries: ($ARGS.positional | map({path: "\($out)/\(.)"}))}' \
-          --args ${lib.escapeShellArgs plugins} >"$out/config/plugins.json"
+        substituteInPlace "$out/config/plugins.json" --subst-var out
       '';
 
       # Every agent's frontmatter, by file name.

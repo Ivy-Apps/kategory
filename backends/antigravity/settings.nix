@@ -1,9 +1,9 @@
-# agy's settings for the flavor `name`, as a value for its settings.json, and
-# the environment its launcher adds. The launcher fills in @HOME@: see
-# secret-paths.nix.
+# agy's settings, as a value for its settings.json, and the environment its
+# launcher adds. The launcher fills in @HOME@: see secret-paths.nix, which
+# `secretPaths` comes from.
 #
 # No `modelProvider`: a Google login needs none.
-{ lib, name }:
+{ lib, secretPaths }:
 
 let
   # agy's `.*` spans one word, so a push to main needs one rule per number of
@@ -17,7 +17,7 @@ let
   ) (lib.range 1 8);
 
   # A read rule stops a write and an edit of the path too.
-  secrets = map (path: "read_file(${path})") (import ./secret-paths.nix name);
+  secrets = map (path: "read_file(${path})") secretPaths;
 in
 {
   settings = {

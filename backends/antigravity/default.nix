@@ -15,11 +15,25 @@
   lib ? pkgs.lib,
   # The pinned antigravity-cli. Only `checkValidate` forces it.
   agy,
-  agents,
+  # secrets -> the frontend, on a host that has these secrets.
+  agentsFor,
+  # The other backends' `flavors`: see secret-paths.nix.
+  otherFlavors,
 }:
 
 let
-  inherit (import ./flavor.nix { inherit pkgs lib agents; }) mkFlavor refusals;
+  agents = agentsFor { };
+  flavorFor =
+    secrets:
+    import ./flavor.nix {
+      inherit pkgs lib;
+      agents = agentsFor secrets;
+      secretPaths = import ./secret-paths.nix {
+        inherit lib otherFlavors;
+        flavorNames = lib.attrNames definitions;
+      };
+    };
+  inherit (flavorFor { }) mkFlavor refusals;
 
   localProfiles = [
     agents.profiles.base
@@ -28,7 +42,8 @@ let
     agents.profiles.local
   ];
 
-  flavors = lib.mapAttrs (name: flavor: mkFlavor (flavor // { inherit name; })) {
+  flavors = lib.mapAttrs (name: flavor: mkFlavor (flavor // { inherit name; })) definitions;
+  definitions = {
     antigravity-kategory.profiles = localProfiles;
     antigravity-kategory-headless.profiles = localProfiles ++ [ agents.profiles.headless ];
     antigravity-kategory-review = {
@@ -48,6 +63,7 @@ import ./check.nix {
     agents
     flavors
     mkFlavor
+    flavorFor
     refusals
     ;
 }
