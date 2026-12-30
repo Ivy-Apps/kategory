@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # Nix sets the package values first
 # The cabal runners of a Haskell package (tools/haskell), run in its
 # directory with its toolchain on PATH. Nix sets before it: cabal_file,
-# source_dirs, components, hlint_flags, test_flags, failure_report
+# source_dirs, components, hlint_flags, typos_config, test_flags, failure_report
 # (quick-test's, under dist-newstyle) and bins, the variables the test suites
 # read naming a built executable.
 
@@ -109,8 +109,8 @@ test_with_bins() {
 
 # Runs a command with all its output in a log under $TMPDIR, never the cwd:
 # the lint check's is the read-only store. Prints the log's path first, so a
-# killed run still names it. Then on failure the log without GHC's per-module
-# progress, capped; on success its last lines, hspec's summary among them.
+# killed run still names it. Then on failure the log without_noise, capped; on
+# success its last lines, hspec's summary among them. A build's may all be noise.
 # Keeps the command's status. Never a variable named `log`: bats exports one.
 run_logged() {
   local logfile status=0
@@ -120,20 +120,28 @@ run_logged() {
   "$@" >"$logfile" 2>&1 || status=$?
   # shellcheck disable=SC2312 # pipefail fails on a grep failure too
   if [ "$status" -eq 0 ]; then
-    without_progress "$logfile" | tail -n 10
+    without_noise "$logfile" | tail -n 10
   else
-    without_progress "$logfile" | print_capped "$logfile"
+    without_noise "$logfile" | print_capped "$logfile"
   fi
   return "$status"
 }
 
-# GHC's padded `[ 78 of 125] Compiling ...` lines: only they fill the cap.
-without_progress() {
-  grep -Ev '^\[ *[0-9]+ of [0-9]+\]' "$1" || [ "$?" -eq 1 ]
+# The log $1 without the lines that fill the cap and name no failure: GHC's
+# padded `[ 78 of 125] Compiling ...` and cabal's plan and configure lines.
+without_noise() {
+  grep -Ev \
+    -e '^\[ *[0-9]+ of [0-9]+\]' \
+    -e '^(Configuring|Preprocessing|Building) .*-[0-9.]+\.\.\.$' \
+    -e '^ - [A-Za-z0-9-]+-[0-9.]+ \(' \
+    -e '^In order, the following will be built' \
+    -e '^Build profile: ' \
+    -e '^Resolving dependencies\.\.\.$' \
+    "$1" || [ "$?" -eq 1 ]
 }
 
 # Every linter, each reporting, so one run shows every miss. A linter with no
-# file to check is skipped: fourmolu fails on none.
+# file to check is skipped: fourmolu fails on none, typos reads the whole tree.
 run_lint() {
   local -a hs=() cabal=()
   # shellcheck disable=SC2310 # lint_targets returns each failure itself
@@ -145,6 +153,9 @@ run_lint() {
   fi
   if [ "${#cabal[@]}" -gt 0 ]; then
     cabal-fmt --check "${cabal[@]}" || status=1
+  fi
+  if [ "$((${#hs[@]} + ${#cabal[@]}))" -gt 0 ]; then
+    typos --config "$typos_config" "${hs[@]}" "${cabal[@]}" || status=1
   fi
   return "$status"
 }
@@ -257,9 +268,39 @@ hs_files() {
 # GHC runs through ghc-capped (ghc-capped.sh), its heap capped.
 run_repl() {
   seed_dist
+  prune_stale_units
   touch "$1"
   export_bins
   exec cabal repl -v1 --enable-multi-repl --with-repl=ghc-capped "${components[@]}"
+}
+
+# Removes the units of libraries the package no longer lists from cabal's
+# package database: a renamed library's, or a seed's from another branch. cabal
+# leaves them there, and GHCi loads nothing ("Home units are not closed") when
+# the old entry of a listed library still leads through one back to a listed
+# library. No other runner needs this. A build running in this worktree could
+# still read a unit removed here: rare, and a rerun passes. A failed removal
+# only warns, as GHCi's own error then says the rest.
+prune_stale_units() {
+  local db conf unit lib
+  local -a stale=()
+  db=dist-newstyle/packagedb/ghc-$(ghc --numeric-version)
+  for conf in "$db"/*-inplace*.conf; do
+    [ -e "$conf" ] || continue # no match: the glob itself
+    unit=${conf##*/}
+    unit=${unit%.conf}
+    lib=${unit##*-inplace}
+    lib=${lib#-}
+    # The main library's unit has no name: its target is the package's.
+    case " ${components[*]} " in
+      *":lib:${lib:-${components[0]%%:*}} "*) ;;
+      *) stale+=("$unit") ;;
+    esac
+  done
+  [ "${#stale[@]}" -gt 0 ] || return 0
+  # --force: a listed library's old entry may depend on them.
+  ghc-pkg --package-db="$db" unregister --force --unit-id "${stale[@]}" ||
+    echo "dist-newstyle: could not remove the stale units: ${stale[*]}" >&2
 }
 
 # Paths only: a session's executables are the last build's. Returns a failure

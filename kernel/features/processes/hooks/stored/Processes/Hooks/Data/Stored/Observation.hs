@@ -114,7 +114,7 @@ data Observation
       DecisionMade Decision
     | -- | A tool call was blocked before it ran.
       CallDenied Denial
-    | -- | A command read a flag's value in another form than it was typed.
+    | -- | A command read a flag's or a named argument's value in another form than it was typed.
       InputRepaired InputRepair
     deriving stock (Eq, Show)
 
@@ -337,7 +337,9 @@ newtype Quiet = Quiet {quietSeconds :: Natural}
 quietText :: Quiet -> Text
 quietText quiet = tshow (quiet.quietSeconds `div` 60) <> "m"
 
--- | A flag's value in the two forms: as it was typed, and as the command read it.
+{- | The value of a flag or a named argument in the two forms: as it was typed,
+and as the command read it.
+-}
 data InputRepair = InputRepair
     { flag :: FlagName
     , given :: Text
@@ -345,6 +347,8 @@ data InputRepair = InputRepair
     }
     deriving stock (Eq, Show)
 
--- | A flag as it is typed, its dashes too: @--tasks@.
+{- | A flag as it is typed, its dashes too: @--tasks@. A named argument counts
+too, in its brackets: @\<brief\>@.
+-}
 newtype FlagName = FlagName {flagNameText :: Text}
     deriving stock (Eq, Show)

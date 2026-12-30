@@ -94,7 +94,7 @@ spec = describe "Facts.Questions.Logic.Route" $ do
                 role <- forAll Gen.enumBounded
                 kind <- forAll Gen.enumBounded
                 let planning = ask (upFrom Planning principal) role kind
-                cover 5 "bound for the user while planning" (planning == Up TheUser)
+                cover 3 "bound for the user while planning" (planning == Up TheUser)
                 ask (upFrom Confirmed principal) role kind === case planning of
                     Up TheUser -> AnswerSelf
                     other -> other

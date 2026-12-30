@@ -1455,6 +1455,41 @@ spec = describe "state-hook over the doubles" $ do
                 fileBytes world (bindings <> "/main")
                     `shouldReturn` Just (encodeUtf8 ("run " <> run <> "\n"))
 
+            it
+                "leaves the lead on its run after an init on another run store, saying nothing"
+                $ \world -> do
+                    leadStarted world ["--notes", "/notes"]
+                    run <- runOf world
+
+                    said <- hook world "bind" (leadInitRan initElsewhere)
+
+                    slots <- traverse (fileBytes world . (bindings <>)) ["/main", "/led-main"]
+                    (said.code, contextOf said, slots)
+                        `shouldBe` (0, Nothing, map (Just . encodeUtf8) ["run " <> run <> "\n", run <> "\n"])
+
+            it
+                "leaves a subagent on its run after an init on another run store, saying nothing"
+                $ \world -> do
+                    started <- called world ["init", "--notes", "/notes"]
+                    run <- runOf world
+                    hookSucceeds world "bind" (initRan "engineer" "e1" (Text.unlines started))
+
+                    said <- hook world "bind" (initRan "engineer" "e1" initElsewhere)
+
+                    slots <- traverse (fileBytes world . (bindings <>)) ["/e1", "/led-e1"]
+                    (said.code, contextOf said, slots)
+                        `shouldBe` (0, Nothing, map (Just . encodeUtf8) ["run " <> run <> "\n", run <> "\n"])
+
+            it "binds the lead to its run while the run store takes no write" $ \world -> do
+                started <- called world ["init", "--notes", "/notes"]
+                run <- runOf world
+                storeDown world
+
+                _ <- hook world "bind" (leadInitRan (Text.unlines started))
+
+                fileBytes world (bindings <> "/main")
+                    `shouldReturn` Just (encodeUtf8 ("run " <> run <> "\n"))
+
             it "records a worker's hand-back made after its spawner's hook bound it" $ \world -> do
                 sliceSpawned world
                 run <- runOf world
@@ -2289,6 +2324,10 @@ handedUp world child pr =
             world
             (encodeUtf8 ("READY https://pr/" <> pr <> "\nRun: " <> child <> "\n"))
             ["handback", "engineer", "--child", child]
+
+-- | What an init under another @XDG_STATE_HOME@ printed: a run the world's store lacks.
+initElsewhere :: Text
+initElsewhere = "started ffffffff\nrun ffffffff\nnext: state next\n"
 
 -- | Session @s1@'s bindings, under the world's @HOME@.
 bindings :: FilePath

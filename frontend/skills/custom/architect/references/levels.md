@@ -234,10 +234,10 @@ its output beats a description of it.
 One case walked up the ladder: how the `state` kernel keeps an agent run.
 
 **[Implementation]** A run's events are one sum type, `data Event`
-(`Run/Event.hs:301`). Its replay is a function:
+(`Run/Event.hs`). Its replay is a function:
 
 ```haskell
--- Run/Fold.hs:768
+-- Run/Fold.hs
 replay :: OpenGraph -> NonEmpty Envelope -> Either Refusal RunState
 ```
 
@@ -269,7 +269,7 @@ app parses, appends and advises; run folds.
 
 - **A run is its log** *(law)*: what a run knows is a pure fold over its
   events, so the same log gives the same state:
-  `fold (a <> b) = fold a >=> fold b`. (`Run/Fold.hs:872`)
+  `fold (a <> b) = fold a >=> fold b`. (`Run/Fold.hs`)
 - **Pure core, effects at the edge** *(guide)*: the functions that decide
   are pure; reading and writing happen in the shell.
 

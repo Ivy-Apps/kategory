@@ -52,7 +52,9 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   from its estimate's row. The run is resolved when read: a child run's
   lead's row goes to the child run whose `session_started` names its
   agent. Else an agent's row goes by its span's harness agent id. Its role
-  and span always come from the span. Else the latest root run whose session's
+  and span always come from its own span. Else the row goes where the agent
+  that spawned it is, one level up: the child run that agent leads, else the
+  run of that agent's span. Else the latest root run whose session's
   events span the row's time, as runs of one session may overlap. Else the
   latest root run its session was in by then. The step is derived when read
   too. A lead's row takes its own run's step at the row's time, from

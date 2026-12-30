@@ -3,8 +3,9 @@
 # pr-ci-wait, assembled as default.nix splices it, over stubs: `gh` answers
 # the watch from $WATCHES (one exit per try, the last repeating; "none" is
 # gh's "no checks reported"), the PR from $PR_STATE and the buckets from
-# $BUCKETS (one list per watch, the last repeating). `timeout` runs its
-# command, or exits 124 when $TIMES_OUT is 1. `sleep` only records its call.
+# $BUCKETS (one list per watch, the last repeating). "error" as $PR_STATE or
+# $BUCKETS fails that read. `timeout` runs its command, or exits 124 when
+# $TIMES_OUT is 1. `sleep` only records its call.
 
 load ../../tools/shell-check/test_helper
 
@@ -30,6 +31,7 @@ case "$1 $2 $4" in
       *) exit "$answer" ;;
     esac ;;
   "pr checks --json")
+    [ "$BUCKETS" != error ] || { echo "HTTP 502" >&2; exit 1; }
     jq -s -c --argjson try "$(cat "$TRIES")" "(.[\$try - 1] // last) | map({bucket: .})" <<<"$BUCKETS" | jq -r "$7" ;;
   "pr view --json")
     [ "$PR_STATE" != error ] || { echo "HTTP 502" >&2; exit 1; }
@@ -65,18 +67,42 @@ gh pr checks $url --watch --interval 30" ]
 }
 
 @test "a failed check ends red, exit 1" {
-  WATCHES=1 wait_ci
+  WATCHES=1 BUCKETS='["pass", "fail"]' wait_ci
 
   [ "$status" -eq 1 ]
   [ "$output" = "ci: red $url" ]
 }
 
-# gh's `fail` bucket holds TIMED_OUT, so the watch exits 1 as on a failure.
-@test "a timed-out check run, gh's watch exit 1, ends red and reads no buckets" {
-  WATCHES=1 BUCKETS='["fail"]' wait_ci
+@test "a failed check beside a pending one ends red at once" {
+  WATCHES=1 BUCKETS='["fail", "pending"]' wait_ci
 
+  [ "$status" -eq 1 ]
   [ "$output" = "ci: red $url" ]
-  ! grep -q -- '--json bucket' "$CALLS" || fail "read the buckets after a red watch"
+  [ "$(grep -c -- '--watch' "$CALLS")" -eq 1 ]
+}
+
+# A network error ends gh's watch with exit 1, as a failed check does.
+@test "a watch that broke while the checks passed ends green" {
+  WATCHES=1 wait_ci
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "ci: green $url" ]
+}
+
+@test "a watch that broke while a check is pending is watched again" {
+  WATCHES="1 0" BUCKETS='["pass", "pending"] ["pass", "pass"]' wait_ci
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "ci: green $url" ]
+  [ "$(grep -c -- '--watch' "$CALLS")" -eq 2 ]
+}
+
+@test "a broken watch whose bucket read fails too fails with gh's error and no ci: line" {
+  WATCHES=1 BUCKETS=error wait_ci
+
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ $stderr == *"HTTP 502"* ]]
 }
 
 @test "a cancelled check after a green watch ends red, never green" {

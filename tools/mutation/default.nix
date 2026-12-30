@@ -70,7 +70,15 @@ in
         pkgs.nodejs
         pkgs.pnpm
       ];
-      runtimeEnv = testEnv state;
+      # Nix builds what a script names before it starts, and only the Python
+      # mutants run the kernel. So STATE has no Nix context, and naming it builds
+      # nothing: `python_mutants` builds STATE_DRV before mutmut. A bare drvPath
+      # would still build it first: its context asks for every output in the
+      # .drv's closure, so STATE_DRV keeps the .drv file alone.
+      runtimeEnv = testEnv state // {
+        STATE = builtins.unsafeDiscardStringContext (lib.getExe state);
+        STATE_DRV = builtins.unsafeDiscardOutputDependency state.drvPath;
+      };
       text = ''exec ${lib.getExe python} ${./mutation_diff.py} "$@"'';
     };
 }

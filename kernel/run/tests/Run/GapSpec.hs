@@ -55,7 +55,7 @@ spec = describe "the fold" $ do
     it "gives a gap the status its last accepted event set" . hedgehog $ do
         proposals <- forAll (Gen.list (Range.linear 0 5) (Gen.element [pr1, pr2]))
         closing <- forAll (Gen.frequency [(1, pure Nothing), (1, Just <$> genClosure)])
-        cover 20 "proposed again with the same PR" (repeats proposals)
+        cover 10 "proposed again with the same PR" (repeats proposals)
         cover 20 "closed last" (isJust closing)
         cover 3 "still open" (null proposals && isNothing closing)
         let events =

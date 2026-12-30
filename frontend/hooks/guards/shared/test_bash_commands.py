@@ -15,7 +15,7 @@ from pathlib import Path
 
 import bash_commands
 import pytest
-from bash_commands import Parsed, Simple, Sink, Unparsable, parse
+from bash_commands import Loop, Parsed, Simple, Sink, Unparsable, parse
 from bash_corpus import INVALID, PARSED, STRICTER, cmd
 from guard_harness import Case, fake_shfmt, guard_cases
 from hypothesis import example, given
@@ -42,6 +42,9 @@ plain_argvs = st.lists(plain_words).map(lambda words: ["run", *words])
 body_lines = text_without(UNREADABLE + "\n")
 # What an unquoted heredoc does not expand.
 inert_lines = text_without(UNREADABLE + "\n$`\\")
+# Uppercase first, so no name is a keyword.
+variable_names = st.from_regex(r"[A-Z_][A-Za-z0-9_]{0,5}", fullmatch=True)
+expansions = st.sampled_from(["${}", '"${}"', "${{{}}}", "${{{}%x}}", "o/${}.y"])
 shell_soup = st.text("$()`'\"\\|&;<>{}#\n ab")
 
 
@@ -201,9 +204,19 @@ PARSE_CASES: list[Case[str, tuple[Simple, ...]]] = [
         "for i in 1; do while [[ x ]]; do a; done; done",
     ),
     (
-        (cmd("a", "ns"), cmd("b", "o")),
+        (cmd("a $x", "ns"), cmd("b", "o")),
         "a for list runs once, before the loop",
-        "for i in $(a); do b; done",
+        "for i in $(a $x); do b; done",
+    ),
+    (
+        (cmd("a $i", "i"),),
+        "a select runs over its items as a for does",
+        "select i in 1 2; do a $i; done",
+    ),
+    (
+        (cmd("a $i", "o"),),
+        "a C-style for has no items, so naming its counter repeats",
+        "for ((i=0;i<3;i++)); do a $i; done",
     ),
     (
         (cmd("a", "swn"), cmd("b", "w")),
@@ -414,6 +427,33 @@ def test_a_substitution_marks_all_it_holds_with_its_sink_and_substituted(
     [_, *inner] = parsed("outer " + template.format(joined(argvs)))
 
     assert inner == [Simple(tuple(words), sink, substituted=True) for words in argvs]
+
+
+@given(variable_names, expansions, plain_argvs, st.lists(plain_words))
+def test_a_loop_command_naming_the_variable_runs_over_its_items(
+    name: str, expansion: str, before: list[str], after: list[str]
+) -> None:
+    words = " ".join([*before, expansion.format(name), *after])
+
+    [command] = parsed(f"for {name} in 1 2; do {words}; done")
+
+    assert command.looped is Loop.OVER_ITEMS
+
+
+@given(
+    variable_names,
+    st.from_regex(r"[A-Za-z0-9_]{1,5}", fullmatch=True),
+    expansions,
+    plain_argvs,
+)
+def test_a_loop_command_naming_only_a_longer_variable_repeats(
+    name: str, more: str, expansion: str, words: list[str]
+) -> None:
+    body = " ".join([*words, name, expansion.format(name + more)])
+
+    [command] = parsed(f"for {name} in 1 2; do {body}; done")
+
+    assert command.looped is Loop.OVER_LIST
 
 
 @given(plain_argvs, st.integers(min_value=0))

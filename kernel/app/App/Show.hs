@@ -97,7 +97,7 @@ import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api (engineerDir, selfResumeLine)
 import Processes.Hooks.Api (
     Begin (..),
-    Observation (WakeArmed),
+    Observation (..),
     hookLines,
     observationLine,
  )
@@ -127,6 +127,7 @@ import Run.Table (
     stepsRunBy,
  )
 import Shared.Layout (section)
+import Shared.Show (cut)
 import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (
     FlowName (..),
@@ -157,10 +158,10 @@ import Shared.Stored.Words (timeText, tshow)
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
 the tasks of each breakdown a later one replaced, questions, rulings, the
 lines each label is on, gaps, what the harness was observed doing (of a fleet
-run's wakes armed, as it arms one per turn, only the newest), the steps
-of its self-resumes with their times; and which hook records which of the
-flow's events. The lines are the run's whole log: only a voided one tells
-what an answer replaced.
+run's wakes, as it arms and checks one per turn, only the newest arming and
+the newest check), the steps of its self-resumes with their times; and which
+hook records which of the flow's events. The lines are the run's whole log:
+only a voided one tells what an answer replaced.
 -}
 showRun :: Steps -> OpenGraph -> RunState -> NonEmpty Envelope -> Text
 showRun steps g state logged =
@@ -196,9 +197,9 @@ showRun steps g state logged =
             <> section "gaps:" [gapShown n tracked | (n, tracked) <- state.gaps]
             <> section
                 "observed:"
-                [ tshow n <> " " <> observationLine seen
+                [ tshow n <> " " <> seenLine seen
                 | (n, seen) <- observed
-                , n `notElem` staleArmings
+                , n `notElem` staleWakes
                 ]
             <> section
                 "self-resume:"
@@ -210,10 +211,29 @@ showRun steps g state logged =
   where
     (kept, _) = Fold.unvoided (toList logged)
     observed = [(e.seq, seen) | e <- kept, Observed seen <- [e.event]]
-    staleArmings
+    staleWakes
         | state.start.flow == Leads Fleet =
-            drop 1 (reverse [n | (n, WakeArmed _) <- observed])
+            allButNewest [n | (n, WakeArmed _) <- observed]
+                <> allButNewest [n | (n, WakeChecked _ _) <- observed]
         | otherwise = []
+    allButNewest = drop 1 . reverse
+    -- A repair holds the typed text twice, a slice's whole brief too: the log keeps both in full.
+    seenLine seen = case seen of
+        InputRepaired _ -> cut 160 whole
+        AgentErrored {} -> whole
+        SessionEnded _ _ -> whole
+        WatchdogWaited _ -> whole
+        WakeArmed _ -> whole
+        WakeChecked _ _ -> whole
+        HandoverContext _ -> whole
+        ResumeContext _ -> whole
+        ItemLoaded _ _ -> whole
+        HandbackRefused {} -> whole
+        HandbackRepaired {} -> whole
+        DecisionMade _ -> whole
+        CallDenied _ -> whole
+      where
+        whole = observationLine seen
     later = laterWords state logged
     missed = missedShown (strictness state.start) (Just (missedStepHook id))
     ruled ruling = rulingLine ruling : later.under ruling.qid

@@ -26,7 +26,7 @@ rules:
   - id: a-tool-uses-only-tools
     description: A tool checks or builds any project, it knows none of this one's parts
     target: "tools/{{tool-name}}/**"
-    allows-only: [{import: "tools/{{tool-name}}/**"}, {import: "tools/*/default.nix"}, {import: "biome.json"}, {import: ".hlint.yaml"}, {import: "pyproject.toml"}, {import: "mutation-targets.toml"}, {import: ".github/**"}]
+    allows-only: [{import: "tools/{{tool-name}}/**"}, {import: "tools/*/default.nix"}, {import: "biome.json"}, {import: ".hlint.yaml"}, {import: ".typos.toml"}, {import: "pyproject.toml"}, {import: "mutation-targets.toml"}, {import: ".github/**"}]
     fix: Take it as an argument, or expose it from the other tool's default.nix
   - id: an-app-uses-only-tools
     description: An app is a product beside the harness, it is handed the kernel or a backend

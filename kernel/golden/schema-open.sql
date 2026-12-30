@@ -1046,7 +1046,7 @@ WITH
     SELECT run_id, id, harness_agent_id, started_at FROM spans WHERE harness_agent_id IS NOT NULL
   ),
   leads AS MATERIALIZED (
-    SELECT data ->> '$.agent' AS harness_agent_id, run_id, time FROM events
+    SELECT CAST(data ->> '$.agent' AS TEXT) AS harness_agent_id, run_id, time FROM events
     WHERE type = 'session_started' AND data ->> '$.agent' IS NOT NULL
   ),
   ranked AS (
@@ -1063,17 +1063,36 @@ WITH
     SELECT
       ranked.*,
       ranked.agent_id IS NULL OR ranked.agent_id IN (SELECT harness_agent_id FROM leads) AS lead,
-      coalesce((
-        SELECT leads.run_id FROM leads
-        WHERE leads.harness_agent_id = ranked.agent_id AND leads.time <= ranked.time
-        ORDER BY leads.time DESC
+      coalesce(
+        coalesce((
+          SELECT leads.run_id FROM leads
+          WHERE leads.harness_agent_id = ranked.agent_id AND leads.time <= ranked.time
+          ORDER BY leads.time DESC
+          LIMIT 1
+        ), (
+          SELECT leads.run_id FROM leads
+          WHERE leads.harness_agent_id = ranked.agent_id
+          ORDER BY leads.time
+          LIMIT 1
+        ))
+        , span.run_id,
+        coalesce((
+          SELECT leads.run_id FROM leads
+          WHERE leads.harness_agent_id = ranked.parent_agent_id AND leads.time <= ranked.time
+          ORDER BY leads.time DESC
+          LIMIT 1
+        ), (
+          SELECT leads.run_id FROM leads
+          WHERE leads.harness_agent_id = ranked.parent_agent_id
+          ORDER BY leads.time
+          LIMIT 1
+        ))
+      , (
+        SELECT agents.run_id FROM agents
+        WHERE agents.harness_agent_id = ranked.parent_agent_id AND agents.started_at <= ranked.time
+        ORDER BY agents.started_at DESC
         LIMIT 1
       ), (
-        SELECT leads.run_id FROM leads
-        WHERE leads.harness_agent_id = ranked.agent_id
-        ORDER BY leads.time
-        LIMIT 1
-      ), span.run_id, (
         SELECT roots.run_id FROM roots
         WHERE roots.session_id = ranked.session_id
           AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at
@@ -1091,9 +1110,9 @@ WITH
       span.run_id AS span_run_id
     FROM ranked
     LEFT JOIN spans AS span ON (span.run_id, span.id) = (
-      SELECT run_id, id FROM agents
-      WHERE harness_agent_id = ranked.agent_id AND started_at <= ranked.time
-      ORDER BY started_at DESC
+      SELECT agents.run_id, agents.id FROM agents
+      WHERE agents.harness_agent_id = ranked.agent_id AND agents.started_at <= ranked.time
+      ORDER BY agents.started_at DESC
       LIMIT 1
     )                                   -- a continued agent has several spans: the latest started by the row's time
     WHERE ranked.rank = 1
@@ -1119,6 +1138,7 @@ SELECT
   placed.lead,                          -- 1: run_id's lead sent it: the session's own, or the agent whose
                                         -- state init bound that run
   placed.run_id,                        -- the child run the agent leads, else the run of the agent's span, else
+                                        -- the same two of the agent that spawned it, else
                                         -- the latest root run whose session's events span the row's time, else
                                         -- the latest the session was in by then. NULL: in no run
   placed.role,                          -- the agent's role. NULL: no span of the agent

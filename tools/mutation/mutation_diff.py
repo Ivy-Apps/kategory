@@ -77,6 +77,8 @@ type FunctionKey = tuple[str | None, str]
 ModuleName = NewType("ModuleName", str)
 # A directory of the scratch copy, relative to its root.
 ScratchDir = NewType("ScratchDir", str)
+# The store path of a build recipe, a `.drv` file.
+DrvPath = NewType("DrvPath", str)
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +157,7 @@ class RunFailedError(Exception):
 def main(argv: Sequence[str]) -> int:
     requested = parse_mode(argv)
     shfmt = os.environ["SHFMT"]
+    state_drv = DrvPath(os.environ["STATE_DRV"])
     os.chdir(git("rev-parse", "--show-toplevel"))
     targets = load_targets()
     mutated_files = scope(targets.python_modules, targets.typescript)
@@ -174,7 +177,7 @@ def main(argv: Sequence[str]) -> int:
     OUT_DIR.mkdir(exist_ok=True)
     _ = LOG.write_text("")
     try:
-        mutants = run_tools(changed, targets, shfmt)
+        mutants = run_tools(changed, targets, shfmt, state_drv)
     except RunFailedError as failure:
         print(tail(LOG.read_text(), 30), file=sys.stderr)
         print(f"Mutation testing failed: {failure}. See {LOG}", file=sys.stderr)
@@ -356,7 +359,9 @@ def typescript_paths(typescript: TypeScript | None) -> list[RepoPath]:
             return [RepoPath(str(root / file)) for file in files]
 
 
-def run_tools(changed: ChangedLines, targets: Targets, shfmt: str) -> list[Mutant]:
+def run_tools(
+    changed: ChangedLines, targets: Targets, shfmt: str, state_drv: DrvPath
+) -> list[Mutant]:
     """Every mutant of the Python functions and TypeScript files the changes reach."""
     selected = {
         module: functions
@@ -368,7 +373,13 @@ def run_tools(changed: ChangedLines, targets: Targets, shfmt: str) -> list[Mutan
         path for path in typescript_paths(targets.typescript) if path in changed
     ]
     python = (
-        python_mutants(selected, targets.python_modules, targets.test_support, shfmt)
+        python_mutants(
+            selected,
+            targets.python_modules,
+            targets.test_support,
+            shfmt,
+            state_drv,
+        )
         if selected
         else []
     )
@@ -547,9 +558,12 @@ def python_mutants(
     python_modules: Mapping[ModuleName, RepoPath],
     test_support: Mapping[ScratchDir, tuple[RepoPath, ...]],
     shfmt: str,
+    state_drv: DrvPath,
 ) -> list[Mutant]:
     """The mutants of the `selected` functions, by module: mutmut runs no others."""
     build_scratch(PYTHON_SCRATCH, python_modules, test_support, shfmt)
+    # The kernel at STATE, which the tests run: the runner holds only its recipe.
+    run(["nix", "build", "--no-link", f"{state_drv}^out"], Path())
     run(
         [
             sys.executable,
