@@ -111,7 +111,7 @@ step's task text is part of it.
 _Avoid_: spawn prompt
 
 **Hand-back**:
-A subagent's final report to its caller. Ending its turn sends it.
+A subagent's final report to its caller.
 _Avoid_: return, summary
 
 **Line 1**:

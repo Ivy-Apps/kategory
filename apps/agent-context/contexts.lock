@@ -1260,7 +1260,7 @@
   },
   "texts": {
     "backends/opencode/codegen/glossary.nix": [
-      ["OpenCode", 1290, "9019f5926af7"]
+      ["OpenCode", 1327, "c1f30c9038aa"]
     ],
     "docs/ologs/harness-overview/equations.tex": [
       ["(start)", 1112, "b318f40496ab"]
@@ -1347,7 +1347,7 @@
       ["Fuel", 265, "17b6f7700251"],
       ["Gaps", 727, "dadfd595bbb9"],
       ["Repo rules", 586, "64131be3956a"],
-      ["Tool calls", 436, "abf486eb0115"],
+      ["Tool calls", 237, "b7a18a881198"],
       ["Writing for people", 1025, "e6c26c89d1d0"],
       ["Writing style", 198, "e6168c8c1065"]
     ],
@@ -1360,7 +1360,7 @@
       ["Context budget", 1151, "895003b14cd8"]
     ],
     "frontend/instructions/topics/checks.md": [
-      ["Checks", 1544, "4891117dff36"]
+      ["Checks", 1892, "a7db2a997beb"]
     ],
     "frontend/instructions/topics/coding.md": [
       ["Domain modeling", 1304, "aec7a8309874"],
@@ -1400,7 +1400,7 @@
     "frontend/instructions/topics/glossary.md": [
       ["Glossary", 175, "207e75fdb904"],
       ["Runs and flows", 2815, "1c3cd9745217"],
-      ["Agents", 1556, "0eabd9f33720"],
+      ["Agents", 1530, "968121041363"],
       ["Work", 449, "41aa231fd279"],
       ["Review", 1224, "e1d8dd25e834"],
       ["Instructions", 403, "5182880bc5c7"]
@@ -1665,7 +1665,7 @@
     ],
     "frontend/roles/shared/common.md": [
       ["Working as a subagent", 136, "436af7e324d8"],
-      ["Your caller", 1253, "c931066a7285"],
+      ["Your caller", 1221, "b2f84dc7e793"],
       ["Context budget", 300, "422dc122d646"]
     ],
     "frontend/roles/shared/data-model.md": [
