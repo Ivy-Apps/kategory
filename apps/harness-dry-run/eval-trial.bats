@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2312 # a masked failure fails the assertion around it
+# shellcheck disable=SC2154,SC2312 # test_helper.bash sets background; a masked failure fails the assertion around it
 # eval-trial over a made-up pair, with stubs for the review's loop and the
 # kernel. checks.reviewer-eval-trial runs the real ones.
 
@@ -16,12 +16,17 @@ setup() {
   a_patch "$pair/fixed.patch" 1 $'-hello world\n+hi world'
 }
 
+teardown() { stop_background; }
+
 a_patch() { # <file> <old lines> <hunk> [<header> <old name>]
   printf 'diff --git a/greeting.txt b/greeting.txt\n%s--- %s\n+++ b/greeting.txt\n@@ -%s +1 @@\n%s\n' \
     "${4:+$4$'\n'}" "${5:-a/greeting.txt}" "$2" "$3" >"$1"
 }
 
-eval_trial() { bash -euo pipefail "$BATS_TEST_DIRNAME/eval-trial.sh" "$@"; }
+eval_trial() { (eval_trial_in_place "$@"); }
+
+# In the shell that in_background starts, so that its pid is the trial's.
+eval_trial_in_place() { exec bash -euo pipefail "$BATS_TEST_DIRNAME/eval-trial.sh" "$@"; }
 
 # The loop's stub logs where the real one does, then does $1.
 a_loop_that() {
@@ -60,6 +65,10 @@ opencode_used() {
 
   ! grep -rilE 'greeting-lost|twin|fixed\.patch' "$world" || fail "a file tells"
   ! (cd "$world" && find . | grep -iE 'greeting-lost|twin|eval') || fail "a name tells"
+  # Git packs its objects, so the search of the files misses what they say.
+  local history
+  history=$(git -C "$world/repo" log --all -p)
+  ! grep -iE 'greeting-lost|twin|fixed\.patch' <<<"$history" || fail "a commit tells"
 }
 
 @test "seed refuses a world that is there" {
@@ -122,25 +131,22 @@ opencode_used() {
 @test "review stops what the agents left running, and no other process" {
   eval_trial seed "$pair" bug "$world"
   a_loop_that "sleep 600 >/dev/null 2>&1 3>&- & echo \$! >'$world/left'"
-  sleep 600 3>&- &
-  other=$!
+  in_background sleep 600
 
   eval_trial review "$world"
 
   ! kill -0 "$(cat "$world/left")" 2>/dev/null || fail "an agent's process is left"
-  kill "$other"
+  alive "${background[-1]}" || fail "another process was stopped"
 }
 
 @test "an interrupted review stops its agents" {
   eval_trial seed "$pair" bug "$world"
   a_loop_that "sleep 600 3>&- & echo \$! >'$world/started'; mv '$world/started' '$world/left'; wait"
-  eval_trial review "$world" 3>&- &
-  trial=$!
-  until [ -e "$world/left" ]; do sleep 0.1; done
+  in_background eval_trial_in_place review "$world"
+  wait_for "$world/left"
 
-  # The trial's own shell, the child of the function's.
-  kill -TERM "$(cat "/proc/$trial/task/$trial/children")"
-  wait "$trial" || true
+  kill -TERM "${background[-1]}"
+  wait "${background[-1]}" || true
 
   ! kill -0 "$(cat "$world/left")" 2>/dev/null || fail "an agent's process is left"
 }
