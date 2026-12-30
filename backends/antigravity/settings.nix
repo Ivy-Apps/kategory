@@ -9,9 +9,8 @@ let
   # agy's `.*` spans one word, so a push to main needs one rule per number of
   # words between `push` and the branch. The intent is that of
   # backends/claude-code/deny.nix: `main`, `main:<dst>` and `<src>:main`, not a
-  # branch like `maintenance`. As there, `git push main` passes. More than eight
-  # words, `git -C <dir> push` and `bash -c` pass too: rules see the plain
-  # command alone.
+  # branch like `maintenance`. These rules are a second layer: the guard on shell
+  # commands comes with the hooks.
   pushToMain = map (
     words:
     "command(regex:git push${lib.concatStrings (lib.replicate words " .*")} [+]?(.*:)?(refs/heads/)?main(:.*)?)"
