@@ -1,6 +1,8 @@
 -- | Runs of the review eval built by hand, and what a review in one found.
 module Processes.Evals.Testlib.Reviews (
     reviewMeta,
+    runOn,
+    retryCase,
     pairOf,
     tenPairs,
     tried,
@@ -36,18 +38,26 @@ reviewMeta =
         , date = fromGregorian 2026 12 29
         }
 
--- | A pair of this name, whose bug is a retry, with these trials of its bug and of its twin.
+-- | The run counted from these pairs.
+runOn :: NonEmpty ReviewedPair -> Run
+runOn = reviewRun (SuiteName "reviewer") reviewMeta
+
+-- | A pair whose bug is a retry.
+retryCase :: ReviewCase
+retryCase =
+    ReviewCase
+        { files = path "src/a.sh" :| []
+        , words = knownNonBlank "retry" :| []
+        , hit = knownNonBlank "The retry never ends."
+        , offTopic = knownNonBlank "A name is unclear."
+        }
+
+-- | The pair of 'retryCase' under this name, with these trials of its bug and of its twin.
 pairOf :: Text -> Map Text TrialResult -> Map Text TrialResult -> ReviewedPair
 pairOf name bug twin =
     ReviewedPair
         { caseId = CaseId name
-        , answer =
-            ReviewCase
-                { files = path "src/a.sh" :| []
-                , words = knownNonBlank "retry" :| []
-                , hit = knownNonBlank "The retry never ends."
-                , offTopic = knownNonBlank "A name is unclear."
-                }
+        , answer = retryCase
         , results = Sides {bug, twin}
         }
 

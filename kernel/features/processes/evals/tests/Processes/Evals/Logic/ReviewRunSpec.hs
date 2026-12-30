@@ -47,8 +47,6 @@ spec = do
         it "keeps the cases of that side alone" $
             Map.keys (ofSide "bug" (runOn (pairOf "debug" mempty mempty :| []))).cases
                 `shouldBe` [CaseId "debug/bug"]
-  where
-    runOn = reviewRun (SuiteName "reviewer") reviewMeta
 
 genTrials :: Gen [ReviewTrial]
 genTrials = Gen.list (Range.linear 0 4) (Gen.element [found, quiet, stopped])

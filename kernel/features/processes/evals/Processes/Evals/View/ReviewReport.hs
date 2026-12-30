@@ -57,6 +57,7 @@ import Processes.Evals.Logic.ReviewRun (
     ofSide,
     pairScore,
     sideTrials,
+    trialOf,
     usesOf,
     wantedTrials,
  )
@@ -265,10 +266,8 @@ besideText folder meta now earlierMeta before =
             Right both ->
                 changeText (verdict both)
                     <> "\n\n"
-                    <> codeFenced
-                        ( controlsEscaped
-                            (Text.unlines (comparison folder (ofSide side now) (ofSide side before)))
-                        )
+                    <> fenced
+                        (Text.unlines (comparison folder (ofSide side now) (ofSide side before)))
     changeText = \case
         NoneSeen -> "no change seen."
         Changed Worse -> "**significantly worse** than the earlier run."
@@ -302,7 +301,7 @@ shownTrials pair = fold (ofSide' <$> sideNames <*> meanings <*> pair.results)
 unfinishedLine :: ShownTrial -> [Text]
 unfinishedLine shown =
     [ code shown.place <> ": " <> code (unfinishedText why)
-    | Just (Unfinished why) <- [(.trial) <$> shown.result]
+    | Unfinished why <- [trialOf shown.result]
     ]
 
 uncountedLines :: ShownTrial -> [Text]
@@ -310,7 +309,7 @@ uncountedLines shown = map ((code shown.place <> ": ") <>) (unasked <> ungraded)
   where
     unasked =
         ["not one of the trials the eval asks for" | shown.trial `notElem` wantedTrials]
-    ungraded = case maybe Lost (.trial) shown.result of
+    ungraded = case trialOf shown.result of
         Lost -> ["lost, it left no result"]
         Unfinished _ -> []
         Finished found ->
@@ -320,11 +319,10 @@ uncountedLines shown = map ((code shown.place <> ": ") <>) (unasked <> ungraded)
 
 -- | A block for each finding of the trial that the review posts. One with an unknown placement may be posted.
 postedFindings :: ShownTrial -> [Text]
-postedFindings shown = case (.trial) <$> shown.result of
-    Just (Finished found) -> map block (filter (either (const True) isPosted . (.placement)) found)
-    Just (Unfinished _) -> []
-    Just Lost -> []
-    Nothing -> []
+postedFindings shown = case trialOf shown.result of
+    Finished found -> map block (filter (either (const True) isPosted . (.placement)) found)
+    Unfinished _ -> []
+    Lost -> []
   where
     block finding =
         Text.intercalate
@@ -336,10 +334,7 @@ postedFindings shown = case (.trial) <$> shown.result of
             , shown.meaning finding
             ]
             <> ":\n\n"
-            <> codeFenced
-                ( controlsEscaped
-                    (Text.intercalate "\n\n" (finding.title : foldMap pure finding.why))
-                )
+            <> fenced (Text.intercalate "\n\n" (finding.title : foldMap pure finding.why))
             <> "\n\n"
     word = either (\(UnknownReportWord unknown) -> unknown)
 
@@ -352,3 +347,6 @@ listed title = \case
 
 code :: Text -> Text
 code = codeSpan . controlsEscaped . onOneLine
+
+fenced :: Text -> Text
+fenced = codeFenced . controlsEscaped

@@ -2,12 +2,12 @@
 # The eval cases, checked with no model and no network: checks.harness-evals.
 # Each first-call case is seeded in its own world, then a new session starts
 # there by the real hook and reads `state next`. Then `harness-eval check` on the
-# suite, and `harness-eval reviews check` on the reviewer's pairs. Then those pairs' proofs: see reviewer/check.sh. Last, a scan for
-# private data.
+# suite, and `harness-eval reviews check` on the reviewer's pairs. Then those
+# pairs' proofs: see reviewer/check.sh. Last, a scan for private data.
 #
 # On PATH: the dry run harness's runtime (state, state-hook, the fake gh, git,
-# jq), the standard tools, gitleaks and what the pairs' proofs run. HARNESS_EVAL: the grader's path, not on
-# PATH, as no harness has it.
+# jq), the standard tools, gitleaks and what the pairs' proofs run.
+# HARNESS_EVAL: the grader's path, not on PATH, as no harness has it.
 set -euo pipefail
 
 evals=$(cd "$(dirname "$0")" && pwd -P)

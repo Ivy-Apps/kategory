@@ -86,7 +86,7 @@ gradeTrial = \case
 
 -- | A case's trials by their grades. One with none is an error.
 countGrades :: [Maybe Grade] -> CaseCounts
-countGrades = foldl' add CaseCounts {pass = 0, fail = 0, error = 0}
+countGrades = foldl' add mempty
   where
     add counts = \case
         Nothing -> counts {error = counts.error + 1}

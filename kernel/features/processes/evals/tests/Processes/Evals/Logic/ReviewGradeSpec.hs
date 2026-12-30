@@ -1,7 +1,6 @@
 module Processes.Evals.Logic.ReviewGradeSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Text (Text)
 import Facts.Review.Api (Severity (..))
 import Facts.Review.Testlib.Fixtures (path)
 import Hedgehog (Gen, assert, cover, forAll, (/==), (===))
@@ -9,6 +8,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Evals.Api hiding (trials)
+import Processes.Evals.Testlib.Reviews (bugFinding, retryCase, stopped)
 import Shared.Stored.StepArtifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -157,34 +157,21 @@ side pass failed =
 
 case' :: ReviewCase
 case' =
-    ReviewCase
+    retryCase
         { files = path "src/a.sh" :| [path "src/b.sh"]
         , words =
             knownNonBlank "retry"
                 :| [knownNonBlank "extra argument", knownNonBlank "--force"]
-        , hit = knownNonBlank "The retry never ends."
-        , offTopic = knownNonBlank "A name is unclear."
         }
 
-found, missed, stopped :: ReviewTrial
+found, missed :: ReviewTrial
 found = Finished [offTopic, named]
 missed = Finished []
-stopped = Unfinished NoReviewBegan
 
 -- | A posted Major that names the bug, and one in the same file that does not.
 named, offTopic :: ReviewFinding
-named = finding "The retry never ends"
-offTopic = finding "A name is unclear"
-
-finding :: Text -> ReviewFinding
-finding title =
-    ReviewFinding
-        { path = path "src/b.sh"
-        , title
-        , why = Just "Seen in the diff."
-        , severity = Right Major
-        , placement = Right Inline
-        }
+named = bugFinding {path = path "src/b.sh"}
+offTopic = named {title = "A name is unclear"}
 
 genSide :: Int -> Gen [ReviewTrial]
 genSide size = Gen.list (Range.singleton size) genTrial

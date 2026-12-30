@@ -162,7 +162,6 @@ spec = do
                         , "Bugs found: not compared: `the cases are not those of the earlier run`."
                         ]
   where
-    runOn = reviewRun (SuiteName "reviewer") reviewMeta
     reportOn pairs = reviewReport "out" reviewMeta (runOn pairs) pairs
     page pairs = runPage (reportOn pairs Nothing)
     onlyFinding finding = pairOf "p" (tried [Finished [finding]]) mempty :| []

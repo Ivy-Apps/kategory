@@ -71,6 +71,17 @@ newtype CaseId = CaseId Text
 data CaseCounts = CaseCounts {pass :: Natural, fail :: Natural, error :: Natural}
     deriving stock (Eq, Show)
 
+instance Semigroup CaseCounts where
+    a <> b =
+        CaseCounts
+            { pass = a.pass + b.pass
+            , fail = a.fail + b.fail
+            , error = a.error + b.error
+            }
+
+instance Monoid CaseCounts where
+    mempty = CaseCounts {pass = 0, fail = 0, error = 0}
+
 trials :: CaseCounts -> Natural
 trials counts = counts.pass + counts.fail + counts.error
 

@@ -85,33 +85,41 @@ command =
         )
   where
     reportCommand =
-        Optparse.command "report" . Optparse.info (answer <$> reportOptions) $
-            Optparse.progDesc "Compare a run with the baseline, or save it as the baseline"
+        subcommand
+            "report"
+            (answer <$> reportOptions)
+            "Compare a run with the baseline, or save it as the baseline"
     checkCommand =
-        Optparse.command "check" . Optparse.info (check <$> suiteFolder) $
-            Optparse.progDesc
-                "Grade each act a case lists, and name each one graded otherwise"
+        subcommand
+            "check"
+            (check <$> suiteFolder)
+            "Grade each act a case lists, and name each one graded otherwise"
     reviewsCommand =
-        Optparse.command "reviews" . Optparse.info (Optparse.hsubparser reviews) $
-            Optparse.progDesc "Judge a run of the review eval, or check its pairs"
+        subcommand
+            "reviews"
+            (Optparse.hsubparser reviews)
+            "Judge a run of the review eval, or check its pairs"
 
 -- | The commands of the review eval.
 reviews :: Optparse.Mod Optparse.CommandFields (ExceptT Stop IO Text)
 reviews =
-    named
+    subcommand
         "report"
         (reviewsReport <$> reviewsOptions)
         "Judge a run by its bar, write its run.json and report.md, print its page"
-        <> named
+        <> subcommand
             "check"
             (reviewsCheck <$> suiteFolder)
             "Check each pair's words on its own two sentences"
-        <> named
+        <> subcommand
             "trials"
             (reviewsTrials <$> suiteFolder)
             "Print the trials of a full run as JSON, for a GitHub matrix"
-  where
-    named name parser = Optparse.command name . Optparse.info parser . Optparse.progDesc
+
+-- | A command by its name, with what its help says of it.
+subcommand ::
+    String -> Optparse.Parser a -> String -> Optparse.Mod Optparse.CommandFields a
+subcommand name parser = Optparse.command name . Optparse.info parser . Optparse.progDesc
 
 suiteFolder :: Optparse.Parser FilePath
 suiteFolder =
@@ -260,16 +268,23 @@ readCaseFiles suite = do
     isFolder <- orBroken (doesDirectoryExist suite)
     unless isFolder . throwE $ misused suite "no such folder"
     names <-
-        orBroken (listDirectory suite >>= filterM (doesFileExist . caseFile) . sort)
+        orBroken
+            (listDirectory suite >>= filterM (doesFileExist . caseFileIn suite) . sort)
     maybe
         (throwE (misused suite "it holds no case"))
         (traverse readNamed)
         (nonEmpty names)
   where
-    caseFile name = suite </> name </> "case.json"
     readNamed name =
-        fmap (CaseId (Text.pack name),) . orBroken . ByteString.readFile . caseFile $
-            name
+        fmap (CaseId (Text.pack name),)
+            . orBroken
+            . ByteString.readFile
+            . caseFileIn suite
+            $ name
+
+-- | Where the suite keeps the case of this name.
+caseFileIn :: FilePath -> FilePath -> FilePath
+caseFileIn suite name = suite </> name </> "case.json"
 
 -- | The case's trials in the run's folder, one folder a trial. None when the case has no folder there.
 readTrials ::
@@ -300,7 +315,7 @@ onlyFoldersOf suite cases run =
 readPair ::
     FilePath -> FilePath -> (CaseId, ByteString) -> ExceptT Stop IO ReviewedPair
 readPair suite run (caseId@(CaseId name), caseFile) = do
-    answer' <- parsed (suite </> folder </> "case.json") (readReviewCase caseFile)
+    answer' <- parsed (caseFileIn suite folder) (readReviewCase caseFile)
     results <- traverse (readSide . Text.unpack) sideNames
     pure ReviewedPair {caseId, answer = answer', results}
   where

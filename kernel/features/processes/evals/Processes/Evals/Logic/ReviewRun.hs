@@ -4,6 +4,7 @@ module Processes.Evals.Logic.ReviewRun (
     reviewRun,
     pairScore,
     sideTrials,
+    trialOf,
     usesOf,
     ofSide,
     wantedTrials,
@@ -60,13 +61,17 @@ pairScore :: ReviewedPair -> Sides SideScore
 pairScore pair =
     scorePair
         pair.answer
-        (map (maybe Lost (.trial) . snd) . sideTrials <$> pair.results)
+        (map (trialOf . snd) . sideTrials <$> pair.results)
 
 -- | A side's trials by name: each one the eval asks for, with none for a lost one, and any other that is there.
 sideTrials :: Map Text TrialResult -> [(Text, Maybe TrialResult)]
 sideTrials results = Map.toList (Map.map Just results <> asked)
   where
     asked = Map.fromList [(trial, Nothing) | trial <- wantedTrials]
+
+-- | How the trial ended, by what came back of it.
+trialOf :: Maybe TrialResult -> ReviewTrial
+trialOf = maybe Lost (.trial)
 
 -- | The names of a side's trials in a full run.
 wantedTrials :: [Text]

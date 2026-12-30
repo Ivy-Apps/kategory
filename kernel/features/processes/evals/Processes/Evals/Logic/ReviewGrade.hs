@@ -55,17 +55,12 @@ data SideScore = SideScore
 instance Semigroup SideScore where
     a <> b =
         SideScore
-            { counts =
-                CaseCounts
-                    { pass = a.counts.pass + b.counts.pass
-                    , fail = a.counts.fail + b.counts.fail
-                    , error = a.counts.error + b.counts.error
-                    }
+            { counts = a.counts <> b.counts
             , unfinished = a.unfinished + b.unfinished
             }
 
 instance Monoid SideScore where
-    mempty = scoreSide null []
+    mempty = SideScore {counts = mempty, unfinished = 0}
 
 -- | A pair's trials, scored. The scores of all pairs merge into the run's.
 scorePair :: ReviewCase -> Sides [ReviewTrial] -> Sides SideScore
