@@ -34,11 +34,11 @@ spec = describe "the desktop app's socket" $ do
             `shouldBe` unreadable (got "\"live\"" "null" "{}")
 
     it "puts the relay outside of a terminal that was removed" $
-        isInside removed `shouldBe` Outside
+        relayWith removed `shouldBe` Outside
 
     it
         "puts the relay outside of a finished terminal, which keeps its old process id"
-        $ isInside finished `shouldBe` Outside
+        $ relayWith finished `shouldBe` Outside
 
     it "tells the space of the terminal by its label" $
         readReply desktop (desktop.workspace pane) (Line live)
@@ -77,7 +77,7 @@ spec = describe "the desktop app's socket" $ do
                 { method = "terminal.get"
                 , cause = Odd (Char8.length answer) UnreadableResult
                 }
-    isInside answer =
+    relayWith answer =
         inside
             [Process {pid = knownPid 20, start = StartTime "1"}]
             (Just ((), readReply desktop (desktop.rootPid pane) (Line answer)))

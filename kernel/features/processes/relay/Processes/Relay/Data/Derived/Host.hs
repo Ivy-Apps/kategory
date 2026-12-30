@@ -1,4 +1,4 @@
--- | A terminal app that can open a tab, seen from an agent in one of its panes.
+-- | An app that can open a tab, seen from an agent in one of its panes.
 module Processes.Relay.Data.Derived.Host (
     App (..),
     Variables (..),

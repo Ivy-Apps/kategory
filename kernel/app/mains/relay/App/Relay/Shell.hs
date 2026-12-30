@@ -266,7 +266,7 @@ askInside :: Natural -> Old -> IO (Inside Place)
 askInside seconds old = nearest old.above <$> mapConcurrently withRoot old.places
   where
     withRoot place =
-        (place,) <$> askAt seconds place ((hostOf place.app).rootPid place.pane)
+        (place,) <$> askAt seconds place (\host -> host.rootPid place.pane)
 
 openNext :: AbsPath -> Backend -> RunId -> Natural -> Text -> IO ()
 openNext dataFile backend run restart prompt = case launchName run restart of
@@ -328,7 +328,7 @@ runLaunch side = go
             go . next $
                 oldAgent side.backend.pidVariable side.old.environment side.old.above
         AskInside next -> go . next =<< askInside (secondsOf side.backend.limits).answer side.old
-        AskWorkspace place next -> go . next =<< ask place ((hostOf place.app).workspace place.pane)
+        AskWorkspace place next -> go . next =<< ask place (\host -> host.workspace place.pane)
         CheckLogin next -> go . next =<< loggedIn side.backend side.environment
         RemoveTicket next -> deleteTicket side.files *> go next
         FindTicket next -> go . next =<< look side.files.ticket
@@ -337,16 +337,16 @@ runLaunch side = go
         Trust folder next -> go . next =<< trusts side.backend.trust folder (resumeText side.prompt)
         WriteTicket ticket next ->
             go . next =<< writeTicket side.files.ticket (ticketBytes ticket)
-        OpenTab place tab' next -> go . next =<< ask place ((hostOf place.app).openTab tab')
+        OpenTab place tab' next -> go . next =<< ask place (\host -> host.openTab tab')
         AwaitTaken next -> do
             pollUntil
                 (secondsOf side.backend.limits).open
                 ((== Absent) <$> look side.files.ticket)
             go next
         End ending -> pure ending
-    ask :: Place -> Request a -> IO (Answer a)
-    ask place request = do
-        answer <- askAt (secondsOf side.backend.limits).answer place request
+    ask :: Place -> (Host -> Request a) -> IO (Answer a)
+    ask place requestTo = do
+        answer <- askAt (secondsOf side.backend.limits).answer place requestTo
         case answer of
             Unclear report -> note side.files (reportText report)
             Refused code -> note side.files (doubtText (RefusedWith code))
@@ -534,12 +534,14 @@ observe pid
 
 -- The host's socket.
 
-askAt :: Natural -> Place -> Request a -> IO (Answer a)
-askAt seconds place request =
+-- | The request is made for the place's own app, so no app gets the other's.
+askAt :: Natural -> Place -> (Host -> Request a) -> IO (Answer a)
+askAt seconds place requestTo =
     readReply host request
         <$> exchange seconds place.socket (requestLine host request)
   where
     host = hostOf place.app
+    request = requestTo host
 
 hostOf :: App -> Host
 hostOf = \case
