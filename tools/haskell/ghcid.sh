@@ -32,7 +32,7 @@ idle_seconds=1800 # a session can hold up to 16 GB: reclaim it after 30m unused
 # minutes an agent's prompt cache lives. Not 180: a background subagent's command
 # moves to the background at that age anyway, so a shorter wait saves nothing.
 wait_seconds=270
-spawn_seconds=10  # until a spawned daemon must show in the process table
+spawn_seconds=10 # until a spawned daemon must show in the process table
 # A live daemon that has not rewritten its verdict in this long never will: the
 # stale input is outside its module graph.
 settle_seconds=30
@@ -258,10 +258,11 @@ no_answer() {
 # journal.
 killed_for_memory() {
   command -v journalctl >/dev/null || return 1
-  local since killed
+  local since unit killed
   since=$(stat -c %.6Y "$stamp")
+  unit=$(scope_unit).scope
   killed=$(journalctl --user --quiet --output=cat --since "@$since" \
-    --unit "$(scope_unit).scope" MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef 2>/dev/null || true)
+    --unit "$unit" MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef 2>/dev/null || true)
   [ -n "$killed" ]
 }
 
