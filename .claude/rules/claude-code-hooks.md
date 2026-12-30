@@ -197,8 +197,8 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   when the command ran `state init`, `state init --resume <run>` too, and
   records `session_started` (trigger `init`) when another session bound the run last. Its `agent` key names
   the subagent that ran it: a child run's lead, whose token rows `v_usage` then puts in that child run. A
-  same-session `state init --resume <child>` records none, so a fresh lead that resumes a child is not
-  named. A spawned worker binds at its `SubagentStart` to the newest open
+  same-session `state init --resume <child>` with no handover since records none, so a fresh lead that
+  resumes a child is not named. A spawned worker binds at its `SubagentStart` to the newest open
   span of its role no agent holds whose brief equals its `prompt`, and to
   that span's run; with no prompt yet, at its first later hook that names
   one, before a hand-back is recorded. Identical prompts of one role are
