@@ -33,7 +33,7 @@ from agent_hook import (
     parse_json,
 )
 
-type Rosters = Mapping[str, frozenset[str]]
+type Rosters = Mapping[Role, frozenset[Role]]
 
 LEAD = Role("lead")
 
@@ -54,15 +54,15 @@ def main() -> None:
 def parse_rosters(raw: Json) -> Rosters:
     match raw:
         case dict():
-            return {role: parse_roster(roster) for role, roster in raw.items()}
+            return {Role(role): parse_roster(roster) for role, roster in raw.items()}
         case _:
             raise ValueError("rosters: not an object")
 
 
-def parse_roster(raw: Json) -> frozenset[str]:
+def parse_roster(raw: Json) -> frozenset[Role]:
     match raw:
         case {"agents": agents}:
-            return frozenset(as_str(agent) for agent in as_list(agents))
+            return frozenset(Role(as_str(agent)) for agent in as_list(agents))
         case _:
             raise ValueError("rosters: a role with no agents")
 
@@ -78,7 +78,9 @@ def roster_key(caller: Caller) -> Role | None:
 
 def refusal(rosters: Rosters, role: Role | None, child: Json) -> str | None:
     """Why `role` may not start `child`; None when it may."""
-    allowed = frozenset[str]() if role is None else rosters.get(role, frozenset[str]())
+    allowed = (
+        frozenset[Role]() if role is None else rosters.get(role, frozenset[Role]())
+    )
     match child:
         case str() if child in allowed:
             return None

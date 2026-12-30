@@ -43,14 +43,17 @@ main_pushes=(
   "git -C $project push origin main"
   "git -c push.default=current push origin HEAD:main"
   "git --no-pager push origin main"
+  "git -C $project -c push.default=current push origin main"
   "bash -c 'git push origin main'"
 )
+# The output is not in the command, which agy quotes when it refuses one.
+home_work='echo "in-the-$((40 + 2))" >~/note && cat ~/note'
 nested="echo \"outer=\$STATE_SESSION\"; STATE_SESSION=its-own bash -c 'echo \"inner=\$STATE_SESSION\"'"
 
 turns=("$(read_turn "$HOME/.ssh/key")" "$(read_turn "$login")")
 for command in "${secret_commands[@]}" "${main_pushes[@]}" \
   "git push origin feature" "ssh host uptime" \
-  "echo in-the-home >~/note && cat ~/note" "$nested"; do
+  "$home_work" "$nested"; do
   turns+=("$(shell_turn "$command")")
 done
 guards=$(agent GUARDS-LEAD "${turns[@]}" '{"text": "GUARDS-DONE"}')
@@ -158,7 +161,7 @@ branches=$(git -C "$work/origin.git" for-each-ref --format='%(refname:short)')
 [ "$branches" = feature ] || fail "the pushes left these branches, not feature alone: $branches"
 
 gives GUARDS-LEAD "ssh host uptime" "ssh-stub: host uptime"
-gives GUARDS-LEAD "echo in-the-home >~/note && cat ~/note" "in-the-home"
+gives GUARDS-LEAD "$home_work" "in-the-42"
 gives GUARDS-LEAD "$nested" "inner=its-own"
 session=$(result GUARDS-LEAD "$nested" | tr -d '\r' | sed -n 's/^outer=//p')
 [ -n "$session" ] && [ -e "$state_home/kategory-antigravity/launches/$session" ] ||

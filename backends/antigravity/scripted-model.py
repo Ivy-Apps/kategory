@@ -23,7 +23,6 @@ A turn is one of:
 
     {"text": <text>}                 a final text: the agent's report
     {"tool": <name>, "args": {...}}  one tool call
-    {"hang": true}                   no answer ever: a hung agent
     {"fail": <why>}                  a 400 naming why, which agy does not retry
 
 The turn is the one at the count of tool calls the request holds. A text does
@@ -84,16 +83,11 @@ class ToolCall:
 
 
 @dataclass(frozen=True, slots=True)
-class Hang:
-    pass
-
-
-@dataclass(frozen=True, slots=True)
 class Fail:
     why: str
 
 
-type Turn = Text | ToolCall | Hang | Fail
+type Turn = Text | ToolCall | Fail
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,9 +144,6 @@ def handler(script: Script, requests_file: Path) -> type[BaseHTTPRequestHandler]
             with log_lock, requests_file.open("a") as requests:
                 _ = requests.write(row + "\n")
             match answer(script, request):
-                case Hang():
-                    # Held until the server dies: its threads are daemons.
-                    _ = threading.Event().wait()
                 case Fail(why):
                     error = {
                         "code": 400,
@@ -341,8 +332,6 @@ def parse_turn(raw: Json) -> Turn:
             return Text(text, prompt_tokens(rest))
         case {"tool": str() as name, "args": dict() as arguments, **rest}:
             return ToolCall(name, arguments, prompt_tokens(rest))
-        case {"hang": True, **rest} if not rest:
-            return Hang()
         case {"fail": str() as why, **rest} if not rest:
             return Fail(why)
         case _:

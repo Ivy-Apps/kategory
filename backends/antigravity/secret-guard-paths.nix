@@ -4,10 +4,15 @@
 # of ~/.ssh. So one of the two parts becomes a name that no command holds:
 #
 # - a last part that no other command says, such as `.ssh`, is matched as a word,
-#   whatever way the command gets to it;
+#   whatever folder the command names before it;
 # - a plain word, such as `opencode`, would block a command that only runs the
 #   program. There the whole path is matched as the folder. It starts after the
 #   home, as a command may say `~` or `$HOME`.
+#
+# Not caught: a command that reads a whole parent folder and names no listed part,
+# such as `grep -r` over ~/.antigravity-kategory/state or a `cat` of its `*`, which
+# prints agy's login. The guard cannot tell the folder from what is below it, and
+# agents read state/brain.
 { lib }:
 
 let

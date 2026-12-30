@@ -7,8 +7,9 @@
 
 let
   # agy matches a rule word by word, each word whole. So a push to main needs one
-  # rule per git option before `push` and per number of words before the branch
-  # and after it, such as a last `--force`. The intent is that of
+  # rule per number of words of git's own options before `push`, before the branch
+  # and after it, such as a last `--force`. Any options count, up to 6 words: three
+  # with a value each. A push after more is not denied. The intent is that of
   # backends/claude-code/deny.nix: `main`, `main:<dst>` and `<src>:main`, not a
   # branch like `maintenance`. No hook guards a push, so these rules are all
   # there is: they stop an accident, not intent.
@@ -20,17 +21,16 @@ let
           before,
           after,
         }:
-        "command(regex:git${options} push${words before} ${main}${words after})"
+        "command(regex:git${gitOptions options} push${words before} ${main}${words after})"
       )
       {
-        options = [
-          ""
-          " -[cC] .*"
-          " --no-pager"
-        ];
+        options = lib.range 0 6;
         before = lib.range 1 8;
         after = lib.range 0 2;
       };
+  # The first word is an option, the rest any: a value looks like all else. So
+  # `git -C <repo> stash push -- main` is denied too, which is rare.
+  gitOptions = count: lib.optionalString (count > 0) " -.*${words (count - 1)}";
   words = count: lib.concatStrings (lib.replicate count " .*");
   main = "[+]?([^[:space:]]*:)?(refs/heads/)?main(:[^[:space:]]*)?";
 

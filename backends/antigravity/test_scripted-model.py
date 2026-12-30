@@ -210,7 +210,7 @@ def test_each_request_is_logged(model: int, tmp_path: Path) -> None:
         pytest.param({"text": "x", "until": "y"}, id="an unknown key"),
         pytest.param({"tool": "run_command"}, id="a tool with no args"),
         pytest.param({"after": "x"}, id="a wait for nothing"),
-        pytest.param({"hang": True, "prompt_tokens": 1}, id="usage of no answer"),
+        pytest.param({"fail": "x", "prompt_tokens": 1}, id="usage of no answer"),
     ],
 )
 def test_a_malformed_turn_ends_the_model_at_start(

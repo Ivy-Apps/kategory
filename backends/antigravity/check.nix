@@ -186,6 +186,10 @@ let
         "git -C /a/repo push origin main"
         "git -c push.default=current push origin HEAD:main --force"
         "git --no-pager push origin main"
+        "git -C /a/repo -c a.b=c push origin main"
+        "git -C /a/repo --no-pager push origin main"
+        "git -c a.b=c -c d.e=f push origin HEAD:main --force"
+        "git -C /a/repo -c a.b=c -c d.e=f push origin main"
       ]
     );
     assert every "a push to main in a script is not denied" (
@@ -214,6 +218,8 @@ let
         "git push origin HEAD:maintenance --force --no-verify"
         "git -C /a/repo push origin maintenance"
         "git --no-pager push origin fix/main"
+        "git -C /a/repo -c a.b=c push origin maintenance --force"
+        "git -C /a/repo --no-pager log main"
         "git -C /a/repo log main"
       ]
     );
