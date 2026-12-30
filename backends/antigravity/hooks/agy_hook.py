@@ -434,8 +434,10 @@ def long_files(project: Path, limit: int) -> Note:
     """agy cuts a role's `rules:` file over `limit` bytes. Frontmatter counts
     here and not for agy: at worst a whole file is named too."""
     cut = [
-        f"{file} is longer than what you were given of it. Read the rest of it"
-        f" with read_file before you work: only its first {limit} bytes are here."
+        (
+            f"{file} is longer than what you were given of it. Read the rest of it"
+            f" with read_file before you work: only its first {limit} bytes are here."
+        )
         for file in (project / "CLAUDE.md", project / "AGENTS.md")
         if file.is_file() and file.stat().st_size > limit
     ]

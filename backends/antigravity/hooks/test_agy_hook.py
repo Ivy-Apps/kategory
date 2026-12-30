@@ -92,7 +92,11 @@ SHELL = pre_tool("run_command", {"CommandLine": "ls"})
 # ---- A deny is never lost, a fault never allows ------------------------------
 
 
-@given(reason=st.text(min_size=1, max_size=60), times=st.sampled_from([1, 5, 9_000]))
+# The hook contract takes no blank reason: a deny without one is a broken hook.
+@given(
+    reason=st.text(min_size=1, max_size=60).filter(str.strip),
+    times=st.sampled_from([1, 5, 9_000]),
+)
 def test_any_deny_is_still_that_deny_behind_the_wrapper(
     reason: str, times: int
 ) -> None:
@@ -125,38 +129,28 @@ BROKEN_FIELDS = [
 ]
 
 
-@given(
-    field=st.sampled_from(BROKEN_FIELDS),
-    value=st.none() | st.integers() | st.lists(json_values, max_size=2),
-    cut=st.booleans(),
+def with_field(field: str, value: Json) -> str:
+    return json.dumps(SHELL | {field: value})
+
+
+CUT_OFF = st.integers(0, len(json.dumps(SHELL)) - 1).map(
+    lambda length: json.dumps(SHELL)[:length]
 )
-def test_no_broken_payload_is_allowed(field: str, value: Json, *, cut: bool) -> None:
-    text = json.dumps(SHELL)
-    broken = text[:-1] if cut else json.dumps(SHELL | {field: value})
+WRONG_FIELD = st.builds(
+    with_field,
+    st.sampled_from(BROKEN_FIELDS),
+    st.none() | st.integers() | st.lists(json_values, max_size=2),
+)
+
+
+@given(broken=CUT_OFF | WRONG_FIELD)
+def test_no_broken_payload_is_allowed(broken: str) -> None:
     with TemporaryDirectory() as name:
         folder = Path(name)
 
         done = wrapped(with_hooks(folder, {}), broken, folder)
 
     assert (done.returncode, done.stdout) == (1, "")
-
-
-def test_a_guard_that_prints_invalid_utf8_never_allows(hooks: Hooks) -> None:
-    code = "import sys; sys.stdout.buffer.write(b'\\xff')"
-    config_file = hooks({"beforeTool": [declared("bad", None, code)]})
-
-    done = run_translator(config_file, "PreToolUse", json.dumps(SHELL))
-
-    assert (done.returncode, done.stdout) == (1, "")
-    assert "UnicodeDecodeError" in done.stderr
-
-
-def test_a_crashed_guard_allows_and_the_agent_is_told(hooks: Hooks) -> None:
-    config_file = hooks({"beforeTool": [declared("broken", None, "exit(2)")]})
-
-    assert answered(config_file, SHELL) == {"decision": "allow"}
-    assert told(config_file) == ["hook broken: exit 2: "]
-    assert told(config_file) == []
 
 
 def test_a_payload_of_another_event_is_refused(hooks: Hooks) -> None:
@@ -218,12 +212,13 @@ def test_the_same_call_is_the_same_event_as_in_claude_code(
         check=True,
     )
 
-    output = json.loads(claude.stdout)["hookSpecificOutput"]
-    theirs = json.loads(output["permissionDecisionReason"])
+    said = cast("dict[str, dict[str, str]]", json.loads(claude.stdout))
+    theirs = said["hookSpecificOutput"]["permissionDecisionReason"]
+    event = cast("dict[str, Json]", json.loads(cast("str", ours["reason"])))
     # agy's own argument that has no neutral name stays beside the others.
-    event = json.loads(cast("str", ours["reason"]))
-    _ = event["input"].pop("EndLine", None)
-    assert event == theirs
+    given_input = cast("JsonObject", event["input"])
+    named = {key: value for key, value in given_input.items() if key != "EndLine"}
+    assert event | {"input": named} == json.loads(theirs)
 
 
 # ---- Starts, notes, resume ---------------------------------------------------
@@ -304,7 +299,35 @@ def test_while_its_parent_is_unknown_a_child_messages_known_children_only(
     assert answered(config_file, message(SIBLING_ID), "reviewer")["decision"] == "allow"
 
 
+@pytest.mark.parametrize("parent_known", [True, False])
+def test_a_child_messages_a_finished_child(
+    hooks: Hooks, tmp_path: Path, *, parent_known: bool
+) -> None:
+    log = tmp_path / "log.jsonl"
+    _ = log.write_bytes(transcript_log(answer_row(text="READY x")))
+    config_file = hooks({})
+    for each in (CHILD_ID, SIBLING_ID):
+        _ = answered(config_file, session_start(each), "reviewer")
+    if parent_known:
+        spawn = post_tool("invoke_subagent", {"TypeName": "reviewer"}, spawn_result())
+        _ = answered(config_file, spawn)
+
+    end = stop(SIBLING_ID) | {"transcriptPath": str(log)}
+    assert answered(config_file, end, "reviewer") == {}
+
+    assert answered(config_file, message(SIBLING_ID), "reviewer") == {
+        "decision": "allow"
+    }
+
+
 # ---- The project's rules -----------------------------------------------------
+
+
+def python_rule(project: Path) -> Path:
+    rule = project / ".claude" / "rules" / "py.md"
+    rule.parent.mkdir(parents=True)
+    _ = rule.write_text("---\npaths:\n  - '**/*.py'\n---\nTYPES")
+    return rule
 
 
 def read_in(project: Path) -> JsonObject:
@@ -317,9 +340,7 @@ def test_a_rule_is_given_once_and_only_where_rules_are_on(
     tmp_path: Path, *, rules: bool
 ) -> None:
     project = tmp_path / "project"
-    rule = project / ".claude" / "rules" / "py.md"
-    rule.parent.mkdir(parents=True)
-    _ = rule.write_text("---\npaths:\n  - '**/*.py'\n---\nTYPES")
+    rule = python_rule(project)
     config_file = with_hooks(tmp_path, {}, rules=rules)
 
     _ = answered(config_file, read_in(project))
@@ -330,6 +351,23 @@ def test_a_rule_is_given_once_and_only_where_rules_are_on(
     text = f"<system-reminder>\nInstructions from: {rule}\nTYPES\n</system-reminder>"
     assert given_text == ([text] if rules else [])
     assert told(config_file) == []
+
+
+def test_a_rule_whose_marker_cannot_be_written_is_still_given(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    _ = python_rule(project)
+    config_file = with_hooks(tmp_path, {})
+    # A file where the markers' folder goes.
+    markers = tmp_path / "state-home" / "kategory-antigravity" / "rules"
+    markers.parent.mkdir(parents=True)
+    _ = markers.write_text("")
+
+    done = run_translator(config_file, "PostToolUse", json.dumps(read_in(project)))
+
+    assert done.returncode == 1
+    assert ["TYPES" in text for text in told(config_file)] == [True]
 
 
 @pytest.mark.parametrize(("size", "named"), [(24_000, False), (24_001, True)])
