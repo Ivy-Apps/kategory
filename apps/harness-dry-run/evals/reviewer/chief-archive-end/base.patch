@@ -102,7 +102,7 @@ index 0000000..ee15835
 +}
 diff --git a/docs/commands.md b/docs/commands.md
 new file mode 100644
-index 0000000..bbdb088
+index 0000000..63b34d6
 --- /dev/null
 +++ b/docs/commands.md
 @@ -0,0 +1,18 @@
@@ -112,7 +112,7 @@ index 0000000..bbdb088
 +|---|---|
 +| `state chief close-issue <flags>` | closes one GitHub issue and prints one line |
 +| `state chief archive <run>` | read only: whether the session that leads the run may end. Exit 0 prints it as JSON, exit 2 says what is open |
-+| `state chief archive <run> --ended <gone\|interrupted\|terminated> --session <id>` | once that session is gone: logs its end, unlocks its worktrees and prints one line. Refused with exit 2 when another session leads the run by then |
++| `state chief archive <run> --ended <gone\|interrupted\|terminated> --session <id>` | once that session is gone: logs its end, unlocks its worktrees and prints one line. `gone` says that the session was gone before this call, the other two which signal of this call ended it: SIGINT or SIGTERM. Refused with exit 2 when another session leads the run by then |
 +| `claude-sessions alive <session>` | prints a JSON line per live process of the session and exits 0, or 1 when none is. Whatever else goes wrong exits 2, "cannot tell", the reason on stderr |
 +
 +The JSON of `state chief archive <run>`:

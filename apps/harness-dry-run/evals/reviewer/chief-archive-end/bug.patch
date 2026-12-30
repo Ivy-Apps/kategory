@@ -1,6 +1,6 @@
 diff --git a/chief/archive.sh b/chief/archive.sh
 new file mode 100644
-index 0000000..0cbcd89
+index 0000000..d8e4253
 --- /dev/null
 +++ b/chief/archive.sh
 @@ -0,0 +1,69 @@
@@ -60,7 +60,7 @@ index 0000000..0cbcd89
 +  case "$said" in
 +    *"SIGTERM to "*) how=terminated ;;
 +    *"SIGINT to "*) how=interrupted ;;
-+    # Gone before any signal.
++    # Gone before this call.
 +    *) how=gone ;;
 +  esac
 +}
