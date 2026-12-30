@@ -4,8 +4,9 @@ import Data.ByteString qualified as ByteString
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromJust, listToMaybe)
+import Data.Maybe (fromJust)
 import Data.Text qualified as Text
+import Data.Traversable (mapAccumL, mapAccumM)
 import Hedgehog (Gen, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -25,7 +26,7 @@ import Processes.Relay.Logic.Inside (Doubt (..), Inside (..))
 import Processes.Relay.Logic.Launch
 import Processes.Relay.Logic.Tab (TabAction (..), tab)
 import Processes.Relay.Testlib.ProcessGen (knownPid)
-import Processes.Relay.Testlib.TicketGen (mostly)
+import Processes.Relay.Testlib.TicketGen (genTicket, mostly)
 import Processes.Relay.View.Messages (endingLogText, endingText, resumeText)
 import Processes.Relay.View.Ticket (ticketBytes)
 import Shared.Stored.Artifact (AbsPath)
@@ -58,6 +59,20 @@ spec = do
             cover 20 "told so" (world.ending == AlreadyStarted)
             world.ending === if world.troubled then MayHaveStarted else AlreadyStarted
             (world.opens, world.agents) === (0, 0)
+
+        it "give no resume command that the tab of a killed relay can outlive"
+            . hedgehog
+            $ do
+                world <- forAll (raced TicketFile (launch order))
+
+                cover 3 "its ticket withdrawn, and no agent" (isNoAgent world.ending)
+                cover 3 "its tab took the ticket" (world.ending == AlreadyStarted)
+                case world.ending of
+                    Started _ -> world.agents === 1
+                    AlreadyStarted -> world.agents === 1
+                    NoAgent _ -> (world.file, world.agents) === (NoFile, 0)
+                    StateRefused _ -> (world.file, world.agents) === (NoFile, 0)
+                    MayHaveStarted -> assert world.troubled
 
         it "give no resume command to a second relay while the first one runs"
             . hedgehog
@@ -190,14 +205,27 @@ data World = World
 data File = NoFile | TicketFile | TakenFile
     deriving stock (Eq, Show)
 
-{- | Runs the old side. Between any two of its steps the tab takes none or more of
-its own, and a second relay may run from start to end.
+isNoAgent :: Ending -> Bool
+isNoAgent = \case
+    NoAgent _ -> True
+    Started _ -> False
+    AlreadyStarted -> False
+    StateRefused _ -> False
+    MayHaveStarted -> False
+
+{- | Runs the old side. Between any two of its steps each tab takes none or more of
+its own, and a second relay may run from start to end. A ticket found there has
+its own tab, of the relay that was killed.
 -}
 raced :: File -> LaunchAction -> Gen World
-raced found =
+raced found action = do
+    tabs <- case found of
+        TicketFile -> pure . Just . tab <$> genTicket
+        NoFile -> pure []
+        TakenFile -> pure []
     walked
         rivalled
-        Nothing
+        tabs
         World
             { ending = MayHaveStarted
             , file = found
@@ -210,13 +238,14 @@ raced found =
             , denied = Nothing
             , troubled = False
             }
+        action
 
 rivalled :: World -> Gen World
 rivalled world
     | world.locked = Gen.frequency [(19, pure world), (1, beside <$> rival)]
     | otherwise = pure world
   where
-    rival = walked pure Nothing world (launch order)
+    rival = walked pure [] world (launch order)
     beside after =
         after
             { ending = world.ending
@@ -227,12 +256,11 @@ rivalled world
             }
 
 walked ::
-    (World -> Gen World) -> Maybe TabAction -> World -> LaunchAction -> Gen World
-walked between side before action = do
-    steps <- Gen.int (Range.constant 0 2)
-    let (side', stepped) = iterate tabStep (side, before) !! steps
+    (World -> Gen World) -> [Maybe TabAction] -> World -> LaunchAction -> Gen World
+walked between tabs before action = do
+    (stepped, tabs') <- mapAccumM someSteps before tabs
     world <- between stepped
-    let go = walked between side'
+    let go = walked between tabs'
         on = go world
         check no silent next =
             tried Passed [Failed, NoVerdict] >>= \case
@@ -266,8 +294,8 @@ walked between side before action = do
                 Gen.element $
                     [(True, Clear ()), (False, Clear ()), (True, Unclear silence)]
                         <> [(False, Unclear silence), (False, Refused LayoutApplyFailed), (False, Gone)]
-            let tabSide = if opened then tab <$> listToMaybe world.tickets else Nothing
-            walked between tabSide world {opens = world.opens + 1} (next answer)
+            let new = [Just (tab ticket) | opened, ticket <- take 1 world.tickets]
+            walked between (tabs' <> new) world {opens = world.opens + 1} (next answer)
         AwaitTaken next -> on next
         RemoveTicket next ->
             Gen.frequency [(3, pure True), (1, pure False)] >>= \deleted ->
@@ -282,8 +310,11 @@ walked between side before action = do
                 True -> on (next (if world.file == TakenFile then There else Absent))
                 False -> go world {troubled = True} (next Unsure)
         End ending ->
-            pure (snd (iterate tabStep (side', world {ending, locked = False}) !! 5))
+            pure (fst (mapAccumL (tabSteps 5) world {ending, locked = False} tabs'))
   where
+    someSteps world side = do
+        steps <- Gen.int (Range.constant 0 2)
+        pure (tabSteps steps world side)
     unclear = [Refused PaneNotFound, Gone, Unclear silence]
     silence = Report {method = "ask", cause = Silent TimedOut}
 
@@ -291,16 +322,19 @@ walked between side before action = do
 tried :: a -> [a] -> Gen a
 tried good others = Gen.frequency [(4, pure good), (1, Gen.element others)]
 
-tabStep :: (Maybe TabAction, World) -> (Maybe TabAction, World)
-tabStep (side, world) = case side of
-    Just (EnterFolder _ next) -> (Just (next True), world)
-    Just (DeleteTicket next) -> (Just next, world {file = NoFile})
+tabSteps :: Int -> World -> Maybe TabAction -> (World, Maybe TabAction)
+tabSteps steps world side = iterate tabStep (world, side) !! steps
+
+tabStep :: (World, Maybe TabAction) -> (World, Maybe TabAction)
+tabStep (world, side) = case side of
+    Just (EnterFolder _ next) -> (world, Just (next True))
+    Just (DeleteTicket next) -> (world {file = NoFile}, Just next)
     Just (TakeTicket next)
-        | world.file == TicketFile -> (Just (next True), world {file = TakenFile})
-        | otherwise -> (Just (next False), world)
-    Just (StartAgent {}) -> (Nothing, world {agents = world.agents + 1})
-    Just (Stop _) -> (Nothing, world)
-    Nothing -> (Nothing, world)
+        | world.file == TicketFile -> (world {file = TakenFile}, Just (next True))
+        | otherwise -> (world, Just (next False))
+    Just (StartAgent {}) -> (world {agents = world.agents + 1}, Nothing)
+    Just (Stop _) -> (world, Nothing)
+    Nothing -> (world, Nothing)
 
 old :: Process
 old = Process {pid = knownPid 7, start = StartTime "1"}
