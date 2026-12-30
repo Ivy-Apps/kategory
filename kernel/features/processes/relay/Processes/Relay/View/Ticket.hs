@@ -15,22 +15,17 @@ import Processes.Relay.Data.Derived.Process (
     pidNumber,
     pidOf,
  )
-import Processes.Relay.Data.Derived.Ticket (
-    Ticket (..),
-    launchNameText,
-    parseLaunchName,
- )
+import Processes.Relay.Data.Derived.Ticket (Ticket (..))
 import Processes.Relay.View.Backend (commandOf, nameOf)
 import Shared.Stored.Artifact (pathText)
-import Shared.Stored.Codec (named, pathOf, runIdOf)
+import Shared.Stored.Codec (pathOf, runIdOf)
 import Shared.Stored.Id (runIdText)
 
 ticketBytes :: Ticket -> ByteString
 ticketBytes ticket =
     Lazy.toStrict . encode $
         object
-            [ "name" .= launchNameText ticket.name
-            , "run" .= runIdText ticket.run
+            [ "run" .= runIdText ticket.run
             , "runFolder" .= pathText ticket.runFolder
             , "nextFolder" .= pathText ticket.nextFolder
             , "command" .= commandWords ticket.command
@@ -47,8 +42,7 @@ readTicket = decodeStrict >=> parseMaybe ticketOf
 ticketOf :: Value -> Parser Ticket
 ticketOf = withObject "ticket" $ \obj ->
     Ticket
-        <$> (obj .: "name" >>= named "launch name" parseLaunchName)
-        <*> (obj .: "run" >>= runIdOf)
+        <$> (obj .: "run" >>= runIdOf)
         <*> (obj .: "runFolder" >>= pathOf)
         <*> (obj .: "nextFolder" >>= pathOf)
         <*> (obj .: "command" >>= commandOf)

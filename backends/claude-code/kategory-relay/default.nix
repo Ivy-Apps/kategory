@@ -20,7 +20,7 @@ let
   shellCheck = import ../../../tools/shell-check { inherit pkgs; };
 
   # The kernel refuses limits that could outlast the call that runs it
-  # (Processes.Relay.Logic.Limits).
+  # (Processes.Relay.Data.Derived.Limits).
   seconds = {
     # The new tab gets to take the ticket.
     open = 20;

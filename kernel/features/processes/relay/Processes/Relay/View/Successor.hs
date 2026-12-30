@@ -4,6 +4,8 @@ module Processes.Relay.View.Successor (readAsked, utf8Path) where
 import Control.Monad ((>=>))
 import Data.ByteString (ByteString)
 import Data.Foldable (asum)
+import Data.List.NonEmpty (nonEmpty)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -18,7 +20,9 @@ dropped: the user would read it while the next agent starts.
 readAsked :: Int -> ByteString -> ByteString -> Asked
 readAsked code output errors = case code of
     0 -> maybe NoAnswer Goes (successorIn . Text.lines =<< utf8Text output)
-    _ -> Refuses (decodeUtf8Lenient errors)
+    _ -> maybe NoAnswer Refuses (nonEmpty (mapMaybe parseNonBlank said))
+  where
+    said = Text.lines (decodeUtf8Lenient errors)
 
 successorIn :: [Text] -> Maybe Successor
 successorIn printed =

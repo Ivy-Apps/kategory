@@ -14,13 +14,19 @@ module Processes.Relay.Logic.Tab (
     Signal (..),
     Outcome (..),
     tab,
+    whenRead,
 ) where
 
 import Data.Set (Set)
 import Numeric.Natural (Natural)
 import Processes.Relay.Data.Derived.Backend (Command)
 import Processes.Relay.Data.Derived.Environment (Name)
-import Processes.Relay.Data.Derived.Process (Facts, Pid, Process (..))
+import Processes.Relay.Data.Derived.Process (
+    Facts,
+    Observed (..),
+    Pid,
+    Process (..),
+ )
 import Processes.Relay.Data.Derived.Ticket (Ticket (..))
 import Processes.Relay.Logic.Process (alive)
 import Shared.Stored.Artifact (AbsPath)
@@ -51,7 +57,8 @@ data Wait
 
 -- | Never cut.
 data EndOld
-    = ReadFacts Pid (Maybe Facts -> EndOld)
+    = -- | Nothing when no process has the id. See 'whenRead'.
+      ReadFacts Pid (Maybe Facts -> EndOld)
     | Send Signal Pid EndOld
     | -- | Until it is gone, or the end limit is over.
       AwaitGone Process EndOld
@@ -66,6 +73,8 @@ data Signal = Interrupt | Terminate
 data Outcome
     = OldEnded
     | OldStillRuns
+    | -- | It gets no more signal, and its end is not logged.
+      OldUnreadable
     | -- | The next agent can never take the run, so the old one lives.
       NeverBound
     deriving stock (Eq, Show)
@@ -93,3 +102,12 @@ endOld run old = foldr signalled (whileAlive (Finished OldStillRuns)) [Interrupt
     signalled signal later = whileAlive (Send signal old.pid (AwaitGone old later))
     whileAlive next = ReadFacts old.pid $ \facts ->
         if alive old facts then next else RecordEnded run (Finished OldEnded)
+
+{- | Answers 'ReadFacts'. A process that cannot be read may be the old agent or a
+later one, so nothing more is done to it.
+-}
+whenRead :: (Maybe Facts -> EndOld) -> Observed -> EndOld
+whenRead next = \case
+    NoProcess -> next Nothing
+    Observed facts -> next (Just facts)
+    Unreadable -> Finished OldUnreadable

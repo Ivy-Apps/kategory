@@ -12,19 +12,16 @@ import Data.Foldable (traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Numeric.Natural (Natural)
 import Processes.Relay.Data.Derived.Backend (
     Backend (..),
     Command (..),
     FlagValue (..),
-    Limits (..),
     When (..),
  )
 import Processes.Relay.Data.Derived.Environment (Name, parseName)
-import Processes.Relay.Logic.Limits (inTime)
+import Processes.Relay.Data.Derived.Limits (Limits, limitsOf)
 import Shared.Stored.Codec (keyed, named, nonBlankAt, pathOf, unknownCase)
 import Shared.Stored.StepArtifact (NonBlank)
-import Shared.Stored.Words (positive)
 
 {- | Nothing when it is no such file. The reason is not kept: the parser's words
 quote what they read, and no such text may reach a log.
@@ -41,7 +38,7 @@ backendOf = closed "backend" keys $ \obj ->
         <*> (Set.fromList <$> (obj .: "drop" >>= traverse nameOf))
         <*> (obj .: "flags" >>= traverse flagOf >>= keyed "flag")
         <*> (obj .: "trust" >>= pathOf)
-        <*> (obj .: "seconds" >>= limitsOf)
+        <*> (obj .: "seconds" >>= limitsIn)
   where
     keys = ["command", "login", "pidVariable", "drop", "flags", "trust", "seconds"]
 
@@ -66,21 +63,16 @@ whenOf = \case
     "always" -> pure Always
     listed -> AnyOf <$> (parseJSON listed >>= traverse nameOf)
 
-limitsOf :: Value -> Parser Limits
-limitsOf = closed "seconds" ["open", "answer", "idle", "end", "poll"] $ \obj -> do
+limitsIn :: Value -> Parser Limits
+limitsIn = closed "seconds" ["open", "answer", "idle", "end", "poll"] $ \obj -> do
     limits <-
-        Limits
-            <$> secondsAt "open" obj
-            <*> secondsAt "answer" obj
-            <*> secondsAt "idle" obj
-            <*> secondsAt "end" obj
-            <*> secondsAt "poll" obj
-    if inTime limits
-        then pure limits
-        else fail "the relay could be cut before it knows if a tab took over"
-
-secondsAt :: Key -> Object -> Parser Natural
-secondsAt key obj = obj .: key >>= maybe (fail "0 seconds") pure . positive
+        limitsOf
+            <$> obj .: "open"
+            <*> obj .: "answer"
+            <*> obj .: "idle"
+            <*> obj .: "end"
+            <*> obj .: "poll"
+    maybe (fail "a limit is 0, or the relay could be cut too early") pure limits
 
 nameOf :: Text -> Parser Name
 nameOf = named "variable name" parseName

@@ -1202,6 +1202,7 @@ library processes-relay
     Processes.Relay.Data.Derived.Backend
     Processes.Relay.Data.Derived.Environment
     Processes.Relay.Data.Derived.Host
+    Processes.Relay.Data.Derived.Limits
     Processes.Relay.Data.Derived.Process
     Processes.Relay.Data.Derived.Successor
     Processes.Relay.Data.Derived.Ticket
@@ -1209,7 +1210,6 @@ library processes-relay
     Processes.Relay.Logic.Flags
     Processes.Relay.Logic.Inside
     Processes.Relay.Logic.Launch
-    Processes.Relay.Logic.Limits
     Processes.Relay.Logic.Process
     Processes.Relay.Logic.Tab
     Processes.Relay.View.Backend
@@ -1822,7 +1822,6 @@ library processes-relay-testlib
     , hedgehog
     , kategory:processes-relay
     , kategory:shared-testlib
-    , text
 
 library processes-roadmap-commands-testlib
   import:          shared-properties, test-code
@@ -2795,11 +2794,11 @@ library processes-relay-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesRelaySpecs
   other-modules:
+    Processes.Relay.Data.Derived.LimitsSpec
     Processes.Relay.Logic.CarriedSpec
     Processes.Relay.Logic.FlagsSpec
     Processes.Relay.Logic.InsideSpec
     Processes.Relay.Logic.LaunchSpec
-    Processes.Relay.Logic.LimitsSpec
     Processes.Relay.Logic.ProcessSpec
     Processes.Relay.Logic.TabSpec
     Processes.Relay.View.BackendSpec

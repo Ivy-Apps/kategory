@@ -1,5 +1,5 @@
 -- | Which processes are above the relay, and which still run.
-module Processes.Relay.Logic.Process (ancestors, oldAgent, alive) where
+module Processes.Relay.Logic.Process (ancestors, oldAgent, alive, gone) where
 
 import Data.Foldable (find)
 import Processes.Relay.Data.Derived.Environment (
@@ -10,6 +10,7 @@ import Processes.Relay.Data.Derived.Environment (
  )
 import Processes.Relay.Data.Derived.Process (
     Facts (..),
+    Observed (..),
     Pid,
     Process (..),
     Standing (..),
@@ -19,13 +20,14 @@ import Processes.Relay.Data.Derived.Process (
 {- | The process itself, then each one above it. It ends at the first one whose
 facts cannot be read, so it is empty when no facts can be.
 -}
-ancestors :: (Monad m) => (Pid -> m (Maybe Facts)) -> Pid -> m [Process]
-ancestors factsOf pid =
-    factsOf pid >>= \case
-        Nothing -> pure []
-        Just facts ->
+ancestors :: (Monad m) => (Pid -> m Observed) -> Pid -> m [Process]
+ancestors observe pid =
+    observe pid >>= \case
+        NoProcess -> pure []
+        Unreadable -> pure []
+        Observed facts ->
             (Process {pid, start = facts.start} :)
-                <$> maybe (pure []) (ancestors factsOf) facts.parent
+                <$> maybe (pure []) (ancestors observe) facts.parent
 
 {- | The old agent, from the variable that holds its id. One that is not above
 the relay is another session's, and is never signalled.
@@ -40,3 +42,10 @@ alive :: Process -> Maybe Facts -> Bool
 alive process = \case
     Nothing -> False
     Just facts -> facts.start == process.start && facts.standing == Living
+
+-- | One that cannot be read may still run.
+gone :: Process -> Observed -> Bool
+gone process = \case
+    NoProcess -> True
+    Unreadable -> False
+    Observed facts -> not (alive process (Just facts))
