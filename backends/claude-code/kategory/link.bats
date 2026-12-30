@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016,SC2119,SC2120,SC2312 # a stub's body expands when the stub runs, not every launch passes arguments, and a masked failure fails the assertion around it
+# shellcheck disable=SC2016,SC2119,SC2120,SC2154,SC2312 # wrapper-test-helper sets the world, a stub's body expands when the stub runs, not every launch passes arguments, and a masked failure fails the assertion around it
 
 load ../../../tools/shell-check/test_helper
 load wrapper-test-helper

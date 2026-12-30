@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016,SC2030,SC2031,SC2154 # a stub's body expands when the stub runs, each test sets its own world, and bats sets stderr
+# shellcheck disable=SC2016,SC2030,SC2031,SC2034,SC2154 # wrapper-test-helper reads what a test sets, a stub's body expands when the stub runs, each test sets its own world, and bats sets stderr
 # remote-control.sh inside the whole claude-kategory-rc wrapper, with the real
 # git and jq. claude, the relay and caffeinate are stand-ins: no login and no
 # Mac here.
