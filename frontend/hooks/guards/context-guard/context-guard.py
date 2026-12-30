@@ -6,9 +6,9 @@ tool, the last the hook saw. So it needs no state, loses no crossing on a
 text-only reply, and speaks only when the context crosses a line: once at the
 warn limit, at the stop limit, then every STOP_STEP past it. A role whose texts
 hold a size line, `researcher` and `skeptic`, also sees that line at each new
-LINE_STEP that crosses no limit. The limits depend
-on who calls: the top-level session (`main`), an agent by its role, or `other`
-for any role the table does not name. They come from hooks/context.json, which
+LINE_STEP that crosses no limit. The limits depend on who calls: the top-level
+session (`main`), an agent by its role, or `other` for any role the table does
+not name. They come from hooks/context.json, which
 the kernel's `state-hook context` reads too; AGENT_CONTEXT_LIMITS names another
 file of that shape at run time, such as a test-sized one for a probe. With no
 earlier call the newest one counts as a crossing. Calls sent together share a
@@ -158,7 +158,7 @@ class Line(NamedTuple):
 
 class Texts(NamedTuple):
     """What a caller is told at its warn limit and past its stop limit, and
-    the size line it sees between them, if any."""
+    its size line for the calls that cross neither, if it has one."""
 
     warn: str
     stop: str
