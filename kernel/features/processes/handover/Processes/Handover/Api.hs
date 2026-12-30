@@ -16,7 +16,6 @@ module Processes.Handover.Api (
     Launch (..),
 
     -- * Relay
-    relayBase,
     Relay (..),
     relay,
     Ending (..),
@@ -242,7 +241,6 @@ import Processes.Handover.Logic.Relay (
     origin,
     predecessorEnded,
     relay,
-    relayBase,
     relayLogged,
     relayPoll,
  )

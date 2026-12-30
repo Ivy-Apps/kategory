@@ -10,6 +10,8 @@ module App.Shell.Here (
     checkoutAt,
     loadSteps,
     stateHomeHere,
+    userHome,
+    launchFolder,
     ownWorktree,
     noStateHome,
     cdLine,
@@ -70,6 +72,7 @@ import Shared.Stored.Artifact (AbsPath, absPath, absPathText, pathText)
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId, parseSessionId)
 import Shared.Stored.StepArtifact (Branch (..), Sha)
 import Shared.Stored.Words (hexText)
+import System.FilePath (isAbsolute)
 import System.IO.Error (isDoesNotExistError)
 
 {- | The context limits @AGENT_CONTEXT_LIMITS@ names (@hooks/context.json@):
@@ -224,6 +227,21 @@ stateHomeHere ::
 stateHomeHere =
     (stateHome <$> lookupEnv "XDG_STATE_HOME" <*> lookupEnv "HOME")
         >>= traverse (fmap Place.StateHome . FileSystem.resolved)
+
+-- | @$HOME@ with its links followed, as git names a worktree's top; none where it is unset or not absolute.
+userHome :: (Environment :> es, RoFileSystem :> es) => Eff es (Maybe AbsPath)
+userHome =
+    traverse FileSystem.resolved . Monad.mfilter isAbsolute =<< lookupEnv "HOME"
+
+{- | A run's launch folder settled ('Place.Launch'). The relay and the end of
+the run both read it here, so the end finds the relay worktree the relay made.
+-}
+launchFolder :: (RoFileSystem :> es) => AbsPath -> Eff es AbsPath
+launchFolder dir = do
+    followed <- FileSystem.resolved (absPathText linked)
+    FileSystem.absolute (Place.launchJoined followed rest)
+  where
+    (linked, rest) = Place.launchSplit dir
 
 -- | The run's own worktree, were it a child placed in one ('Place.childWorktree').
 ownWorktree :: Maybe Place.StateHome -> RunId -> Maybe AbsPath

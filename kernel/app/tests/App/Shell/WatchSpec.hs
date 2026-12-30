@@ -297,7 +297,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                     `shouldBe` (2, [], "watch: not chief", [])
 
     it "says the sessions cannot be read once that lasts 5 minutes" $ \world -> do
-        _ <- handedOverThen world []
+        _ <- stillFixed world
 
         (watched, took) <- timedWatch world
 
@@ -787,10 +787,15 @@ toAnswer =
     "an agent asks a question: if a permission covers it, or it is small and you have proof: chief answer '"
 toShow = "an agent asks a question: show the user, then chief seen "
 
--- | 'handedOverThen', the run of @s2@ going on and its session at work: a PR held, that wakes nobody.
+-- | 'handedOver', but the run of @s2@ goes on and has a fixer out: the PR is still in work.
+stillFixed :: IORef World -> IO Text
+stillFixed world =
+    handedOverThen world [] <* editLogIn world otherNotes (appendSpan "ci-fixer")
+
+-- | 'stillFixed', the session of @s2@ at work: a PR held, that wakes nobody.
 workedOn :: IORef World -> IO Text
 workedOn world =
-    handedOverThen world []
+    stillFixed world
         <* besideChief world [LineageGen.live "s2" (Working "busy")]
 
 {- | An agent at rest from now on, its run, and what a watch prints this many

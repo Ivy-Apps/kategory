@@ -61,7 +61,6 @@ Your Fuel rows at Max:
 | Slices per plan | up to 150 |
 | Retries per slice | up to 5 |
 | Successors per slice | up to 20 |
-| Full review of a fix to | interface, data model, auth |
 
 useful [0.5]: none
 

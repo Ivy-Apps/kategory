@@ -8,8 +8,10 @@ module App.E2E.Drive (
     handedOverLaunchedApart,
     bridgeWorktree,
     relayedTenX,
+    relayedTenXFrom,
     handedOverTenX,
     relayWorktreeOf,
+    claudeWorktree,
     lawRuns,
     tenXAtFanOut,
     Stopped (..),
@@ -136,7 +138,7 @@ childEngineer :: FilePath -> FilePath -> Repo -> IO (Value, Repo)
 childEngineer bin hookBin repo = do
     parent <- tenXAtFanOut bin repo
     -- Inside the parent's checkout, as Claude Code puts a worktree: a path prefix of none.
-    w1 <- worktreeAt repo (repo.work </> ".claude" </> "worktrees" </> "w1") "w1"
+    w1 <- worktreeAt repo (claudeWorktree repo.work "w1") "w1"
     let engineer = worker "e1" "engineer"
     _ <-
         initBound
@@ -181,18 +183,20 @@ a session, @<repo>/.claude/worktrees/bridge-<session>@: that worktree.
 -}
 bridgeWorktree :: Repo -> IO Repo
 bridgeWorktree repo =
-    worktreeAt
-        repo
-        (repo.work </> ".claude" </> "worktrees" </> "bridge-cse_x")
-        "bridge-cse_x"
+    worktreeAt repo (claudeWorktree repo.work "bridge-cse_x") "bridge-cse_x"
 
 {- | A 10x run in a repo of its own, as @~/.10x/<run>@ is, its lead
 launched in a bridge worktree of the repo, relayed once: its repo and the
 relay worktree its successor starts in, in the repo.
 -}
 relayedTenX :: FilePath -> FilePath -> Repo -> IO (Repo, FilePath)
-relayedTenX bin hookBin repo = do
-    (tenX, _, run) <- handedOverTenX bin hookBin repo
+relayedTenX bin hookBin repo =
+    relayedTenXFrom bin hookBin repo =<< bridgeWorktree repo
+
+-- | 'relayedTenX', its lead launched in this folder instead.
+relayedTenXFrom :: FilePath -> FilePath -> Repo -> Repo -> IO (Repo, FilePath)
+relayedTenXFrom bin hookBin repo launched = do
+    (tenX, run) <- handedOverTenXFrom bin hookBin repo launched
     let relayDir = relayWorktreeOf repo run
     relayed <- called bin tenX relaySuccessor
     relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack relayDir)
@@ -204,24 +208,34 @@ bridge and its id.
 -}
 handedOverTenX :: FilePath -> FilePath -> Repo -> IO (Repo, Repo, Text)
 handedOverTenX bin hookBin repo = do
+    bridge <- bridgeWorktree repo
+    (tenX, run) <- handedOverTenXFrom bin hookBin repo bridge
+    pure (tenX, bridge, run)
+
+-- | 'handedOverTenX', its lead launched in this folder instead.
+handedOverTenXFrom :: FilePath -> FilePath -> Repo -> Repo -> IO (Repo, Text)
+handedOverTenXFrom bin hookBin repo launched = do
     let tenX = repo {work = repo.root </> "tenx"}
     createDirectory tenX.work
     git tenX ["init", "-q"]
-    bridge <- bridgeWorktree repo
     run <-
         initBound
             bin
             hookBin
-            bridge
+            launched
             Null
             tenX
             ["--notes", tenX.work, "--goal", "ship it"]
     _ <- called bin tenX contextHandover
-    pure (tenX, bridge, run)
+    pure (tenX, run)
 
 -- | The relay's own worktree of the run in the repo, @<repo>/.claude/worktrees/relay-<run>@.
 relayWorktreeOf :: Repo -> Text -> FilePath
-relayWorktreeOf repo run = repo.work </> ".claude" </> "worktrees" </> ("relay-" <> Text.unpack run)
+relayWorktreeOf repo run = claudeWorktree repo.work ("relay-" <> Text.unpack run)
+
+-- | Where Claude Code puts a worktree of this name in the repo with this top.
+claudeWorktree :: FilePath -> FilePath -> FilePath
+claudeWorktree top name = top </> ".claude" </> "worktrees" </> name
 
 {- | The runs the projection law holds on, each set up in a fresh repo: an
 engineer's that ran its path, with a gap and a stopgap, and a 10x's at its
