@@ -22,7 +22,7 @@ data Seconds = Seconds
     { open :: Natural
     -- ^ For the new tab to take the handover.
     , answer :: Natural
-    -- ^ For one answer of the terminal app.
+    -- ^ For one answer of HERDR.
     , idle :: Natural
     -- ^ For the old agent to end its turn.
     , end :: Natural
@@ -38,7 +38,7 @@ secondsOf (Limits seconds) = seconds
 {- | Given open, answer, idle, end and poll, in that order. Nothing when one is 0,
 or when the shell tool's limit would keep less than 20 seconds of room, at the
 most that can pass until the ticket is taken or withdrawn: three programs, three
-answers of the terminal app, and the wait for the tab.
+answers of HERDR, and the wait for the tab.
 -}
 limitsOf :: Natural -> Natural -> Natural -> Natural -> Natural -> Maybe Limits
 limitsOf open answer idle end poll = do

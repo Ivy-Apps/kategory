@@ -6,9 +6,10 @@ module Processes.Relay.View.Host (
     Request (..),
     requestLine,
     readReply,
+    pidAt,
 ) where
 
-import Data.Aeson (Object, Value (..), decodeStrict, encode, (.=))
+import Data.Aeson (Key, Object, Value (..), decodeStrict, encode, (.:), (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseMaybe)
 import Data.ByteString (ByteString)
@@ -23,15 +24,14 @@ import Processes.Relay.Data.Derived.Answer (
     Reply (..),
     Report (..),
  )
-import Processes.Relay.Data.Derived.Host (PaneId, Tab, Variables, WorkspaceId)
-import Processes.Relay.Data.Derived.Process (Pid)
+import Processes.Relay.Data.Derived.Host (PaneId, Tab, WorkspaceId)
+import Processes.Relay.Data.Derived.Process (Pid, pidOf)
 
 data Host = Host
-    { variables :: Variables
-    , envelope :: Object
+    { envelope :: Object
     -- ^ What each request holds beside its id, method and params.
     , errorCode :: Value -> Maybe ErrorCode
-    -- ^ Reads an error's @code@. Nothing: the host has no code of that type.
+    -- ^ Reads the whole error. Nothing: it holds no code where the host has it.
     , rootPid :: PaneId -> Request Pid
     -- ^ The first process of a pane.
     , workspace :: PaneId -> Request WorkspaceId
@@ -81,13 +81,13 @@ readLine host request line = case decodeStrict line of
                 | otherwise -> Left ResultWithOtherId
             (Nothing, Just failure)
                 | isOurs fields ->
-                    maybe (Left ErrorWithoutCode) (Right . Refused) (codeIn failure)
-                | otherwise -> Left (ErrorWithOtherId (codeIn failure))
-            (Just _, Just failure) -> Left (ResultAndError (codeIn failure))
+                    maybe (Left ErrorWithoutCode) (Right . Refused) (host.errorCode failure)
+                | otherwise -> Left (ErrorWithOtherId (host.errorCode failure))
+            (Just _, Just failure) -> Left (ResultAndError (host.errorCode failure))
             (Nothing, Nothing) -> Left NoResultNoError
     Just _ -> Left NotAnObject
   where
     isOurs fields = KeyMap.lookup "id" fields == Just (String request.method)
-    codeIn = \case
-        Object failure -> host.errorCode =<< KeyMap.lookup "code" failure
-        _ -> Nothing
+
+pidAt :: Key -> Object -> Parser Pid
+pidAt key fields = fields .: key >>= maybe (fail "no process id") pure . pidOf

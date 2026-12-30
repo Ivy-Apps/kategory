@@ -1,23 +1,18 @@
 module Processes.Relay.View.HerdrSpec (spec) where
 
-import Data.Aeson (Value, decodeStrict)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (for_)
-import Data.Map.Strict qualified as Map
 import Processes.Relay.Data.Derived.Answer
-import Processes.Relay.Data.Derived.Backend (Command (..))
-import Processes.Relay.Data.Derived.Environment (knownName)
 import Processes.Relay.Data.Derived.Host (
     PaneId (..),
-    Tab (..),
     WorkspaceId (..),
  )
+import Processes.Relay.Testlib.HostRequests (json, sent, tabIn)
 import Processes.Relay.Testlib.ProcessGen (knownPid)
 import Processes.Relay.View.Herdr (herdr)
 import Processes.Relay.View.Host
 import Shared.Stored.StepArtifact (knownNonBlank)
-import Shared.Testlib.Spelled (absolutePath)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 -- | The answers are HERDR 0.9.5's own, with our ids.
@@ -45,21 +40,22 @@ spec = describe "HERDR's socket" $ do
                 `shouldBe` Refused code
 
     it "is asked for a pane by its id, on one line" $ do
-        sent (herdr.rootPid pane)
+        sent herdr (herdr.rootPid pane)
             `shouldBe` json
                 "{\"id\":\"pane.process_info\",\"method\":\"pane.process_info\",\"params\":{\"pane_id\":\"w1:p1\"}}"
-        sent (herdr.workspace pane)
+        sent herdr (herdr.workspace pane)
             `shouldBe` json
                 "{\"id\":\"pane.get\",\"method\":\"pane.get\",\"params\":{\"pane_id\":\"w1:p1\"}}"
 
     it "is asked for a tab behind the user's, on one line" $
-        sent (herdr.openTab tab)
+        sent herdr (herdr.openTab tab)
             `shouldBe` json
                 "{\"id\":\"layout.apply\",\"method\":\"layout.apply\",\"params\":{\"workspace_id\":\"w1\",\"tab_label\":\"relay 2\",\"focus\":false,\"root\":{\"type\":\"pane\",\"label\":\"relay 2\",\"cwd\":\"/work\",\"command\":[\"/bin/prog\",\"arg\"],\"env\":{\"OURS\":\"two\\nlines\",\"EMPTY\":\"\"}}}}"
 
     it "opened the tab when it gives a result" $
         readReply herdr (herdr.openTab tab) (Line layoutApplied) `shouldBe` Clear ()
   where
+    tab = tabIn (WorkspaceId (knownNonBlank "w1"))
     pane = PaneId (knownNonBlank "w1:p1")
     errors =
         [ ("pane_not_found", PaneNotFound)
@@ -69,24 +65,6 @@ spec = describe "HERDR's socket" $ do
         , ("invalid_request", InvalidRequest)
         , ("unknown_method", OtherCode)
         ]
-
-tab :: Tab
-tab =
-    Tab
-        { workspace = WorkspaceId (knownNonBlank "w1")
-        , label = "relay 2"
-        , folder = absolutePath "/work"
-        , command = Command {program = absolutePath "/bin/prog", arguments = ["arg"]}
-        , environment =
-            Map.fromList [(knownName "OURS", "two\nlines"), (knownName "EMPTY", "")]
-        }
-
--- | Each line sent, read back.
-sent :: Request a -> [Maybe Value]
-sent = map decodeStrict . Char8.lines . requestLine herdr
-
-json :: ByteString -> [Maybe Value]
-json text = [decodeStrict text]
 
 processInfo, noRoot, paneInfo, layoutApplied :: ByteString
 processInfo =

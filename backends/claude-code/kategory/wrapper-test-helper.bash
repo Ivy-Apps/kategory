@@ -11,7 +11,7 @@ wrapper_world() {
   export HOME="$WORK/home"
   mkdir -p "$HOME"
   # The terminal the suite runs in may be a HERDR tab.
-  unset HERDR_PANE_ID AGENT_RELAY
+  unset HERDR_PANE_ID HC_TERMINAL_ID AGENT_RELAY
 
   # The relocated files, read-only as in the store.
   export store_dir="$WORK/store"

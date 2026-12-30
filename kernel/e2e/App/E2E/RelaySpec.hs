@@ -1,5 +1,5 @@
 {- | @claude-kategory-relay@ as an old agent runs it: the real relay and the real
-@state@, a small fake of the HERDR server, and shell scripts that stand in for
+@state@, a small fake of each HERDR app's server, and shell scripts that stand in for
 both agents. The test itself takes the run for the next agent, when a scenario
 wants it taken.
 -}
@@ -20,16 +20,18 @@ import App.E2E.Harness (
     writeExecutable,
  )
 import Control.Concurrent.Async (link, withAsync)
+import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
 import Control.Exception (bracket, finally, mask_, tryJust)
-import Control.Monad (forever, guard, void)
+import Control.Monad (forever, guard, unless, void)
 import Data.Aeson (
-    Value (String),
+    Value (Null, String),
     eitherDecodeStrict,
     encode,
     encodeFile,
     object,
     withObject,
     (.:),
+    (.:?),
     (.=),
  )
 import Data.Aeson.Types (Parser, parseEither)
@@ -73,7 +75,7 @@ import System.IO (
     openFile,
  )
 import System.IO.Error (isDoesNotExistError)
-import System.Posix.Process (getProcessID)
+import System.Posix.Process (getParentProcessID, getProcessID)
 import System.Posix.Signals (
     Signal,
     nullSignal,
@@ -113,6 +115,7 @@ spec :: Spec
 spec = stateSpec $ \bin hookBin -> describe "the product relay" $ do
     relayBin <- runIO (getEnv "RELAY_BIN")
     own <- runIO getProcessID
+    aboveOwn <- runIO getParentProcessID
     let programs = Programs {bin, hookBin, relayBin}
         world = inWorld programs
         ours = given . Answers own
@@ -217,6 +220,31 @@ spec = stateSpec $ \bin hookBin -> describe "the product relay" $ do
                 for_
                     (tabOutput : launched.out <> launched.err <> written)
                     (`shouldNotSatisfy` Text.isInfixOf token)
+
+    describe
+        "in a tab of the desktop app, with the variables of a dead terminal app"
+        $ it "opens the next agent in our space, and ends the old one once it has the run"
+        $ world (given (AnswersAsCore own))
+        $ \old -> do
+            next <- nextAgent old
+            last next.arguments `shouldBe` promptOf old.run
+            next.environment `shouldSatisfy` elem "HC_TERMINAL_ID=t4"
+            waitedInVain old
+            livesOn old
+
+            old.taken
+
+            ended old.agent `shouldReturn` ExitSuccess
+            boundWhenInterrupted old `shouldReturn` "0\n"
+            length <$> old.tabs `shouldReturn` 1
+
+    describe "in a tab of the terminal app that runs in a tab of the desktop app" $
+        it "asks both at once, and opens the next agent in the nearer one" $
+            world (given (BothAnswer own aboveOwn)) $ \old -> do
+                next <- nextAgent old
+
+                next.environment `shouldSatisfy` elem "HERDR_PANE_ID=w2:p2"
+                length <$> old.tabs `shouldReturn` 1
 
     describe "when the next agent never takes the run" $ do
         it "leaves the old agent alive, and no waiter, when its tab is closed" $
@@ -358,7 +386,7 @@ data Old = Old
 
 inWorld :: Programs -> Given -> (Old -> IO ()) -> Repo -> IO ()
 inWorld programs start act bare = do
-    let repo = inPane bare
+    let repo = inTabOf start.herdr bare
         everywhere = repo {work = repo.root}
     launchedIn <- handedOverLaunchedApart programs.bin programs.hookBin repo
     run <- runOf programs.bin repo
@@ -385,6 +413,22 @@ inWorld programs start act bare = do
         String name -> [name]
         _ -> []
 
+inTabOf :: Herdr -> Repo -> Repo
+inTabOf = \case
+    Answers _ _ -> inPane
+    Silent -> inPane
+    Stopped -> inPane
+    AnswersAsCore _ -> inDesktopTab
+    BothAnswer _ _ -> inDesktopTab
+
+-- | The desktop app was started from a pane of the terminal app.
+inDesktopTab :: Repo -> Repo
+inDesktopTab repo =
+    foldr
+        (uncurry exporting)
+        (inPane repo)
+        [("HC_TERMINAL_ID", "t3"), ("HC_TERMINAL_SOCKET", coreSocketOf repo)]
+
 {- | What the old agent has: HERDR's variables, a provider's, a token of the
 user's and its session's id.
 -}
@@ -407,7 +451,7 @@ outsideHerdr :: Repo -> Repo
 outsideHerdr Repo {root, work, notes, prJson, env} =
     Repo {root, work, notes, prJson, env = filter (not . ofSession . fst) env}
   where
-    ofSession name = any (`isPrefixOf` name) ["HERDR_", "CLAUDE_"]
+    ofSession name = any (`isPrefixOf` name) ["HERDR_", "HC_", "CLAUDE_"]
 
 provider, token, serverOnly :: Text
 provider = "CLAUDE_CODE_USE_BEDROCK=1"
@@ -421,6 +465,10 @@ promptOf run = "/engineer resume " <> run
 
 socketOf :: Repo -> FilePath
 socketOf repo = repo.root </> "herdr.sock"
+
+-- | The desktop app's.
+coreSocketOf :: Repo -> FilePath
+coreSocketOf repo = repo.root </> "core.sock"
 
 -- | The backend's data file, with this limit in seconds on each answer.
 dataFile :: Repo -> Int -> IO FilePath
@@ -711,6 +759,14 @@ data Herdr
       Silent
     | -- | It left its socket file, and nobody listens there.
       Stopped
+    | {- | The first process of the desktop app's terminal. The terminal app is
+      as in 'Stopped'.
+      -}
+      AnswersAsCore CPid
+    | {- | The first process of the terminal app's pane, then of the desktop app's
+      terminal. Neither app answers before both were asked.
+      -}
+      BothAnswer CPid CPid
 
 data Opening
     = Opens
@@ -734,27 +790,45 @@ data NewTab = NewTab
 
 -- | The server on the repo's socket. The action also gets the tabs it opened.
 withHerdr :: Herdr -> Repo -> (IO [Session] -> IO a) -> IO a
-withHerdr herdr repo act =
-    bracket (socket AF_UNIX Stream defaultProtocol) close $ \server -> do
-        bind server (SockAddrUnix (socketOf repo))
-        case herdr of
-            Stopped -> close server *> act (pure [])
-            Silent -> listen server 8 *> act (pure [])
-            Answers root opening -> do
-                listen server 8
-                tabs <- newIORef []
-                serving server (answer root opening repo tabs) (act (readIORef tabs))
-                    `finally` (traverse_ killSession =<< readIORef tabs)
+withHerdr herdr repo act = case herdr of
+    Stopped -> stopped *> act (pure [])
+    Silent -> listening (socketOf repo) (const (act (pure [])))
+    Answers root opening -> terminalApp root opening (pure ()) act
+    AnswersAsCore root -> stopped *> desktopApp root (pure ()) act
+    BothAnswer pane terminal -> do
+        terminalAsked <- newEmptyMVar
+        desktopAsked <- newEmptyMVar
+        let meet asked other = tryPutMVar asked () *> readMVar other
+        terminalApp pane Opens (meet terminalAsked desktopAsked) $ \tabs ->
+            desktopApp terminal (meet desktopAsked terminalAsked) $ \others ->
+                act ((<>) <$> tabs <*> others)
   where
-    serving server respond inner =
-        withAsync (forever (serve server respond)) $ \server' -> link server' *> inner
+    -- Each runs 'ready' before it answers.
+    terminalApp root opening ready =
+        answering (socketOf repo) $ \tabs request ->
+            ready *> (answer root opening repo tabs =<< parsed askedOf request)
+    desktopApp root ready =
+        answering (coreSocketOf repo) $ \tabs request ->
+            ready *> (coreAnswer root repo tabs =<< parsed coreAskedOf request)
+    stopped = listening (socketOf repo) (const (pure ()))
+    listening path inner =
+        bracket (socket AF_UNIX Stream defaultProtocol) close $ \server ->
+            bind server (SockAddrUnix path) *> listen server 8 *> inner server
+    answering path respond inner =
+        listening path $ \server -> do
+            tabs <- newIORef []
+            withAsync
+                (forever (serve server (respond tabs)))
+                (\server' -> link server' *> inner (readIORef tabs))
+                `finally` (traverse_ killSession =<< readIORef tabs)
+    parsed parser = either fail pure . parseEither parser
 
 -- | One request a connection: a line each way, then the end.
-serve :: Socket -> ((Text, Asked) -> IO Value) -> IO ()
+serve :: Socket -> (Value -> IO Value) -> IO ()
 serve server respond =
     bracket (flip socketToHandle ReadWriteMode . fst =<< accept server) hClose $ \connection -> do
         line <- BS8.hGetLine connection
-        asked <- either fail pure (parseEither askedOf =<< eitherDecodeStrict line)
+        asked <- either fail pure (eitherDecodeStrict line)
         BS8.hPutStrLn connection . Lazy.toStrict . encode =<< respond asked
 
 -- | A request HERDR would not know fails, and the test with it.
@@ -788,14 +862,15 @@ answer (CPid root) opening repo tabs (id', asked) = case asked of
     ProcessInfo _ -> refused "pane_not_found"
     PaneGet _ -> refused "pane_not_found"
     LayoutApply "w2" tab -> case opening of
-        Opens -> openTab repo tabs tab *> laidOut
-        OpensAndEchoes -> openTab repo tabs tab *> echoing tab
+        Opens -> opened tab *> laidOut
+        OpensAndEchoes -> opened tab *> echoing tab
         FindsNoFolder ->
-            removeDirectoryRecursive tab.startIn *> openTab repo tabs tab *> laidOut
+            removeDirectoryRecursive tab.startIn *> opened tab *> laidOut
         StartsNothing -> laidOut
     LayoutApply _ _ -> refused "workspace_not_found"
   where
     pane = String "w2:p1"
+    opened = openTab repo (paneOwn repo) tabs
     laidOut =
         result
             [ "layout"
@@ -811,11 +886,74 @@ answer (CPid root) opening repo tabs (id', asked) = case asked of
         pure
             (object ["id" .= to, "error" .= object ["code" .= code, "message" .= message]])
 
-{- | The tab's program leads a session, in HOME when its folder is gone. It has
-the server's environment, ours over it, and HERDR's own for the tab over both.
+-- The fake of the desktop app's core, by what herdr-core 0.1.23 was seen to do.
+
+data CoreAsked
+    = TerminalGet Text
+    | TerminalRun Text NewTab
+
+{- | It fails, and the test with it, on what the relay must not send: a @name@
+can refuse the tab, and with a parent the tab could end with the old agent.
 -}
-openTab :: Repo -> IORef [Session] -> NewTab -> IO ()
-openTab repo tabs tab = do
+coreAskedOf :: Value -> Parser (Text, CoreAsked)
+coreAskedOf = withObject "request" $ \request -> do
+    version <- request .: "jsonrpc"
+    unless (version == ("2.0" :: Text)) (fail "no JSON-RPC 2.0")
+    params <- request .: "params"
+    asked <-
+        request .: "method" >>= \case
+            "terminal.get" -> TerminalGet <$> params .: "terminal"
+            "terminal.run" -> do
+                noParent <- params .: "no_parent"
+                unless noParent (fail "a tab with a parent")
+                traverse_ (\name -> fail ("a tab with the name " <> name)) =<< params .:? "name"
+                labels <- params .: "labels"
+                TerminalRun
+                    <$> labels .: "herdr.space"
+                    <*> (NewTab <$> params .: "cwd" <*> params .: "argv" <*> params .: "env")
+            other -> fail ("unknown method " <> Text.unpack other)
+    id' <- request .: "id"
+    pure (id', asked)
+
+-- | The real core opens a tab in any space. Here one that is not ours fails the test.
+coreAnswer :: CPid -> Repo -> IORef [Session] -> (Text, CoreAsked) -> IO Value
+coreAnswer (CPid root) repo tabs (id', asked) = case asked of
+    TerminalGet "t3" -> terminal "t3" (Just (toInteger root))
+    TerminalGet other ->
+        reply $
+            "error"
+                .= object
+                    [ "code" .= (-32000 :: Int)
+                    , "message" .= ("no terminal \"" <> other <> "\"")
+                    , "data"
+                        .= object
+                            ["kind" .= String "not_found", "hint" .= String "see `hc ls --all`"]
+                    ]
+    -- No process id yet: the start is pending.
+    TerminalRun "spa1" tab -> openTab repo (coreOwn repo) tabs tab *> terminal "t4" Nothing
+    TerminalRun space _ -> fail ("a tab in the space " <> Text.unpack space)
+  where
+    terminal :: Text -> Maybe Integer -> IO Value
+    terminal address pid =
+        reply $
+            "result"
+                .= object
+                    [ "address" .= address
+                    , "labels" .= object ["herdr.space" .= String "spa1"]
+                    , "name" .= Null
+                    , "parent" .= Null
+                    , "pid" .= pid
+                    , "state" .= String "live"
+                    ]
+    reply outcome = pure (object ["jsonrpc" .= String "2.0", "id" .= id', outcome])
+
+-- What both apps do.
+
+{- | The tab's program leads a session, in HOME when its folder is gone. It has
+the server's environment, ours over it, and the app's own for the tab over both.
+-}
+openTab :: Repo -> Map String String -> IORef [Session] -> NewTab -> IO ()
+openTab repo ofTab tabs tab = do
     there <- doesDirectoryExist tab.startIn
     nothing <- openFile "/dev/null" ReadMode
     output <- openFile (repo.root </> "tab.out") AppendMode
@@ -833,12 +971,20 @@ openTab repo tabs tab = do
         program : arguments ->
             mask_
                 (startSession (process program arguments) >>= \new -> modifyIORef tabs (new :))
-  where
-    ofTab =
-        Map.fromList
-            [ ("HERDR_ENV", "1")
-            , ("HERDR_SOCKET_PATH", socketOf repo)
-            , ("HERDR_PANE_ID", "w2:p2")
-            , ("HERDR_WORKSPACE_ID", "w2")
-            , ("HERDR_TAB_ID", "w2:t2")
-            ]
+
+-- | What the terminal app sets in the tab it opens.
+paneOwn :: Repo -> Map String String
+paneOwn repo =
+    Map.fromList
+        [ ("HERDR_ENV", "1")
+        , ("HERDR_SOCKET_PATH", socketOf repo)
+        , ("HERDR_PANE_ID", "w2:p2")
+        , ("HERDR_WORKSPACE_ID", "w2")
+        , ("HERDR_TAB_ID", "w2:t2")
+        ]
+
+-- | What the desktop app sets in the tab it opens.
+coreOwn :: Repo -> Map String String
+coreOwn repo =
+    Map.fromList
+        [("HC_TERMINAL_ID", "t4"), ("HC_TERMINAL_SOCKET", coreSocketOf repo)]

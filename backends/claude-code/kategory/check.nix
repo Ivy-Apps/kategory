@@ -6,8 +6,8 @@
 # prompt, in exactly the rendered form Claude Code matches: a malformed pattern
 # silently approves nothing. The rest of ~/.claude-kategory holds secrets and
 # transcripts, so no rule opens the whole dir. The wrapper names a
-# relay only by relay-host.sh's rule for a HERDR tab, and has that relay on its
-# PATH. claude-relay stays there for the opt-in
+# relay only by relay-host.sh's rule for a tab of either HERDR app, and has that
+# relay on its PATH. claude-relay stays there for the opt-in
 # `AGENT_RELAY=claude-relay claude-kategory`, and so does chief.
 #
 # It runs the built claude-kategory-relay too: the kernel's program accepts the
