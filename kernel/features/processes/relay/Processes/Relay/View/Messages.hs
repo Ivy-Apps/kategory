@@ -19,10 +19,11 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Relay.Data.Derived.Answer (
     Cause (..),
-    ErrorCode (..),
+    ErrorCode,
     Oddity (..),
     Report (..),
     Silence (..),
+    codeText,
  )
 import Processes.Relay.Logic.Inside (Doubt (..))
 import Processes.Relay.Logic.Launch (Ending (..), WhyNot (..))
@@ -138,15 +139,6 @@ oddityWords = \case
     UnreadableResult -> ("result", Nothing, "unreadable_result")
     ErrorWithOtherId code -> ("error", code, "other_id")
     ErrorWithoutCode -> ("error", Nothing, "unreadable_error")
-
-codeText :: ErrorCode -> Text
-codeText = \case
-    PaneNotFound -> "pane_not_found"
-    WorkspaceNotFound -> "workspace_not_found"
-    LayoutApplyFailed -> "layout_apply_failed"
-    InvalidLayout -> "invalid_layout"
-    InvalidRequest -> "invalid_request"
-    OtherCode -> "other"
 
 silenceText :: Silence -> Text
 silenceText = \case

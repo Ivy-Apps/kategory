@@ -148,10 +148,10 @@ walked ticket = waiting (waitOf ticket)
         RecordEnded _ next -> (Recorded :) <$> ending next
         Finished outcome -> pure [Ended outcome]
     factsOf = \case
-        Same -> Just (facts ticket.old.start Living)
-        Reused -> Just (facts later Living)
-        Dead -> Just (facts ticket.old.start Zombie)
-        Absent -> Nothing
+        Same -> Observed (facts ticket.old.start Living)
+        Reused -> Observed (facts later Living)
+        Dead -> Observed (facts ticket.old.start Zombie)
+        Absent -> NoProcess
     facts start standing = Facts {parent = Nothing, start, standing}
     StartTime started = ticket.old.start
     later = StartTime (started <> "1")

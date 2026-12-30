@@ -14,7 +14,6 @@ module Processes.Relay.Logic.Tab (
     Signal (..),
     Outcome (..),
     tab,
-    whenRead,
 ) where
 
 import Data.Set (Set)
@@ -22,7 +21,6 @@ import Numeric.Natural (Natural)
 import Processes.Relay.Data.Derived.Backend (Command)
 import Processes.Relay.Data.Derived.Environment (Name)
 import Processes.Relay.Data.Derived.Process (
-    Facts,
     Observed (..),
     Pid,
     Process (..),
@@ -57,8 +55,7 @@ data Wait
 
 -- | Never cut.
 data EndOld
-    = -- | Nothing when no process has the id. See 'whenRead'.
-      ReadFacts Pid (Maybe Facts -> EndOld)
+    = ReadFacts Pid (Observed -> EndOld)
     | Send Signal Pid EndOld
     | -- | Until it is gone, or the end limit is over.
       AwaitGone Process EndOld
@@ -94,20 +91,16 @@ waitFor run old = AwaitBound $ \case
     _ -> Sleep 1 (waitFor run old)
 
 {- | Reads the old agent's facts again before each signal, as its id may by then
-be another process's. SIGTERM only for one that SIGINT did not end.
+be another process's. SIGTERM only for one that SIGINT did not end. One
+that cannot be read may be the old agent or a later one, so nothing more is done
+to it.
 -}
 endOld :: RunId -> Process -> EndOld
 endOld run old = foldr signalled (whileAlive (Finished OldStillRuns)) [Interrupt, Terminate]
   where
     signalled signal later = whileAlive (Send signal old.pid (AwaitGone old later))
-    whileAlive next = ReadFacts old.pid $ \facts ->
-        if alive old facts then next else RecordEnded run (Finished OldEnded)
-
-{- | Answers 'ReadFacts'. A process that cannot be read may be the old agent or a
-later one, so nothing more is done to it.
--}
-whenRead :: (Maybe Facts -> EndOld) -> Observed -> EndOld
-whenRead next = \case
-    NoProcess -> next Nothing
-    Observed facts -> next (Just facts)
-    Unreadable -> Finished OldUnreadable
+    whileAlive next = ReadFacts old.pid $ \case
+        NoProcess -> ended
+        Unreadable -> Finished OldUnreadable
+        Observed facts -> if alive old facts then next else ended
+    ended = RecordEnded run (Finished OldEnded)

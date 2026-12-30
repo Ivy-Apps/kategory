@@ -235,7 +235,7 @@ walked between side before action = do
     let go = walked between side'
         on = go world
         check no silent next =
-            mostly Passed [Failed, NoVerdict] >>= \case
+            tried Passed [Failed, NoVerdict] >>= \case
                 Passed -> on (next Passed)
                 Failed -> go world {denied = Just (NoAgent no)} (next Failed)
                 NoVerdict -> go world {denied = Just (NoAgent silent)} (next NoVerdict)
@@ -249,7 +249,7 @@ walked between side before action = do
         AskWorkspace _ next -> on . next =<< mostly (Clear workspace) unclear
         CheckLogin next -> check LoggedOut LoginSilent next
         AskState next ->
-            mostly (Goes successor) [Refuses refusalWords, NoAnswer] >>= \case
+            tried (Goes successor) [Refuses refusalWords, NoAnswer] >>= \case
                 Goes to -> on (next (Goes to))
                 Refuses why -> go world {denied = Just refusal} (next (Refuses why))
                 NoAnswer -> go world {denied = Just (NoAgent StateSilent)} (next NoAnswer)
@@ -286,6 +286,10 @@ walked between side before action = do
   where
     unclear = [Refused PaneNotFound, Gone, Unclear silence]
     silence = Report {method = "ask", cause = Silent TimedOut}
+
+-- | Weighted so that each way not to pass comes well over its floor.
+tried :: a -> [a] -> Gen a
+tried good others = Gen.frequency [(4, pure good), (1, Gen.element others)]
 
 tabStep :: (Maybe TabAction, World) -> (Maybe TabAction, World)
 tabStep (side, world) = case side of

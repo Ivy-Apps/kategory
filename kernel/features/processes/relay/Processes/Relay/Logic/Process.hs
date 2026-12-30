@@ -38,14 +38,12 @@ oldAgent variable environment above = do
     find ((== pid) . (.pid)) above
 
 -- | Given what the system says of its id now. A zombie is gone.
-alive :: Process -> Maybe Facts -> Bool
-alive process = \case
-    Nothing -> False
-    Just facts -> facts.start == process.start && facts.standing == Living
+alive :: Process -> Facts -> Bool
+alive process facts = facts.start == process.start && facts.standing == Living
 
 -- | One that cannot be read may still run.
 gone :: Process -> Observed -> Bool
 gone process = \case
     NoProcess -> True
     Unreadable -> False
-    Observed facts -> not (alive process (Just facts))
+    Observed facts -> not (alive process facts)

@@ -252,7 +252,7 @@ readOld = do
 tellInside :: Backend -> IO ()
 tellInside backend = do
     old <- readOld
-    answer <- askInside backend.limits.answer old
+    answer <- askInside (secondsOf backend.limits).answer old
     case answer of
         Unknown doubt -> printError (doubtText doubt)
         Inside _ -> pure ()
@@ -324,7 +324,7 @@ runLaunch side = go
         FindOld next ->
             go . next $
                 oldAgent side.backend.pidVariable side.old.environment side.old.above
-        AskInside next -> go . next =<< askInside side.backend.limits.answer side.old
+        AskInside next -> go . next =<< askInside (secondsOf side.backend.limits).answer side.old
         AskWorkspace place next -> go . next =<< ask place (herdr.workspace place.pane)
         CheckLogin next -> go . next =<< loggedIn side.backend side.environment
         RemoveTicket next -> deleteTicket side.files *> go next
@@ -336,12 +336,14 @@ runLaunch side = go
             go . next =<< writeTicket side.files.ticket (ticketBytes ticket)
         OpenTab place tab' next -> go . next =<< ask place (herdr.openTab tab')
         AwaitTaken next -> do
-            pollUntil side.backend.limits.open ((== Absent) <$> look side.files.ticket)
+            pollUntil
+                (secondsOf side.backend.limits).open
+                ((== Absent) <$> look side.files.ticket)
             go next
         End ending -> pure ending
     ask :: Place -> Request a -> IO (Answer a)
     ask place request = do
-        answer <- askAt side.backend.limits.answer place request
+        answer <- askAt (secondsOf side.backend.limits).answer place request
         case answer of
             Unclear report -> note side.files (reportText report)
             Refused code -> note side.files (doubtText (RefusedWith code))
@@ -432,10 +434,10 @@ runWait :: Limits -> Files -> AbsPath -> Wait -> IO EndOld
 runWait limits files runFolder = go
   where
     go = \case
-        AwaitBound next -> go . next =<< await "bound" limits.poll
+        AwaitBound next -> go . next =<< await "bound" (secondsOf limits).poll
         Sleep seconds next -> sleepIO (fromIntegral seconds) *> go next
         AwaitIdle next -> do
-            noteFailure files "await idle" =<< await "idle" limits.idle
+            noteFailure files "await idle" =<< await "idle" (secondsOf limits).idle
             go next
         Waited end -> pure end
     await what seconds =
@@ -445,7 +447,7 @@ runEnd :: Limits -> Files -> EndOld -> IO Outcome
 runEnd limits files = go
   where
     go = \case
-        ReadFacts pid next -> go . whenRead next =<< observe pid
+        ReadFacts pid next -> go . next =<< observe pid
         Send signal pid next -> do
             let (name, number) = case signal of
                     Interrupt -> ("SIGINT", sigINT)
@@ -456,7 +458,7 @@ runEnd limits files = go
                 signalProcess number (CPid (pidNumber pid))
             go next
         AwaitGone process next -> do
-            pollUntil limits.end (gone process <$> observe process.pid)
+            pollUntil (secondsOf limits).end (gone process <$> observe process.pid)
             go next
         RecordEnded run next -> do
             noteFailure files "ended" =<< stateExit "/" ["ended", runIdText run]

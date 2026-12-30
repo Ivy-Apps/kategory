@@ -74,16 +74,13 @@ spec = do
 
     describe "a process is alive" $ do
         it "when its id still has its start time" $
-            alive old (Just (facts "5" Nothing)) `shouldBe` True
-
-        it "not when nothing has its id" $
-            alive old Nothing `shouldBe` False
+            alive old (facts "5" Nothing) `shouldBe` True
 
         it "not when a later process has its id" $
-            alive old (Just (facts "6" Nothing)) `shouldBe` False
+            alive old (facts "6" Nothing) `shouldBe` False
 
         it "not when it is a zombie" $
-            alive old (Just ((facts "5" Nothing) {standing = Zombie})) `shouldBe` False
+            alive old ((facts "5" Nothing) {standing = Zombie}) `shouldBe` False
   where
     child = knownPid 20
     parent = knownPid 10
@@ -112,7 +109,7 @@ endedBy looks = \case
         Waited end -> ending looks end
     ending left = \case
         ReadFacts _ next -> case left of
-            now : later -> ending later (whenRead next now)
+            now : later -> ending later (next now)
             [] -> (0, False, Nothing)
         Send _ _ next ->
             let (sent, logged, outcome) = ending left next in (sent + 1, logged, outcome)

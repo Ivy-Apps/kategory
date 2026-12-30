@@ -15,13 +15,14 @@ import Processes.Relay.Data.Derived.Environment (
 import Processes.Relay.Logic.Flags (flagArguments)
 import Shared.Stored.StepArtifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
-spec = describe "the next agent's flags" $ do
+-- Enough runs that no seed falls under a floor by chance.
+spec = modifyMaxSuccess (const 400) . describe "the next agent's flags" $ do
     it "adds a flag once, however many of its variables are set" . hedgehog $ do
         names <-
-            forAll (Gen.nonEmpty (Range.linear 1 4) (Gen.element [phone, bridge, mode]))
+            forAll (Gen.nonEmpty (Range.constant 1 4) (Gen.element [phone, bridge, mode]))
         set <- forAll (Gen.subsequence (NonEmpty.toList names))
 
         let environment = [(nameBytes name, "1") | name <- set]
