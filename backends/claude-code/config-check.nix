@@ -175,6 +175,9 @@ pkgs.runCommand "claude-config-check"
       # The kernel learns the continue tool's name from the env alone.
       jq -e '.env.STATE_CONTINUER == "${continuer}"' "$2" >/dev/null ||
         { echo "$1 settings: STATE_CONTINUER is not ${continuer}" >&2; exit 1; }
+      # No hidden request after a turn to guess the user's next prompt.
+      jq -e '.promptSuggestionEnabled == false' "$2" >/dev/null ||
+        { echo "$1 settings: prompt suggestions are not off" >&2; exit 1; }
     }
     ${lib.concatStrings (
       lib.mapAttrsToList (name: file: ''

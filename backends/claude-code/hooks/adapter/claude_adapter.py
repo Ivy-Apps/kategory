@@ -45,7 +45,8 @@ of the lead's names the role it was started as, its `agent_type` under
 
 A session's start appends `export STATE_SESSION=<session id>` to the file
 Claude names in CLAUDE_ENV_FILE, which Claude sources before each shell
-command: so an agent's own `state` calls name their session.
+command: so an agent's own `state` calls name their session. `exec </dev/null`
+follows it, so no command waits on a stdin nobody writes to (shell_setup).
 
 Input it cannot read exits 1 with the error on stderr: Claude shows it and lets
 the call go on. A hook's own failure is the dispatcher's, and becomes context.
@@ -192,7 +193,7 @@ def main() -> None:
     match event, os.environ.get("CLAUDE_ENV_FILE"):
         case SessionStart(session=session), str(env_file):
             with Path(env_file).open("a") as file:
-                _ = file.write(session_export(session))
+                _ = file.write(shell_setup(session))
         case _:
             pass
     output, denials = answer(manifest, event)
@@ -326,9 +327,16 @@ def launched_in(event: Event, project_dir: str | None) -> Event:
             )
 
 
-def session_export(session: SessionId) -> str:
-    """The line that names the session to the shells Claude runs after it."""
-    return f"export STATE_SESSION={shlex.quote(session)}\n"
+def shell_setup(session: SessionId) -> str:
+    """What each shell Claude runs after it does first: name the session, and
+    close stdin. Claude gives a command that holds a `<` anywhere an open
+    socket nobody writes to, so an `rg` with no path, `cat` or `jq` waits for
+    ever; any other command already gets /dev/null.
+
+    Claude's PowerShell tool receives none of the file's variables once one
+    line is not a plain assignment, as the `exec` is not. Never turn that tool
+    on without moving the `exec`, or its calls lose STATE_SESSION."""
+    return f"export STATE_SESSION={shlex.quote(session)}\nexec </dev/null\n"
 
 
 def answer(
