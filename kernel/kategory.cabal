@@ -3293,6 +3293,7 @@ test-suite state-e2e
     App.E2E.PosterSpec
     App.E2E.ProvenAnswerSpec
     App.E2E.RelayedAnswerSpec
+    App.E2E.RelaySpec
     App.E2E.ResumeSpec
     App.E2E.ReviewerResumeSpec
     App.E2E.RoadmapHubSpec
@@ -3312,6 +3313,7 @@ test-suite state-e2e
 
   build-depends:
     , aeson
+    , async
     , bytestring
     , containers
     , directory
@@ -3341,3 +3343,4 @@ test-suite state-e2e
     , temporary
     , text
     , time
+    , unix
