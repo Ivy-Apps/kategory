@@ -4,7 +4,7 @@
 { lib }:
 
 let
-  limits = {
+  limits = rec {
     # A SKILL.md's body, without its frontmatter.
     skillBodyBytes = 24000;
     # One `read_file` call. Its bytes count `N: ` before each line: see lineSize.
@@ -16,6 +16,10 @@ let
     ruleFileBytes = 24000;
     # What one hook adds to a session. agy cuts near 48,900.
     injectedStepBytes = 48000;
+    # What one hook prints. agy drops a longer answer whole, with no sign.
+    hookOutputBytes = 1048576;
+    # What we put in one such answer: 5% stay free.
+    answerBytes = hookOutputBytes * 95 / 100;
     # What a text may grow after it was measured here: tools/relocate writes
     # store paths for its ~/.claude ones, about 1,200 bytes in our longest.
     growthBytes = 2000;
