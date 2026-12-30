@@ -45,7 +45,7 @@ spec = do
 
     describe "ofSide" $
         it "keeps the cases of that side alone" $
-            Map.keys (ofSide "bug" (runOn (pairOf "debug" mempty mempty :| []))).cases
+            Map.keys (ofSide Bug (runOn (pairOf "debug" mempty mempty :| []))).cases
                 `shouldBe` [CaseId "debug/bug"]
 
 genTrials :: Gen [ReviewTrial]

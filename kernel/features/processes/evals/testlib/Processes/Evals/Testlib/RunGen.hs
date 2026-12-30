@@ -1,5 +1,5 @@
 -- | Generators of eval runs.
-module Processes.Evals.Testlib.RunGen (genRun, genRerun, genTokens) where
+module Processes.Evals.Testlib.RunGen (genRun, genRerun, genTokens, upTo) where
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map

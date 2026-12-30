@@ -14,22 +14,25 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (Day)
 import Processes.Evals.Data.Derived.Review (
+    PairSide,
     ReviewTrial (Lost),
     ReviewedPair (..),
     Sides,
+    TrialName (..),
     TrialResult (..),
     TrialUse (..),
-    sideNames,
+    eachSide,
+    sideText,
  )
 import Processes.Evals.Data.Derived.Run (CaseId (..), Run (..), SuiteName)
 import Processes.Evals.Data.Derived.Transcript (Session (..))
 import Processes.Evals.Logic.Counted (Meta (..))
 import Processes.Evals.Logic.ReviewGrade (
-    SideScore (..),
+    SideScore,
+    caseCounts,
     reviewGraderVersion,
     scorePair,
     trialsPerSide,
@@ -54,8 +57,9 @@ reviewRun suite meta pairs =
         , tokens = foldMap (foldMap (.tokens) . usesOf) pairs
         }
   where
-    sideCounts pair = toList (countsOf pair.caseId <$> sideNames <*> pairScore pair)
-    countsOf (CaseId pair) side score = (CaseId (pair <> "/" <> side), score.counts)
+    sideCounts pair = toList (countsOf pair.caseId <$> eachSide <*> pairScore pair)
+    countsOf (CaseId pair) side score =
+        (CaseId (pair <> "/" <> sideText side), caseCounts score)
 
 pairScore :: ReviewedPair -> Sides SideScore
 pairScore pair =
@@ -64,7 +68,7 @@ pairScore pair =
         (map (trialOf . snd) . sideTrials <$> pair.results)
 
 -- | A side's trials by name: each one the eval asks for, with none for a lost one, and any other that is there.
-sideTrials :: Map Text TrialResult -> [(Text, Maybe TrialResult)]
+sideTrials :: Map TrialName TrialResult -> [(TrialName, Maybe TrialResult)]
 sideTrials results = Map.toList (Map.map Just results <> asked)
   where
     asked = Map.fromList [(trial, Nothing) | trial <- wantedTrials]
@@ -74,14 +78,14 @@ trialOf :: Maybe TrialResult -> ReviewTrial
 trialOf = maybe Lost (.trial)
 
 -- | The names of a side's trials in a full run.
-wantedTrials :: [Text]
-wantedTrials = map tshow [1 .. trialsPerSide]
+wantedTrials :: [TrialName]
+wantedTrials = map (TrialName . tshow) [1 .. trialsPerSide]
 
 usesOf :: ReviewedPair -> [TrialUse]
 usesOf pair = foldMap (map (.use) . Map.elems) pair.results
 
 -- | The run's cases on this side alone.
-ofSide :: Text -> Run -> Run
+ofSide :: PairSide -> Run -> Run
 ofSide side run = run {cases = Map.filterWithKey (\(CaseId name) _ -> isOn name) run.cases}
   where
-    isOn = Text.isSuffixOf ("/" <> side)
+    isOn = Text.isSuffixOf ("/" <> sideText side)

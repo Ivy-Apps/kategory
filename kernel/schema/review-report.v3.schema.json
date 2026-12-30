@@ -317,6 +317,11 @@
               "description": "Where the posted review comments on a kept finding, beside its summary bullet: inline on its lines, file-level on its file, or in the summary alone. `disproved` for one its verifier disproved, `unproven` for one it could not prove, `unsettled` for one no verifier settled, each listed in the summary with no marker. In an engineer's child review an unproven finding is a minor or nit, and none is `unsettled`; in a pr-review only a proven finding posts inline, file-level or in the summary. Absent for a dropped finding.",
               "enum": ["inline", "file_level", "summary", "disproved", "unproven", "unsettled"]
             },
+            "why": {
+              "description": "A kept finding's why in full, untrusted free text as its reviewer wrote it: also where the review posts none, for a finding in the summary alone, grouped under another's comment, or collapsed by its verifier. Absent for a dropped finding, and in an older kernel's report.",
+              "type": "string",
+              "pattern": "\\S"
+            },
             "category": {
               "description": "A kept finding's kind of problem, as the lead set it.",
               "enum": [
@@ -442,6 +447,7 @@
             "not": {
               "anyOf": [
                 { "required": ["placement"] },
+                { "required": ["why"] },
                 { "required": ["category"] },
                 { "required": ["confidence"] },
                 { "required": ["requirement"] },

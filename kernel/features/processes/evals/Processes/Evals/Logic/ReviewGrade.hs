@@ -4,6 +4,7 @@ module Processes.Evals.Logic.ReviewGrade (
     trialsPerSide,
     scorePair,
     SideScore (..),
+    caseCounts,
     barVerdict,
     BarVerdict (..),
     foundNeeded,
@@ -30,9 +31,11 @@ import Processes.Evals.Data.Derived.Review (
     Sides (..),
     UnknownReportWord,
  )
-import Processes.Evals.Data.Derived.Run (CaseCounts (..), GraderVersion (..))
-import Processes.Evals.Logic.Counted (countGrades)
-import Processes.Evals.Logic.Grade (Grade (..))
+import Processes.Evals.Data.Derived.Run (
+    CaseCounts (..),
+    GraderVersion (..),
+    trials,
+ )
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText)
 
 -- | Raise it when the same trial would now count differently. A change in "Processes.Evals.View.ReviewTrial" can do that too.
@@ -45,29 +48,42 @@ trialsPerSide = 3
 
 -- | How a side's trials ended: a pass is a bug found, or a twin left quiet.
 data SideScore = SideScore
-    { counts :: CaseCounts
-    -- ^ An error is a trial that cannot be graded: lost, or a word in it is unknown.
+    { passed :: Natural
+    , missed :: Natural
+    -- ^ Its review finished: it left the bug out, or raised a false alarm.
     , unfinished :: Natural
-    -- ^ Of the fails, those whose review did not finish.
+    , uncounted :: Natural
+    -- ^ It cannot be graded: lost, or a word in it is unknown.
     }
     deriving stock (Eq, Show)
 
 instance Semigroup SideScore where
     a <> b =
         SideScore
-            { counts = a.counts <> b.counts
+            { passed = a.passed + b.passed
+            , missed = a.missed + b.missed
             , unfinished = a.unfinished + b.unfinished
+            , uncounted = a.uncounted + b.uncounted
             }
 
 instance Monoid SideScore where
-    mempty = SideScore {counts = mempty, unfinished = 0}
+    mempty = SideScore {passed = 0, missed = 0, unfinished = 0, uncounted = 0}
+
+-- | An unfinished review counts against the reviewer.
+caseCounts :: SideScore -> CaseCounts
+caseCounts score =
+    CaseCounts
+        { pass = score.passed
+        , fail = score.missed + score.unfinished
+        , error = score.uncounted
+        }
 
 -- | A pair's trials, scored. The scores of all pairs merge into the run's.
 scorePair :: ReviewCase -> Sides [ReviewTrial] -> Sides SideScore
-scorePair case' trials =
+scorePair case' tried =
     Sides
-        { bug = scoreSide (any (isHit case')) trials.bug
-        , twin = scoreSide null trials.twin
+        { bug = scoreSide (any (isHit case')) tried.bug
+        , twin = scoreSide null tried.twin
         }
 
 data BarVerdict = Pass | Fail | NoVerdict
@@ -77,11 +93,10 @@ data BarVerdict = Pass | Fail | NoVerdict
 barVerdict :: Sides SideScore -> BarVerdict
 barVerdict score
     | not (all isFull score) = NoVerdict
-    | score.bug.counts.pass >= foundNeeded && score.twin.counts.pass >= quietNeeded =
-        Pass
+    | score.bug.passed >= foundNeeded && score.twin.passed >= quietNeeded = Pass
     | otherwise = Fail
   where
-    isFull side = side.counts.error == 0 && side.counts.pass + side.counts.fail == fullSide
+    isFull side = side.uncounted == 0 && trials (caseCounts side) == fullSide
 
 -- | The trials of a side in a full run: 10 pairs.
 fullSide :: Natural
@@ -97,20 +112,15 @@ quietNeeded = 24
 
 -- | The score of trials that pass when what they posted as a proven Blocker or Major does.
 scoreSide :: ([ReviewFinding] -> Bool) -> [ReviewTrial] -> SideScore
-scoreSide passes trials =
-    SideScore
-        { counts = countGrades (map (gradeReview passes) trials)
-        , unfinished = fromIntegral (length [() | Unfinished _ <- trials])
-        }
-
--- | None when the trial cannot be graded.
-gradeReview :: ([ReviewFinding] -> Bool) -> ReviewTrial -> Maybe Grade
-gradeReview passes = \case
-    Lost -> Nothing
-    Unfinished _ -> Just Failed
-    Finished findings -> either (const Nothing) (Just . graded) (filterM blocks findings)
+scoreSide passes = foldMap scoreTrial
   where
-    graded blockers = if passes blockers then Passed else Failed
+    scoreTrial = \case
+        Lost -> mempty {uncounted = 1}
+        Unfinished _ -> mempty {unfinished = 1}
+        Finished findings -> either (const mempty {uncounted = 1}) graded (filterM blocks findings)
+    graded blockers
+        | passes blockers = mempty {passed = 1}
+        | otherwise = mempty {missed = 1}
 
 -- | Whether the review posts it as a proven Blocker or Major.
 blocks :: ReviewFinding -> Either UnknownReportWord Bool
@@ -132,7 +142,7 @@ isPosted = \case
 isHit :: ReviewCase -> ReviewFinding -> Bool
 isHit case' finding =
     finding.path `elem` case'.files
-        && any (namesBug case') (finding.title : foldMap pure finding.why)
+        && any (namesBug case') [finding.title, finding.why]
 
 -- | Whether the text has one of the case's words.
 namesBug :: ReviewCase -> Text -> Bool

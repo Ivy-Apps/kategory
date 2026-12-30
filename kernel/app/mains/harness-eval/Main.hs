@@ -316,7 +316,7 @@ readPair ::
     FilePath -> FilePath -> (CaseId, ByteString) -> ExceptT Stop IO ReviewedPair
 readPair suite run (caseId@(CaseId name), caseFile) = do
     answer' <- parsed (caseFileIn suite folder) (readReviewCase caseFile)
-    results <- traverse (readSide . Text.unpack) sideNames
+    results <- traverse (readSide . Text.unpack . sideText) eachSide
     pure ReviewedPair {caseId, answer = answer', results}
   where
     folder = Text.unpack name
@@ -325,11 +325,11 @@ readPair suite run (caseId@(CaseId name), caseFile) = do
             <$> (foldersIn (run </> folder </> side) >>= traverse readResult)
 
 -- | What a trial of the review eval left, under the name of its folder.
-readResult :: FilePath -> ExceptT Stop IO (Text, TrialResult)
+readResult :: FilePath -> ExceptT Stop IO (TrialName, TrialResult)
 readResult folder = do
     trial <- readAs readReview (folder </> "review.json")
     use <- readAs readTrialUse (folder </> "trial.json")
-    pure (Text.pack (takeFileName folder), TrialResult {trial, use})
+    pure (TrialName (Text.pack (takeFileName folder)), TrialResult {trial, use})
 
 -- | The runner leaves no @act.jsonl@ for a trial that the service failed.
 readTrial :: ByteString -> FilePath -> ExceptT Stop IO Trial

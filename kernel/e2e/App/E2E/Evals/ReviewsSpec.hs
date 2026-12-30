@@ -3,7 +3,7 @@ module App.E2E.Evals.ReviewsSpec (spec) where
 
 import App.E2E.Effects.TempRepo (inTree)
 import App.E2E.Testlib.HarnessEval (findHarnessEval)
-import Data.Aeson (Object, Value (Array), decodeStrict, encode)
+import Data.Aeson (Object, Value (Array, String), decodeStrict, encode)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
@@ -143,8 +143,14 @@ spec = describe "harness-eval reviews" $ do
             result `shouldBe` (ExitSuccess, "cases checked: 10\n", "")
 
         it "exits 1 and names the pair whose words miss its hit" $ do
-            result <- checking [caseOn "p0", caseWith "p1" "The count is lost."]
+            result <-
+                checking [caseOn "p0", caseWith "p1" "The count is lost." offTopicText]
             result `shouldBe` (ExitFailure 1, "", "p1: hit has none of the words\n")
+
+        it "exits 1 and names the pair whose words are in its off-topic sentence" $ do
+            result <-
+                checking [caseOn "p0", caseWith "p1" hitText "A name in restart is unclear."]
+            result `shouldBe` (ExitFailure 1, "", "p1: offTopic has one of the words\n")
 
     describe "trials" $
         it "prints each trial of a full run as JSON" $ do
@@ -172,16 +178,22 @@ tenCases = map caseOn tenNames
 
 -- | A pair whose bug the golden report names.
 caseOn :: FilePath -> (FilePath, Text)
-caseOn name = caseWith name "The limiter forgets its count on a restart."
+caseOn name = caseWith name hitText offTopicText
 
--- | A pair with this sentence as its hit.
-caseWith :: FilePath -> Text -> (FilePath, Text)
-caseWith name hit =
+-- | A pair of the word "restart", with these sentences as its hit and as its off-topic one.
+caseWith :: FilePath -> Text -> Text -> (FilePath, Text)
+caseWith name hit offTopic =
     ( "cases" </> name </> "case.json"
     , "{\"files\":[\"src/Api.hs\"],\"words\":[\"restart\"],\"hit\":\""
         <> hit
-        <> "\",\"offTopic\":\"A name is unclear.\"}"
+        <> "\",\"offTopic\":\""
+        <> offTopic
+        <> "\"}"
     )
+
+hitText, offTopicText :: Text
+hitText = "The limiter forgets its count on a restart."
+offTopicText = "A name is unclear."
 
 -- | One pair of another suite and a run of it in @before@.
 otherRun :: Text -> [(FilePath, Text)]
@@ -217,11 +229,13 @@ trialIn out pair side (trial, review) =
   where
     folder = out </> pair </> side </> show trial
 
--- | The same report, had the review found nothing.
+-- | The same report, had the review found nothing, so with a verdict of mergeable.
 withoutFindings :: Text -> Maybe Text
 withoutFindings review =
-    decodeUtf8 . Lazy.toStrict . encode . KeyMap.insert "findings" (Array mempty)
+    decodeUtf8 . Lazy.toStrict . encode . (quiet <>)
         <$> decodeStrict @Object (encodeUtf8 review)
+  where
+    quiet = KeyMap.fromList [("findings", Array mempty), ("verdict", String "mergeable")]
 
 holds :: String -> [String] -> Expectation
 holds text = traverse_ (\part -> text `shouldSatisfy` isInfixOf part)

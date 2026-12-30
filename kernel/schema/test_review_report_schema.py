@@ -301,6 +301,20 @@ def test_a_dropped_finding_with_a_placement_is_invalid() -> None:
     assert not valid(run_report)
 
 
+def test_a_dropped_finding_with_a_why_is_invalid() -> None:
+    run_report = report()
+    dropped(run_report)["why"] = "The count is lost."
+
+    assert not valid(run_report)
+
+
+def test_a_kept_finding_without_its_why_validates() -> None:
+    run_report = report()
+    del kept(run_report)["why"]
+
+    assert valid(run_report)
+
+
 @pytest.mark.parametrize(
     "data",
     [

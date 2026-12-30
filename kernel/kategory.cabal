@@ -1683,6 +1683,7 @@ library processes-evals-testlib
   hs-source-dirs:  features/processes/evals/testlib
   exposed-modules:
     Processes.Evals.Testlib.Fixtures
+    Processes.Evals.Testlib.Laws
     Processes.Evals.Testlib.Reviews
     Processes.Evals.Testlib.RunGen
     Processes.Evals.Testlib.Turns
@@ -1690,6 +1691,8 @@ library processes-evals-testlib
   build-depends:
     , containers
     , hedgehog
+    , hspec
+    , hspec-hedgehog
     , kategory:engine
     , kategory:facts-review
     , kategory:facts-review-testlib
