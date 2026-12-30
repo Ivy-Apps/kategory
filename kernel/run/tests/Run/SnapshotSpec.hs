@@ -111,9 +111,10 @@ spec = describe "event payload corpus" $ do
                 (\r -> known (decodeRow shipped r) $ \e -> caseLine e `shouldBe` rowLine r)
                 . filter atToday
 
-    -- One generated event holds few of the shapes, so this takes many.
+    -- One generated event holds few of the shapes, so this takes many: at this
+    -- count a new shape is still missed about 1 time in 15.
     beforeAll (foldMap writtenShapes <$> frozenCases)
-        . modifyMaxSuccess (const 5000)
+        . modifyMaxSuccess (const 20000)
         . it "holds a frozen case for every shape the kernel writes"
         $ \frozen -> hedgehog $ do
             e <- forAll genEnvelope
