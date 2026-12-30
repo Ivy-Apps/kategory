@@ -349,10 +349,8 @@ def supervise(
                 return HOOKS_DEAD
         if signals.received is None:
             run += 1
-            _tell(
-                f"Starting run {run}. Send your first message again, unless it "
-                + "was on the command line."
-            )
+            _tell(f"Starting run {run}.")
+            _tell("Send your first message again, unless it was on the command line.")
     return 128 + signals.received
 
 
