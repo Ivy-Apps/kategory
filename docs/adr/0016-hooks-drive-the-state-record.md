@@ -40,6 +40,14 @@ flowchart LR
   call go on and adds the error or the refusal's `fix:` line to the agent's
   context. No hook rewrites a call. The `sent` hook says nothing when it
   fails: chief never asked for that record and has nothing to fix.
+- **On Antigravity a failed translator denies.** There a program translates each
+  event of `agy` to the contract and back. `agy` runs the tool on any answer but
+  a clear deny, and runs without hooks in silence. So a tool call whose
+  translator crashes, hangs or is missing is denied. A shell command exits 97
+  when no hook of this launch has answered in its conversation. The launcher's
+  supervisor stops an `agy` that answers without our hooks. One guard that
+  crashes inside the dispatcher still lets the call through, as on every vendor.
+  A file edit can still run in the moment before the supervisor stops `agy`.
 - **Three hooks deny, each to prevent a wrong or missing record.** The
   deny's reason says what to do instead.
   - `route`: a `state` call aimed at another run than the agent's; one of a
@@ -101,7 +109,8 @@ flowchart LR
   holds the details.
 - **Each backend maps its events onto the contract.** Claude Code's mapping
   and adapter are `backends/claude-code/codegen/hooks.nix` and
-  `.claude/rules/claude-code-hooks.md`.
+  `.claude/rules/claude-code-hooks.md`. Antigravity's are
+  `backends/antigravity/hooks/`.
 
 ## Consequences
 
@@ -111,7 +120,8 @@ flowchart LR
   gets them.
 - Vendors differ in hook order and in who wins a rewrite; the dispatcher
   makes them the same. The OpenCode backend reuses every hook through its
-  plugin (`backends/opencode/plugin/`).
+  plugin (`backends/opencode/plugin/`), the Antigravity backend through its
+  translator.
 - A review run a user starts is strict and names no hand fallback
   ([ADR 0026](0026-strict-review-runs.md)).
 
@@ -126,4 +136,6 @@ flowchart LR
   rewrite every hook.
 - **A Stop hook refusing "done".** Rejected: a refusal that blocks work
   costs more than one that tells. The kernel refuses an event off its flow
-  instead (ADR 0014).
+  instead (ADR 0014). Antigravity's translator asks once more at a stop, and only
+  for a blank last text or a hand-back a hook denied: `agy` has no hand-back tool
+  to deny. The next stop goes through.

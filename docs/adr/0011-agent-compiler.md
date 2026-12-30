@@ -63,12 +63,21 @@ backends/<vendor>  default.nix: flavors (profile list + vendor settings)
   `~/.claude/CLAUDE.md` and `settings.json` from the store on every launch
   with `install -m 600` (store paths are mode 444, so `cp` over an earlier
   copy fails). What the flake says is what is on disk.
+- **A conversation keeps its build.** `agy`, Antigravity's client, stores the
+  absolute paths of its config in each conversation, and resumes one whose
+  config is gone without hooks and without a word. So the Antigravity launcher
+  gives each build its own folder, `~/.<flavor>/<hash>`, whose link to the store
+  is a Nix GC root. It does not start `agy` when it cannot make that root.
 
 ## Consequences
 
 - A new vendor is `backends/<vendor>` and `adapters/<vendor>.nix`;
   `frontend/` does not change. A backend that reads its config from the
-  store, as OpenCode does, has no `link/` or `load/`.
+  store, as OpenCode does, has no `link/` or `load/`. Antigravity reads it from
+  the store too, through the build's link. Its `launch/` is both `link/` and
+  `load/`.
+- An old Antigravity build stays on disk until the user deletes its folder: only
+  the user knows which conversations are done.
 - Claude Code's `#` memory writes and hand-edits to `~/.claude/CLAUDE.md` are
   lost at the next launch. Per-repository rules belong in a project's own
   `CLAUDE.md`, which still stacks on top.
@@ -79,6 +88,8 @@ backends/<vendor>  default.nix: flavors (profile list + vendor settings)
 
 ## Considered options
 
+- **One stable link to the newest Antigravity build.** Rejected: the last launch
+  would change the hooks and texts under every open conversation.
 - **One profile per host.** Rejected: hosts share most of a setup, so each
   would repeat `base`. A host picks flavors, and a flavor lists profiles.
 - **Last-writer-wins merge.** Rejected: the list order would become a hidden

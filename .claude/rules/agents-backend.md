@@ -12,7 +12,8 @@ paths:
 installs it. Catalogs, selection, secret gating, validation, ordering, dedup
 and the agnostic budget live in `frontend`
 (`.claude/rules/agents-frontend.md`).** Why: `docs/adr/0011-agent-compiler.md`.
-Two backends today: Claude Code and OpenCode (`backends/opencode`).
+Three backends today: Claude Code, OpenCode (`backends/opencode`) and
+Antigravity (`backends/antigravity`, experimental).
 OpenCode reads its config dir from the store, so it has no `link/` or `load/`.
 Its hooks: `plugin/kategory.js`, an OpenCode 2 plugin (`Plugin.define`), keeps
 only the memory across calls (sessions, shell history) and reads each stop's
@@ -21,6 +22,14 @@ assistant messages with `ctx.session.context()`. It runs
 every mapping to the neutral contract, as `claude_adapter.py` does for Claude
 Code: tool names, `STATE_SESSION`, and the usage rows from those messages. The
 gaps are listed in the plugin's header and docs/KATEGORY.md.
+
+Antigravity's `launch/` is both `link/` and `load/`: `launch.sh` refuses, then
+links the build and starts `supervise.py`, which runs `agy` and stops it when our
+hooks do not run. `launch.sh`'s header names the class of each file it writes.
+Its hooks: `hooks/agy_hook.py` translates each `agy` event to the neutral
+contract, and `hook-wrapper.sh` around it makes a failed translator a deny. Its
+checks are the `antigravity-*` ones and `probe-antigravity-hooks`. The gaps:
+docs/KATEGORY.md.
 
 A backend is `backends/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 

@@ -15,6 +15,8 @@ Everything lives in `~/.claude-kategory`, so your own `~/.claude` and
 Runs on macOS (Apple silicon) and Linux (x86_64, aarch64).
 
 Rather OpenCode on DeepSeek? See [opencode-kategory](#opencode-opencode-kategory).
+Or Google Antigravity on Gemini, experimental? See
+[antigravity-kategory](#antigravity-antigravity-kategory).
 
 ## Prerequisites
 
@@ -731,6 +733,177 @@ also skips the project's `.agents/skills` and `.claude/rules`.
   when it is unset reads `~/.config` instead. `gh` and `git` read `~/.config`
   either way.
 
+## Antigravity: antigravity-kategory
+
+> [!NOTE]
+> Experimental. It is tested against a scripted model only. A real login and a
+> real Gemini are unproven: see
+> [What is missing](#antigravity-what-is-missing).
+
+`antigravity-kategory` is the same harness in `agy`, the command line of
+[Google Antigravity](https://antigravity.google), on Gemini models. Same
+skills, same roles, same `state` program. It does not run on Intel Macs.
+
+### Antigravity: start it
+
+1. Start it from your project and sign in with Google:
+
+   ```sh
+   nix run "github:Ivy-Apps/kategory#antigravity-kategory"
+   ```
+
+2. Turn off **Enable Telemetry** in `/config`, unless Google may use your
+   sessions to improve its products. Google saves this choice
+   [with your account](https://antigravity.google/docs/settings/), so the
+   launcher cannot set it for you.
+3. Give `/engineer` one task.
+
+> [!WARNING]
+> Agents read files, write files and run commands without asking you, and with
+> no sandbox. The launcher also trusts the folder you start it in. A few things
+> are denied, best effort: a push to `main`, and reading known secret files.
+
+Options go to `agy` as they are. A first message goes through `-i`:
+
+```sh
+antigravity-kategory -i "/engineer <task>"
+```
+
+| Command | Does |
+|---|---|
+| `antigravity-kategory login` | signs in; `login --status` tells whether you are |
+| `antigravity-kategory logout` | signs out |
+| `antigravity-kategory usage` | shows your quota |
+| `antigravity-kategory models` | lists the models |
+
+No other `agy` command passes. `--settings`, `--gemini_dir` and `--log-file`
+are the launcher's own, so it refuses them.
+
+### Antigravity: headless and review
+
+| Package | For | Differs |
+|---|---|---|
+| `antigravity-kategory-headless` | a run with nobody there | the lead answers every question itself |
+| `antigravity-kategory-review` | a pull request review in CI | also no browser QA, and the project's `CLAUDE.md`, `AGENTS.md` and rules do not load |
+
+Each has its own folder and **its own login**. A `GEMINI_API_KEY` alone does not
+sign it in. A one-shot prompt goes through `-p`:
+
+```sh
+antigravity-kategory-headless login
+antigravity-kategory-headless -p "<prompt>" </dev/null
+```
+
+### Antigravity: models
+
+The lead runs on `gemini-4-neon` with effort `high`. Every role runs on its
+lead's model. To switch, set `KATEGORY_LEAD_MODEL` or pass `--model`, which
+wins:
+
+```sh
+KATEGORY_LEAD_MODEL=<model> antigravity-kategory
+```
+
+- With a model you choose, the effort is `agy`'s default for it. Pass
+  `--effort` to set it.
+- Set the variable per command, do not export it. `opencode-kategory` reads it
+  too and refuses a name with no slash. This launcher refuses one with a slash.
+
+### Antigravity: when it refuses or stops
+
+- **A project's agent has our name.** `agy` would run it instead of ours, with
+  none of our hooks. So the launcher does not start. It names the file: rename
+  or remove it.
+- **A project's agent file cannot be read.** The launcher does not start either.
+  Broken frontmatter, a doubled key, or a comment in `agents.json` or
+  `plugins.json` is enough.
+- **Our hooks do not run.** `agy` says nothing about that, so a supervisor
+  watches for it. It stops `agy`, says why and starts it again, up to 3 times.
+  Then it exits 97. Send your first message again after a restart, unless it was
+  on the command line.
+- **No restart** when the hooks had worked before in that run, when stdin is not
+  a terminal, and in the headless and review flavors. It exits 97 at once.
+- **A shell command exits 97** with `kategory: command not run`. No hook had
+  answered yet in that conversation. Start `agy` again with its launcher.
+
+### Antigravity: its folder
+
+All of it is in `~/.antigravity-kategory`, which only you may read. The other
+two flavors use `~/.antigravity-kategory-headless` and
+`~/.antigravity-kategory-review`.
+
+```text
+~/.antigravity-kategory/
+  <hash>/      one build of the harness
+  state/       agy's own: login, settings,
+               conversations, logs
+  xdg-state/   the harness's run store
+```
+
+- Your own `~/.gemini` is not used.
+- The run store is `xdg-state/state/kernel-v2.db`. No other client shares it.
+- The project's `CLAUDE.md` and `AGENTS.md` load, and so do its
+  `.claude/rules`. Its own hooks and MCP servers do not.
+
+**Remove an old build.** Each conversation keeps the build it started with, so
+an update leaves the old one on disk. To free it:
+
+1. Quit its sessions.
+2. Delete its folder: `rm -r ~/.antigravity-kategory/<hash>`.
+   `readlink ~/.antigravity-kategory/*/build` shows which build each folder
+   holds.
+3. Run `nix store gc`.
+
+Do not resume a conversation of a deleted build: its hooks are gone. Never delete
+`state/` or `xdg-state/` for this: they hold your login and your runs.
+
+### Antigravity: what is missing
+
+Against Claude Code:
+
+- **No relay and no wake.** A full lead does not start its successor, and nothing
+  nudges a stalled one. Start a new session and run `/<role> resume <run>`.
+- **A smaller lead context.** The lead is warned at 300k tokens and stopped at
+  450k, not 600k.
+- **No `/chief`.**
+- **Role fields `agy` cannot honour.** A role's `tier` and `effort` have no
+  effect, as it runs on its lead's model. Nor has `cache`. Of its `operations`
+  only who may spawn whom is enforced. The rest is prose, as in Claude Code.
+- **Missing tools.** No skill tool: an agent reads a skill by its path. No
+  hand-back tool: a subagent's last text is its hand-back. No file search tool:
+  it uses `rg`.
+- **No profile with its own MCP servers or secret files.** Its build fails.
+- **`sessionEnded` never fires.** `agy` has no event for it.
+
+Limits of the launcher and its hooks:
+
+- **With dead hooks a file edit can still run** before the supervisor stops
+  `agy`. A shell command cannot.
+- **The supervisor reads two undocumented files of `agy`**, its log and its
+  transcript. If a version changes them, it can miss dead hooks and say
+  nothing. Shell commands are still refused then.
+- **A role as the session's own agent** (`--agent review-lead`) lacks the text a
+  lead gets on top of its role.
+- **A `/10x-engineer` run inside another** asks for an agent named `claude`,
+  which `agy` has not. OpenCode has the same gap.
+- **A `!command` typed before your first message is refused**: no hook has run
+  yet.
+- **A killed `agy` can leave shell commands running.** It is killed when it
+  ignores a stop for 5 seconds.
+- **Two starts at the same moment** can lose a key `agy` just wrote in
+  `state/cache/onboarding.json`, where it notes which first-run screens you saw.
+- **An `agy` command behind an option**, such as `--model x update`, is not
+  refused.
+- **`agy` can delete a file of your own Antigravity setup**,
+  `~/.config/antigravity/credential-user-scope`, in some runs.
+
+Not proven yet, as it takes a real login:
+
+- **Phone control.** The launcher adds `--remote-control` when you are signed in
+  and no `GEMINI_API_KEY` is set. It always adds `--no-server`, and the two were
+  never tried together.
+- **Signing in**, and how a real Gemini follows the harness.
+
 ## Disclaimer
 
 > [!WARNING]
@@ -739,8 +912,9 @@ also skips the project's `.agents/skills` and `.claude/rules`.
 > - **No liability.** The authors are not liable for any damage, data loss,
 >   leaked data, costs or other harm from using it.
 > - **It can leak your data.** The agents read files, run commands and use
->   the network on your machine. What they read can be sent to Anthropic, to
->   GitHub and to any MCP server you add.
+>   the network on your machine. What they read can be sent to the model's
+>   provider (Anthropic, Google or the one you set in OpenCode), to GitHub and
+>   to any MCP server you add.
 > - **Not security-audited.** The guards are best effort and can miss
 >   things. Do not run it on machines or repositories holding secrets or data
 >   you cannot afford to expose.
@@ -751,6 +925,8 @@ also skips the project's `.agents/skills` and `.claude/rules`.
 >     beside it stays as it was: `state` no longer opens it.
 >   - Claude Code keeps your login, transcripts, settings and MCP servers in
 >     `~/.claude-kategory`.
+>   - Antigravity keeps your login, transcripts and settings in
+>     `~/.antigravity-kategory`, with a run store of its own.
 >   - Helper files go in `/tmp`, `~/.10x` and git worktrees inside your
 >     repositories.
 >

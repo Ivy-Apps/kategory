@@ -1,7 +1,7 @@
 # kategory
 
-The agent harness: the vendor-free agent config, its Claude Code and OpenCode
-builds, and the `state` kernel that drives each task as a state machine.
+The agent harness: the vendor-free agent config, its build for each vendor,
+and the `state` kernel that drives each task as a state machine.
 Entry point: `flake.nix`.
 
 "The product" is `claude-kategory`; "the PR review product" is `apps/pr-review`.
@@ -14,7 +14,7 @@ lib/            - flake helpers (systems, binary caches)
 adapters/       - bind flake inputs to the parts below (agents.nix, claude-code.nix)
 kernel/         - the Haskell `state` kernel, its own Cabal package
 frontend/       - agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
-backends/       - one folder per vendor: its build of that config (claude-code, opencode)
+backends/       - one folder per vendor: its build of that config (claude-code, opencode, antigravity)
 apps/           - programs beside the harness (agent-context, olog, same-kernel, playwright, pr-review, harness-dry-run)
 tools/          - checks and build helpers for any project
   tech-checks/  - `<tech>-<kind>` checks, treefmt

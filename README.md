@@ -15,7 +15,7 @@ pull request. One `nix run`, nothing to clone.
 
 | Doc | Purpose |
 |-----|---------|
-| [docs/KATEGORY.md](docs/KATEGORY.md) | Install, update, OpenCode and the disclaimer |
+| [docs/KATEGORY.md](docs/KATEGORY.md) | Install, update, OpenCode, Antigravity and the disclaimer |
 | [docs/harness/README.md](docs/harness/README.md) | How the harness works and why |
 | [docs/adr/](docs/adr/) | Architecture decisions |
 | [docs/ologs/](docs/ologs/) | Ologs: one picture per question about how something works |
@@ -31,6 +31,7 @@ frontend/       - vendor-free agent config: instructions, skills, roles
 backends/
   claude-code/  - the Claude Code build (claude-kategory)
   opencode/     - the OpenCode build (opencode-kategory)
+  antigravity/  - the Antigravity build, experimental (antigravity-kategory)
 apps/           - products beside the harness, such as `olog` and `qa`
 tools/          - checks and build helpers for any project
 modules/        - Home Manager modules a host imports

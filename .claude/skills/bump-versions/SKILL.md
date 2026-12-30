@@ -130,12 +130,15 @@ A change with an effect on us gets a probe in step 4.
   .#checks.x86_64-linux.opencode-review-closure
   .#checks.x86_64-linux.probe-opencode-hooks
   .#checks.x86_64-linux.opencode-delivery`.
-- An Antigravity bump is proven by its own checks. All but the first run the new
-  `agy`:
+- An Antigravity bump is proven by its own checks. All but the first two run the
+  new `agy`:
   `nix build --no-link .#checks.x86_64-linux.antigravity-config
+  .#checks.x86_64-linux.antigravity-launch
   .#checks.x86_64-linux.antigravity-validate
   .#checks.x86_64-linux.antigravity-hooks
   .#checks.x86_64-linux.antigravity-dead-hooks
+  .#checks.x86_64-linux.antigravity-e2e
+  .#checks.x86_64-linux.antigravity-launcher
   .#checks.x86_64-linux.probe-antigravity-hooks`.
 - Run `nix develop -c just check` once, on the final state. Past about 60k
   tokens of context, hand it to a fresh `checker` agent instead.
