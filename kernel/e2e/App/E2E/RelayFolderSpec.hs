@@ -70,8 +70,6 @@ data Run
 -- | What the relay answers now, and whether that is right.
 data Today
     = Holds Answer
-    | -- | To be fixed.
-      WrongToday Answer
     | -- | Wrong, and staying so.
       KnownGap Answer
 
@@ -207,20 +205,18 @@ rows =
         $ KnownGap (Starts tenX)
     , row "35 the root, on master" onMaster "~/mrepo" TenX $
         Holds (Starts "~/mrepo")
-    , saying (noMainOf "~/mrepo")
-        . row
-            "36 a bridge, on master"
-            (onMaster <> claudeIn "~/mrepo" "bridge-a")
-            (bridgeIn "~/mrepo")
-            TenX
-        $ WrongToday (Starts tenX)
-    , saying (noMainOf "~/mrepo")
-        . row
-            "37 a bridge, on master"
-            (onMaster <> claudeIn "~/mrepo" "bridge-a")
-            (bridgeIn "~/mrepo")
-            (EngineerAt (bridgeIn "~/mrepo"))
-        $ WrongToday (Starts (bridgeIn "~/mrepo"))
+    , row
+        "36 a bridge, on master"
+        (onMaster <> claudeIn "~/mrepo" "bridge-a")
+        (bridgeIn "~/mrepo")
+        TenX
+        $ Holds (StartsFresh "~/mrepo" "origin/master")
+    , row
+        "37 a bridge, on master"
+        (onMaster <> claudeIn "~/mrepo" "bridge-a")
+        (bridgeIn "~/mrepo")
+        (EngineerAt (bridgeIn "~/mrepo"))
+        $ Holds (StartsFresh "~/mrepo" "origin/master")
     , row
         "38 a folder of no repo but the home's"
         (ownRepo "~" <> folder "~/plain")
@@ -277,7 +273,7 @@ rows =
         (cloneOfMain <> claudeIn "~/solo" "bridge-a")
         (bridgeIn "~/solo")
         TenX
-        $ WrongToday (StartsFresh "~/solo" "origin/main")
+        $ Holds (StartsFresh "~/solo" "origin/develop")
     , row
         "49 below the root"
         (folder "~/work/sub" <> ownRepo "~/other")
@@ -298,12 +294,6 @@ rows =
     bridged = claudeIn root "bridge-a"
     task = "~/.10x/run/worktrees/t1"
     offline = gitIn root ["remote", "set-url", "origin", "~/offline"]
-    noMainOf top =
-        [ startsAtLocal top "couldn't find remote ref main"
-        , "relay worktree "
-            <> relayOf top
-            <> " not added: origin/main names no commit to start it at"
-        ]
     startsAtLocal top failure =
         "relay worktree "
             <> relayOf top
@@ -319,13 +309,11 @@ titled row = row.name <> led <> mark
         EngineerAt dir -> ", an engineer at " <> dir
     mark = case row.today of
         Holds _ -> ""
-        WrongToday _ -> " (wrong today)"
         KnownGap _ -> " (known gap)"
 
 answerOf :: Today -> Answer
 answerOf = \case
     Holds answer -> answer
-    WrongToday answer -> answer
     KnownGap answer -> answer
 
 successorDir :: FilePath -> Text
