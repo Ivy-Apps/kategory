@@ -1110,9 +1110,9 @@ WITH
       span.run_id AS span_run_id
     FROM ranked
     LEFT JOIN spans AS span ON (span.run_id, span.id) = (
-      SELECT run_id, id FROM agents
-      WHERE harness_agent_id = ranked.agent_id AND started_at <= ranked.time
-      ORDER BY started_at DESC
+      SELECT agents.run_id, agents.id FROM agents
+      WHERE agents.harness_agent_id = ranked.agent_id AND agents.started_at <= ranked.time
+      ORDER BY agents.started_at DESC
       LIMIT 1
     )                                   -- a continued agent has several spans: the latest started by the row's time
     WHERE ranked.rank = 1

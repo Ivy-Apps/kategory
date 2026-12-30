@@ -97,7 +97,7 @@ import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api (engineerDir, selfResumeLine)
 import Processes.Hooks.Api (
     Begin (..),
-    Observation (InputRepaired, WakeArmed, WakeChecked),
+    Observation (..),
     hookLines,
     observationLine,
  )
@@ -218,9 +218,22 @@ showRun steps g state logged =
         | otherwise = []
     allButNewest = drop 1 . reverse
     -- A repair holds the typed text twice, a slice's whole brief too: the log keeps both in full.
-    seenLine = \case
-        seen@(InputRepaired _) -> cut 160 (observationLine seen)
-        seen -> observationLine seen
+    seenLine seen = case seen of
+        InputRepaired _ -> cut 160 whole
+        AgentErrored {} -> whole
+        SessionEnded _ _ -> whole
+        WatchdogWaited _ -> whole
+        WakeArmed _ -> whole
+        WakeChecked _ _ -> whole
+        HandoverContext _ -> whole
+        ResumeContext _ -> whole
+        ItemLoaded _ _ -> whole
+        HandbackRefused {} -> whole
+        HandbackRepaired {} -> whole
+        DecisionMade _ -> whole
+        CallDenied _ -> whole
+      where
+        whole = observationLine seen
     later = laterWords state logged
     missed = missedShown (strictness state.start) (Just (missedStepHook id))
     ruled ruling = rulingLine ruling : later.under ruling.qid

@@ -323,11 +323,9 @@ usage =
             <> ["        , span.run_id,"]
             <> map ("        " <>) (runLedBy "ranked.parent_agent_id")
             <> [ "      , ("
-               , "        SELECT agents.run_id FROM agents"
-               , "        WHERE agents.harness_agent_id = ranked.parent_agent_id AND agents.started_at <= ranked.time"
-               , "        ORDER BY agents.started_at DESC"
-               , "        LIMIT 1"
-               , "      ), ("
+               ]
+            <> map ("        " <>) (latestSpan "agents.run_id" "ranked.parent_agent_id")
+            <> [ "      ), ("
                , "        SELECT roots.run_id FROM roots"
                , "        WHERE roots.session_id = ranked.session_id"
                , "          AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at"
@@ -345,11 +343,9 @@ usage =
                , "      span.run_id AS span_run_id"
                , "    FROM ranked"
                , "    LEFT JOIN spans AS span ON (span.run_id, span.id) = ("
-               , "      SELECT run_id, id FROM agents"
-               , "      WHERE harness_agent_id = ranked.agent_id AND started_at <= ranked.time"
-               , "      ORDER BY started_at DESC"
-               , "      LIMIT 1"
-               , "    )                                   -- a continued agent has several spans: the latest started by the row's time"
+               ]
+            <> map ("      " <>) (latestSpan "agents.run_id, agents.id" "ranked.agent_id")
+            <> [ "    )                                   -- a continued agent has several spans: the latest started by the row's time"
                , "    WHERE ranked.rank = 1"
                , "  )"
                , "SELECT"
@@ -414,6 +410,20 @@ runLedBy agentColumn =
     , "  ORDER BY leads.time"
     , "  LIMIT 1"
     , "))"
+    ]
+
+{- | These columns of the latest span of the agent in this column started by the
+row's time, as SQL for a subquery: no row when it has none. It reads the
+@agents@ and @ranked@ of 'usage'.
+-}
+latestSpan :: Text -> Text -> [Text]
+latestSpan columns agentColumn =
+    [ "SELECT " <> columns <> " FROM agents"
+    , "WHERE agents.harness_agent_id = "
+        <> agentColumn
+        <> " AND agents.started_at <= ranked.time"
+    , "ORDER BY agents.started_at DESC"
+    , "LIMIT 1"
     ]
 
 {- | The step a run was in at a time, as a scalar subquery in parentheses, from

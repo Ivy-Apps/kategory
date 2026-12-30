@@ -93,9 +93,8 @@ typeHandback steps g state worktreeHead next agent agentId slice message handbac
         Nothing -> do
             -- Its refusal is raised last, so the step's is told first.
             let sliceEnd = sliceEnded state (familyOf steps agent) agent slice handback
-            typed <- case (handback.token, sliceEnd) of
-                (Just (Ready _), Right (_ : _)) -> Right (recorded [])
-                _ -> fromWorker steps g state worktreeHead next agent handback
+                endsSlice = any (not . null) sliceEnd
+            typed <- fromWorker steps g state worktreeHead next agent endsSlice handback
             ended <- sliceEnd
             Right
                 ( closed
@@ -123,11 +122,15 @@ fromWorker ::
     Maybe Sha ->
     QId ->
     AgentRole ->
+    -- | Whether the hand-back ends a slice's worker: its @READY@ is then no step's done.
+    Bool ->
     Handback ->
     Either Refusal Typed
-fromWorker steps g state worktreeHead next agent handback = case handback.token of
+fromWorker steps g state worktreeHead next agent endsSlice handback = case handback.token of
     Nothing -> recorded <$> doneUnsaid
-    Just (Ready _) -> recorded <$> done
+    Just (Ready _)
+        | endsSlice -> Right (recorded [])
+        | otherwise -> recorded <$> done
     Just token@(NeedsDecision need) ->
         prefixed decidedPrefix <$> case need of
             Asks question -> Right (asked question)
