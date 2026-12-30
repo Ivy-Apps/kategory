@@ -5,7 +5,7 @@ module App.E2E.HooksSpansSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.E2E.Testlib.StoreRows (storedRows)
+import App.E2E.Testlib.StoreRows (othersProjections, projectionsOf, storedRows)
 import App.Testlib.World (
     childHandback,
     plantedReviewers,
@@ -428,6 +428,25 @@ spec = stateSpec $ \bin hookBin -> do
             it "arms no sleeper without a run, logging nothing" $ \repo -> do
                 armed <- state bin repo ["wake", "arm"]
                 (armed.code, armed.err) `shouldBe` (1, ["no run here: no lead to wake"])
+
+            it
+                "lets a sleeper's poll leave another kernel's projections, which state next then rebuilds"
+                $ \repo -> do
+                    run <- leadRun bin hookBin repo []
+                    _ <- called bin repo ["wake", "arm"]
+                    ours <- projectionsOf (storeOf repo)
+                    othersProjections (storeOf repo)
+                    others <- projectionsOf (storeOf repo)
+
+                    polled <- state bin repo ["wake", "ended"]
+                    afterPoll <- projectionsOf (storeOf repo)
+                    _ <- called bin repo ["next"]
+                    afterNext <- projectionsOf (storeOf repo)
+
+                    (polled.code, polled.err)
+                        `shouldBe` (1, ["run " <> run <> ": no span the lead spawned ended since the wake armed"])
+                    afterPoll `shouldBe` others
+                    afterNext `shouldBe` ours
 
             it
                 "arms the lead's sleeper and lets a fresh run's lead sleep, both listed in state show"
