@@ -134,8 +134,10 @@ drive() {
   if [[ $3 == true ]]; then
     watch_limits &
     watcher=$!
+    # The kill fails when the watcher already returned after the drain, and under
+    # errexit that failure would replace the exit code.
     # shellcheck disable=SC2064 # the watcher's pid is fixed now
-    trap "kill $watcher 2>/dev/null" EXIT
+    trap "kill $watcher 2>/dev/null || true" EXIT
   fi
   session "$cwd" "$2"
   while :; do

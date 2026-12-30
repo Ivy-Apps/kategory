@@ -67,6 +67,21 @@ description: any * word @ all' src/A.hs features/x/tests/B/C.hs app/Main.hs
   [ "$status" -eq 0 ]
 }
 
+@test "a bare .hs in the cabal file's prose lists nothing and stops nothing" {
+  package 'exposed-modules: A
+description: a .hs file' src/A.hs src/B.hs
+  run refuse_unlisted state.cabal
+  [ "$status" -eq 2 ]
+  [ "${lines[*]:2}" = src/B.hs ]
+}
+
+@test "a source file named just .hs is unlisted" {
+  package 'exposed-modules: A' src/A.hs src/.hs
+  run refuse_unlisted state.cabal
+  [ "$status" -eq 2 ]
+  [ "${lines[*]:2}" = src/.hs ]
+}
+
 # A package in the test's directory: a state.cabal holding $1 and each source
 # file after it.
 package() {

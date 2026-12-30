@@ -380,6 +380,14 @@ plays() { printf '%s\n' "$2" >"$BATS_TEST_TMPDIR/session.$1"; }
 
 root_is() { printf 'echo "%s" >"%s/root"' "$1" "$BATS_TEST_TMPDIR"; }
 
+# A session snippet: Claude refuses to resume the session.
+resume_refused() {
+  cat <<'EOF'
+echo '{"session_id":"sid-2","duration_ms":0,"num_turns":0,"subtype":"error_during_execution","permission_denials":[],"resume_failed":true,"errors":["the session is gone","start a new one"]}'
+exit 1
+EOF
+}
+
 @test "happy wakes an engineer run until its root run finishes, then verifies the run dir" {
   logged_in
   scripted_sessions
@@ -466,8 +474,7 @@ printf '%s\n' r 1 '/engineer resume r' '$origin' >\"\$HARNESS_DRY_RUN_RELAY_DIR/
   logged_in
   scripted_sessions
   plays 1 "$(root_is "active	0	slice	")"
-  plays 2 "echo '{\"session_id\":\"sid-2\",\"duration_ms\":0,\"num_turns\":0,\"subtype\":\"error_during_execution\",\"permission_denials\":[],\"resume_failed\":true,\"errors\":[\"the session is gone\",\"start a new one\"]}'
-exit 1"
+  plays 2 "$(resume_refused)"
 
   run --separate-stderr harness_dry_run happy Low
 
@@ -789,6 +796,24 @@ $(root_is "finished	0	exit	")"
   [[ $stderr == *"main's warn limit is now 1"* ]]
   [[ $stderr == *"main's limits are out of reach again"* ]]
   [[ $stderr != *"watcher failed"* ]]
+}
+
+@test "in a 10x run a resume Claude refuses after the watcher returned is still no result with 3" {
+  logged_in
+  scripted_sessions
+  plays 1 "printf '1\t0\n' >\"\$t/watch\"
+$(main_warn_becomes 1 limits.low)
+printf '1\t1\n' >\"\$t/watch\"
+$(main_warn_becomes 100000000 limits.restored)
+$(root_is "active	0	slice	")"
+  plays 2 "$(resume_refused)"
+
+  run --separate-stderr harness_dry_run 10x Low
+
+  [ "$status" -eq 3 ] || fail "exit $status: $stderr"
+  [[ $stderr == *"main's limits are out of reach again"* ]]
+  [[ $stderr == *"harness-dry-run: no result: the session is gone; start a new one"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/verified" ]
 }
 
 @test "in a 10x run the watcher outlives a failed poll of a busy store" {

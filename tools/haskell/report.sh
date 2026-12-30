@@ -24,6 +24,8 @@ print_capped() {
 # Exits 2 naming each source file whose module the cabal file $1 does not list.
 # Neither GHCi nor cabal loads one, so a failing spec in it would read as green.
 # Any word of the cabal file outside its comments counts as listed.
+# In Bash, not Haskell: it is a word lookup needed before anything is built, so a
+# Haskell program would be much more to carry.
 refuse_unlisted() {
   local -A listed=()
   local -a line_words files unlisted=()
@@ -32,13 +34,17 @@ refuse_unlisted() {
     [[ "${line_words[0]-}" != --* ]] || continue
     for word in "${line_words[@]}"; do
       # A `main-is` names its file.
-      [ -z "$word" ] || listed[${word%.hs}]=1
+      word=${word%.hs}
+      [ -z "$word" ] || listed[$word]=1
     done
   done <"$1"
   hs_files files
   for file in "${files[@]}"; do
     module_of "$file"
-    [ -n "${listed[$module]-}" ] || unlisted+=("$file")
+    # A file named just `.hs` has no module, and Bash takes no empty key.
+    if [ -z "$module" ] || [ -z "${listed[$module]-}" ]; then
+      unlisted+=("$file")
+    fi
   done
   [ "${#unlisted[@]}" -gt 0 ] || return 0
   printf '%s\n' "$1 does not list these, so nothing checks them. A new module needs" \
