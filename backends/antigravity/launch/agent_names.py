@@ -182,13 +182,12 @@ def _workspace(walk: "_Walk", start: Path, user: str) -> _Found:
         case None:
             return
         case str(path):
+            # Often missing: the project sets it for all, and not each has one.
             personal = _absolute(root, path.replace("{user}", user), walk.home)
+            for name in CONFIG_FOLDERS:
+                yield from walk.folder(personal / name, (root,))
         case _:
             raise _UnreadableError(settings, "personal_customization_dir is no text")
-    if not personal.is_dir():
-        raise _UnreadableError(settings, f"there is no folder {personal}")
-    for name in CONFIG_FOLDERS:
-        yield from walk.folder(personal / name, (root,))
 
 
 @dataclass(frozen=True)

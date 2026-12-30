@@ -3,6 +3,7 @@ run on agy 1.6.5, save where a comment says that only its documentation says so.
 
 import json
 import os
+import pwd
 import subprocess
 import sys
 from collections.abc import Callable
@@ -11,7 +12,15 @@ from tempfile import TemporaryDirectory
 
 import agy_project
 import pytest
-from agent_names import Agent, BadArguments, Places, Refused, checked_agent, main
+from agent_names import (
+    Agent,
+    BadArguments,
+    Places,
+    Refused,
+    checked_agent,
+    main,
+    places_here,
+)
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -185,6 +194,33 @@ def test_a_path_can_start_at_the_folder_that_inherits(tmp_path: Path) -> None:
     assert "s/x/x.md defines" in reason(answer(tmp_path, files, start="s"))
 
 
+def test_each_config_folder_of_a_level_is_read(tmp_path: Path) -> None:
+    files: Files = {".agents/agents/x.md": OTHER, "_agent/agents/x.md": OURS}
+
+    assert "_agent/agents/x.md defines" in reason(answer(tmp_path, files))
+
+
+@pytest.mark.parametrize(
+    "settings", ["{}", '{"personal_customization_dir": "people/{user}"}']
+)
+def test_a_user_without_a_personal_folder_passes(tmp_path: Path, settings: str) -> None:
+    files: Files = {PERSONAL: settings, "people/bob/.agents/agents/x.md": OURS}
+
+    assert answer(tmp_path, files) == Agent(LEAD)
+
+
+@pytest.mark.parametrize("path", ["~", "{base}/home"])
+def test_the_state_folder_s_manifest_can_name_a_full_path(
+    tmp_path: Path, path: str
+) -> None:
+    files: Files = {
+        "../state/agents.json": entries(path.format(base=tmp_path)),
+        "../home/x.md": OURS,
+    }
+
+    assert "home/x.md defines" in reason(answer(tmp_path, files))
+
+
 # Any text a name can be, in the one spelling YAML and JSON share.
 NAMES = st.text(st.characters(exclude_categories=["C", "Z"]), min_size=1, max_size=9)
 
@@ -257,7 +293,6 @@ BROKEN: dict[str, Files] = {
         "../state/t/x.md": OTHER,
     },
     "a folder as a manifest": {f"{AGENTS}/x": ""},
-    "a missing personal folder": {PERSONAL: '{"personal_customization_dir": "p"}'},
     "a personal folder of no text": {PERSONAL: '{"personal_customization_dir": 1}'},
 }
 
@@ -470,6 +505,17 @@ def test_an_added_folder_is_checked_up_to_its_root(
     assert told.startswith(f"{tmp_path}/o/.agents/agents/x.md defines")
 
 
+def test_an_added_folder_s_personal_folder_is_checked(tmp_path: Path) -> None:
+    files: Files = {
+        f"../o/{PERSONAL}": '{"personal_customization_dir": "people/{user}"}',
+        "../o/people/ann/.agents/agents/x.md": OURS,
+    }
+
+    told = reason(answer(tmp_path, files, "--add-dir", "../o"))
+
+    assert "o/people/ann/.agents/agents/x.md defines" in told
+
+
 @pytest.mark.parametrize("folder", ["nowhere", "file:nowhere", "file.txt"])
 def test_an_added_folder_that_is_none_is_refused(tmp_path: Path, folder: str) -> None:
     files: Files = {"file.txt": ""}
@@ -509,6 +555,25 @@ def test_the_command_says_which_agent_to_run(  # noqa: PLR0913
     printed = capsys.readouterr()
     assert (done, printed.out) == (code, out)
     assert err in printed.err
+
+
+def test_without_a_user_variable_the_account_s_name_counts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("USER", raising=False)
+
+    assert places_here(tmp_path).user == pwd.getpwuid(os.getuid()).pw_name
+
+
+@pytest.mark.parametrize(
+    "arguments", [[], ["--lead", LEAD, "--"], ["--lead", LEAD, "--state", "s", "-p"]]
+)
+def test_the_command_refuses_a_call_it_does_not_know(
+    capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    assert main(arguments) == 2
+
+    assert "usage: " in capsys.readouterr().err
 
 
 def test_the_program_exits_with_the_answer(tmp_path: Path) -> None:
