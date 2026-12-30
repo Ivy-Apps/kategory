@@ -218,7 +218,7 @@ gap_closed
 gap_linked
   fix: state gap fixed r7f2:3 --pr 'https://github.com/o/r/pull/7'
 gap_pending
-  fix: state gap fixed r7f2:5 --pr 'https://github.com/o/r/pull/7'  # once that PR merged
+  fix: state gap fixed r7f2:5 --pr 'https://github.com/o/r/pull/7'
 span_not_open
   fix: state next
 epic_exists

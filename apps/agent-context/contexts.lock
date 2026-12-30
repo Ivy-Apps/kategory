@@ -1298,7 +1298,7 @@
       ["fix_slice.lead", 479, "9efa42f7b1e1"],
       ["fix_slice.task", 38, "830022598879"],
       ["fuel.task", 113, "8482f23297d7"],
-      ["gaps.task", 753, "43bbc4939bdc"],
+      ["gaps.task", 862, "64c0f600a86f"],
       ["gather.task", 254, "8fdec2f6e20c"],
       ["generalize_plan.lead", 109, "c96a0e5cdc5a"],
       ["generalize_plan.task", 771, "1f0d46cb9713"],
@@ -1752,7 +1752,7 @@
       ["Rules", 4277, "09225171719b"],
       ["Fuel rows", 238, "71ecdafe1afa"],
       ["States", 1599, "4b6f7e275223"],
-      ["Steps", 15179, "62fd08482736"],
+      ["Steps", 15160, "c1bb26464fb5"],
       ["Epics", 2144, "d1908f4f0406"],
       ["Failures", 4931, "ac4c9f89768e"],
       ["Resume", 2085, "6646b202b625"]
