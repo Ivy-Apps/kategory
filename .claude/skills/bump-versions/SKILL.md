@@ -1,6 +1,6 @@
 ---
 name: bump-versions
-description: Bumps every dependency of this repository in one PR, with no regressions - every flake input but OpenCode's, the open dependabot PRs, the dependabot npm files and the GitHub Action pins, each at its latest stable. OpenCode bumps in its own PR. Reads the whole upstream changelog range and the current docs of each agent harness whose input moves, maps every change to our files, then proves the bump with the cache guard, the hook probes and old-vs-new binary probes of every mapped change. On a regression it fixes our backend, else keeps the old pin or moves to a newer npm stable version. Writes the PR body with the probe lines and a change table, and closes the superseded dependabot PRs after the merge. Use when the user asks to update or bump the versions in this repository.
+description: Bumps every dependency of this repository in one PR, with no regressions - every flake input but OpenCode's and Antigravity's, the open dependabot PRs, the dependabot npm files and the GitHub Action pins, each at its latest stable. OpenCode and Antigravity each bump in their own PR. Reads the whole upstream changelog range and the current docs of each agent harness whose input moves, maps every change to our files, then proves the bump with the cache guard, the hook probes and old-vs-new binary probes of every mapped change. On a regression it fixes our backend, else keeps the old pin or moves to a newer npm stable version. Writes the PR body with the probe lines and a change table, and closes the superseded dependabot PRs after the merge. Use when the user asks to update or bump the versions in this repository.
 disable-model-invocation: true
 argument-hint: "[inputs or PRs to focus on] [tips]"
 ---
@@ -13,6 +13,8 @@ Bump everything to its latest stable in one PR, and prove nothing regressed.
 OpenCode (`llm-agents-opencode`) never rides along: an OpenCode bump can
 break its plugin and pr-review, so a full bump leaves it out. Bump it in its
 own PR, as a partial bump focused on `llm-agents-opencode`.
+The same holds for Antigravity (`llm-agents-antigravity`), whose bump can
+break its backend.
 
 A focus makes it a partial bump:
 
@@ -20,8 +22,8 @@ A focus makes it a partial bump:
   `nix flake update`.
 - Touch only those inputs' dependabot groups (`.github/dependabot.yml`):
   `llm-agents` (Claude Code) is in `ai`, `llm-agents-opencode` (OpenCode)
-  in `opencode`. Skip the npm files and the action pins unless
-  named.
+  in `opencode`, `llm-agents-antigravity` (Antigravity) in `antigravity`.
+  Skip the npm files and the action pins unless named.
 - The PR supersedes only the dependabot PRs of those groups. Name each one,
   and say the others stay open.
 
@@ -43,13 +45,15 @@ source, so the PR body can cite it.
 - List every flake input and its locked rev (`flake.lock`). Note pins that
   stay on purpose, such as an input held to a tag.
 - For each agent harness whose input this bump moves, find the old and the
-  new version. Two inputs of the same flake pin them: `llm-agents` pins
-  Claude Code and `llm-agents-opencode` pins OpenCode, each at its own rev.
+  new version. Three inputs of the same flake pin them: `llm-agents` pins
+  Claude Code, `llm-agents-opencode` pins OpenCode and
+  `llm-agents-antigravity` pins Antigravity, each at its own rev.
   A full bump moves `llm-agents` only. Read the moving input's
   `hashes.json` at its locked rev and at upstream head (`main`):
   ```
   gh api 'repos/numtide/llm-agents.nix/contents/packages/claude-code/hashes.json?ref=<llm-agents rev>' -q .content | base64 -d
   gh api 'repos/numtide/llm-agents.nix/contents/packages/opencode/hashes.json?ref=<llm-agents-opencode rev>' -q .content | base64 -d
+  gh api 'repos/numtide/llm-agents.nix/contents/packages/antigravity-cli/hashes.json?ref=<llm-agents-antigravity rev>' -q .content | base64 -d
   ```
 - Check the npm dist-tags of Claude Code:
   `curl -s https://registry.npmjs.org/-/package/@anthropic-ai/claude-code/dist-tags`. Note the `stable` version for step 5.
@@ -57,7 +61,7 @@ source, so the PR body can cite it.
 ## 2. Read every change, per harness
 
 Read only the harnesses whose inputs move: Claude Code in a full bump,
-OpenCode in its own PR.
+OpenCode and Antigravity each in its own PR.
 
 - Read the whole changelog range from the old to the new version. Every line,
   not a keyword scan: a renamed key hides in a line about something else.
@@ -76,10 +80,10 @@ A change with an effect on us gets a probe in step 4.
 
 ## 3. Bump
 
-- Update every input but `llm-agents-opencode` (a partial bump:
-  `nix flake update <input>`). Keep the inputs that stay on purpose:
+- Update every input but `llm-agents-opencode` and `llm-agents-antigravity`
+  (a partial bump: `nix flake update <input>`). Keep the inputs that stay on purpose:
   ```
-  nix flake update $(nix flake metadata --json | jq -r '.locks.nodes.root.inputs | keys[] | select(. != "llm-agents-opencode")')
+  nix flake update $(nix flake metadata --json | jq -r '.locks.nodes.root.inputs | keys[] | select(. != "llm-agents-opencode" and . != "llm-agents-antigravity")')
   ```
 - Apply the dependabot npm bumps by hand, then recompute the pnpm hash. The
   rule file says how the workflow does it.
@@ -139,6 +143,7 @@ A change with an effect on us gets a probe in step 4.
    - OpenCode: the latest release in the history of its `hashes.json` (step
      3 lists it) that passes the probes. Else keep the old lock: do not bump
      `llm-agents-opencode`.
+   - Antigravity: the same, with `llm-agents-antigravity`.
 3. To pin the candidate, find the rev that ships it. List the commits that
    touched the pin, then read `hashes.json` at each rev as in step 1:
    ```
@@ -146,7 +151,8 @@ A change with an effect on us gets a probe in step 4.
    nix flake lock --override-input llm-agents github:numtide/llm-agents.nix/<rev>
    ```
    For OpenCode use `packages/opencode/hashes.json` and
-   `llm-agents-opencode`.
+   `llm-agents-opencode`. For Antigravity use
+   `packages/antigravity-cli/hashes.json` and `llm-agents-antigravity`.
 4. Say in the PR why the version is held back.
 
 Never weaken a probe or a check to pass. Accepting a client change you have
@@ -154,8 +160,8 @@ read is not weakening one.
 
 ## 6. The PR
 
-- One PR for all bumps but OpenCode, which gets its own. It supersedes the
-  dependabot PRs of what it bumps: name each one.
+- One PR for all bumps but OpenCode and Antigravity, which each get their own.
+  It supersedes the dependabot PRs of what it bumps: name each one.
 - The body holds:
   - a table of old and new versions,
   - the change table from step 2, with the proof of each row,

@@ -17,6 +17,9 @@
     # never moves OpenCode: an OpenCode bump can break its plugin and
     # pr-review. No follows, for the reason above.
     llm-agents-opencode.url = "github:numtide/llm-agents.nix";
+    # The same flake once more, for Google's Antigravity CLI alone, so neither
+    # bump above moves it, nor it them. No follows, for the reason above.
+    llm-agents-antigravity.url = "github:numtide/llm-agents.nix";
     # Deslop, the architecture linter `just check` runs. Its own flake packages
     # the prebuilt release binaries. See
     # docs/adr/0008-deslop-enforces-the-architecture.md.
