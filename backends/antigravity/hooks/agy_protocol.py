@@ -13,9 +13,9 @@ A payload's events. `role` is the hook line's, "lead" for the lead; `model` and
     resumed(role, Invoking, model) -> SessionStart
     rerun(role, Invoking, prompt) -> AgentStart | None
     expansion(role, Prompted, skills) -> PromptExpansion | None
-    before_tool(role, Calling, tools, skills_dir) -> BeforeTool
+    before_tool(role, Calling, tools, skills_dir, read_lines) -> BeforeTool
     kill_target(Called, tools) -> KillNamed | KillAll | None
-    after_tool(role, Called, tools, skills_dir, context, victims)
+    after_tool(role, Called, tools, skills_dir, read_lines, context, victims)
         -> tuple[AfterTool, ...]
     handback(role, Stopped, last_text, model) -> BeforeTool
     agent_stop(role, Stopped, running, last_text, requests, model) -> AgentStop
@@ -28,12 +28,20 @@ None goes on to `agent_stop`:
     stop_decision(Stopped, last_text) -> StopDecision
     retry(Stopped, Verdict) -> Continue | None
 
-Answers, printed by `encoded` alone. The texts' limit is `step_bytes`, at least
-4, the longest UTF-8 character:
+A payload's or a transcript's model name:
+
+    split_model(name) -> (ModelId, Effort | None) | None    None for "auto"
+
+The limits are ../budget's: `read_lines` its `read.lines`, `step_bytes` its
+`injectedStepBytes`, `answer_bytes` its `answerBytes`.
+
+Answers, printed by `encoded` alone. `step_bytes` is at least 4, the longest
+UTF-8 character, and `answer_bytes` holds a step of that size with each byte
+escaped:
 
     verdict_answer(Verdict, step_bytes) -> JsonObject    never its Allow.context
     stop_answer(StopDecision, step_bytes) -> JsonObject
-    flush(notes, step_bytes) -> Flushed(answer, left)
+    flush(notes, step_bytes, answer_bytes) -> Flushed(answer, left)
     encoded(answer) -> str
 """
 
@@ -59,6 +67,7 @@ from agent_hook import (
     CallId,
     ContextSize,
     Deny,
+    Effort,
     ErrorKind,
     Harness,
     Json,
@@ -96,11 +105,8 @@ LEAD = Role("lead")
 # The events agy has and no neutral event matches: never registered.
 UNSUPPORTED = frozenset({"PostInvocation"})
 
-# agy drops an answer over 1 MiB whole and with no sign; this leaves it room.
-ANSWER_BYTES = 1_000_000
-
-# What one `read_file` returns at most: `read.lines` of ../budget.
-READ_LINES = 800
+# What agy joins to a model's id, as in `gemini-4-neon-high`.
+EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
 BLANK_REASON = (
     "Your last message was blank. Write your answer or your report as plain text."
@@ -508,10 +514,11 @@ def expansion(
 
 
 def before_tool(
-    role: Role, payload: Calling, tools: ToolNames, skills_dir: Path
+    role: Role, payload: Calling, tools: ToolNames, skills_dir: Path, read_lines: int
 ) -> BeforeTool:
     conversation, asker = payload.conversation, caller(role, payload)
-    tool, tool_input = neutral_call(payload.call, asker, tools, skills_dir)
+    tool, tool_input = neutral_call(payload, asker, tools, skills_dir, read_lines)
+    names_model = tool is Tool.DELEGATE and "model" in tool_input
     return BeforeTool(
         SessionId(conversation.root),
         conversation.cwd,
@@ -521,6 +528,7 @@ def before_tool(
         harness=HARNESS,
         transcript=conversation.transcript,
         call=payload.call.id,
+        provider=PROVIDER if names_model else None,
     )
 
 
@@ -543,6 +551,7 @@ def after_tool(  # noqa: PLR0913 - each a fact the payload does not hold
     payload: Called,
     tools: ToolNames,
     skills_dir: Path,
+    read_lines: int,
     context: ContextSize | None,
     victims: Sequence[ConversationId],
 ) -> tuple[AfterTool, ...]:
@@ -550,7 +559,7 @@ def after_tool(  # noqa: PLR0913 - each a fact the payload does not hold
     only, or its warning would come once per victim. A failed call has no
     output, and a failed kill stopped no agent."""
     conversation, asker = payload.conversation, caller(role, payload)
-    tool, tool_input = neutral_call(payload.call, asker, tools, skills_dir)
+    tool, tool_input = neutral_call(payload, asker, tools, skills_dir, read_lines)
 
     def ran(
         tool: Tool, tool_input: JsonObject, output: Json, size: ContextSize | None
@@ -614,13 +623,21 @@ def tool_output(tool: Tool, result: str) -> Json:
 
 
 def neutral_call(
-    call: ToolCall, asker: Caller, tools: ToolNames, skills_dir: Path
+    payload: Calling | Called,
+    asker: Caller,
+    tools: ToolNames,
+    skills_dir: Path,
+    read_lines: int,
 ) -> tuple[Tool, JsonObject]:
+    call = payload.call
     tool = neutral_tool(call, tools)
     names = NEUTRAL_KEYS.get(tool, {})
-    added = added_input(tool, call.args, asker)
-    # An agent's own argument under a neutral name must not hide the real one.
-    kept = {k: v for k, v in call.args.items() if k not in {*names.values(), *added}}
+    added = added_input(tool, call.args, asker, payload.conversation.model, read_lines)
+    # An agent's own argument under a neutral name must not hide the real one,
+    # nor name a spawn's model when we know none.
+    spawn_only = {"model"} if tool is Tool.DELEGATE else set[str]()
+    reserved = {*names.values(), *added, *spawn_only}
+    kept = {k: v for k, v in call.args.items() if k not in reserved}
     named = {names.get(key, key): value for key, value in kept.items()} | added
     match tool, skill_read(call.args.get("Path"), skills_dir):
         case Tool.READ, str(skill):
@@ -640,7 +657,10 @@ def neutral_tool(call: ToolCall, tools: ToolNames) -> Tool:
             return tool
 
 
-def added_input(tool: Tool, args: JsonObject, asker: Caller) -> JsonObject:
+def added_input(
+    tool: Tool, args: JsonObject, asker: Caller, running: str, read_lines: int
+) -> JsonObject:
+    """`running` is the asker's own model, as agy names it."""
     match tool:
         case Tool.SHELL:
             # agy moves a long command to the background by itself and has no
@@ -648,9 +668,11 @@ def added_input(tool: Tool, args: JsonObject, asker: Caller) -> JsonObject:
             return {"run_in_background": True}
         case Tool.DELEGATE:
             # As on the other two: a child waits for its own children.
-            return {"run_in_background": isinstance(asker, Root)}
+            return {"run_in_background": isinstance(asker, Root)} | spawn_model(
+                args, running
+            )
         case Tool.READ:
-            return read_limit(args)
+            return read_limit(args, read_lines)
         case (
             Tool.EDIT
             | Tool.WRITE
@@ -664,7 +686,28 @@ def added_input(tool: Tool, args: JsonObject, asker: Caller) -> JsonObject:
             return {}
 
 
-def read_limit(args: JsonObject) -> JsonObject:
+def spawn_model(args: JsonObject, running: str) -> JsonObject:
+    """A child runs on its starter's model. `Model` can name a tier instead,
+    such as `flash`, and agy does not tell which model that is."""
+    match args.get("Model", "inherit"), split_model(running):
+        case "inherit", (model, _):
+            return {"model": model}
+        case _:
+            return {}
+
+
+def split_model(name: str) -> tuple[ModelId, Effort | None] | None:
+    """None for `auto`: agy picks the model and does not tell which."""
+    if name == "auto":
+        return None
+    match name.rpartition("-"):
+        case (model, _, effort) if model and effort in EFFORTS:
+            return ModelId(model), Effort(effort)
+        case _:
+            return ModelId(name), None
+
+
+def read_limit(args: JsonObject, read_lines: int) -> JsonObject:
     """The most lines a ranged read shows; none for a whole file, which
     read-guard judges by its size."""
     match args.get("StartLine"), args.get("EndLine"), args.get("ByteOffset"):
@@ -675,7 +718,7 @@ def read_limit(args: JsonObject) -> JsonObject:
         case None, int(end), _:
             return {"limit": end}
         case _:
-            return {"limit": READ_LINES}
+            return {"limit": read_lines}
 
 
 def skill_read(path: Json, skills_dir: Path) -> str | None:
@@ -811,9 +854,9 @@ def stop_answer(decision: StopDecision, step_bytes: int) -> JsonObject:
             return {}
 
 
-def flush(notes: Sequence[str], step_bytes: int) -> Flushed:
+def flush(notes: Sequence[str], step_bytes: int, answer_bytes: int) -> Flushed:
     """PreInvocation's answer: as many of the notes' steps, in order, as fit
-    `ANSWER_BYTES`."""
+    `answer_bytes`."""
     steps: list[Json] = []
     size = len(encoded({"injectSteps": []}))
     for index, note in enumerate(notes):
@@ -822,7 +865,7 @@ def flush(notes: Sequence[str], step_bytes: int) -> Flushed:
             step: JsonObject = {"systemMessage": {"systemMessage": text}}
             # Escapes grow a text, so only the encoded step tells its size.
             size += len(encoded(step)) + len(",")
-            if size >= ANSWER_BYTES:
+            if size > answer_bytes:
                 return Flushed(
                     {"injectSteps": steps}, (note[sent:], *notes[index + 1 :])
                 )

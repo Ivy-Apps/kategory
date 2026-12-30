@@ -44,7 +44,6 @@ from agy_payloads import (
     stop,
 )
 from agy_protocol import (
-    ANSWER_BYTES,
     LEAD,
     UNSUPPORTED,
     Called,
@@ -75,6 +74,7 @@ from agy_protocol import (
     rerun,
     resumed,
     retry,
+    split_model,
     started,
     stop_answer,
     stop_decision,
@@ -88,6 +88,8 @@ TOOLS = parse_tools(json.dumps(TOOL_TABLE))
 SKILLS_DIR = Path("/nix/store/abc-config/kit/skills")
 REVIEWER = Role("reviewer")
 STEP = 48_000
+ANSWER = 1_000_000
+READ_LINES = 700
 SIZE = ContextSize(10, None)
 VICTIMS = (ConversationId(CHILD_ID), ConversationId(SIBLING_ID))
 
@@ -107,9 +109,11 @@ def events(payload: JsonObject, role: Role = REVIEWER) -> tuple[Event, ...]:
             expanded = expansion(role, prompted, {"qa"})
             return () if expanded is None else (expanded,)
         case Calling() as calling:
-            return (before_tool(role, calling, TOOLS, SKILLS_DIR),)
+            return (before_tool(role, calling, TOOLS, SKILLS_DIR, READ_LINES),)
         case Called() as called:
-            return after_tool(role, called, TOOLS, SKILLS_DIR, SIZE, VICTIMS)
+            return after_tool(
+                role, called, TOOLS, SKILLS_DIR, READ_LINES, SIZE, VICTIMS
+            )
         case Stopped() as stopped:
             return (
                 handback(role, stopped, "done", ModelId("gemini")),
@@ -140,10 +144,14 @@ def stopped(payload: JsonObject) -> Stopped:
             pytest.fail(f"no stop: {other!r}")
 
 
+def joined(extra: JsonObject, known: JsonObject) -> JsonObject:
+    return extra | known
+
+
 owners = st.sampled_from([LEAD_ID, CHILD_ID])
 names = st.sampled_from(sorted(TOOLS)) | st.text()
 arguments = st.builds(
-    lambda extra, known: extra | known,
+    joined,
     json_objects,
     st.dictionaries(
         st.sampled_from(["Path", "CommandLine", "Action", "StartLine", "EndLine"]),
@@ -310,8 +318,8 @@ def test_a_call_reaches_the_guards_in_their_words(
     [
         ({"StartLine": 5, "EndLine": 9}, 5),
         ({"EndLine": 9}, 9),
-        ({"StartLine": 5}, 800),
-        ({"ByteOffset": 5}, 800),
+        ({"StartLine": 5}, READ_LINES),
+        ({"ByteOffset": 5}, READ_LINES),
     ],
 )
 def test_a_ranged_read_has_a_limit(args: JsonObject, limit: int) -> None:
@@ -328,8 +336,60 @@ def test_only_the_leads_spawn_runs_in_the_background(
         "subagent_type": "qa",
         "prompt": "go",
         "run_in_background": background,
+        "model": "gemini-4-neon",
     }
     assert isinstance(event.caller, Root if background else Spawned)
+
+
+@pytest.mark.parametrize(
+    ("running", "args", "model"),
+    [
+        ("gemini-4-neon-high", {}, "gemini-4-neon"),
+        ("gemini-4-neon-high", {"Model": "inherit"}, "gemini-4-neon"),
+        ("gemini-4-neon-high", {"Model": "flash", "model": "forged"}, None),
+        ("auto", {"model": "forged"}, None),
+    ],
+)
+def test_a_spawn_names_the_model_it_is_known_to_run_on(
+    running: str, args: JsonObject, model: str | None
+) -> None:
+    payload = pre_tool("invoke_subagent", args) | {"modelName": running}
+
+    match events(payload):
+        case (BeforeTool(input=spawn, provider=provider),):
+            assert spawn.get("model") == model
+            assert provider == (None if model is None else "gcp.gen_ai")
+        case other:
+            pytest.fail(f"no beforeTool: {other!r}")
+
+
+@pytest.mark.parametrize(
+    ("name", "split"),
+    [
+        ("gemini-4-neon-high", ("gemini-4-neon", "high")),
+        ("gemini-4-neon-xhigh", ("gemini-4-neon", "xhigh")),
+        ("gemini-3.1-flash-lite", ("gemini-3.1-flash-lite", None)),
+        ("high", ("high", None)),
+        ("auto", None),
+    ],
+)
+def test_a_model_name_is_split_from_its_effort(
+    name: str, split: tuple[str, str | None] | None
+) -> None:
+    assert split_model(name) == split
+
+
+@given(
+    st.text() | st.builds("{}-{}".format, st.text(), st.sampled_from(["low", "max"]))
+)
+def test_a_split_model_name_joins_back(name: str) -> None:
+    match split_model(name):
+        case None:
+            assert name == "auto"
+        case model, None:
+            assert model == name
+        case model, effort:
+            assert f"{model}-{effort}" == name
 
 
 @pytest.mark.parametrize(
@@ -485,7 +545,7 @@ def sent(answer: JsonObject) -> list[str]:
 
 @given(st.lists(st.text()), st.integers(4, 20))
 def test_notes_arrive_whole_in_steps_that_fit(notes: list[str], limit: int) -> None:
-    flushed = flush(notes, limit)
+    flushed = flush(notes, limit, ANSWER)
 
     assert "".join(sent(flushed.answer)) == "".join(notes)
     assert all(0 < len(step.encode()) <= limit for step in sent(flushed.answer))
@@ -498,8 +558,8 @@ def test_notes_over_one_answer_wait_for_the_next(character: str) -> None:
     texts: list[str] = []
     rounds = 0
     while waiting:
-        flushed = flush(waiting, STEP)
-        assert len(encoded(flushed.answer)) < ANSWER_BYTES
+        flushed = flush(waiting, STEP, ANSWER)
+        assert len(encoded(flushed.answer)) <= ANSWER
         assert sent(flushed.answer)
         texts += sent(flushed.answer)
         waiting = flushed.left
