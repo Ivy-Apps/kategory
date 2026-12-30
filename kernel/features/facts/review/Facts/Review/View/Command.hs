@@ -184,7 +184,7 @@ causeOwned =
                 <$> textOption
                     "owner"
                     "<lane>[@<shard>]"
-                    "the lane's reviewer that files the cause as a finding, or says in its coverage why not"
+                    "the lane's reviewer that files the cause as a finding, or says on line 1 why not"
                 <|> fmap Settled . whyOf
                     <$> ( Optparse.flag'
                             ()

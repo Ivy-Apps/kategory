@@ -1284,10 +1284,48 @@ spec = describe "App.Command" $ do
                         ]
                     ]
 
-        it "refuses an option an answer on proof lacks, never taking it as answer words" $
-            (.what)
-                <$> refusal ["answer", "K52 A", "--quote", "x", "--plan-sha256", "ab"]
-                `shouldBe` Right "--plan-sha256"
+        it "refuses an option no answer takes, never taking it as answer words" $
+            traverse
+                (fmap whatAndFixes . refusal)
+                [ ["answer", "r1:1", "--later", "not now"]
+                , ["answer", "r1:1", "use", "--json=x y"]
+                , ["answer", "r1:1", "--other", "add", "--later"]
+                , ["answer", "r1:1", "--parked", "after the release"]
+                , ["answer", "r1:1", "--park", "after", "--later"]
+                , ["answer", "r1:1", "--", "--later"]
+                , ["answer", "--later", "r1:1", "A"]
+                , ["answer", "K52 A", "--later", "--said", "A"]
+                , ["answer", "K52 A", "--quote", "x", "--plan-sha256", "ab"]
+                , ["chief", "answer", "K52", "A", "--later", "--said", "A"]
+                ]
+                `shouldBe` Right
+                    [ ( what
+                      , pure
+                            "state answer --help  # run the typed command again with the words quoted as one argument that does not open with --"
+                      )
+                    | what <-
+                        [ "--later"
+                        , "--json"
+                        , "--later"
+                        , "--parked"
+                        , "--later"
+                        , "--later"
+                        , "--later"
+                        , "--later"
+                        , "--plan-sha256"
+                        , "--later"
+                        ]
+                    ]
+
+        it "takes answer words that only look like an option" $
+            [ case parse ("answer" : "r1:1" : words') of
+                Right (OnRun (Answer _ answer Nothing)) -> Just answer
+                _ -> Nothing
+            | words' <- [["--later not now"], ["-5"], ["-x"], ["use -f"], ["use --json"]]
+            ]
+                `shouldBe` map
+                    (Just . Chose)
+                    ["--later not now", "-5", "-x", "use -f", "use --json"]
 
         it "still tells a plain answer with no words what is missing" $
             map

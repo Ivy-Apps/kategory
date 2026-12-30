@@ -49,7 +49,7 @@ noListing :: Listing
 noListing = Listing {titles = [], silent = 0}
 
 {- | Who answers for a cause: a lane's reviewer on a shard, which files the
-cause as a finding when it holds or says in its coverage why not; or no
+cause as a finding when it holds or says on line 1 why not; or no
 reviewer, settled for this reason, as for a cause no lane fits.
 -}
 data Owner = OwnedBy LaneSlot | Settled NonBlank
