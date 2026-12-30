@@ -1193,6 +1193,24 @@ library processes-poster
     , time
     , transformers
 
+library processes-relay
+  import:          shared-properties
+  hs-source-dirs:  features/processes/relay
+  exposed-modules:
+    Processes.Relay.Api
+    Processes.Relay.Data.Derived.Backend
+    Processes.Relay.Data.Derived.Environment
+    Processes.Relay.Logic.Carried
+    Processes.Relay.Logic.Flags
+    Processes.Relay.View.Backend
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , kategory:shared
+    , text
+
 library processes-steps
   import:          shared-properties
   hs-source-dirs:  features/processes/steps
@@ -2741,6 +2759,27 @@ library processes-poster-tests
     , text
     , time
 
+library processes-relay-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/relay/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesRelaySpecs
+  other-modules:
+    Processes.Relay.Logic.CarriedSpec
+    Processes.Relay.Logic.FlagsSpec
+    Processes.Relay.View.BackendSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:processes-relay
+    , kategory:shared
+    , text
+
 library processes-roadmap-commands-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/roadmap-commands/tests
@@ -3027,6 +3066,13 @@ test-suite processes-poster-test
   main-is:        Main.hs
   build-depends:  kategory:processes-poster-tests
 
+test-suite processes-relay-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-relay-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-relay-tests
+
 test-suite processes-roadmap-commands-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -3086,6 +3132,7 @@ test-suite unit-test
     , kategory:processes-handover-tests
     , kategory:processes-hooks-tests
     , kategory:processes-poster-tests
+    , kategory:processes-relay-tests
     , kategory:processes-roadmap-commands-tests
     , kategory:processes-roadmap-start-tests
     , kategory:processes-roadmap-watch-tests

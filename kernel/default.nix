@@ -104,14 +104,16 @@ let
     filesIn (cabalNames " *hs-source-dirs: *([a-z/]+/(testlib|tests)) *")
   );
   # The code the harness installs: `built` compiles it, and
-  # `passthru.shippedCode` is what frontend/default.nix scans. The eval code is
-  # left out: an edit to it would move the harness's store path, and so drop
-  # the stored probe runs. kategory.cabal still names it, so an edit there does.
+  # `passthru.shippedCode` is what frontend/default.nix scans. The eval code and
+  # the product's relay are left out: an edit to them would move the harness's
+  # store path, and so drop the stored probe runs. kategory.cabal still names
+  # them, so an edit there does.
   shippedCode = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.difference codeFiles (filesIn [
       "features/processes/evals"
       "app/mains/harness-eval"
+      "features/processes/relay"
     ]);
   };
   # Through callPackage, not haskellPackages.mkDerivation directly:
