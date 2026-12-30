@@ -5,7 +5,6 @@
 
 import os
 import subprocess
-import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +37,7 @@ GUARD = os.environ["READ_GUARD"]
 SOURCE = Path(os.environ["READ_GUARD_SOURCE"])
 LARGE = 9000  # Under the limit alone, over it together.
 HUGE = 20000  # Over the limit alone.
+LIMIT = 16 * 1024  # The most bytes one read may show.
 
 type ToolInput = dict[str, int]
 
@@ -294,50 +294,31 @@ BASH_CASES: list[Case[str]] = [
         "the retired factory-instructions.md is counted",
         "cat factory-instructions.md big-a",
     ),
-]
-
-# Shell prints of a tracked file, each to the screen at the top level.
-TRACKED_PRINTS: list[tuple[str, str]] = [
-    ("sed -n prints a tracked file", "sed -n 1,5p small-a"),
-    ("sed --quiet prints a tracked file", "sed --quiet -e 1p small-a"),
-    ("head prints a tracked file", "head small-a"),
-    ("head -c prints a tracked file", "head -c 10 small-a"),
-    ("tail prints a tracked file", "tail -n 5 small-a"),
-    ("a cd moves where a print looks", "cd sub && head small-c"),
-    ("a tracked file beside an untracked one is printed", "head small-b small-a"),
-    ("sed -nf takes the next word as its script", "sed -nf x.sed small-a"),
-    ("a tracked print is blocked whatever its size", "tail -n 1 huge"),
-]
-
-PRINT_CASES: list[Case[str]] = [
-    *((BLOCKED, name, command) for name, command in TRACKED_PRINTS),
-    (BLOCKED, "a print in a bare substitution is blocked", "echo $(head small-a)"),
-    (ALLOWED, "sed without -n is allowed", "sed 's/a/b/' small-a"),
-    (ALLOWED, "sed --in-place is allowed", "sed -n --in-place 1p small-a"),
-    (ALLOWED, "sed -i with a suffix is allowed", "sed -n -i.bak 1p small-a"),
-    (ALLOWED, "sed -ni edits in place", "sed -ni p small-a"),
-    (ALLOWED, "sed's script word is no input file", "sed -n small-a small-b"),
-    (ALLOWED, "a sed -f script file is no input", "sed -n -f script.sed small-b"),
-    (ALLOWED, "a sed --file script is no input", "sed -n --file script.sed small-b"),
-    (ALLOWED, "a print of an untracked file is allowed", "head small-b"),
-    (ALLOWED, "an untracked log is allowed", "tail -n 50 build.log"),
-    (ALLOWED, "a file outside any repository is allowed", "head $HOME/notes.md"),
-    (ALLOWED, "tail -f is left to wait-guard", "tail -f small-a"),
-    (ALLOWED, "a piped print is allowed", "sed -n 1,5p small-a | rg x"),
-    (ALLOWED, "a redirected print is allowed", "head small-a > out"),
-    (ALLOWED, "a quoted substitution of a print is allowed", 'x="$(head small-a)"'),
+    (ALLOWED, "sed -n of a tracked file is allowed", "sed -n 1,5p small-a"),
+    (ALLOWED, "head of a tracked file is allowed", "head small-a"),
+    (ALLOWED, "tail of a tracked file is allowed", "tail -n 5 small-a"),
+    (ALLOWED, "a rule file is allowed", "cat .claude/rules/huge.md"),
     (
         ALLOWED,
-        "an untracked file named like a glob of a tracked one is allowed",
-        "head 'a[*]b'",
+        "a nested rule file is allowed after a cd",
+        "cd .claude && cat rules/deep/huge.md",
     ),
+    (ALLOWED, "a rule file's blob is allowed", "git show HEAD:.claude/rules/huge.md"),
+    (BLOCKED, "a rules folder outside .claude is counted", "cat rules/huge.md"),
+    (BLOCKED, "a rules file that is no .md is counted", "cat .claude/rules/huge.txt"),
 ]
 
 READ_CASES: list[Case[tuple[str, ToolInput]]] = [
     (BLOCKED, "a whole Read of a large file is blocked", ("$DIR/huge", {})),
     (BLOCKED, "a relative Read resolves against cwd", ("huge", {})),
     (BLOCKED, "a dotfile named like an image is sized", ("..png", {})),
-    (BLOCKED, "an offset alone does not bound a Read", ("huge", {"offset": 100})),
+    # `long` holds 200 lines of 100 bytes: 16,400 are left from line 37.
+    (BLOCKED, "a Read from line 0 takes the whole file", ("long", {"offset": 0})),
+    (BLOCKED, "a Read from line 1 takes the whole file", ("long", {"offset": 1})),
+    (BLOCKED, "a tail one line too long is blocked", ("long", {"offset": 37})),
+    (ALLOWED, "a tail that just fits is allowed", ("long", {"offset": 38})),
+    (ALLOWED, "a Read past the end is allowed", ("long", {"offset": 900})),
+    (ALLOWED, "an offset in a missing file is allowed", ("nope", {"offset": 5})),
     (
         BLOCKED,
         "a Read that leaves a skill is sized",
@@ -358,6 +339,16 @@ READ_CASES: list[Case[tuple[str, ToolInput]]] = [
         ALLOWED,
         "a Read of a large instruction file is allowed",
         ("$DIR/instructions/CLAUDE.md", {}),
+    ),
+    (
+        ALLOWED,
+        "a Read of a large rule file is allowed",
+        ("$DIR/.claude/rules/huge.md", {}),
+    ),
+    (
+        ALLOWED,
+        "a relative Read of a large rule file is allowed",
+        (".claude/rules/huge.md", {}),
     ),
     (ALLOWED, "a Read of an image is allowed", ("$DIR/huge.png", {})),
     (ALLOWED, "a Read of a PDF is allowed, in any case", ("$DIR/huge.PDF", {})),
@@ -397,146 +388,13 @@ class Project:
         )
 
 
-@guard_cases(BASH_CASES + PRINT_CASES)
+@guard_cases(BASH_CASES)
 def test_shell_call(project: Project, want: Decision, given: str) -> None:
     assert decision(project.shell(given)) == want
 
 
-@given(
-    st.sampled_from([command for _, command in TRACKED_PRINTS]),
-    st.sampled_from(["| cat", "> out", "2>&1 | rg x"]),
-)
-def test_a_print_sent_elsewhere_is_allowed(
-    project: Project, command: str, away: str
-) -> None:
-    assert decision(project.shell(f"{command} {away}")) == ALLOWED
-
-
-@pytest.mark.parametrize(
-    ("command", "fix"),
-    [
-        ("sed -n 3,7p small-a", "small-a offset=3 limit=5"),
-        ("sed -n -e 4p small-a", "small-a offset=4 limit=1"),
-        ("sed -n 7,3p small-a", "small-a offset=7 limit=1"),
-        ("sed -n /x/p small-a", "small-a"),
-        ("sed -n -f x.sed small-a", "small-a"),
-        ("head small-a", "small-a offset=1 limit=10"),
-        ("head -n 20 small-a", "small-a offset=1 limit=20"),
-        ("head -n20 small-a", "small-a offset=1 limit=20"),
-        ("head -20 small-a", "small-a offset=1 limit=20"),
-        ("head --lines=20 small-a", "small-a offset=1 limit=20"),
-        ("head -qn 3 small-a", "small-a offset=1 limit=3"),
-        ("head -n -5 small-a", "small-a"),
-        ("head -c 10 small-a", "small-a"),
-        ("tail lines", "lines offset=21 limit=10"),
-        ("tail -n 5 lines", "lines offset=26 limit=5"),
-        ("tail -5 lines", "lines offset=26 limit=5"),
-        ("tail --lines=5 lines", "lines offset=26 limit=5"),
-        ("tail -qn 5 lines", "lines offset=26 limit=5"),
-        ("tail -n +25 lines", "lines offset=25 limit=6"),
-        ("tail -n 50 lines", "lines offset=1 limit=50"),
-        ("sed -n '$p' lines", "lines offset=30 limit=1"),
-        ("sed -n '28,$p' lines", "lines offset=28 limit=3"),
-        ("cd sub && head -n 2 small-c", "sub/small-c offset=1 limit=2"),
-    ],
-)
-def test_a_print_deny_names_the_read_to_make(
-    project: Project, command: str, fix: str
-) -> None:
-    told = reason(project.shell(command))
-
-    assert "Read tool" in told
-    assert told.endswith(f"\nfix: Read {project.root}/{fix}")
-
-
-@pytest.mark.parametrize(
-    "command", ["sed -n /x/p huge", "head -n -5 huge", "tail -c 10 huge"]
-)
-def test_a_print_of_a_large_file_with_no_line_range_says_to_rg_first(
-    project: Project, command: str
-) -> None:
-    huge = project.root / "huge"
-
-    told = reason(project.shell(command))
-
-    assert told.endswith(
-        f"\nfix: rg -n <pattern> {huge}, then Read {huge} with offset and limit"
-    )
-
-
-def test_a_print_of_several_tracked_files_names_a_read_for_each(
-    project: Project,
-) -> None:
-    told = reason(project.shell("sed -n 10,20p small-a small-b sub/small-c"))
-
-    assert told.splitlines()[-2:] == [
-        f"fix: Read {project.root}/small-a offset=10 limit=11",
-        f"fix: Read {project.root}/sub/small-c offset=10 limit=11",
-    ]
-
-
-def test_a_print_deny_says_a_piped_print_is_no_read(project: Project) -> None:
-    assert "piping" in reason(project.shell("head small-a"))
-
-
-def test_a_print_of_a_note_under_tmp_is_allowed(project: Project) -> None:
-    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
-        note = Path(tmp) / "plan.md"
-        _ = note.write_text("note\n")
-
-        assert decision(project.shell(f"head {note}")) == ALLOWED
-
-
-def test_a_print_check_runs_no_command_from_the_repository_config(
-    project: Project, tmp_path: Path
-) -> None:
-    marker = tmp_path / "marker"
-    repo = tmp_path / "repo"
-    sized(1, repo, "tracked")
-    commit(repo, "tracked")
-    _ = subprocess.run(
-        ["git", "config", "core.fsmonitor", f"touch {marker}"], cwd=repo, check=True
-    )
-
-    told = decision(project.shell(f"head {repo}/tracked"))
-
-    assert (told, marker.exists()) == (BLOCKED, False)
-
-
 def subagent(role: str | None) -> Spawned:
     return Spawned(Agent(AgentId("a1"), None if role is None else Role(role)))
-
-
-# A role that never edits has no Edit to feed, so the print rule skips it.
-ROLE_PRINT_CASES: list[Case[Caller]] = [
-    (
-        ALLOWED,
-        "a researcher's print of a tracked file is allowed",
-        subagent("researcher"),
-    ),
-    (
-        BLOCKED,
-        "an implementer's print of a tracked file is blocked",
-        subagent("implementer"),
-    ),
-    (BLOCKED, "a print by a subagent with no role is blocked", subagent(None)),
-    (BLOCKED, "a print by a lead started as no role is blocked", Root(None)),
-    (
-        BLOCKED,
-        "a print by a lead started as engineer is blocked",
-        Root(Role("engineer")),
-    ),
-    (
-        ALLOWED,
-        "a print by a lead started as review-lead is allowed",
-        Root(Role("review-lead")),
-    ),
-]
-
-
-@guard_cases(ROLE_PRINT_CASES)
-def test_a_print_by_role(project: Project, want: Decision, given: Caller) -> None:
-    assert decision(project.shell("head small-a", caller=given)) == want
 
 
 callers = st.one_of(
@@ -566,6 +424,25 @@ def test_read_call(
     project: Project, want: Decision, given: tuple[str, ToolInput]
 ) -> None:
     assert decision(project.read(*given)) == want
+
+
+@settings(max_examples=30)  # Each example runs the guard.
+@given(
+    before=st.lists(st.binary(max_size=200).map(lambda line: line.replace(b"\n", b""))),
+    tail_size=st.sampled_from([0, 1, LIMIT, LIMIT + 1]) | st.integers(0, 2 * LIMIT),
+    line_size=st.integers(1, LIMIT),
+)
+def test_a_read_from_an_offset_is_refused_exactly_when_its_tail_is_over_the_limit(
+    project: Project, before: list[bytes], tail_size: int, line_size: int
+) -> None:
+    tail = (b"x" * line_size + b"\n") * (tail_size // line_size + 1)
+    _ = (project.root / "tailed").write_bytes(
+        b"".join(line + b"\n" for line in before) + tail[:tail_size]
+    )
+
+    told = decision(project.read("tailed", {"offset": len(before) + 1}))
+
+    assert told == (BLOCKED if tail_size > LIMIT else ALLOWED)
 
 
 @guard_cases(RAW_CASES + FAIL_OPEN_CASES)
@@ -641,11 +518,13 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Project]:
         "..png",
         "instructions/CLAUDE.md",
         "skills-store/big-skill/references/huge-ref.md",
+        ".claude/rules/huge.md",
+        ".claude/rules/deep/huge.md",
+        ".claude/rules/huge.txt",
+        "rules/huge.md",
     )
     sized(1, root, "small-a", "small-b", "sub/small-c", "sub/small-d")
-    sized(1, root, "script.sed", "axb", "a*b", "build.log")
-    sized(1, home, "notes.md")
-    _ = (root / "lines").write_text("line\n" * 30)
+    _ = (root / "long").write_text(("x" * 99 + "\n") * 200)
     (root / "admin/CLAUDE.md").symlink_to("hm_CLAUDE.md")
     skills = home / ".claude/skills"
     skills.mkdir(parents=True)
@@ -656,10 +535,8 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Project]:
         "small-a",
         "sub/small-c",
         "huge",
-        "lines",
         "repo-docs",
-        "script.sed",
-        "axb",
+        ".claude",
     )
     locked = root / "locked"
     locked.mkdir(mode=0o000)
