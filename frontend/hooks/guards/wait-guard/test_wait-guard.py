@@ -1073,9 +1073,17 @@ def test_a_deny_says_to_background_and_when_to_hand_back() -> None:
     [
         "timeout 600000 on the call and `timeout 590` in the command",
         'final response", or any headless run: it stops when your run ends',
+        "never end your turn to wait for it; hand back naming it.",
         'completes" in an interactive session: it keeps running after your turn',
+        "never restart it while it runs.",
     ],
-    ids=["both timeouts", "a command that stops", "a command that keeps running"],
+    ids=[
+        "both timeouts",
+        "a command that stops",
+        "handing back a command that stops",
+        "a command that keeps running",
+        "no second start of a command that keeps running",
+    ],
 )
 def test_a_deny_tells_a_subagent_how_to_run_a_long_command(rule: str) -> None:
     assert rule in reason(judge([GUARD], shell_event("sleep 30")))
