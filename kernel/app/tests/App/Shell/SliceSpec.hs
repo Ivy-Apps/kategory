@@ -199,7 +199,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                 `shouldBe` [ OfWorkgraph (SliceAdded (slice "one  two "))
                            , OfWorkgraph (SliceChanged (slice " one  three"))
                            ]
-            concatMap (filter ("read " `Text.isPrefixOf`)) printed `shouldBe` []
+            foldMap (filter ("read " `Text.isPrefixOf`)) printed `shouldBe` []
 
         for_ [("blanks and line feeds", " \n "), ("a line separator alone", "\x2028")] $ \(name, typed) ->
             it ("refuses a brief of " <> name <> ", and logs nothing") $ \world -> do
