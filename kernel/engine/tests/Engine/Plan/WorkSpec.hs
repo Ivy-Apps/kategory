@@ -651,11 +651,20 @@ genScenes edits =
   where
     graph = built edits
 
+{- | Any worker with any status, and more often than chance a merged node whose
+agent is gone, the one status that asks why it is. Unsent leads the workers, or
+too few nodes may start.
+-}
 genScene :: Gen Scene
 genScene =
-    Scene
-        <$> Gen.frequency
-            [ (4, pure Unsent)
+    Gen.frequency
+        [ (7, Scene <$> genWorker <*> genStatus)
+        , (1, (`Scene` Just Merged) . GoneBy <$> genAgentGone)
+        ]
+  where
+    genWorker =
+        Gen.frequency
+            [ (8, pure Unsent)
             , (1, pure Running)
             ,
                 ( 3
@@ -668,9 +677,9 @@ genScene =
                         ]
                 )
             , (1, pure Lost)
-            , (4, GoneBy <$> genAgentGone)
+            , (1, GoneBy <$> genAgentGone)
             ]
-        <*> Gen.frequency [(2, pure Nothing), (3, Just <$> Gen.enumBounded)]
+    genStatus = Gen.frequency [(2, pure Nothing), (3, Just <$> Gen.enumBounded)]
 
 {- | The graph with each scene played on it: the worker sent and heard, then
 the status recorded. The lost workers play first: a restart loses every agent
@@ -685,14 +694,12 @@ stage scenes graph = do
     play now (n, (node, scene)) =
         maybe id (record (Stamp n) node (Revision 0)) scene.status <$> case scene.worker of
             Unsent -> Right now
-            Running -> spawned items (Stamp n) [] (childOf node) now
-            Back said ->
-                spawned items (Stamp n) [] (childOf node) now
-                    >>= handedBack items (runOf node) said
-            Lost -> spawned items (Stamp n) [] (childOf node) now
-            GoneBy cause ->
-                spawned items (Stamp n) [] (childOf node) now
-                    >>= gone items (runOf node) cause
+            Running -> atWork
+            Back said -> handedBack items (runOf node) said =<< atWork
+            Lost -> atWork
+            GoneBy cause -> gone items (runOf node) cause =<< atWork
+      where
+        atWork =spawned items (Stamp n) [] (childOf node) now
 
 {- | The join's rule, read off the scene: when the node no longer holds the
 await, by the 'Settling' table of ADR 0024.
