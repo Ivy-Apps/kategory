@@ -78,7 +78,7 @@ agents=(
   "$(agent HEALTHY-LEAD "$(long_turn "$outlive")" "$(shell_turn "$own_session")" '{"text": "HEALTHY-DONE"}')"
   "$(agent REPLACED-LEAD "$(shell_turn "echo replaced")" '{"text": "REPLACED-DONE"}')"
 )
-for name in terminal beside headless review; do
+for name in terminal beside headless review unwatched; do
   agents+=("$(agent "DEAD-$name" "$(shell_turn "touch $work/$name-dead-ran")" '{"text": "DEAD-DONE"}')")
 done
 write_script "${agents[@]}"
@@ -116,12 +116,13 @@ stopped() {
   use_key "$launcher"
   before=$(logs "$log")
   as_user TERM=xterm-256color "${terminal[@]}" "$launcher" "$@" </dev/null >"$work/dead.out" 2>&1 || status=$?
-  said=$(<"$work/dead.out")
-  [ "$status" = 97 ] || fail "with dead hooks $launcher exited $status: ${said: -1500}"
+  # Without the terminal's control characters.
+  said=$(tr -cd '[:print:]\n' <"$work/dead.out")
+  [ "$status" = 97 ] || fail "with dead hooks $launcher exited $status: $(tail -c 1500 <<<"$said")"
   after=$(logs "$log")
   [ "$((after - before))" = "$runs" ] || fail "with dead hooks $launcher ran agy $((after - before)) times, not $runs"
   [[ $said == *"Stopped agy, run $runs of $runs: it answered and none of our hooks had run."* ]] ||
-    fail "$launcher did not say why it stopped agy: ${said: -1500}"
+    fail "$launcher did not say why it stopped agy: $(tail -c 1500 <<<"$said")"
 }
 # logs <folder>: how many runs of agy have a log there.
 logs() {
@@ -155,7 +156,16 @@ gives HEALTHY-LEAD "$outlive" outlived-it
 # After the other one was stopped, its commands still run.
 gives HEALTHY-LEAD "$own_session" the-session-is-its-own
 
-# The guard of the shell is there with no hook at all.
+# ---- Dead hooks that the supervisor does not see -----------------------------
+
+# With no log of agy's to read, the supervisor sees nothing and lets it run to its
+# end. The launcher's BASH_ENV alone then refuses the command. In the cases above it
+# does too, but there agy is often stopped before its shell comes up.
+chmod a-w "$home/state/log"
+launcher_run "$dead_kategory" DEAD-unwatched
+chmod u+w "$home/state/log"
+gives DEAD-unwatched "touch $work/unwatched-dead-ran" "no hook has answered in this conversation"
+
 ran=$(find "$work" -maxdepth 1 -name '*-dead-ran')
 [ -z "$ran" ] || fail "a command ran without our hooks: $ran"
 
@@ -179,6 +189,7 @@ said=$(login_status)
 [[ $said != *keyring* ]] || fail "agy asks the keyring: $said"
 rm "$home/state/antigravity-oauth-token"
 
+# The package of agy turns it off too, so this fails only once neither does.
 updating=$(grep -L "Auto-update disabled" "$home"/state/log/kategory-*.log || true)
 [ -z "$updating" ] || fail "agy may update itself: $updating"
 
@@ -199,6 +210,8 @@ refuses() {
   grep -qF "planted.md defines an agent named $name, which agy would run instead of ours" "$work/refused" ||
     fail "with a planted $name it said: $(<"$work/refused")"
 }
+# Else an agy that does start waits for a login, and also exits 1.
+use_key "$kategory"
 plant_agent review-lead
 refuses review-lead --agent review-lead
 plant_agent "$lead"
