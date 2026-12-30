@@ -42,6 +42,7 @@ let
       rostersFile
       secretPaths
       ;
+    inherit (adapter) modules;
   };
   # The translator, and what it reads: the profile's hooks, this backend's guards
   # before them.

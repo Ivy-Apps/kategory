@@ -122,11 +122,10 @@ def parse_request(conversation: ConversationId, row: JsonObject) -> Request:
     holds the thinking, as `Request` wants them. It counts neither the thinking
     nor the cache's writes on their own."""
     match row:
-        case {"step_index": int(step), "created_at": str(time), "model": str(name)} if (
-            name
-        ):
-            # A row that names `auto` keeps it: its tokens count all the same.
-            model, effort = split_model(name) or (ModelId(name), None)
+        case {"step_index": int(step), "created_at": str(time), "model": str(name)}:
+            # Its tokens count all the same when agy does not tell the model, and
+            # a request must name one: agy's own word for that.
+            model, effort = split_model(name) or (ModelId("auto"), None)
             return Request(
                 request_id(conversation, step, row.get("response_id")),
                 datetime.strptime(time, "%Y-%m-%dT%H:%M:%S%z"),

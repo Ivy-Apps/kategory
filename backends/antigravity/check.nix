@@ -298,6 +298,7 @@ let
         "out=$(git push origin feat 2>&1); git log main"
         "git push -u origin feat && gh pr create --body \"$(date)\" --base main"
         "git push origin \"$(git branch --show-current)\"\ngit log main"
+        "git commit -m \"$(cat <<'EOF'\nRefuse a push to main (git push origin main)\nEOF\n)\""
       ]
     );
     assert every "agy may update itself" (

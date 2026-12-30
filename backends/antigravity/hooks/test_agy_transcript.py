@@ -74,8 +74,9 @@ def test_an_unnamed_response_is_known_by_its_step(unnamed: JsonObject) -> None:
     assert request.id == f"{LEAD_ID}:7"
 
 
-def test_a_model_agy_does_not_tell_still_counts() -> None:
-    (request,) = requests(answers(answer_row() | {"model": "auto"}))
+@pytest.mark.parametrize("untold", ["auto", ""])
+def test_a_model_agy_does_not_tell_still_counts(untold: str) -> None:
+    (request,) = requests(answers(answer_row() | {"model": untold}))
 
     assert (request.model, request.source) == ("auto", ByHook(None))
 
@@ -85,8 +86,10 @@ def test_a_model_agy_does_not_tell_still_counts() -> None:
     [
         ([], "running"),
         (["auto"], "running"),
+        ([""], "running"),
         (["old-high", "new-low"], "new"),
         (["old-high", "auto"], "old"),
+        (["old-high", ""], "old"),
     ],
 )
 def test_the_model_that_answered_is_the_newest_one_named(
@@ -166,7 +169,6 @@ def test_the_context_is_compared_with_the_last_answer_a_hook_saw(
     [
         {"created_at": "yesterday"},
         {"created_at": "2026-12-30T13:51:39"},
-        {"model": ""},
         {"model": None},
         {"step_index": "2"},
         {"input_tokens": None},

@@ -168,7 +168,7 @@ def main() -> None:
         case "PostToolUse", Called():
             called(config, store, role, payload)
         case "Stop", Stopped():
-            stopped(config, store, role, payload)
+            stopped(config.manifest, config.step_bytes, store, role, payload)
         case _:
             raise ValueError(f"the payload is not of the event {event}")
 
@@ -313,7 +313,9 @@ def called(config: Config, store: Store, role: Role, payload: Called) -> None:
     answer("{}")
 
 
-def stopped(config: Config, store: Store, role: Role, payload: Stopped) -> None:
+def stopped(
+    manifest: Manifest, step_bytes: int, store: Store, role: Role, payload: Stopped
+) -> None:
     match read_transcript(payload.conversation):
         case Unreadable(reason):
             # No report is known, so it ends as an error: in silence its step
@@ -326,24 +328,22 @@ def stopped(config: Config, store: Store, role: Role, payload: Stopped) -> None:
         case StillRunning() | Continue():
             pass
         case Failed(detail):
-            _ = observe(config.manifest, agent_error(role, payload, detail))
+            _ = observe(manifest, agent_error(role, payload, detail))
         case Ended(final_message):
-            stop_agent(config.manifest, store, role, payload, answers, final_message)
+            stop_agent(manifest, store, role, payload, answers, final_message)
         case HandBack(report):
             model = response_model(answers, payload.conversation.model)
             event = handback(role, payload, report, model)
             # An allow's context is for an agent that has already stopped.
             verdict, _ = dispatch_verdict(
-                hooks_for(config.manifest, event), event, run_verdict_hook
+                hooks_for(manifest, event), event, run_verdict_hook
             )
             match retry(verdict, continuing=payload.continuing):
                 case None:
-                    stop_agent(
-                        config.manifest, store, role, payload, answers, report or None
-                    )
+                    stop_agent(manifest, store, role, payload, answers, report or None)
                 case again:
                     decision = again
-    answer(encoded(stop_answer(decision, config.step_bytes)))
+    answer(encoded(stop_answer(decision, step_bytes)))
 
 
 # ---- What an event needs -----------------------------------------------------

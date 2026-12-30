@@ -28,6 +28,9 @@ let
   );
 in
 {
+  # The guards import them too.
+  inherit modules;
+
   toolsFile = pkgs.writeText "antigravity-tools.json" (builtins.toJSON tools);
 
   # flake8 off: `python-lint` and `python-types` are the Python gate.

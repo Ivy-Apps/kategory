@@ -42,7 +42,8 @@ let
         runner = runners;
         options = lib.range 0 4;
       };
-  pushToMainInText = "command(regex:(${any}[;&|(][[:space:]]*)?${pushInText})";
+  # A bare `(` starts none: a commit message may quote a push in parentheses.
+  pushToMainInText = "command(regex:(${any}([;&|]|[$][(])[[:space:]]*)?${pushInText})";
 
   # What a command may stand behind.
   runners = [

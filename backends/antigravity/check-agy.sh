@@ -58,8 +58,9 @@ fi
 planted=$work/planted
 cp -r "$folder" "$planted"
 chmod -R u+w "$planted"
-sed -i "s|$folder|$planted|g" "$planted/config/plugins.json" "$planted/hooks/config.json" \
-  "$planted"/hooks/*/hooks.json "$planted/kit/hook" "$planted"/kit/roles/agents/*.md
+# The build wrote the folder's own path into these files.
+# shellcheck disable=SC2312 # pipefail is on
+grep -rlF "$folder" "$planted" | xargs sed -i "s|$folder|$planted|g"
 sed -i 's|^tools: \[|&"no_such_tool",|' "$planted/kit/roles/agents/lead.md"
 status=$(start "$planted")
 [ "$status" = 3 ] || fail "a lead with an unknown tool ends with exit code $status, not 3"

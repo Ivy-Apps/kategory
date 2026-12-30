@@ -17,25 +17,32 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from agent_hook import (
+    AfterTool,
     Agent,
+    AgentError,
+    AgentStart,
+    AgentStop,
     BeforeTool,
     Caller,
     Deny,
     Json,
+    PromptExpansion,
     Role,
     Root,
+    SessionEnded,
+    SessionStart,
     Spawned,
     Tool,
+    ToolDenied,
     as_list,
     as_str,
     emit_result,
     parse_event,
     parse_json,
 )
+from agy_protocol import LEAD
 
 type Rosters = Mapping[Role, frozenset[Role]]
-
-LEAD = Role("lead")
 
 
 def main() -> None:
@@ -47,7 +54,17 @@ def main() -> None:
                     pass
                 case reason:
                     print(emit_result(Deny(reason)))
-        case _:
+        case (
+            BeforeTool()
+            | SessionStart()
+            | AfterTool()
+            | AgentStart()
+            | PromptExpansion()
+            | AgentStop()
+            | AgentError()
+            | SessionEnded()
+            | ToolDenied()
+        ):
             pass
 
 

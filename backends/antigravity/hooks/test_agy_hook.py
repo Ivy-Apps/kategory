@@ -41,6 +41,7 @@ from hypothesis import strategies as st
 from json_strategies import json_values
 
 DENY_WITH_EVENT = "import json, sys; e = json.load(sys.stdin); del e['harness']; print(json.dumps({'decision': 'deny', 'reason': json.dumps(e)}))"
+DENY = 'print(\'{"decision": "deny", "reason": "no"}\')'
 TELL_EVENT = "import json, sys; e = json.load(sys.stdin); print(json.dumps({'context': e['event']}))"
 NEXT_LAUNCH = "00000000-0000-4000-8000-0000000000f2"
 
@@ -584,6 +585,20 @@ def test_a_hand_back_and_a_stop_name_the_model_that_answered(
         ("beforeTool", "gemini-4-neon"),
         ("agentStop", "gemini-4-neon"),
     ]
+
+
+@pytest.mark.parametrize("continuing", [False, True])
+def test_a_refused_hand_back_continues_once(
+    hooks: Hooks, tmp_path: Path, *, continuing: bool
+) -> None:
+    log = tmp_path / "log.jsonl"
+    _ = log.write_bytes(transcript_log(answer_row(text="no token")))
+    config_file = hooks({"beforeTool": [declared("no", None, DENY)]})
+
+    end = stop(CHILD_ID, continuing=continuing) | {"transcriptPath": str(log)}
+    told_to = answered(config_file, end, "reviewer")
+
+    assert told_to == ({} if continuing else {"decision": "continue", "reason": "no"})
 
 
 @pytest.mark.parametrize("start_was_told", [True, False])

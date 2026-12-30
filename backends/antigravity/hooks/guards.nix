@@ -5,6 +5,8 @@
   pkgs,
   lib,
   agents,
+  # The translator's own Python modules, from adapter.nix.
+  modules,
   # The flavor's rosters.json.
   rostersFile,
   # What secret-paths.nix gives.
@@ -17,7 +19,10 @@ let
   # flake8 off: `python-lint` and `python-types` are the Python gate.
   rosterGuard = pkgs.writers.writePython3Bin "roster-guard" {
     doCheck = false;
-    libraries = [ agents.hooks.module ];
+    libraries = [
+      agents.hooks.module
+      modules
+    ];
   } (builtins.readFile ./roster-guard.py);
 
   guards = [

@@ -9,9 +9,8 @@
 #   profiles, for a PR review in CI. The reviewed PR is untrusted input, so its
 #   agents do not get the repo's own CLAUDE.md and AGENTS.md as rules.
 #
-# Experimental: nothing here can be launched yet, so it returns only checks,
-# `scriptedEnv`, what they run agy offline with, and `hookAdapter`, which
-# python-tests runs.
+# Experimental: nothing here can be launched yet, so it returns only checks
+# and `hookAdapter`, which python-tests runs.
 {
   pkgs,
   lib ? pkgs.lib,
@@ -102,7 +101,6 @@ import ./check.nix {
     ;
 }
 // {
-  inherit scriptedEnv;
   inherit (flavors.antigravity-kategory) hookAdapter;
 
   # checks.antigravity-hooks: the guards, the texts and the hand-backs, see
