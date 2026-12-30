@@ -450,6 +450,8 @@
                 # check-dead-hooks.sh there.
                 antigravity-hooks = antigravity.checkHooks;
                 antigravity-dead-hooks = antigravity.checkDeadHooks;
+                # Its hook contract: see probe-hooks.py there.
+                probe-antigravity-hooks = antigravity.checkProbeHooks;
               }
             )
         # The /qa runtime: the wallet helper against a synthetic dApp with a
