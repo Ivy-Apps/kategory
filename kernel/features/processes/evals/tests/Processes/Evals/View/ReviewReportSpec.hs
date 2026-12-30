@@ -5,7 +5,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (assert, forAll, (===))
+import Hedgehog (assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Evals.Api hiding (report)
@@ -90,9 +90,14 @@ spec = do
             $ do
                 title <-
                     forAll $
-                        Gen.text
-                            (Range.linear 1 30)
-                            (Gen.element ['`', '\n', '\r', '\ESC', '\DEL', '#', 'a'])
+                        Text.concat
+                            <$> Gen.list
+                                (Range.linear 1 12)
+                                (Gen.element ["```", "`````", "`", "\n", "\r", "\ESC", "\DEL", "#", "a"])
+                cover 5 "a line of the title could close a plain fence" $
+                    any
+                        (\line -> Text.length line >= 3 && Text.all (== '`') line)
+                        (Text.lines title)
                 let block =
                         snd
                             ( Text.breakOn
