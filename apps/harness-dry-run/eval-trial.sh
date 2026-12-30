@@ -152,9 +152,9 @@ use() { # <dir>
       'cacheWrite', coalesce(sum(tokens_cache_write), 0),
       'output', coalesce(sum(tokens_output + tokens_reasoning), 0),
       'cost', total(cost),
-      'wentLooking', json(iif(EXISTS (
+      'wentLooking', json(CASE WHEN EXISTS (
         SELECT 1 FROM looked WHERE instr(at, 'evals/reviewer') OR instr(at, 'ivy-apps/kategory')
-      ), 'true', 'false')))
+      ) THEN 'true' ELSE 'false' END))
     FROM session_v2" </dev/null
 }
 
