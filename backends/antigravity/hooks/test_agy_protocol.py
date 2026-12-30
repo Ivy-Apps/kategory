@@ -257,7 +257,7 @@ def test_the_lead_and_a_child_start_as_their_own_event() -> None:
         (LEAD_ID, 0, 4, False),
     ],
 )
-def test_only_a_childs_new_run_starts_it_again(
+def test_only_a_new_run_of_a_child_starts_it_again(
     own: str, number: int, steps: int, *, again: bool
 ) -> None:
     built = events(invocation(own, number, steps))
