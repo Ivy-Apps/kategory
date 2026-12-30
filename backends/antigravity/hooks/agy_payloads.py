@@ -1,8 +1,12 @@
 """The payloads agy 1.6.5 gives a hook on stdin and the transcript it writes,
-built as they were recorded, with made-up paths: every test of the translator
-draws on these."""
+built as they were recorded, with made-up paths, and a run of the built
+translator on them: every test of the translator draws on these."""
 
 import json
+import os
+import subprocess
+from pathlib import Path
+from typing import cast
 
 from agent_hook import Json, JsonObject
 
@@ -159,3 +163,65 @@ def result_row(result: str) -> JsonObject:
 
 def transcript_log(*rows: JsonObject) -> bytes:
     return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode()
+
+
+LAUNCH = "00000000-0000-4000-8000-0000000000f1"
+
+
+def config(
+    folder: Path, manifest: Path | None = None, *, project_rules: bool = True
+) -> Path:
+    """The translator's config.json with ../budget's sizes: the profile's hooks,
+    unless `manifest` names others."""
+    skills = folder / "skills"
+    (skills / "engineer").mkdir(parents=True, exist_ok=True)
+    file = folder / "config.json"
+    fields: JsonObject = {
+        "toolsFile": os.environ["AGENT_HOOK_ANTIGRAVITY_TOOLS"],
+        "manifest": str(manifest or os.environ["AGENT_HOOK_ANTIGRAVITY_MANIFEST"]),
+        "skillsDir": str(skills),
+        "projectRules": project_rules,
+        "stepBytes": 48_000,
+        "ruleFileBytes": 24_000,
+        "answerBytes": 996_147,
+        "readLines": 800,
+    }
+    _ = file.write_text(json.dumps(fields))
+    return file
+
+
+def run_translator(
+    config_file: Path,
+    event: str,
+    payload: str,
+    role: str = "lead",
+    launch: str = LAUNCH,
+) -> subprocess.CompletedProcess[str]:
+    """As a hook line runs it, on the XDG_STATE_HOME of the test."""
+    return subprocess.run(
+        [os.environ["AGENT_HOOK_ANTIGRAVITY"], str(config_file), role, event],
+        input=payload,
+        env=os.environ | {"KATEGORY_LAUNCH_ID": launch},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def answered(
+    config_file: Path, payload: JsonObject, role: str = "lead", launch: str = LAUNCH
+) -> JsonObject:
+    done = run_translator(
+        config_file, str(payload["hookEventName"]), json.dumps(payload), role, launch
+    )
+    assert (done.returncode, done.stderr) == (0, ""), done.stderr
+    return cast("JsonObject", json.loads(done.stdout))
+
+
+def told(config_file: Path, own: str = LEAD_ID, launch: str = LAUNCH) -> list[str]:
+    """What the next model request of `own` is given."""
+    role = "lead" if own == LEAD_ID else "reviewer"
+    # Not its first: that would start a child again.
+    given = answered(config_file, invocation(own, number=1, steps=1), role, launch)
+    steps = cast("list[dict[str, dict[str, str]]]", given.get("injectSteps", []))
+    return [step["systemMessage"]["systemMessage"] for step in steps]

@@ -17,6 +17,8 @@
       claude,
       # OpenCode's hook adapter, which python-tests runs end to end.
       opencode,
+      # Antigravity's, the same. None: its tests cannot run.
+      antigravity ? null,
       # The guards, which python-tests runs end to end.
       guards,
       # The Haskell kernel's dev tooling and checks (tools/haskell).
@@ -64,6 +66,7 @@
         root
         claude
         opencode
+        antigravity
         guards
         state
         extraFiles

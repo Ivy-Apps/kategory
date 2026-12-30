@@ -25,10 +25,12 @@ file reads as unknown.
 read and agy_protocol's `Flushed.left`. A hook that dies before it gives a note
 twice, never not at all.
 
-    claim_rule(store, conversation, rule) -> bool          True: not given yet
+    rule_given(store, conversation, rule) -> bool
+    mark_rule(store, conversation, rule)                   once its note is written
 
     register_child(store, root, child, StarterUnknown() | StartedBy(id))
     starter(store, root, child) -> StarterUnknown | StartedBy
+    children(store, root) -> tuple[ConversationId, ...]
     victims(store, root, caller, KillNamed | KillAll) -> tuple[ConversationId, ...]
     with stopping(store, root, own) as running: ...
 
@@ -137,10 +139,19 @@ def note_order(file: Path) -> tuple[int, str]:
 # ---- Rules -------------------------------------------------------------------
 
 
-def claim_rule(store: Store, conversation: ConversationId, rule: Path) -> bool:
-    """True for one caller only, however many ask at once."""
-    given = made(named(store / "rules", conversation))
-    return create_empty(given / sha256(os.fsencode(rule)).hexdigest())
+def rule_given(store: Store, conversation: ConversationId, rule: Path) -> bool:
+    return rule_marker(store, conversation, rule).exists()
+
+
+def mark_rule(store: Store, conversation: ConversationId, rule: Path) -> None:
+    marker = rule_marker(store, conversation, rule)
+    _ = made(marker.parent)
+    _ = create_empty(marker)
+
+
+def rule_marker(store: Store, conversation: ConversationId, rule: Path) -> Path:
+    name = sha256(os.fsencode(rule)).hexdigest()
+    return named(store / "rules", conversation) / name
 
 
 # ---- Children ----------------------------------------------------------------
@@ -163,6 +174,12 @@ def register_child(
 
 def starter(store: Store, root: ConversationId, child: ConversationId) -> Starter:
     return read_starter(named(named(store / "children", root), child))
+
+
+def children(store: Store, root: ConversationId) -> tuple[ConversationId, ...]:
+    """Every known child of the session, the ended ones too."""
+    files = listed(named(store / "children", root))
+    return tuple(conversation_id(file.name) for file in files)
 
 
 def victims(
@@ -193,8 +210,7 @@ def stopping(
     closes the span of a child that is missing, and ignores an ended one."""
     siblings = made(named(store / "children", root))
     with locked(siblings):
-        known = (conversation_id(file.name) for file in listed(siblings))
-        yield tuple(child for child in known if child != own)
+        yield tuple(child for child in children(store, root) if child != own)
 
 
 def subtree(

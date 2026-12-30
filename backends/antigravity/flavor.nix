@@ -17,8 +17,8 @@
 # agy puts a plugin's name before its skills' when a folder of the path is called
 # `plugins`, so none is.
 #
-# A profile's `hooks` and `runtime` are not here yet: they come with the hooks
-# and the launcher.
+# `hookAdapter` runs a profile's `hooks`: the folder does not name it yet. The
+# profile's `runtime` comes with the launcher.
 {
   pkgs,
   lib,
@@ -30,6 +30,12 @@
 let
   skill = import ./codegen/skill.nix { inherit pkgs lib agents; };
   rosters = (import ./codegen/rosters.nix { inherit lib; }).rosters agents.roles;
+  adapter = import ./hooks/adapter.nix {
+    inherit pkgs;
+    agentHook = agents.hooks.module;
+    inherit (agents.ctx) ruleMatch;
+    tools = import ./codegen/tools.nix;
+  };
   glossary = import ./codegen/glossary.nix { inherit pkgs lib; };
   glossaryText = agents.holds.text {
     source = ./codegen/glossary.nix;
@@ -82,6 +88,21 @@ let
           lead = "${(role.lead "lead" instructions).source}";
         }
       );
+
+      # What runs the profile's hooks, this backend's guards before them.
+      hookAdapter = {
+        inherit (adapter) bin toolsFile;
+        manifest = agents.hooks.manifest (guarded profile.hooks);
+      };
+      guarded = import ./hooks/guards.nix {
+        inherit
+          pkgs
+          lib
+          agents
+          secretPaths
+          ;
+        rostersFile = ownFiles."rosters.json";
+      };
 
       # The config folder's files: each its path in the folder, its source and
       # what it holds. The build and the manifest both read this list.
@@ -176,6 +197,7 @@ let
       inherit
         placements
         configDir
+        hookAdapter
         leadName
         launchEnv
         settings
