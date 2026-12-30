@@ -76,6 +76,8 @@ rules:
       - "apps/harness-dry-run/evals/check.sh"
       - "backends/antigravity/check-config.sh"
       - "backends/antigravity/check-agy.sh"
+      - "backends/antigravity/check-hooks.sh"
+      - "backends/antigravity/check-dead-hooks.sh"
       - "backends/opencode/check.sh"
       - "backends/claude-code/hooks/contract/check.sh"
       - "backends/claude-code/chief/e2e.sh"

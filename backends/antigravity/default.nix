@@ -106,4 +106,7 @@ import ./check.nix {
   # checks.antigravity-hooks: the guards, the texts and the hand-backs, see
   # check-hooks.sh.
   checkHooks = scriptedCheck "antigravity-hooks" ./check-hooks.sh;
+  # checks.antigravity-dead-hooks: what is refused with hooks that do not work,
+  # see check-dead-hooks.sh.
+  checkDeadHooks = scriptedCheck "antigravity-dead-hooks" ./check-dead-hooks.sh;
 }

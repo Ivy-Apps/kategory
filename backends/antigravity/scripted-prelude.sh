@@ -109,6 +109,7 @@ agent_requests() {
 # The last request of a conversation holds all its calls before it. Conversations
 # of the same brief are told apart by their first call's id.
 tool_results() {
+  # shellcheck disable=SC2312 # pipefail is on in every check
   agent_requests "$1" | jq -sc '
     [.[] | [.contents[].parts[]?] as $parts
       | [$parts[].functionCall // empty] as $calls
@@ -147,5 +148,6 @@ copy_config() {
   cp -r "$config" "$1"
   chmod -R u+w "$1"
   # The build wrote the folder's own path into these files.
+  # shellcheck disable=SC2312 # as above
   grep -rlF "$config" "$1" | xargs sed -i "s|$config|$1|g"
 }
