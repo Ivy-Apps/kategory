@@ -13,6 +13,7 @@ import Data.Text qualified as Text
 import Engine.Graph.Flow (nameText)
 import Engine.Graph.Step (eventText)
 import Engine.Graph.Stored.AgentRole (roleText)
+import Facts.Questions.Api (Waits (..), answerCommand, ruleCommand)
 import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     LineCount (..),
@@ -39,6 +40,7 @@ import Shared.Stored.FilePath (lineText, pathText)
 import Shared.Stored.Id (SliceId, sliceIdText)
 import Shared.Stored.Problem (Problem)
 import Shared.Stored.Problem qualified as Problem
+import Shared.Stored.QId (qidText)
 import Shared.Stored.RequirementId qualified as Requirement (requirementIdText)
 import Shared.Stored.StepArtifact (Label (..), judgementText)
 import Shared.Stored.StepArtifact qualified as Artifact
@@ -96,6 +98,20 @@ explain fixes byFold = \case
                     <> " && "
                     <> sliceAdd (jobProblems slice.job)
                         `commented` "a new slice takes the new job"
+                )
+            )
+    ConfirmUnanswered qid waits ->
+        Failure
+            BadInput
+            "confirm.confirmed"
+            ("the run's Confirm question " <> qidText qid <> " has no answer yet")
+            ( pure
+                ( ( case waits of
+                        ForTriage -> ruleCommand qid
+                        ForAnswer -> answerCommand qid
+                        ForLater _ -> answerCommand qid
+                  )
+                    `commented` "once the answer is yes, record confirm.confirmed again"
                 )
             )
     NoRequirement ->

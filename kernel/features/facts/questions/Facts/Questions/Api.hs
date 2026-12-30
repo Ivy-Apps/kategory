@@ -57,6 +57,7 @@ module Facts.Questions.Api (
     replyWords,
     route,
     rule,
+    ruleCommand,
     rulingLine,
     sendUp,
 
@@ -198,6 +199,7 @@ import Facts.Questions.View.Lines (
     replyNote,
     replyText,
     replyWords,
+    ruleCommand,
     rulingLine,
  )
 import Facts.Questions.View.Proof (proofSourceText)

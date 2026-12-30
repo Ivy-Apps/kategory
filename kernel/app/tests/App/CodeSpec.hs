@@ -287,6 +287,7 @@ reachableWhenStrict = \case
     StepRefused (Steps.SliceJobFixed {}) -> False
     StepRefused (Steps.ReviewersPastCap {}) -> True
     StepRefused Steps.NoRequirement -> True
+    StepRefused (Steps.ConfirmUnanswered {}) -> False
     StepRefused (Steps.UnownedCauses {}) -> True
     StepRefused Steps.ShardOutsidePlan -> True
     StepRefused Steps.OwnerOutsidePlan -> True
@@ -505,6 +506,7 @@ samplesWith given =
         <> noneOpen given
         <> hatchVariants
         <> ownersVariants
+        <> confirmVariants given
         <> roadmapVariants given
 
 -- | The refusals that share a code with a constructor sample: a pr-review's @owners.done@ with a cause unowned.
@@ -513,6 +515,13 @@ ownersVariants =
     [ StepRefused $
         Steps.UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| []) []
     ]
+
+-- | The refusals that share a code with a constructor sample: a confirm whose question went up, or is parked.
+confirmVariants :: Ids -> [CommandRefusal]
+confirmVariants given =
+    map
+        (StepRefused . Steps.ConfirmUnanswered given.qid)
+        [Ask.ForAnswer, Ask.ForLater (oneLine "it can wait")]
 
 {- | The refusals that share a code with a constructor sample: a roadmap's of
 another shape, and those of a take, whose fixes name the run it takes from.
@@ -587,6 +596,7 @@ constructorSamples given =
                 (SqlUnknownName "no such table: nope" [Relation "runs" ["id", "flow"]])
            , StepRefused . Steps.ReReviewLeft $ requirementId 2 :| []
            , StepRefused Steps.NoRequirement
+           , StepRefused (Steps.ConfirmUnanswered given.qid Ask.ForTriage)
            , StepRefused $ Steps.ReviewersPastCap (Reviewer.PastCap 9 8) 1
            , StepRefused $
                 Steps.UnownedCauses

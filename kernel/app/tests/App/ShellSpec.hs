@@ -2,7 +2,7 @@ module App.ShellSpec (spec) where
 
 import App.Command (Command (OnRun), RunCommand (Record), parseCommand)
 import App.Shell.PlanOf (recordedEvent)
-import App.Shell.Program (storeDurability)
+import App.Shell.Program (onStaleFor, storeDurability)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
@@ -11,7 +11,7 @@ import Data.Text qualified as Text
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
-import Engine.Store.Effects.Impl.Connection (Durability (..))
+import Engine.Store.Effects.Impl.Connection (Durability (..), OnStale (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Testlib.GapGen (bareGap)
@@ -68,6 +68,13 @@ spec = describe "App.Shell" $ do
                 `shouldBe` (Full, ["next", "--store-durability", "unsynced"])
             storeDurability ["--store-durability", "unsynced", "next"]
                 `shouldBe` (Unsynced, ["next"])
+
+    it
+        "leaves stale projections alone for a sleeper's poll, and rebuilds them for all else"
+        $ map
+            onStaleFor
+            [["wake", "ended"], ["wake", "arm"], ["wake", "check"], ["next"], []]
+            `shouldBe` [LeaveStale, Refresh, Refresh, Refresh, Refresh]
 
     it
         "names, on every task event it records, the breakdown the run holds the task in"

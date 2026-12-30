@@ -16,7 +16,14 @@ import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (SpanEnding (..), unreported)
-import Facts.Planning.Api (Outcome (DeriskResearchSpawned))
+import Facts.Planning.Api (Outcome (ConfirmConfirmed, DeriskResearchSpawned))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (..),
+    Kind (Confirm),
+    QuestionEvent (Forwarded, QuestionParked),
+    Waits (..),
+ )
 import Facts.Requirements.Api (RequirementEvent (..), Requirements)
 import Facts.Requirements.Testlib.Edits (Edit (Add), edited, plan)
 import Facts.Review.Api (
@@ -61,13 +68,14 @@ import Processes.Steps.Logic.Pick (
     fixSlicing,
     unmetWithReReviewLeft,
  )
+import Processes.Steps.View.Refusal (FixLines (..), explain)
 import Run.Commands (ownersDone, reviewPlanDone)
 import Run.Event (Envelope, Event (..), stepTook, tookIn)
 import Run.Fold (RequirementsAt (..))
 import Run.Fold qualified as Fold
 import Run.State (RunState)
 import Run.Strictness (Strictness (..))
-import Run.Testlib.EventGen (genEvent)
+import Run.Testlib.EventGen (asksWhich, genEvent, userAnswered)
 import Run.Testlib.LogLines (fuelSet, logOf, start, started)
 import Run.Testlib.Outcomes (pickOf, skipOf)
 import Run.Testlib.RunGen (
@@ -79,10 +87,13 @@ import Run.Testlib.RunGen (
     toSlice,
  )
 import Run.Testlib.SpanLines (leadSpawn)
+import Shared.Console (Failure (..))
 import Shared.Stored.FlowName (FlowName (PrReviewFlow), ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Problem (Problem (..))
+import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -93,7 +104,14 @@ import Shared.Stored.StepArtifact (
     RunFlow (..),
     VerdictKey (..),
  )
-import Shared.Testlib.Spelled (requirementId, shardId, sliceId, titled)
+import Shared.Testlib.Spelled (
+    oneLine,
+    requirementId,
+    runId,
+    shardId,
+    sliceId,
+    titled,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
@@ -126,6 +144,45 @@ spec = describe "a step's checks" $ do
         it "a pr-review's owners that leave a cause with no owner" $
             refusalOf Lenient atOwners OwnLog (stepTook OwnersDone)
                 `shouldBe` Just (UnownedCauses ownersDone (NoOwner (causeId 1) :| []) [])
+
+    describe
+        "checked refuses a confirm while the run's own Confirm waits, and names the command that closes it"
+        $ for_
+            [
+                ( "for this run to rule"
+                , []
+                , ForTriage
+                , "state rule r1:3 --answer \"<answer>\" --why \"<why>\" --cost \"<cost>\""
+                )
+            , ("for its answer", [sentUp], ForAnswer, "state answer r1:3 \"<answer>\"")
+            ,
+                ( "for an answer later"
+                , [sentUp, OfQuestion (QuestionParked confirmQid later)]
+                , ForLater later
+                , "state answer r1:3 \"<answer>\""
+                )
+            ]
+        $ \(name, since, waits, fix) -> it name $ do
+            let refused = refusalOf Lenient (confirming (ownConfirm : since)) OwnLog confirmed
+            refused `shouldBe` Just (ConfirmUnanswered confirmQid waits)
+            map (Text.strip . Text.takeWhile (/= '#')) (foldMap fixesOf refused)
+                `shouldBe` [fix]
+
+    describe "checked takes a confirm"
+        $ for_
+            [ ("with no Confirm asked", [])
+            ,
+                ( "while a child's Confirm waits"
+                , [asksWhich confirmQid Confirm (ChildRun (runId "c1"))]
+                )
+            ,
+                ( "once its Confirm is answered"
+                , [ownConfirm, sentUp, userAnswered confirmQid (Chose "yes")]
+                )
+            ]
+        $ \(name, asked) ->
+            it name $
+                refusalOf Lenient (confirming asked) OwnLog confirmed `shouldBe` Nothing
 
     it "checked leaves a pick that lacks a verdict to the fold" $
         refusalOf Lenient judgedPick OwnLog finalPick `shouldBe` Nothing
@@ -192,6 +249,16 @@ spec = describe "a step's checks" $ do
     duplicate = Dropped (Discarded (Discard (Duplicate kept) Nothing))
     noneLive = edited []
     blockers = OwnedBy (LaneSlot BlockersLane WholeDiff)
+    confirmed = stepTook ConfirmConfirmed
+    ownConfirm = asksWhich confirmQid Confirm Itself
+    sentUp = OfQuestion (Forwarded confirmQid TheUser)
+    later = oneLine "it can wait"
+    fixesOf = toList . (.fixes) . explain noFixLines (error "no fold refusal here")
+    noFixLines = FixLines "" "" "" id (const "")
+
+-- | The Confirm question 'confirming' logs first.
+confirmQid :: QId
+confirmQid = QId (runId "r1") 3
 
 -- | A run's graph and its log.
 type Logged = (OpenGraph, NonEmpty Envelope)
@@ -321,6 +388,11 @@ judgedPick =
         toPick
             <> [OfRequirement (RequirementAdded (requirementId 1) (plan "it builds"))]
 fixDrawn = engineer $ toPick <> [OfWorkgraph (SliceAdded (fixSlice "f1"))]
+
+-- | An engineer at its confirm, then these events, from seq 3.
+confirming :: [Event] -> Logged
+confirming after =
+    engineer (OfEngine (Overridden (StateName "confirm") "a test's move") : after)
 
 engineer :: [Event] -> Logged
 engineer after = (g, logOf (started :| fuelSet Balanced : after))
