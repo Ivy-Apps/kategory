@@ -264,6 +264,7 @@
       "frontend/roles/shared/common.md",
       "frontend/roles/researcher/role.md",
       "frontend/roles/shared/researching.md",
+      "frontend/roles/shared/report-limit.md",
       "frontend/instructions/topics/engineering.md",
       "frontend/instructions/topics/fuel.md"
     ],
@@ -311,6 +312,7 @@
       "frontend/roles/shared/common.md",
       "frontend/roles/skeptic/role.md",
       "frontend/roles/shared/researching.md",
+      "frontend/roles/shared/report-limit.md",
       "frontend/instructions/topics/engineering.md",
       "frontend/instructions/topics/path-rules.md"
     ],
@@ -1281,7 +1283,7 @@
       ["brief.task", 286, "beaf64c73e5f"],
       ["confirm.task", 790, "5c4d1b7f6036"],
       ["derisk_interview.task", 855, "62c6371e516b"],
-      ["derisk_research.lead", 322, "93e8fce7dba0"],
+      ["derisk_research.lead", 517, "7a05080c08c0"],
       ["derisk_research.task", 472, "478a20df8952"],
       ["describe.lead", 68, "307befed37f3"],
       ["describe.task", 55, "43e0cb81b676"],
@@ -1317,7 +1319,7 @@
       ["ready.task", 231, "2074970b0d12"],
       ["refactor.lead", 22, "30de76e7f342"],
       ["refactor.task", 79, "806f99aaf32e"],
-      ["research.lead", 269, "26314a01fd3d"],
+      ["research.lead", 464, "05292aac2284"],
       ["research.task", 382, "3a3c77cd8319"],
       ["review_code.lead", 207, "27089fcc29b7"],
       ["review_code.task", 139, "5c389e5499b8"],
@@ -1623,8 +1625,8 @@
       ["Task", 181, "a17529505221"],
       ["Where to look", 779, "d7cda808ad77"],
       ["Example", 732, "e674c919de9a"],
-      ["Steps", 2037, "b334af6cab26"],
-      ["Output", 590, "e61050364f26"]
+      ["Steps", 2103, "3daf2d5ab546"],
+      ["Output", 655, "f8d82c781328"]
     ],
     "frontend/roles/review-lead/role.md": [
       ["Review lead", 104, "67998027ac56"],
@@ -1674,6 +1676,9 @@
     "frontend/roles/shared/regressions.md": [
       ["Regressions", 3352, "6eaff77aa690"]
     ],
+    "frontend/roles/shared/report-limit.md": [
+      ["Report limit", 264, "a1c66cbc9b7c"]
+    ],
     "frontend/roles/shared/researching.md": [
       ["Researching", 773, "7a247198743e"]
     ],
@@ -1691,7 +1696,7 @@
       ["Where to look", 250, "4d47f653770a"],
       ["Example", 416, "24fafa75bd72"],
       ["Steps", 732, "13395c815e79"],
-      ["Output", 544, "08b222976e8b"]
+      ["Output", 576, "3607f3e56149"]
     ],
     "frontend/roles/skill-dry-run/role.md": [
       ["Skill dry run", 262, "c739f4a679fc"],
