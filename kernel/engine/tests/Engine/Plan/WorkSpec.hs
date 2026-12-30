@@ -21,7 +21,9 @@ import Engine.Run.Stored.Child (
     StopReason (Blocked),
  )
 import Engine.Run.Stored.Principal (ChildTask (..))
+import Engine.Run.Stored.Span (AgentGone (..))
 import Engine.Run.Stored.Weight (Weight (..))
+import Engine.Testlib.SpanGen (genAgentGone)
 import Hedgehog (Gen, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -92,8 +94,12 @@ spec = describe "Engine.Plan.Work" $ do
         cover 10 "settled" everySettled
         cover 10 "open" (not everySettled)
         cover 5 "a node done while its worker runs" (any (doneRunning . snd) scenes)
-        (settled items staged, isLeft (leave items staged))
-            === (everySettled, not everySettled)
+        cover 1 "a merged node's worker released" (any (mergedReleased . snd) scenes)
+        (settled items staged, isLeft (leave items staged), unsettled items staged)
+            === ( everySettled
+                , not everySettled
+                , [node | (node, scene) <- scenes, not (settledIn scene)]
+                )
 
     it "acyclic: no edit sequence stores a cycle" . hedgehog $ do
         graph <- built <$> forAll genEdits
@@ -453,7 +459,7 @@ itemsAs runsAs =
         , childNode = fmap (\ref -> itemOf ref.task) . (.task)
         , settles = \case
             Done -> OnceIdle
-            Merged -> OnceIdle
+            Merged -> OnceReleased
             Shelved -> Aside
             Reworking -> Open
             Pending -> Awaited
@@ -632,8 +638,10 @@ sharesKey records =
 data Scene = Scene {worker :: Worker, status :: Maybe Status}
     deriving stock (Eq, Show)
 
--- | The node's one worker: never sent, sent and silent, or handed back.
-data Worker = Unsent | Running | Back Said
+{- | The node's one worker: never sent, sent and silent, handed back, or
+silent with its agent lost at a restart or gone.
+-}
+data Worker = Unsent | Running | Back Said | Lost | GoneBy AgentGone
     deriving stock (Eq, Show)
 
 -- | The graph the edits make, and a scene for each of its live nodes.
@@ -659,13 +667,21 @@ genScene =
                         , Awaits Ci (oneLine "PR #1")
                         ]
                 )
+            , (1, pure Lost)
+            , (4, GoneBy <$> genAgentGone)
             ]
         <*> Gen.frequency [(2, pure Nothing), (3, Just <$> Gen.enumBounded)]
 
--- | The graph with each scene played on it: the worker sent and heard, then the status recorded.
+{- | The graph with each scene played on it: the worker sent and heard, then
+the status recorded. The lost workers play first: a restart loses every agent
+sent before it.
+-}
 stage :: [(Int, Scene)] -> Items -> Either (ChildRefusal Int) Items
-stage scenes graph = foldM play graph (zip [1 ..] scenes)
+stage scenes graph = do
+    beforeRestart <- foldM play graph lost
+    foldM play (restarted beforeRestart) others
   where
+    (lost, others) = partition ((== Lost) . (.worker) . snd . snd) (zip [1 ..] scenes)
     play now (n, (node, scene)) =
         maybe id (record (Stamp n) node (Revision 0)) scene.status <$> case scene.worker of
             Unsent -> Right now
@@ -673,6 +689,10 @@ stage scenes graph = foldM play graph (zip [1 ..] scenes)
             Back said ->
                 spawned items (Stamp n) [] (childOf node) now
                     >>= handedBack items (runOf node) said
+            Lost -> spawned items (Stamp n) [] (childOf node) now
+            GoneBy cause ->
+                spawned items (Stamp n) [] (childOf node) now
+                    >>= gone items (runOf node) cause
 
 {- | The join's rule, read off the scene: when the node no longer holds the
 await, by the 'Settling' table of ADR 0024.
@@ -681,7 +701,7 @@ settledIn :: Scene -> Bool
 settledIn scene = case scene.status of
     Just Shelved -> True
     Just Done -> not (runs scene.worker)
-    Just Merged -> not (runs scene.worker)
+    Just Merged -> not (runs scene.worker) || released scene.worker
     Just Reworking -> False
     Just Pending -> False
     Nothing -> case scene.worker of
@@ -691,6 +711,8 @@ settledIn scene = case scene.status of
         Back (Awaits _ _) -> False
         Running -> False
         Unsent -> False
+        Lost -> False
+        GoneBy _ -> False
 
 -- | The node may take a worker now: not settled, no worker on it, no stop to triage, not awaiting past its finished worker.
 startable :: Scene -> Bool
@@ -702,8 +724,10 @@ startable scene =
         Back (Ended _) -> False
         Back (AsksUp _) -> False
         Back (Awaits _ _) -> False
+        Lost -> False
+        GoneBy _ -> False
 
--- | The worker still runs: sent and silent, or asking up or awaiting.
+-- | The worker's run goes on: sent and silent, asking up or awaiting, or with no agent on it.
 runs :: Worker -> Bool
 runs = \case
     Unsent -> False
@@ -712,6 +736,21 @@ runs = \case
     Back (Ended _) -> False
     Back (AsksUp _) -> True
     Back (Awaits _ _) -> True
+    Lost -> True
+    GoneBy _ -> True
+
+-- | The lead recorded the worker's agent as released.
+released :: Worker -> Bool
+released = \case
+    GoneBy (Released _) -> True
+    GoneBy (HandoverBy _) -> False
+    Lost -> False
+    Unsent -> False
+    Running -> False
+    Back _ -> False
+
+mergedReleased :: Scene -> Bool
+mergedReleased scene = scene.status == Just Merged && released scene.worker
 
 doneRunning :: Scene -> Bool
 doneRunning scene = scene.status `elem` [Just Done, Just Merged] && runs scene.worker
