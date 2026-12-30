@@ -6,6 +6,7 @@ paths:
   - "backends/claude-code/codegen/**"
   - "backends/claude-code/budget/**"
   - "backends/claude-code/statusline/**"
+  - "backends/claude-code/kategory-relay/**"
 ---
 
 ## Claude Code backend: flavors, codegen and budget
@@ -28,6 +29,9 @@ The backend contract: `.claude/rules/agents-backend.md`. Installing:
   (`relocate.sh`, which fails the build on a form it misses), and passes the
   harness settings as `--settings`, so `settings.json` and `.claude.json` stay
   the user's.
+- `kategory-relay/` - `claude-kategory-relay`, which opens the next session in a
+  HERDR tab after a handover: the kernel's program plus all it needs of Claude
+  Code, as a JSON data file. `kategory/relay-host.sh` names it in `AGENT_RELAY`.
 - `codegen/` - pure, Claude's format: `settings.nix` (base settings,
   `withSecretFileGuard`), `profile.nix` (a folded profile as a flavor's files),
   `role.nix` (a role as `agents/<name>.md`), `mcp.nix` (`toWire`, no

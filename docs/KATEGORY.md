@@ -106,10 +106,49 @@ KATEGORY_WAKE=off claude-kategory -p "<prompt>"
 
 Only the exact value `off` turns it off.
 
+## Relay: the next agent opens in a new HERDR tab
+
+An agent that runs out of context hands its task over to a fresh one. In the
+terminal app HERDR the next agent opens by itself. You install HERDR yourself:
+`claude-kategory` does not bring it.
+
+| Where you run `claude-kategory` | What happens |
+|---|---|
+| In a HERDR tab | The next agent opens in a new tab. Focus stays where it is. The old agent ends once the next one has the task |
+| Anywhere else | The agent gives you the command to resume in a fresh session, such as `/engineer resume <run>` |
+
+If the relay cannot start the next agent, you get the resume command and the
+reason. If it cannot tell, it says to look for a new tab first. An old agent
+stays open until the next one has the task.
+
+- **Your own relay:** a value you set in `AGENT_RELAY` is kept. An empty one
+  turns the relay off: `AGENT_RELAY= claude-kategory`.
+- **Login:** use `/login`, an API key or a provider such as Bedrock. With only
+  `CLAUDE_CODE_OAUTH_TOKEN` you get the resume command, as Claude Code hides
+  that variable from the relay.
+- **Permission mode:** the next agent gets the `--permission-mode` you started
+  with. A switch with Shift+Tab is not seen. `--model` and `--add-dir` are not
+  passed on.
+- **Telemetry:** `OTEL_*` variables from your shell are not passed on. Claude
+  Code hides them too.
+- **Log:** `~/.local/state/claude-kategory-relay/`, or the same folder under
+  your `XDG_STATE_HOME`. It has one `.log` file per handover, with no values of
+  your variables.
+
+### Dev shells
+
+- The next agent keeps your dev shell: its tools and its variables.
+- Our own `git`, `jq` and `python3` come first on the `PATH`, with or without a
+  relay. `nix develop -c <command>` gives the project's own.
+- An agent that moves to a new worktree keeps the old folder's dev shell. There
+  too, `nix develop -c <command>` gives the right one.
+
 ## What you can change
 
 - **Yours, kept across launches:** login, `settings.json` (`/model`,
-  `/config`), plugins and MCP servers (`/mcp`, `claude-kategory mcp add ...`).
+  `/config`), plugins and MCP servers (`/mcp`, `claude-kategory mcp add ...`),
+  and your own rules in `~/.claude-kategory/rules/`. Put them there, not in
+  `CLAUDE.md`, which each launch replaces.
 - **Set by Nix on every launch:** the harness skills, roles and `CLAUDE.md`
   (rewritten on disk), and its hooks and guards (passed from the Nix store).
   Agents read the skills, roles and `CLAUDE.md` without a prompt but never

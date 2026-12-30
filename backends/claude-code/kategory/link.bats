@@ -9,6 +9,8 @@ setup() {
   export WORK="$BATS_TEST_TMPDIR"
   export HOME="$WORK/home"
   mkdir -p "$HOME"
+  # The terminal the suite runs in may be a HERDR tab.
+  unset HERDR_PANE_ID AGENT_RELAY
 
   # The relocated files, read-only as in the store.
   export store_dir="$WORK/store"
@@ -34,6 +36,7 @@ launch() {
   {
     declare -p secret_files
     echo "source '$BATS_TEST_DIRNAME/permission-mode.sh'"
+    echo "source '$BATS_TEST_DIRNAME/relay-host.sh'"
     echo "source '$BATS_TEST_DIRNAME/../link/replace.sh'"
     echo "source '$BATS_TEST_DIRNAME/link.sh'"
     echo "source '$BATS_TEST_DIRNAME/../load/load.sh'"
@@ -77,6 +80,16 @@ listing() {
 
   [ "$status" -eq 0 ]
   [ "$output" = "mode: plan args: --settings $settings_file --permission-mode plan" ]
+}
+
+@test "names the relay for a session it starts in a HERDR tab" {
+  stub claude 'echo "relay: $AGENT_RELAY"'
+  export HERDR_PANE_ID=p_1
+
+  run launch
+
+  [ "$status" -eq 0 ]
+  [ "$output" = "relay: claude-kategory-relay" ]
 }
 
 @test "a relaunch keeps what the user owns" {
