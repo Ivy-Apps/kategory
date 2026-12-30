@@ -1462,11 +1462,7 @@ restartedAtWork world = do
 workerLines :: IORef World -> IO [Text]
 workerLines world = do
     out <- called world ["resume"]
-    pure (foldMap (`listed` out) ["open workers", "lost at a restart"])
-  where
-    listed title out = case linesFrom title out of
-        [] -> []
-        heading : rest -> heading : takeWhile (Text.isPrefixOf "  ") rest
+    pure (foldMap (`sectionFrom` out) ["open workers", "lost at a restart"])
 
 {- | A 10x run with each fact of the packet: a goal, a session, a child that
 handed back, two snapshots of one path, a URL, notes under two topics, an
@@ -1683,10 +1679,7 @@ decisionsAt world = do
 
 -- | The packet's section of the decisions made without the user.
 decidedLines :: IORef World -> IO [Text]
-decidedLines world =
-    section . linesFrom "decided without" <$> called world ["resume"]
-  where
-    section out = take 1 out <> takeWhile (Text.isPrefixOf "  ") (drop 1 out)
+decidedLines world = sectionFrom "decided without" <$> called world ["resume"]
 
 -- | The seq the command logs at, once it succeeded.
 registered :: IORef World -> [Text] -> IO Int
@@ -1728,6 +1721,12 @@ wholePacket world = foldl' joined [] <$> pagesFrom world ["resume"]
             (heading, body) | all (`elem` before') heading -> body
             (first, body) -> first <> body
     dropEnd1 = maybe [] fst . unsnoc
+
+-- | The section whose title starts so, and its indented lines.
+sectionFrom :: Text -> [Text] -> [Text]
+sectionFrom prefix out = case linesFrom prefix out of
+    [] -> []
+    heading : rest -> heading : takeWhile (Text.isPrefixOf "  ") rest
 
 -- | The lines from the first one that starts so.
 linesFrom :: Text -> [Text] -> [Text]
