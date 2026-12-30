@@ -7,6 +7,7 @@ module Shared.Effects.FileSystemSpec (spec) where
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (IOException)
 import Control.Exception qualified as Exception
+import Control.Monad ((>=>))
 import Data.Either (isLeft)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
@@ -105,7 +106,7 @@ type Runs =
     IO a
 
 onRealDisk :: Runs
-onRealDisk program = withSystemTempDirectory "state-fs" (\dir -> onDisk (program dir))
+onRealDisk program = withSystemTempDirectory "state-fs" (onDisk . program)
 
 inMemory :: Runs
 inMemory program =
@@ -189,7 +190,7 @@ contract runs = do
             runs (atDirectory (refused . removeFile)) `shouldReturn` True
 
         it "refuses to read its contents" $
-            runs (atDirectory (\path -> absolute path >>= refused . readContents))
+            runs (atDirectory (absolute >=> refused . readContents))
                 `shouldReturn` True
 
     describe "over a file" $ do
@@ -207,7 +208,7 @@ contract runs = do
             runs (belowFile (refused . removeFile)) `shouldReturn` True
 
         it "refuses to read contents" $
-            runs (belowFile (\path -> absolute path >>= refused . readContents))
+            runs (belowFile (absolute >=> refused . readContents))
                 `shouldReturn` True
 
         it "refuses to list a directory" $
