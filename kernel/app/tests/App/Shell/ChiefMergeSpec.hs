@@ -420,9 +420,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
         it "is refused while a root run that names it does not read, its session dead" $ \world -> do
             unheld world ofLower
-            run <-
-                unreadRunOfS2 world $
-                    succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+            run <- unreadRunOfS2 world $ registersPr world
             sessionsAre world [("s2", Dead)]
             refusedAsUnread world run
 
@@ -582,7 +580,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 ( "which another agent started"
                 , \world ->
                     inRunWith world ["--child"] "/other" otherNotes . const $
-                        succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+                        registersPr world
                 )
             ]
             $ \(name, holds) -> it ("is refused, the run " <> name) $ \world -> do
