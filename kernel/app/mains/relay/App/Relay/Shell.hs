@@ -204,9 +204,12 @@ fails shows in the first look.
 -}
 withdraw :: Files -> IO Withdrawal
 withdraw files = do
-    void (found (removeLink files.ticket))
+    deleteTicket files
     ticket <- look files.ticket
     withdrawal ticket <$> look files.taken
+
+deleteTicket :: Files -> IO ()
+deleteTicket files = void (found (removeLink files.ticket))
 
 look :: FilePath -> IO Found
 look = found . getSymbolicLinkStatus
@@ -248,16 +251,15 @@ tellInside backend = do
     answer <- askInside old
     case answer of
         Unknown doubt -> printError (doubtText doubt)
-        Inside () -> pure ()
+        Inside _ -> pure ()
         Outside -> pure ()
     exitNumber (insideExit answer)
 
-askInside :: Old -> IO (Inside ())
-askInside old =
-    inside old.above
-        <$> traverse (fmap ((),) . rootOf) old.place
+askInside :: Old -> IO (Inside Place)
+askInside old = inside old.above <$> traverse withRoot old.place
   where
-    rootOf place = askAt old.answerSeconds place (herdr.rootPid place.pane)
+    withRoot place =
+        (place,) <$> askAt old.answerSeconds place (herdr.rootPid place.pane)
 
 openNext :: AbsPath -> Backend -> RunId -> Natural -> Text -> IO ()
 openNext dataFile backend run restart prompt = case launchName run restart of
@@ -310,30 +312,27 @@ runLaunch side = go
             go . next $
                 oldAgent side.backend.pidVariable side.old.environment side.old.above
         AskInside next -> go . next =<< askInside side.old
-        AskWorkspace next -> go . next =<< ask (herdr.workspace . (.pane))
+        AskWorkspace place next -> go . next =<< ask place (herdr.workspace place.pane)
         CheckLogin next -> go . next =<< loggedIn side.backend side.order
         Withdraw next -> go . next =<< withdraw side.files
         AskState next -> go . next =<< askState side.order.name
         Trust folder next -> go . next =<< trusts side.backend.trust folder (resumeText side.prompt)
         WriteTicket ticket next ->
             go . next =<< writeTicket side.files.ticket (ticketBytes ticket)
-        OpenTab tab' next -> go . next =<< ask (const (herdr.openTab tab'))
+        OpenTab place tab' next -> go . next =<< ask place (herdr.openTab tab')
         AwaitTaken next -> do
             pollUntil side.backend.limits.open ((== Absent) <$> look side.files.ticket)
             go next
         End ending -> pure ending
-    -- No place is no host, and so nobody to ask.
-    ask :: (Place -> Request a) -> IO (Answer a)
-    ask request = case side.old.place of
-        Nothing -> pure Gone
-        Just place -> do
-            answer <- askAt side.old.answerSeconds place (request place)
-            case answer of
-                Unclear report -> note side.files (reportText report)
-                Refused code -> note side.files (doubtText (RefusedWith code))
-                Clear _ -> pure ()
-                Gone -> pure ()
-            pure answer
+    ask :: Place -> Request a -> IO (Answer a)
+    ask place request = do
+        answer <- askAt side.old.answerSeconds place request
+        case answer of
+            Unclear report -> note side.files (reportText report)
+            Refused code -> note side.files (doubtText (RefusedWith code))
+            Clear _ -> pure ()
+            Gone -> pure ()
+        pure answer
 
 -- | In the next agent's exact environment, not the old one's.
 loggedIn :: Backend -> Order -> IO Bool
@@ -376,7 +375,7 @@ runTab limits files = do
   where
     go ticket = \case
         EnterFolder folder next -> go ticket . next =<< succeeds (changeWorkingDirectory (absPathText folder))
-        DeleteTicket next -> void (found (removeLink files.ticket)) *> go ticket next
+        DeleteTicket next -> deleteTicket files *> go ticket next
         TakeTicket next -> go ticket . next =<< succeeds (rename files.ticket files.taken)
         StartAgent command sent waiting -> do
             setEnvironment . forAgent sent =<< getEnvironment
@@ -416,13 +415,11 @@ runWait limits files runFolder = go
         AwaitBound next -> go . next =<< await "bound" limits.poll
         Sleep seconds next -> sleepIO (fromIntegral seconds) *> go next
         AwaitIdle next -> do
-            code <- await "idle" limits.idle
-            when (code /= 0) . note files $ "state relay await idle exited " <> tshow code
+            noteFailure files "await idle" =<< await "idle" limits.idle
             go next
         Waited end -> pure end
-    await what seconds = do
-        process <- apart (stateProcess ["await", what, "--seconds", tshow seconds])
-        numberOf <$> runs process {cwd = Just (absPathText runFolder)}
+    await what seconds =
+        stateExit (absPathText runFolder) ["await", what, "--seconds", tshow seconds]
 
 runEnd :: Limits -> Files -> EndOld -> IO Outcome
 runEnd limits files = go
@@ -442,17 +439,27 @@ runEnd limits files = go
             pollUntil limits.end (not . alive process <$> factsOf process.pid)
             go next
         RecordEnded run next -> do
-            record <- apart (stateProcess ["ended", runIdText run])
-            code <- numberOf <$> runs record {cwd = Just "/"}
-            when (code /= 0) . note files $ "state relay ended exited " <> tshow code
+            noteFailure files "ended" =<< stateExit "/" ["ended", runIdText run]
             go next
         Finished outcome -> pure outcome
+
+-- | Given the @state relay@ command and its exit code.
+noteFailure :: Files -> Text -> Int -> IO ()
+noteFailure files command code =
+    when (code /= 0) . note files $
+        "state relay " <> command <> " exited " <> tshow code
 
 -- Processes.
 
 commandProcess :: Command -> CreateProcess
 commandProcess command =
     proc (absPathText command.program) (map Text.unpack command.arguments)
+
+-- | The exit code of one @state relay@ command, run in this folder.
+stateExit :: FilePath -> [Text] -> IO Int
+stateExit folder arguments = do
+    process <- apart (stateProcess arguments)
+    numberOf <$> runs process {cwd = Just folder}
 
 -- | The @state@ of the PATH: the one this session already works with.
 stateProcess :: [Text] -> CreateProcess

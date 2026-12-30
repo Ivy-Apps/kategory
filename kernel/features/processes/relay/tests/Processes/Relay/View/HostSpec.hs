@@ -35,9 +35,9 @@ spec = describe "what a host answers" $ do
                         ]
 
             case answered bytes of
-                Unclear Report {cause = Odd oddity} -> do
-                    oddity.size === ByteString.length bytes
-                    oddity.reason === WrongShape
+                Unclear Report {cause = Odd size oddity} -> do
+                    size === ByteString.length bytes
+                    assert (oddity `elem` [NotJson, NotAnObject])
                 other -> footnoteShow other *> failure
 
     it "is clear or an error only with our id and exactly one of the two" . hedgehog $ do
@@ -76,15 +76,15 @@ spec = describe "what a host answers" $ do
     it "is unclear with an id that is not ours, and names the error" $
         for_ [Just "", Just Null, Just (Number 1), Nothing] $ \id' ->
             answered (line (Object (envelope id' Nothing (Just notFound))))
-                `isUnclearAs` (ErrorOnly, Just PaneNotFound, OtherId)
+                `isUnclearAs` ErrorWithOtherId (Just PaneNotFound)
 
     it "is unclear with a result and an error" $
         answered (line (Object (envelope (Just ours) (Just good) (Just notFound))))
-            `isUnclearAs` (ResultAndError, Just PaneNotFound, WrongShape)
+            `isUnclearAs` ResultAndError (Just PaneNotFound)
 
     it "is unclear when the error has no code" $
         answered (line (Object (envelope (Just ours) Nothing (Just Null))))
-            `isUnclearAs` (ErrorOnly, Nothing, UnreadableError)
+            `isUnclearAs` ErrorWithoutCode
 
     it "is that no host runs when nobody listens" $
         readReply herdr request NobodyListens `shouldBe` Gone
@@ -94,11 +94,8 @@ spec = describe "what a host answers" $ do
             readReply herdr request (NoReply silence)
                 `shouldBe` Unclear Report {method = "pane.process_info", cause = Silent silence}
   where
-    isUnclearAs answer (kind, code, reason) =
-        [ (oddity.kind, oddity.code, oddity.reason)
-        | Unclear Report {cause = Odd oddity} <- [answer]
-        ]
-            `shouldBe` [(kind, code, reason)]
+    isUnclearAs answer oddity =
+        [found | Unclear Report {cause = Odd _ found} <- [answer]] `shouldBe` [oddity]
     logged = encodeUtf8 . reportText
 
 request :: Request Pid

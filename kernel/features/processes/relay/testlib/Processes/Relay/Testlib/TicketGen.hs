@@ -1,5 +1,5 @@
 -- | Tickets for the relay's specs.
-module Processes.Relay.Testlib.TicketGen (genTicket, genLaunchName, mostly) where
+module Processes.Relay.Testlib.TicketGen (genTicket, mostly) where
 
 import Data.Set qualified as Set
 import Data.Text (Text)

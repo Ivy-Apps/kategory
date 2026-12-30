@@ -11,7 +11,7 @@ module Processes.Relay.View.Herdr (herdr) where
 import Data.Aeson (Value (String), object, withObject, (.:), (.=))
 import Data.Map.Strict qualified as Map
 import Processes.Relay.Data.Derived.Answer (ErrorCode (..))
-import Processes.Relay.Data.Derived.Backend (Command (..))
+import Processes.Relay.Data.Derived.Backend (commandWords)
 import Processes.Relay.Data.Derived.Environment (knownName, nameText)
 import Processes.Relay.Data.Derived.Host (
     PaneId (..),
@@ -87,8 +87,7 @@ openTab tab =
                         [ "type" .= String "pane"
                         , "label" .= tab.label
                         , "cwd" .= pathText tab.folder
-                        , "command"
-                            .= (pathText tab.command.program : tab.command.arguments)
+                        , "command" .= commandWords tab.command
                         , "env" .= Map.mapKeys nameText tab.environment
                         ]
                 ]

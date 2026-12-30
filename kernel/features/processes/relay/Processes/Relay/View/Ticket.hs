@@ -7,7 +7,7 @@ import Data.Aeson.Types (Parser, parseMaybe)
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Set qualified as Set
-import Processes.Relay.Data.Derived.Backend (Command (..))
+import Processes.Relay.Data.Derived.Backend (commandWords)
 import Processes.Relay.Data.Derived.Environment (nameText)
 import Processes.Relay.Data.Derived.Process (
     Process (..),
@@ -33,7 +33,7 @@ ticketBytes ticket =
             , "run" .= runIdText ticket.run
             , "runFolder" .= pathText ticket.runFolder
             , "nextFolder" .= pathText ticket.nextFolder
-            , "command" .= (pathText ticket.command.program : ticket.command.arguments)
+            , "command" .= commandWords ticket.command
             , "sent" .= Set.map nameText ticket.sent
             , "old" .= object ["pid" .= pidNumber ticket.old.pid, "start" .= start]
             ]

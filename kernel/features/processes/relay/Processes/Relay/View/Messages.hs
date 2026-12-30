@@ -18,9 +18,7 @@ import Data.Text qualified as Text
 import Processes.Relay.Data.Derived.Answer (
     Cause (..),
     ErrorCode (..),
-    Kind (..),
     Oddity (..),
-    Reason (..),
     Report (..),
     Silence (..),
  )
@@ -111,20 +109,27 @@ reportText report =
     Text.unwords
         [ "unclear answer"
         , "method=" <> report.method
-        , "code=" <> code
+        , "code=" <> maybe "none" codeText code
         , "kind=" <> kind
         , "size=" <> tshow size
         , "reason=" <> reason
         ]
   where
-    (code, kind, size, reason) = case report.cause of
-        Silent silence -> ("none", "none", 0, silenceText silence)
-        Odd oddity ->
-            ( maybe "none" codeText oddity.code
-            , kindText oddity.kind
-            , oddity.size
-            , reasonText oddity.reason
-            )
+    (size, (kind, code, reason)) = case report.cause of
+        Silent silence -> (0, ("none", Nothing, silenceText silence))
+        Odd bytes oddity -> (bytes, oddityWords oddity)
+
+-- | What the answer held, its error's code, and why that is not clear.
+oddityWords :: Oddity -> (Text, Maybe ErrorCode, Text)
+oddityWords = \case
+    NotJson -> ("not_json", Nothing, "wrong_shape")
+    NotAnObject -> ("not_an_object", Nothing, "wrong_shape")
+    NoResultNoError -> ("no_result_no_error", Nothing, "wrong_shape")
+    ResultAndError code -> ("result_and_error", code, "wrong_shape")
+    ResultWithOtherId -> ("result", Nothing, "other_id")
+    UnreadableResult -> ("result", Nothing, "unreadable_result")
+    ErrorWithOtherId code -> ("error", code, "other_id")
+    ErrorWithoutCode -> ("error", Nothing, "unreadable_error")
 
 codeText :: ErrorCode -> Text
 codeText = \case
@@ -141,19 +146,3 @@ silenceText = \case
     Broken -> "broken"
     TimedOut -> "timed_out"
     TooLong -> "too_long"
-
-kindText :: Kind -> Text
-kindText = \case
-    NotJson -> "not_json"
-    NotAnObject -> "not_an_object"
-    ResultOnly -> "result"
-    ErrorOnly -> "error"
-    ResultAndError -> "result_and_error"
-    NoResultNoError -> "no_result_no_error"
-
-reasonText :: Reason -> Text
-reasonText = \case
-    WrongShape -> "wrong_shape"
-    OtherId -> "other_id"
-    UnreadableResult -> "unreadable_result"
-    UnreadableError -> "unreadable_error"

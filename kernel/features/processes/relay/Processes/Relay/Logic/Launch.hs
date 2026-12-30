@@ -23,7 +23,7 @@ import Data.Text (Text)
 import Processes.Relay.Data.Derived.Answer (Answer (..))
 import Processes.Relay.Data.Derived.Backend (Backend (..), Command (..))
 import Processes.Relay.Data.Derived.Environment (Name, RawEnvironment)
-import Processes.Relay.Data.Derived.Host (Tab (..), WorkspaceId)
+import Processes.Relay.Data.Derived.Host (Place, Tab (..), WorkspaceId)
 import Processes.Relay.Data.Derived.Process (Process)
 import Processes.Relay.Data.Derived.Successor (Asked (..), Successor (..))
 import Processes.Relay.Data.Derived.Ticket (LaunchName, Ticket (..))
@@ -50,8 +50,8 @@ data LaunchAction
       FindRunFolder (Maybe AbsPath -> LaunchAction)
     | -- | The old agent, when its id is one above the relay.
       FindOld (Maybe Process -> LaunchAction)
-    | AskInside (Inside () -> LaunchAction)
-    | AskWorkspace (Answer WorkspaceId -> LaunchAction)
+    | AskInside (Inside Place -> LaunchAction)
+    | AskWorkspace Place (Answer WorkspaceId -> LaunchAction)
     | -- | In the next agent's exact environment.
       CheckLogin (Bool -> LaunchAction)
     | -- | Delete the ticket, then look what became of it.
@@ -61,7 +61,7 @@ data LaunchAction
     | Trust AbsPath (Bool -> LaunchAction)
     | -- | False when it could not be written whole, or one is there.
       WriteTicket Ticket (Bool -> LaunchAction)
-    | OpenTab Tab (Answer () -> LaunchAction)
+    | OpenTab Place Tab (Answer () -> LaunchAction)
     | -- | Until the ticket is gone, or the open limit is over.
       AwaitTaken LaunchAction
     | End Ending
@@ -125,23 +125,23 @@ checked order =
             AskInside $ \case
                 Outside -> noAgent NotInside
                 Unknown doubt -> noAgent (InsideUnclear doubt)
-                Inside () -> AskWorkspace $ \case
+                Inside place -> AskWorkspace place $ \case
                     Clear workspace -> CheckLogin $ \case
                         False -> noAgent LoggedOut
-                        True -> asked order runFolder old workspace
+                        True -> asked order runFolder old place workspace
                     Refused _ -> noAgent NoWorkspace
                     Gone -> noAgent NoWorkspace
                     Unclear _ -> noAgent NoWorkspace
   where
     orNoAgent why = maybe (noAgent why)
 
-asked :: Order -> AbsPath -> Process -> WorkspaceId -> LaunchAction
-asked order runFolder old workspace = AskState $ \case
+asked :: Order -> AbsPath -> Process -> Place -> WorkspaceId -> LaunchAction
+asked order runFolder old place workspace = AskState $ \case
     Refuses why -> End (StateRefused why)
     NoAnswer -> noAgent StateSilent
     Goes next -> Trust next.folder $ \case
         False -> noAgent NotTrusted
-        True -> opened (ticketOf next) (tabOf next)
+        True -> opened (ticketOf next) place (tabOf next)
   where
     ticketOf next =
         Ticket
@@ -162,11 +162,11 @@ asked order runFolder old workspace = AskState $ \case
             , environment = order.environment
             }
 
-opened :: Ticket -> Tab -> LaunchAction
-opened ticket tab = WriteTicket ticket $ \case
+opened :: Ticket -> Place -> Tab -> LaunchAction
+opened ticket place tab = WriteTicket ticket $ \case
     -- A part of it may be there.
     False -> withdrawn NoTicket
-    True -> OpenTab tab $ \case
+    True -> OpenTab place tab $ \case
         Refused _ -> withdrawn TabRefused
         Gone -> withdrawn TabRefused
         Clear () -> AwaitTaken (withdrawn TabTookNothing)

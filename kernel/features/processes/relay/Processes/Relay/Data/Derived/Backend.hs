@@ -4,6 +4,7 @@ vendor, so the backend hands all of this in as one data file.
 module Processes.Relay.Data.Derived.Backend (
     Backend (..),
     Command (..),
+    commandWords,
     FlagValue (..),
     When (..),
     Limits (..),
@@ -15,7 +16,7 @@ import Data.Set (Set)
 import Data.Text (Text)
 import Numeric.Natural (Natural)
 import Processes.Relay.Data.Derived.Environment (Name)
-import Shared.Stored.Artifact (AbsPath)
+import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.StepArtifact (NonBlank)
 
 data Backend = Backend
@@ -36,6 +37,10 @@ data Backend = Backend
 
 data Command = Command {program :: AbsPath, arguments :: [Text]}
     deriving stock (Eq, Show)
+
+-- | The program, then its arguments: an argv, as JSON holds it.
+commandWords :: Command -> [Text]
+commandWords command = pathText command.program : command.arguments
 
 -- | Where a flag's value comes from, and so when the flag is added.
 data FlagValue

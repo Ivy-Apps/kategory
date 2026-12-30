@@ -9,8 +9,6 @@ module Processes.Relay.Data.Derived.Answer (
     Report (..),
     Cause (..),
     Oddity (..),
-    Kind (..),
-    Reason (..),
 ) where
 
 import Data.ByteString (ByteString)
@@ -63,32 +61,20 @@ data Report = Report
     }
     deriving stock (Eq, Show)
 
-data Cause = Silent Silence | Odd Oddity
+data Cause
+    = Silent Silence
+    | -- | An answer came, of this size in bytes.
+      Odd Int Oddity
     deriving stock (Eq, Show)
 
-data Oddity = Oddity
-    { size :: Int
-    -- ^ In bytes.
-    , kind :: Kind
-    , code :: Maybe ErrorCode
-    , reason :: Reason
-    }
-    deriving stock (Eq, Show)
-
-data Kind
+-- | What is wrong with an answer. Where it holds an error, with its code if any.
+data Oddity
     = NotJson
     | NotAnObject
-    | ResultOnly
-    | ErrorOnly
-    | ResultAndError
     | NoResultNoError
-    deriving stock (Bounded, Enum, Eq, Show)
-
-data Reason
-    = -- | Not an object with exactly one of a result and an error.
-      WrongShape
-    | OtherId
+    | ResultAndError (Maybe ErrorCode)
+    | ResultWithOtherId
     | UnreadableResult
-    | -- | An error with no code.
-      UnreadableError
-    deriving stock (Bounded, Enum, Eq, Show)
+    | ErrorWithOtherId (Maybe ErrorCode)
+    | ErrorWithoutCode
+    deriving stock (Eq, Show)

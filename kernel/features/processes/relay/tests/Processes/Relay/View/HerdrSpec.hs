@@ -16,8 +16,8 @@ import Processes.Relay.Data.Derived.Host (
 import Processes.Relay.Testlib.ProcessGen (knownPid)
 import Processes.Relay.View.Herdr (herdr)
 import Processes.Relay.View.Host
-import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.StepArtifact (knownNonBlank)
+import Shared.Testlib.Spelled (absolutePath)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 -- | The answers are HERDR 0.9.5's own, with our ids.
@@ -32,14 +32,7 @@ spec = describe "HERDR's socket" $ do
             `shouldBe` Unclear
                 Report
                     { method = "pane.process_info"
-                    , cause =
-                        Odd
-                            Oddity
-                                { size = Char8.length noRoot
-                                , kind = ResultOnly
-                                , code = Nothing
-                                , reason = UnreadableResult
-                                }
+                    , cause = Odd (Char8.length noRoot) UnreadableResult
                     }
 
     it "tells the workspace the pane is in now" $
@@ -59,16 +52,12 @@ spec = describe "HERDR's socket" $ do
             `shouldBe` json
                 "{\"id\":\"pane.get\",\"method\":\"pane.get\",\"params\":{\"pane_id\":\"w1:p1\"}}"
 
-    it "is asked for a tab behind the user's, on one line" $ do
-        tab <- aTab
-
+    it "is asked for a tab behind the user's, on one line" $
         sent (herdr.openTab tab)
             `shouldBe` json
                 "{\"id\":\"layout.apply\",\"method\":\"layout.apply\",\"params\":{\"workspace_id\":\"w1\",\"tab_label\":\"relay 2\",\"focus\":false,\"root\":{\"type\":\"pane\",\"label\":\"relay 2\",\"cwd\":\"/work\",\"command\":[\"/bin/prog\",\"arg\"],\"env\":{\"OURS\":\"two\\nlines\",\"EMPTY\":\"\"}}}}"
 
-    it "opened the tab when it gives a result" $ do
-        tab <- aTab
-
+    it "opened the tab when it gives a result" $
         readReply herdr (herdr.openTab tab) (Line layoutApplied) `shouldBe` Clear ()
   where
     pane = PaneId (knownNonBlank "w1:p1")
@@ -81,22 +70,16 @@ spec = describe "HERDR's socket" $ do
         , ("unknown_method", OtherCode)
         ]
 
-aTab :: IO Tab
-aTab = do
-    folder <- known "/work"
-    program <- known "/bin/prog"
-    pure
-        Tab
-            { workspace = WorkspaceId (knownNonBlank "w1")
-            , label = "relay 2"
-            , folder
-            , command = Command {program, arguments = ["arg"]}
-            , environment =
-                Map.fromList [(knownName "OURS", "two\nlines"), (knownName "EMPTY", "")]
-            }
-
-known :: FilePath -> IO AbsPath
-known path = maybe (fail (path <> " is not absolute")) pure (absPath path)
+tab :: Tab
+tab =
+    Tab
+        { workspace = WorkspaceId (knownNonBlank "w1")
+        , label = "relay 2"
+        , folder = absolutePath "/work"
+        , command = Command {program = absolutePath "/bin/prog", arguments = ["arg"]}
+        , environment =
+            Map.fromList [(knownName "OURS", "two\nlines"), (knownName "EMPTY", "")]
+        }
 
 -- | Each line sent, read back.
 sent :: Request a -> [Maybe Value]

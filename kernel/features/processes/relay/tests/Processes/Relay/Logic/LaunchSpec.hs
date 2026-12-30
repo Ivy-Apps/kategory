@@ -12,7 +12,11 @@ import Hedgehog.Range qualified as Range
 import Processes.Relay.Data.Derived.Answer
 import Processes.Relay.Data.Derived.Backend
 import Processes.Relay.Data.Derived.Environment (knownName)
-import Processes.Relay.Data.Derived.Host (WorkspaceId (..))
+import Processes.Relay.Data.Derived.Host (
+    PaneId (..),
+    Place (..),
+    WorkspaceId (..),
+ )
 import Processes.Relay.Data.Derived.Process (Process (..), StartTime (..))
 import Processes.Relay.Data.Derived.Successor
 import Processes.Relay.Data.Derived.Ticket (Ticket, launchName)
@@ -23,9 +27,9 @@ import Processes.Relay.Testlib.ProcessGen (knownPid)
 import Processes.Relay.Testlib.TicketGen (mostly)
 import Processes.Relay.View.Messages (endingLogText, endingText, resumeText)
 import Processes.Relay.View.Ticket (ticketBytes)
-import Shared.Stored.Artifact (AbsPath, absPath)
-import Shared.Stored.Id (parseRunId)
+import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.StepArtifact (knownNonBlank)
+import Shared.Testlib.Spelled (absolutePath, runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -127,10 +131,10 @@ order =
         , tabCommand = Command {program = folder, arguments = ["tab"]}
         }
   where
-    run = fromJust (parseRunId "r")
+    run = runId "r"
 
 folder :: AbsPath
-folder = fromJust (absPath "/work")
+folder = absolutePath "/work"
 
 -- | The folder of the ticket, and what both sides did.
 data World = World
@@ -168,8 +172,8 @@ raced found =
         case action of
             FindRunFolder next -> on . next =<< mostly (Just folder) [Nothing]
             FindOld next -> on . next =<< mostly (Just old) [Nothing]
-            AskInside next -> on . next =<< mostly (Inside ()) [Outside, Unknown NoProcessFacts]
-            AskWorkspace next -> on . next =<< mostly (Clear workspace) unclear
+            AskInside next -> on . next =<< mostly (Inside place) [Outside, Unknown NoProcessFacts]
+            AskWorkspace _ next -> on . next =<< mostly (Clear workspace) unclear
             CheckLogin next -> on . next =<< mostly True [False]
             AskState next -> on . next =<< mostly (Goes successor) [Refuses "no", NoAnswer]
             Trust _ next -> on . next =<< mostly True [False]
@@ -181,7 +185,7 @@ raced found =
                     False -> do
                         file <- Gen.element [NoFile, TicketFile]
                         go side' world {file} (next False)
-            OpenTab _ next -> do
+            OpenTab _ _ next -> do
                 (opened, answer) <-
                     Gen.element $
                         [(True, Clear ()), (False, Clear ()), (True, Unclear silent)]
@@ -213,6 +217,9 @@ tabStep (side, world) = case side of
 
 old :: Process
 old = Process {pid = knownPid 7, start = StartTime "1"}
+
+place :: Place
+place = Place {socket = "/run/host.sock", pane = PaneId (knownNonBlank "w1:p1")}
 
 workspace :: WorkspaceId
 workspace = WorkspaceId (knownNonBlank "w1")

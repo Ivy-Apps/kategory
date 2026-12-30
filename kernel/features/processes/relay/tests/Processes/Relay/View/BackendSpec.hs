@@ -14,19 +14,21 @@ import Data.Text (Text)
 import Processes.Relay.Data.Derived.Backend
 import Processes.Relay.Data.Derived.Environment (knownName)
 import Processes.Relay.View.Backend (readBackend)
-import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.StepArtifact (knownNonBlank)
+import Shared.Testlib.Spelled (absolutePath)
 import Test.Hspec (Expectation, Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
 spec = describe "the backend's data file" $ do
-    it "is read whole" $ do
-        program <- known "/bin/agent"
-        trust <- known "/bin/trust"
+    it "is read whole" $
         readBackend (bytes file)
             `shouldBe` Just
                 Backend
-                    { command = Command {program, arguments = ["--settings", "/etc/s.json"]}
+                    { command =
+                        Command
+                            { program = absolutePath "/bin/agent"
+                            , arguments = ["--settings", "/etc/s.json"]
+                            }
                     , login = "auth" :| ["status"]
                     , pidVariable = knownName "AGENT_PID"
                     , drops = Set.fromList (map knownName ["AGENT_PID", "AGENT_SESSION"])
@@ -39,7 +41,7 @@ spec = describe "the backend's data file" $ do
                                 , FromSessionName (AnyOf (knownName "A" :| [knownName "B"]))
                                 )
                             ]
-                    , trust
+                    , trust = absolutePath "/bin/trust"
                     , limits = Limits {open = 20, answer = 5, idle = 30, end = 10, poll = 60}
                     }
 
@@ -141,6 +143,3 @@ refusedRules rules = refused (set "flags" rules file)
 
 set :: (ToJSON a) => Key -> a -> Object -> Object
 set key = KeyMap.insert key . toJSON
-
-known :: FilePath -> IO AbsPath
-known path = maybe (fail (path <> " is not absolute")) pure (absPath path)

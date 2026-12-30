@@ -19,9 +19,7 @@ import Processes.Relay.Data.Derived.Answer (
     Answer (..),
     Cause (..),
     ErrorCode,
-    Kind (..),
     Oddity (..),
-    Reason (..),
     Reply (..),
     Report (..),
  )
@@ -68,34 +66,26 @@ readReply host request = \case
     NobodyListens -> Gone
     NoReply silence -> unclear (Silent silence)
     Line line ->
-        either (unclear . Odd . oddity (ByteString.length line)) id $
-            readLine host request line
+        either (unclear . Odd (ByteString.length line)) id (readLine host request line)
   where
     unclear cause = Unclear Report {method = request.method, cause}
-    oddity size (kind, code, reason) = Oddity {size, kind, code, reason}
 
-readLine ::
-    Host ->
-    Request a ->
-    ByteString ->
-    Either (Kind, Maybe ErrorCode, Reason) (Answer a)
+readLine :: Host -> Request a -> ByteString -> Either Oddity (Answer a)
 readLine host request line = case decodeStrict line of
-    Nothing -> Left (NotJson, Nothing, WrongShape)
+    Nothing -> Left NotJson
     Just (Object fields) ->
         case (KeyMap.lookup "result" fields, KeyMap.lookup "error" fields) of
             (Just value, Nothing)
-                | not (isOurs fields) -> Left (ResultOnly, Nothing, OtherId)
-                | otherwise ->
-                    maybe (Left (ResultOnly, Nothing, UnreadableResult)) (Right . Clear) $
-                        parseMaybe request.result value
+                | isOurs fields ->
+                    maybe (Left UnreadableResult) (Right . Clear) (parseMaybe request.result value)
+                | otherwise -> Left ResultWithOtherId
             (Nothing, Just failure)
-                | not (isOurs fields) -> Left (ErrorOnly, codeIn failure, OtherId)
-                | otherwise ->
-                    maybe (Left (ErrorOnly, Nothing, UnreadableError)) (Right . Refused) $
-                        codeIn failure
-            (Just _, Just failure) -> Left (ResultAndError, codeIn failure, WrongShape)
-            (Nothing, Nothing) -> Left (NoResultNoError, Nothing, WrongShape)
-    Just _ -> Left (NotAnObject, Nothing, WrongShape)
+                | isOurs fields ->
+                    maybe (Left ErrorWithoutCode) (Right . Refused) (codeIn failure)
+                | otherwise -> Left (ErrorWithOtherId (codeIn failure))
+            (Just _, Just failure) -> Left (ResultAndError (codeIn failure))
+            (Nothing, Nothing) -> Left NoResultNoError
+    Just _ -> Left NotAnObject
   where
     isOurs fields = KeyMap.lookup "id" fields == Just (String request.method)
     codeIn = \case
