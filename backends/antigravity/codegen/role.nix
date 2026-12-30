@@ -20,8 +20,10 @@
   readSkill,
   # The file every agent opens with: glossary.nix.
   glossary,
-  # The skills plugin's folder, as seen from an agent file's.
+  # The skills plugin's folder, an absolute path.
   skillsPlugin,
+  # The folder of the agents' hooks, as seen from an agent file's.
+  hooksDir,
   # Whether an agent gets the project's own CLAUDE.md and AGENTS.md.
   projectRules,
 }:
@@ -37,6 +39,7 @@ let
       name: role:
       agentFile {
         inherit name;
+        hooksOf = name;
         inherit (role) description capabilities;
         # A role that leads a flow can also be the session's own agent.
         mainAgent = lib.elem name (lib.attrValues agents.leads);
@@ -54,6 +57,7 @@ let
     name: instructions:
     agentFile {
       inherit name;
+      hooksOf = "lead";
       description = "The lead of a session: it plans, delegates and answers the user.";
       capabilities = lib.attrNames tools;
       mainAgent = true;
@@ -66,6 +70,8 @@ let
   agentFile =
     {
       name,
+      # Whose folder of `hooksDir` it takes.
+      hooksOf,
       description,
       capabilities,
       mainAgent,
@@ -85,6 +91,7 @@ let
         tools = lib.unique (lib.concatMap toolsOf capabilities);
         agents = map (role: "./${role}.md") roster;
         plugins = lib.optional (lib.elem "skill" capabilities) skillsPlugin;
+        hooks = [ "${hooksDir}/${hooksOf}/hooks.json" ];
         # `//` is the project's root. One the project lacks is skipped.
         rules = lib.optionals projectRules [
           "//CLAUDE.md"

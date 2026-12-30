@@ -77,6 +77,7 @@ let
   fieldsWeWrite = [
     "agents"
     "description"
+    "hooks"
     "inheritCustomizations"
     "inheritMcp"
     "mainAgent"
@@ -106,6 +107,41 @@ let
     assert every "the lead lacks a tool of tools.nix" (
       _: flavor:
       lib.subtractLists flavor.agentFields.lead.tools (lib.concatLists (lib.attrValues tools)) == [ ]
+    );
+    true;
+
+  hookLaws =
+    assert every "the hook limits do not add up to agy's timeout" (
+      _: flavor:
+      lib.all
+        (
+          {
+            hookTimeout,
+            limit,
+            grace,
+            margin,
+          }:
+          limit > 0 && limit + grace + margin == hookTimeout
+        )
+        [
+          flavor.timing
+          flavor.promptTiming
+        ]
+    );
+    # agy's own cap on a hook of a plugin in the portable format.
+    assert every "the prompt hook may take over 30 s" (
+      _: flavor: flavor.promptTiming.hookTimeout <= 30
+    );
+    # Else a role's hooks answer for another one.
+    assert every "an agent has not its own hooks" (
+      _: flavor:
+      lib.all (agent: flavor.agentFields.${agent}.hooks == [ "../../../hooks/${agent}/hooks.json" ]) (
+        lib.attrNames flavor.agentFields
+      )
+    );
+    # agy never runs a hook of a plugin that has a relative path.
+    assert everyAgent "names a plugin by a relative path" (
+      _: fields: lib.all (lib.hasPrefix "@out@/") fields.plugins
     );
     true;
 
@@ -260,10 +296,12 @@ in
     assert rosters.check agents.roles;
     assert every "the secret guard's paths" (_: flavor: secretGuardPaths.check (deniedPaths flavor));
     assert agentLaws;
+    assert hookLaws;
     assert settingsLaws;
     assert flavorLaws;
     pkgs.runCommand "antigravity-config"
       {
+        nativeBuildInputs = [ pkgs.jq ];
         env = {
           SKILL_BYTES = budget.limits.skillBodyBytes;
           PART_LINES = budget.limits.read.lines;

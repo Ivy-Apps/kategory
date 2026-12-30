@@ -15,14 +15,16 @@ fail() {
   exit 1
 }
 
-# validate <plugin> <skills> <agents>: prints `ok` where agy has no complaint and
-# finds them all, else its report. It skips an agent file it cannot read, so the
-# numbers count.
+# validate <plugin> <skills> <agents> <hooks>: prints `ok` where agy has no
+# complaint and finds them all, else its report. It skips an agent file it cannot
+# read, so the numbers count.
 validate() {
   local report status=0
   report=$(agy plugin validate --strict --json "$1" 2>/dev/null) || status=$?
   jq -r --argjson status "$status" --argjson skills "$2" --argjson agents "$3" \
+    --argjson hooks "$4" \
     'if $status == 0 and .components.skills == $skills and .components.agents == $agents
+       and .components.hooks == $hooks
      then "ok" else . end' <<<"$report"
 }
 
@@ -42,9 +44,9 @@ start() {
   echo "$status"
 }
 
-report=$(validate "$folder/kit" "$skills" 0)
-[ "$report" = ok ] || fail "agy finds a fault in the skills: $report"
-report=$(validate "$folder/kit/roles" 0 "$agents")
+report=$(validate "$folder/kit" "$skills" 0 1)
+[ "$report" = ok ] || fail "agy finds a fault in the skills or the prompt hook: $report"
+report=$(validate "$folder/kit/roles" 0 "$agents" 0)
 [ "$report" = ok ] || fail "agy finds a fault in the agents: $report"
 status=$(start "$folder")
 if [ "$status" != 124 ]; then
@@ -56,12 +58,13 @@ fi
 planted=$work/planted
 cp -r "$folder" "$planted"
 chmod -R u+w "$planted"
-sed -i "s|$folder|$planted|g" "$planted/config/plugins.json"
+sed -i "s|$folder|$planted|g" "$planted/config/plugins.json" "$planted/hooks/config.json" \
+  "$planted"/hooks/*/hooks.json "$planted/kit/hook" "$planted"/kit/roles/agents/*.md
 sed -i 's|^tools: \[|&"no_such_tool",|' "$planted/kit/roles/agents/lead.md"
 status=$(start "$planted")
 [ "$status" = 3 ] || fail "a lead with an unknown tool ends with exit code $status, not 3"
 sed -i '/^description:/d' "$planted/kit/skills/architect/SKILL.md" "$planted/kit/roles/agents/engineer.md"
-report=$(validate "$planted/kit" "$skills" 0)
+report=$(validate "$planted/kit" "$skills" 0 1)
 [[ $report == *architect*description* ]] || fail "agy accepts a skill with no description: $report"
-report=$(validate "$planted/kit/roles" 0 "$agents")
+report=$(validate "$planted/kit/roles" 0 "$agents" 0)
 [[ $report == *engineer*description* ]] || fail "agy accepts an agent with no description: $report"
