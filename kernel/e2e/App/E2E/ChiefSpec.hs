@@ -5,7 +5,7 @@ import App.E2E.Drive (bridgeWorktree, flowRun, ownRepoRun, relayWorktreeOf)
 import App.E2E.Harness
 import App.Testlib.ChiefWorld (headings)
 import App.Testlib.World (sentFields)
-import Control.Monad (replicateM, void, (<=<))
+import Control.Monad (replicateM, void)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Pair)
@@ -151,7 +151,7 @@ spec = stateSpec $ \bin hookBin ->
 
                 revived <- called bin chief ["chief", "start", "revive", Text.unpack run]
 
-                textField "worktree" revived `shouldBe` Just (Text.pack relayDir)
+                replyField "worktree" revived `shouldBe` Just (Text.pack relayDir)
                 lockedWorktrees repo `shouldReturn` [Text.pack relayDir]
                 _ <- resumedBy "s3" bin hookBin repo {work = relayDir} run
                 _ <-
@@ -213,12 +213,6 @@ spec = stateSpec $ \bin hookBin ->
                 -- The shell's own git holds it, so the look at it can tell.
                 (byShell, byState) <- splitAt 1 . Text.lines <$> Text.readFile told
                 (byShell, nub byState) `shouldBe` (["held"], ["free"])
-
--- | The text of this field of a printed JSON object.
-textField :: Text -> [Text] -> Maybe Text
-textField name = Map.lookup name . texts <=< Aeson.decodeStrictText . Text.concat
-  where
-    texts = Map.mapMaybe (\case Aeson.String text -> Just text; _ -> Nothing)
 
 -- | The worktrees of the repo that git shows locked.
 lockedWorktrees :: Repo -> IO [Text]

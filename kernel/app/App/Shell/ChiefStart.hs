@@ -331,8 +331,8 @@ no known repository starts where its relay would start its successor
 worktree is used as it stands, on whatever branch, or made anew at the same
 path. A run chief closed is reopened first, unless another live run is at its
 worktree by now. One that goes on is logged as revived. Either is refused if it
-changed by now, and keeps @chief archive --dead@ off the run until the new session's own
-@state init --resume@ takes the run over. Nothing else is logged.
+changed by now, and keeps @chief archive --dead@ off the run until the new
+session's own @state init --resume@ takes the run over. Nothing else is logged.
 
 Known gap: a run that changed meanwhile is refused after git's part, so its
 worktree stays locked, or made anew, until an archive unlocks it. A folder that
