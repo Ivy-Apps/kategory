@@ -1034,10 +1034,6 @@ relayLaunched world = do
 awaitFor :: Text -> Natural -> [Text]
 awaitFor wait seconds = ["relay", "await", wait, "--seconds", Text.pack (show seconds)]
 
--- | The relay's own worktree of the run 'bridgeLead' started, in the repo at @/work@.
-relayDir :: Text -> Text
-relayDir run = "/work/.claude/worktrees/relay-" <> run
-
 -- | The lead's session bound to a 10x run at its fan-out of two free tasks, t1 and t2; the run's id.
 boundTenX :: IORef World -> IO Text
 boundTenX world = do
@@ -1123,13 +1119,3 @@ spawnReview = ["override", "spawn_review", "the", "test", "starts", "here"]
 handoverLine :: Text
 handoverLine =
     "state handover --reason context --summary \"<where the work stands>\" --next \"<the next step>\""
-
-relaySuccessor :: [Text]
-relaySuccessor =
-    [ "relay"
-    , "successor"
-    , "--tmux-session"
-    , "run-1"
-    , "--platform"
-    , "linux"
-    ]
