@@ -133,7 +133,7 @@ logs() {
 # With a person at the terminal it is started again, three times. The other two
 # never are, even there.
 terminal=("$(command -v python3)" -I -c
-  'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))')
+'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))')
 stopped 4 "$dead_kategory" -i DEAD-terminal
 stopped 1 "$dead_headless" -p DEAD-headless
 stopped 1 "$dead_review" -p DEAD-review
@@ -225,7 +225,7 @@ got=$(jq -r 'tostring | scan("PLANTED-[A-Z-]+|REPLACED-LEAD")' "$work/requests" 
 [ -z "$got" ] || fail "these reached the model: $got"
 diff -r "$work/user-gemini" "$user_gemini" || fail "the user's own Antigravity files changed"
 for path in .claude .local .agents; do
-  [ ! -e "$HOME/$path" ] || fail "~/$path was made"
+  [ ! -e "$HOME/$path" ] || fail "$HOME/$path was made"
 done
 
 # ---- And it would have, had the launcher let it ------------------------------
