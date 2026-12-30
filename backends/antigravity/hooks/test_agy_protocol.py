@@ -10,6 +10,7 @@ from agent_hook import (
     Agent,
     AgentId,
     AgentStart,
+    AgentStop,
     Allow,
     BeforeTool,
     ContextSize,
@@ -209,18 +210,19 @@ READ_FIELDS = {
 }
 
 
-@st.composite
-def with_a_wrong_type(draw: st.DrawFn) -> JsonObject:
-    """A payload with one field of its event in another JSON type."""
-    payload = draw(well_formed)
-    field = draw(st.sampled_from(sorted(READ_FIELDS & payload.keys())))
-    right = type(payload[field])
-    # `type`, as Python takes a bool for an int.
-    wrong = draw(json_values.filter(lambda value: type(value) is not right))
-    return payload | {field: wrong}
+def with_a_wrong_type(payload: JsonObject) -> st.SearchStrategy[JsonObject]:
+    """The payload with one field of its event in another JSON type."""
+
+    def other(field: str) -> st.SearchStrategy[JsonObject]:
+        # `type`, as Python takes a bool for an int.
+        return json_values.filter(
+            lambda value: type(value) is not type(payload[field])
+        ).map(lambda value: payload | {field: value})
+
+    return st.sampled_from(sorted(READ_FIELDS & payload.keys())).flatmap(other)
 
 
-@given(with_a_wrong_type())
+@given(well_formed.flatmap(with_a_wrong_type))
 @example(invocation() | {"invocationNum": True})
 @example(invocation() | {"initialNumSteps": False})
 def test_a_field_of_another_type_is_refused(payload: JsonObject) -> None:
@@ -257,6 +259,28 @@ def test_the_lead_and_a_child_start_as_their_own_event() -> None:
             assert child.agent == Agent(AgentId(CHILD_ID), REVIEWER, "do it")
         case other:
             pytest.fail(f"not a session and an agent: {other!r}")
+
+
+@pytest.mark.parametrize(
+    ("running", "model"), [("gemini-4-neon-high", "gemini-4-neon"), ("auto", None)]
+)
+def test_a_start_and_an_end_name_the_model_without_its_effort(
+    running: str, model: str | None
+) -> None:
+    payloads = (session_start(), invocation(), stop(CHILD_ID))
+    named: list[str | None] = []
+    for event in (
+        event for each in payloads for event in events(each | {"modelName": running})
+    ):
+        match event:
+            case SessionStart(model=known):
+                named.append(None if known is None else known.name)
+            case BeforeTool(response_model=known) | AgentStop(response_model=known):
+                named.append(known)
+            case _:
+                pass
+
+    assert named == [model] * 4
 
 
 @pytest.mark.parametrize(
@@ -362,6 +386,7 @@ def test_only_the_leads_spawn_runs_in_the_background(
     [
         ("gemini-4-neon-high", {}, "gemini-4-neon"),
         ("gemini-4-neon-high", {"Model": "inherit"}, "gemini-4-neon"),
+        ("gemini-4-neon-high", {"Model": "flash"}, None),
         ("gemini-4-neon-high", {"Model": "flash", "model": "forged"}, None),
         ("auto", {"model": "forged"}, None),
     ],
@@ -519,6 +544,10 @@ def test_a_blank_last_text_continues(own: str) -> None:
     decision = stop_decision(stopped(stop(own)), " \n")
 
     assert stop_answer(decision, STEP)["decision"] == "continue"
+
+
+def test_a_refused_hand_back_goes_on_with_the_reason() -> None:
+    assert retry(stopped(stop(CHILD_ID)), Deny("no", "c")) == Continue("no\n\nc")
 
 
 @given(stops, st.sampled_from(["", " \n", "done"]), st.text())
