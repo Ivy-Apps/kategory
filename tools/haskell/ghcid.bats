@@ -18,7 +18,8 @@ setup() {
   cabal_files=(state.cabal)
   cd "$BATS_TEST_TMPDIR" || exit
   mkdir -p src state
-  touch state.cabal src/A.hs
+  echo 'exposed-modules: A' >state.cabal
+  touch src/A.hs
   session_paths "$BATS_TEST_TMPDIR/state"
   touch -d '-1 minute' state.cabal src/A.hs
   touch -d '-30 seconds' "$session"
@@ -90,10 +91,17 @@ settled_daemon() {
   spawn_seconds=0
 }
 
+# src/B.hs, listed in the cabal file before the session began, written now.
+new_listed_module() {
+  echo 'exposed-modules: A, B' >state.cabal
+  touch -d '-1 minute' state.cabal
+  touch src/B.hs
+}
+
 @test "a red verdict that stopped watching still shows GHC's errors" {
   printf 'src/A.hs:1:1: error\n' >"$outf"
   touch -d '-10 seconds' "$outf"
-  touch src/B.hs
+  new_listed_module
   settled_daemon
   run typecheck
   [ "$status" -eq 1 ]
@@ -101,15 +109,25 @@ settled_daemon() {
   [ "${lines[-1]}" = src/B.hs ]
 }
 
-@test "a module added after a green verdict needs registering" {
+@test "a listed module ghcid is not watching is no green verdict" {
   echo 'All good' >"$outf"
   touch -d '-10 seconds' "$outf"
-  touch src/B.hs
+  new_listed_module
   settled_daemon
   run typecheck
   [ "$status" -eq 2 ]
-  [[ "$output" == *"module needs registering in state.cabal"* ]]
-  [ "${lines[-1]}" = src/B.hs ]
+  [ "${lines[*]}" = 'kernel: ghcid is not watching these, so they cannot be checked: src/B.hs' ]
+}
+
+@test "an unlisted module is refused even when the verdict is newer" {
+  mkdir src/B
+  touch -d '-20 seconds' src/B/CSpec.hs
+  echo 'All good' >"$outf"
+  settled_daemon
+  run typecheck
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == 'state.cabal does not list these'* ]]
+  [ "${lines[-1]}" = src/B/CSpec.hs ]
 }
 
 # A stand-in for ghcid with loads that overlap an edit of src/A.hs. Each load
@@ -432,7 +450,7 @@ mv "$fds.tmp" "$fds"'
 @test "a verdict on no module that stopped watching is no verdict" {
   echo 'All good (0 modules, at 12:00:01)' >"$outf"
   touch -d '-10 seconds' "$outf"
-  touch src/B.hs
+  new_listed_module
   settled_daemon
   run typecheck
   [ "$status" -eq 2 ]
