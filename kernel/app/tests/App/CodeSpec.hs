@@ -506,6 +506,7 @@ samplesWith given =
         <> noneOpen given
         <> hatchVariants
         <> ownersVariants
+        <> basisVariants given
         <> confirmVariants given
         <> roadmapVariants given
 
@@ -515,6 +516,13 @@ ownersVariants =
     [ StepRefused $
         Steps.UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| []) []
     ]
+
+-- | The refusals that share a code with a constructor sample: a ruling on what the plan settles, with no event named.
+basisVariants :: Ids -> [CommandRefusal]
+basisVariants given =
+    map
+        (StepRefused . Steps.ByFold . NotAllowed . Ask.NoBasis given.qid)
+        [Design, Ask.Scope]
 
 -- | The refusals that share a code with a constructor sample: a confirm whose question went up, or is parked.
 confirmVariants :: Ids -> [CommandRefusal]
@@ -707,7 +715,7 @@ constructorSamples given =
         , NotAllowed (Ask.MayNotRule qid Lead Design)
         , NotAllowed (Ask.MustAnswer qid Worker Fact)
         , NotAllowed (Ask.NeverAskedOf User Stuck)
-        , NotAllowed (Ask.NoBasis qid)
+        , NotAllowed (Ask.NoBasis qid Security)
         , NotAllowed (Ask.ConfirmedRules qid Ask.Design)
         , NotAbove qid TheUser
         , UnknownBasis qid (Hashed (Digest "00000000deadbeef"))

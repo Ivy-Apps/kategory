@@ -19,7 +19,11 @@ module Facts.Questions.Logic.Triage (
 ) where
 
 import Engine.Run.Rung (Rung (..))
-import Facts.Questions.Data.Derived.Routing (Cond (PlanSettles), Delivery (..), Rule (..))
+import Facts.Questions.Data.Derived.Routing (
+    Cond (PlanSettles),
+    Delivery (..),
+    Rule (..),
+ )
 import Facts.Questions.Data.Derived.Ruling (
     Decision (..),
     Reading (..),

@@ -9,7 +9,8 @@ Available options:
   --why <why>              why it is the answer
   --cost <cost>            what the answer costs
   --basis <event-id>|obvious:<why>
-                           the event that answered it, or why it is obvious
+                           the event that answered or settles it, or, for
+                           Security, why it is obvious
   --important              listed first, bold in the PR body
   --raise security         raise the question to a Security one first
   -h,--help                Show this help text

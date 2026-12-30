@@ -3050,20 +3050,24 @@ forward would stay with the run ('Ask.sendUp'), every question is only ruled.
 triaging :: RunState -> Asking -> Triaging
 triaging state asking = case upward state asking.from of
     Ask.AnswerSelf -> RulesOnly
-    Ask.Up _ -> byRow state asking
+    Ask.Up above -> byRow state above asking
 
-{- | 'triaging' where a forward goes up: the moves 'Ask.rule' and
-'Ask.passOn' take. A Stuck question from a child whose task spent its one
-retry is only forwarded: 'Ask.OneRetry' fails, and the run's own tries settle
-it, not the LLM.
+{- | 'triaging' where a forward goes up to this one: the moves 'Ask.rule' and
+'Ask.passOn' take. A plan settles a question only under a parent run, which
+reads the ruling and its basis at the hand-back. A Stuck question from a child
+whose task spent its one retry is only forwarded: 'Ask.OneRetry' fails, and
+the run's own tries settle it, not the LLM.
 -}
-byRow :: RunState -> Asking -> Triaging
-byRow state asking = case Ask.authority rung kind of
+byRow :: RunState -> Ask.Above -> Asking -> Triaging
+byRow state above asking = case Ask.authority rung kind of
     Ask.Forwards -> ForwardsOnly
     Ask.AnswersIf Ask.OneRetry | retrySpent state asking.from -> ForwardsOnly
     Ask.AnswersIf Ask.OneRetry -> ruledOrPassed
     Ask.AnswersIf Ask.RuleTest -> ruledOrPassed
-    Ask.AnswersIf Ask.PlanSettles -> ForwardsOnly
+    Ask.AnswersIf Ask.PlanSettles -> case above of
+        Ask.ParentRun _ -> RulesSettledOrForwards
+        Ask.TheUser -> ForwardsOnly
+        Ask.TheCaller -> ForwardsOnly
     Ask.AnswersIf Ask.FitsBreakdown -> ruledOrPassed
     Ask.AnswersIf Ask.ObviousOrAnswered -> ruledOrPassed
     Ask.Answers -> ruledOrPassed

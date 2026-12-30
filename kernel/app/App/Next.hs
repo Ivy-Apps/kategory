@@ -456,6 +456,8 @@ known facts state = \case
     IdSlot -> Nothing
     ShaSlot -> Nothing
     SeqSlot -> Nothing
+    -- Which event settles a question is for the agent to judge.
+    EventIdSlot -> Nothing
     OwnerSlot -> Nothing
     RepoSlot -> Nothing
     SlugSlot -> Nothing
@@ -2401,12 +2403,12 @@ triageLine :: Question -> Triaging -> Text
 triageLine question how = "RUN " <> commands <> " - " <> questionLine question
   where
     commands = case how of
-        RulesOrForwards -> rule <> " | " <> forward
-        RulesSettledOrForwards -> rule <> " | " <> forward
-        RulesOnly -> rule
+        RulesOrForwards -> rule basis <> " | " <> forward
+        RulesSettledOrForwards -> rule (" --basis " <> eventId) <> " | " <> forward
+        RulesOnly -> rule basis
         ForwardsOnly -> forward
     forward = forwardCommand question.qid
-    rule =
+    rule based =
         "state rule "
             <> qidText question.qid
             <> " --answer "
@@ -2415,12 +2417,13 @@ triageLine question how = "RUN " <> commands <> " - " <> questionLine question
             <> slotName WhySlot
             <> " --cost "
             <> slotName CostSlot
-            <> basis
-    -- 'Ask.rule' refuses a Security ruling with no basis.
+            <> based
+    -- 'Ask.rule' refuses a Security ruling with no basis, and one its plan settles with no event.
     basis =
         if question.kind == Ask.Security
-            then " --basis <event-id>|obvious:<why>"
+            then " --basis " <> eventId <> "|obvious:" <> slotName WhySlot
             else ""
+    eventId = slotName EventIdSlot
 
 {- | The line of a wait on CI or a merge. A run that cannot be woken hands the
 wait up to the run above (#360's AWAIT).
@@ -2548,9 +2551,10 @@ deliverPrompt start advice
 
 {- | The run's own question, under these labels: the events to record,
 oldest first, and the line saying where it goes. Its @asked@ line comes first, so its qid is that
-line's id. A question the run's row forwards, or one sent to the user at
-once, is forwarded at once, before any answer can come down; one sent to the
-user that the row answers itself is refused.
+line's id. A question the run's row forwards or answers only where its plan
+settles it, or one sent to the user at once, is forwarded at once, before any
+answer can come down; one sent to the user that the row answers itself is
+refused.
 -}
 ownAsk ::
     RunState ->

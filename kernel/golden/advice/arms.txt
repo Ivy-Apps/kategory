@@ -10,6 +10,10 @@ ASK Design which store?
 RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> | state forward r7f2:1 - Design r7f2:1: which store?
 == triage, rules or forwards, child lead, engineer
 RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> | state forward r7f2:1 - Design r7f2:1: which store?
+== triage, rules what its plan settles or forwards, user lead, engineer
+RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> --basis <event-id> | state forward r7f2:1 - Design r7f2:1: which store?
+== triage, rules what its plan settles or forwards, child lead, engineer
+RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> --basis <event-id> | state forward r7f2:1 - Design r7f2:1: which store?
 == triage, rules only, user lead, engineer
 RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> - Design r7f2:1: which store?
 == triage, rules only, child lead, engineer

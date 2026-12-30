@@ -24,7 +24,7 @@ import Facts.Questions.View.Lines (
     ruleCommand,
  )
 import Shared.Console (Exit (..), Failure (..), choose, refused)
-import Shared.FixLine (Slot (..), commented, goOn, orNext, slotName)
+import Shared.FixLine (Slot (..), commented, goOn, orNext, slot, slotName)
 import Shared.Stored.Id (EventRef, eventIdText, eventRefText, runIdText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.Words (tshow)
@@ -74,11 +74,20 @@ explainQuestion open = \case
                 (ruleCommand qid)
         NeverAskedOf _ kind ->
             refused (kindName kind) "such a question never reaches this run" goOn
-        NoBasis qid _ ->
-            refused
-                ("a ruling on " <> qidText qid)
-                "a Security ruling names its basis"
-                (basedRule qid)
+        NoBasis qid kind
+            | kind == Security ->
+                refused
+                    ("a ruling on " <> qidText qid)
+                    "a Security ruling names its basis"
+                    (obviousRule qid)
+            | otherwise ->
+                choose
+                    ("a ruling on " <> qidText qid)
+                    ( "a "
+                        <> kindName kind
+                        <> " ruling here names the event that settles it, never the question's own"
+                    )
+                    (eventRule qid :| [upward qid])
         ConfirmedRules qid kind ->
             refused
                 ("a forward of " <> kindName kind <> " to the user")
@@ -93,7 +102,7 @@ explainQuestion open = \case
         refused
             "unknown_basis"
             ("the basis " <> eventIdText event <> " names no line this run logged")
-            (basedRule qid)
+            (eventRule qid)
     NoOpenNeed n ->
         choose
             ("need " <> tshow n)
@@ -103,10 +112,22 @@ explainQuestion open = \case
 triage :: QId -> NonEmpty Text
 triage qid =
     (ruleCommand qid `commented` "to rule on it here")
-        :| [forwardCommand qid `commented` "to send it up"]
+        :| [upward qid]
 
-basedRule :: QId -> Text
-basedRule qid =
+upward :: QId -> Text
+upward qid = forwardCommand qid `commented` "to send it up"
+
+-- | A ruling on what an event answered or settles.
+eventRule :: QId -> Text
+eventRule qid =
+    ruleCommand qid
+        <> " --basis "
+        <> slot EventIdSlot
+            `commented` "the id of the line that answered or settles it"
+
+-- | A ruling on a Security question whose answer is obvious.
+obviousRule :: QId -> Text
+obviousRule qid =
     ruleCommand qid
         <> " --basis \"obvious:"
         <> slotName WhySlot

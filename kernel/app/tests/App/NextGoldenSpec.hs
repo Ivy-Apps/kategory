@@ -466,7 +466,7 @@ armOf = \case
     Ask {} -> ("ask", Engineer)
     Triage _ RulesOrForwards -> ("triage, rules or forwards", Engineer)
     Triage _ RulesSettledOrForwards -> ("triage, rules what its plan settles or forwards", Engineer)
-    Triage _ RulesOnly ->("triage, rules only", Engineer)
+    Triage _ RulesOnly -> ("triage, rules only", Engineer)
     Triage _ ForwardsOnly -> ("triage, forwards only", Engineer)
     AwaitAnswer {} -> ("await answer", Engineer)
     OnHold {} -> ("on hold", Engineer)

@@ -3545,15 +3545,56 @@ questions = describe "questions" $ do
             `shouldBe` Right [ForAnswer]
 
     it "still forwards a confirmed child run's question to its parent" $
-        let child = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
-            forwarded = toSlice <> [ask 1 Design, OfQuestion (Forwarded (q 1) parent)]
-         in map (.waits) . (.pending)
-                <$> replay
-                    g
-                    ( logOf
-                        (OfEngine (Started (startOf Engineer child)) :| fuelSet Balanced : forwarded)
-                    )
-                `shouldBe` Right [ForAnswer]
+        map (.waits) . (.pending)
+            <$> engineerOf
+                underParent
+                (toSlice <> [ask 1 Design, OfQuestion (Forwarded (q 1) parent)])
+            `shouldBe` Right [ForAnswer]
+
+    it
+        "rules in a run under a parent on what the plan settles, whoever asked it, at any step"
+        $ [ map (.qid) . (.rulings)
+                <$> engineerOf underParent (before <> [put] <> after <> [ruledWith planLine])
+          | kind <- [Design, Ask.Scope]
+          , from <- [Itself, Subagent (AgentRole "implementer")]
+          , let put = asksAt (StateName "implement") "a question" (q 1) kind from
+          , (before, after) <- [(toSlice, []), ([], toSlice)]
+          ]
+            `shouldBe` replicate 8 (Right [q 1])
+
+    it "refuses a ruling on what the plan settles that names no event settling it" $
+        [ void (engineerOf underParent [ask 1 kind, ruledWith basis])
+        | kind <- [Design, Ask.Scope]
+        , basis <- [Nothing, Just (Obvious (oneLine "the plan says so"))]
+        ]
+            `shouldBe` [ Left (NotAllowed (NoBasis (q 1) kind))
+                       | kind <- [Design, Ask.Scope]
+                       , _ <- [1 .. 2 :: Int]
+                       ]
+
+    it
+        "refuses a ruling on a Design or Scope question with no parent run to see it, whatever its basis"
+        $ [ void (engineerOf principal (steps <> [ask 1 kind, ruledWith basis]))
+          | (principal, steps) <-
+                [(ByUser OwnPr, []), (ByCaller OwnPr, []), (ByCaller OwnPr, toSlice)]
+          , kind <- [Design, Ask.Scope]
+          , basis <- [Nothing, planLine]
+          ]
+            `shouldBe` [ Left (NotAllowed (MayNotRule (q 1) Role.Lead kind))
+                       | _ <- [1 .. 3 :: Int]
+                       , kind <- [Design, Ask.Scope]
+                       , _ <- [1 .. 2 :: Int]
+                       ]
+
+    it
+        "refuses a child run's ruling on a Security question, asked so or raised to it"
+        $ [ void (engineerOf underParent (raised <> [ruledWith planLine]))
+          | raised <-
+                [[ask 1 Security], [ask 1 Design, OfQuestion (RetaggedSecurity (q 1))]]
+          ]
+            `shouldBe` replicate
+                2
+                (Left (NotAllowed (MayNotRule (q 1) Role.Lead Security)))
 
     it
         "refuses a forward of a question the run's row must answer, so no Fact climbs"
@@ -3756,6 +3797,13 @@ questions = describe "questions" $ do
         line 0 started
             :| [line 1 (fuelSet Balanced), (line 2 (ask 1 Pick)) {source = Hook (Digest "d1")}]
     parent = ParentRun (runId "p1")
+    underParent = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
+    engineerOf principal events =
+        replay g . logOf $
+            OfEngine (Started (startOf Engineer principal)) :| fuelSet Balanced : events
+    -- A line the run logged, whatever its log holds.
+    planLine = Just (AnsweredBy (Numbered run 0))
+    ruledWith basis = OfQuestion (RuledOn (q 1) proposal {basis})
     forwardedTo events = [to | OfQuestion (Forwarded _ to) <- events]
     -- The engineer's own Design question once its plan is confirmed, then these lines.
     confirmedAsk closing =

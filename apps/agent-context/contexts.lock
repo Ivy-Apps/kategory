@@ -1752,7 +1752,7 @@
       ["Rules", 4303, "757c9c9b9f81"],
       ["Fuel rows", 238, "71ecdafe1afa"],
       ["States", 1599, "4b6f7e275223"],
-      ["Steps", 15160, "c1bb26464fb5"],
+      ["Steps", 15254, "8ce0a0700e9e"],
       ["Epics", 2144, "d1908f4f0406"],
       ["Failures", 4931, "ac4c9f89768e"],
       ["Resume", 2158, "227836eab138"]
@@ -2010,7 +2010,7 @@
     "frontend/skills/custom/engineer/references/blockers.md": [
       ["Questions and blockers", 334, "6c4b2a8886a7"],
       ["The stop rule", 1274, "1a2d35338a28"],
-      ["Who answers", 1444, "0c520c317b95"],
+      ["Who answers", 1538, "5f87c1ea056d"],
       ["Answers", 644, "2d21dc4062c7"],
       ["Triage", 3107, "e22a77a1af43"],
       ["Stops", 396, "f9135eb84b3e"]

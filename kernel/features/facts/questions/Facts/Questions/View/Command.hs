@@ -134,8 +134,8 @@ ruleInfo =
             <*> optional
                 ( textOption
                     "basis"
-                    "<event-id>|obvious:<why>"
-                    "the event that answered it, or why it is obvious"
+                    (slotName EventIdSlot <> "|obvious:" <> slotName WhySlot)
+                    "the event that answered or settles it, or, for Security, why it is obvious"
                 )
             <*> Optparse.flag
                 Routine

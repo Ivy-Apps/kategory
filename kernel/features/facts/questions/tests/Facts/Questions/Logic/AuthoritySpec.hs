@@ -21,7 +21,10 @@ table :: [(Kind, [Rule])]
 table =
     [ (Fact, [Forwards, Answers, Answers, Answers, NeverAsked])
     , (Pick, [Forwards, Answers, Answers, Answers, Answers])
-    , (Design, [Forwards, AnswersIf PlanSettles, Answers, AnswersIf RuleTest, Answers])
+    ,
+        ( Design
+        , [Forwards, AnswersIf PlanSettles, Answers, AnswersIf RuleTest, Answers]
+        )
     , (Scope, [Forwards, AnswersIf PlanSettles, Answers, AnswersIf RuleTest, Answers])
     ,
         ( Confirm
