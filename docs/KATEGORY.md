@@ -149,8 +149,9 @@ stays open until the next one has the task.
 ## Remote Control: work from your phone
 
 `claude-kategory-rc` runs a Claude Code Remote Control server on your computer.
-You start agents from the Claude app on your phone. Each one works on your
-computer in its own git worktree.
+You work with its agents from the Claude app on your phone. The server opens the
+first agent itself, in the folder you start it in. Each agent you start later
+from your phone gets its own git worktree.
 
 Run it in a HERDR tab, from your project:
 
@@ -172,9 +173,12 @@ It needs three things. If one is missing, it stops and says which:
   provider such as Bedrock does not work: unset it first.
 
 > [!WARNING]
-> An agent you start from your phone acts as you. It can use your files and your
-> keys. Agents start in `auto` permission mode. Pass another one with
-> `--permission-mode`.
+> - An agent you use from your phone acts as you. It can use your files and your
+>   keys.
+> - Agents start in `auto` permission mode. Pass another one with
+>   `--permission-mode`.
+> - The first agent works in your folder itself. It can change uncommitted work
+>   there. Pass `--no-create-session-in-dir` to start without it.
 
 Good to know:
 
@@ -183,7 +187,13 @@ Good to know:
 - **Old chats:** the old chat may stay open on your phone after a relay. Go on in
   the new one.
 - **More options:** other arguments go to the server, such as `--name` and
-  `--capacity`.
+  `--capacity`. Do not pass `--spawn`, `--continue` or `--session-id`: this
+  program always sets `--spawn worktree` itself, and they clash with it.
+- **After a stop:** start the server again in the same folder within about 4
+  hours. Your
+  [sessions come back](https://code.claude.com/docs/en/remote-control#resume-sessions-after-stopping-the-server).
+  They do not if you started it with `--no-create-session-in-dir`, or ran a
+  second server in that folder.
 - **After an upgrade:** restart the server. Until then it runs the old version.
 - **Stop:** Ctrl-C ends the server. Agents that a relay opened in HERDR tabs run
   on.

@@ -15,9 +15,9 @@
 # PATH as it was. Every name the factory's relay clears by name is one it
 # drops, and its trust program refuses a folder the user never trusted.
 #
-# claude-kategory-rc marks its sessions with a variable the relay's
-# --remote-control rule reads and never drops, and the built program refuses to
-# start outside HERDR.
+# The relay's --remote-control rule reads the variable claude-kategory-rc marks
+# its sessions with (remote-control.bats) and never drops it, and the built
+# claude-kategory-rc refuses to start outside HERDR.
 #
 # It also pins the context cuts and telemetry env it shares with
 # claude-factory (../context-cuts.jq), its own SessionStart hook that starts
@@ -87,8 +87,6 @@ pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
       == ["CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_RELAY_REMOTE_CONTROL"]
     and (.drop | index("CLAUDE_RELAY_REMOTE_CONTROL")) == null' ${relay.data} ||
     fail "claude-kategory-relay does not keep the next session under Remote Control"
-  grep -qx 'export CLAUDE_RELAY_REMOTE_CONTROL=1' ${getExe rc} ||
-    fail "claude-kategory-rc does not mark its sessions for the relay"
   status=0
   env -i HOME="$HOME" ${getExe rc} 2>refusal || status=$?
   [ "$status" = 1 ] || fail "claude-kategory-rc exits $status, not 1, outside HERDR"

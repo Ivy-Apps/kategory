@@ -22,7 +22,7 @@ esac
 
 # Git's own error stays: it can be another one than a missing repository.
 git rev-parse --show-toplevel >/dev/null ||
-  refuse "run this in a git repository: each phone session gets its own worktree."
+  refuse "run this in a git repository: each agent you start from your phone gets its own worktree."
 
 "$claude_bin" auth status | jq -e '.authMethod == "claude.ai"' >/dev/null ||
   refuse "Remote Control needs a claude.ai login. Run: claude-kategory auth login" \
@@ -31,6 +31,7 @@ git rev-parse --show-toplevel >/dev/null ||
 cat >&2 <<'NOTICE'
 Remote Control: agents you start from your phone act as you, with your files and keys.
 They show in HERDR only after their first relay.
+The first agent works in this folder. The others each get their own worktree.
 NOTICE
 
 # Tells the relay to put the next agent under Remote Control too. Claude
@@ -41,6 +42,7 @@ export CLAUDE_RELAY_REMOTE_CONTROL=1
 # starts in it as well.
 export CLAUDE_RELAY_PERMISSION_MODE="${CLAUDE_RELAY_PERMISSION_MODE:-auto}"
 
+# A user's --spawn, --continue or --session-id clashes with this --spawn, on purpose: docs/KATEGORY.md says so.
 set -- "${keep_awake[@]}" "$claude_bin" remote-control \
   --permission-mode "$CLAUDE_RELAY_PERMISSION_MODE" --spawn worktree "$@"
 claude_bin=$1

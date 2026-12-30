@@ -95,9 +95,10 @@ assert_refused() {
   [ "$status" -eq 0 ]
   [[ $stderr == *"act as you, with your files and keys."* ]]
   [[ $stderr == *"show in HERDR only after their first relay."* ]]
+  [[ $stderr == *"The first agent works in this folder. The others each get their own worktree."* ]]
 }
 
-@test "starts a server in auto mode, with a worktree per session and the harness settings" {
+@test "starts a server in auto mode, with a worktree per phone-started session and the harness settings" {
   run --separate-stderr launch
 
   [ "$status" -eq 0 ]
