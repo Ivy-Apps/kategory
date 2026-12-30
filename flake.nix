@@ -268,14 +268,17 @@
             touch "$out"
           '';
 
-          # That `just architecture`'s program is no part of the kernel's one
-          # big build, which any kernel edit rebuilds. Not closureInfo: it
-          # fails once a .drv is in the closure.
+          # That neither `just architecture`'s program nor the mutation runner
+          # holds the kernel's one big build, which any kernel edit rebuilds.
+          # Not closureInfo: it fails on the .drv the runner holds. It reads what
+          # they refer to, not what Nix builds first: a bare `state.drvPath` in
+          # the runner passes.
           kernel-free-tools =
             pkgs.runCommand "kernel-free-tools" { disallowedRequisites = [ state.kernelBuild ]; }
               ''
                 mkdir "$out"
                 ln -s ${state.rulesCheck} "$out/rules-check"
+                ln -s ${ours.mutation} "$out/mutation"
               '';
 
           # That the installed `state` names the approver's file itself, over a
