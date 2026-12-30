@@ -1,15 +1,16 @@
 diff --git a/chief/chief.sh b/chief/chief.sh
-index 1235888..207099f 100755
+index 1235888..115fa16 100755
 --- a/chief/chief.sh
 +++ b/chief/chief.sh
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  #!/usr/bin/env bash
  # chief watch: waits until something is open for chief to act on, and prints it.
-+# It ends the older watch of this chief's run, so one runs at a time.
++# It ends the older watch of this chief's run, so one runs at a time,
++# and fails when that one does not end.
  # Chief keeps one running in the background: its end is what wakes chief.
  # chief check: prints the run chief leads.
  #
-@@ -9,14 +10,74 @@ set -euo pipefail
+@@ -9,14 +11,78 @@ set -euo pipefail
  
  state=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../kernel" && pwd)/state
  export CHIEF_DIR=${CHIEF_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/chief}
@@ -60,12 +61,16 @@ index 1235888..207099f 100755
 +  exec 8>>"$file"
 +  if ! "$flock" -n 8; then
 +    IFS= read -r line <"$file" || line=
-+    if holder=$(process_line "${line%% *}") && [ "$holder" = "$line" ]; then
-+      kill -TERM "${line%% *}" 2>/dev/null || true
++    if holder=$(process_line "${line%% *}") && [ "$holder" = "$line" ] &&
++      kill -TERM "${line%% *}" 2>/dev/null; then
++      "$flock" -w "$watch_seconds" 8 ||
++        fail "the older watch of this chief was sent TERM and still runs after $watch_seconds s" \
++          "stop its background task, then run this one again"
++    else
++      "$flock" -w "$watch_seconds" 8 ||
++        refuse "another watch of this chief still runs after $watch_seconds s" \
++          "stop its background task, then run this one again"
 +    fi
-+    "$flock" -w "$watch_seconds" 8 ||
-+      refuse "another watch of this chief still runs after $watch_seconds s" \
-+        "stop its background task, then run this one again"
 +  fi
 +  process_line "$$" >"$file"
 +}
@@ -85,3 +90,14 @@ index 1235888..207099f 100755
  # in_kernel <args>: the kernel takes this process over.
  in_kernel() {
    exec "$state" chief "$@"
+@@ -28,4 +94,10 @@ refuse() {
+   exit 2
+ }
+ 
++# fail <why> <fix>
++fail() {
++  printf 'chief: %s\nfix: %s\n' "$1" "$2" >&2
++  exit 1
++}
++
+ main "$@"
