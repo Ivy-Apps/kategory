@@ -127,7 +127,9 @@ session_command() {
   if [ -n "${CLAUDE_RELAY_PERMISSION_MODE-}" ]; then
     mode=(--permission-mode "$CLAUDE_RELAY_PERMISSION_MODE")
   fi
-  command=("${claude[@]}" "${mode[@]}" "$@" --remote-control "$name" "$prompt")
+  # tmux sets both in the pane, and they win over TMUX_TMPDIR: a bare tmux
+  # kill-server in the agent's shell would end this very session.
+  command=(env -u TMUX -u TMUX_PANE "${claude[@]}" "${mode[@]}" "$@" --remote-control "$name" "$prompt")
 }
 
 # Sets the caller's `cleared` to the `env -u` arguments for what names the

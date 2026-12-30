@@ -82,7 +82,7 @@ trust_dir() {
     "$config" >/dev/null || fail "the worktree was not trusted, or the user's keys were lost"
   grep -qxF "state relay successor --tmux-session claude-relay-run1-3 --platform linux" "$CALLS" ||
     fail "the kernel was not asked: $(cat "$CALLS")"
-  grep -qx "tmux -L claude-relay-run1-3 new-session -d -s claude-relay-run1-3 -c $work -x 200 -y 50 claude --remote-control $session_name /engineer resume run1" "$CALLS" ||
+  grep -qx "tmux -L claude-relay-run1-3 new-session -d -s claude-relay-run1-3 -c $work -x 200 -y 50 env -u TMUX -u TMUX_PANE claude --remote-control $session_name /engineer resume run1" "$CALLS" ||
     fail "the successor did not start: $(cat "$CALLS")"
   [[ $output == *"claude-relay: started \"$session_name\" "* ]] || fail "the final message does not name the session: $output"
 }

@@ -114,7 +114,7 @@ args=$(<"$started/args")
 [ "$cwd" = "$main" ] || fail "the successor started in $cwd"
 [[ $args == "--permission-mode plan --remote-control relay-title $dot restart 1 /engineer resume $run" ]] ||
   fail "the successor got: $args"
-! grep -qE '^(CLAUDE_CODE_CHILD_SESSION|CLAUDECODE|STATE_SESSION|CLAUDE_PID)=' "$started/env" ||
+! grep -qE '^(CLAUDE_CODE_CHILD_SESSION|CLAUDECODE|STATE_SESSION|CLAUDE_PID|TMUX|TMUX_PANE)=' "$started/env" ||
   fail "a session variable reached the successor"
 grep -qx 'CLAUDE_CODE_RETRY_WATCHDOG=1' "$started/env" || fail "the watchdog did not carry over"
 grep -qx 'CLAUDE_RELAY_PERMISSION_MODE=plan' "$started/env" || fail "the next relay would lose the permission mode"

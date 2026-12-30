@@ -107,7 +107,7 @@ stopped() {
   diff - "$CALLS" <<END || fail "not these calls in this order"
 state chief admin --order 7 /deploy  x
 state note --topic admin-session --tier core opening the admin session $session in $folder on the user's line abc123:7: chief admin --order 7 /deploy  x
-tmux -L chief-admin new-session -d -s chief-admin -c $folder -x 200 -y 50 claude --flavor-flag --session-id $session --name admin --remote-control admin /deploy x 
+tmux -L chief-admin new-session -d -s chief-admin -c $folder -x 200 -y 50 env -u TMUX -u TMUX_PANE claude --flavor-flag --session-id $session --name admin --remote-control admin /deploy x 
 
 the words;
 End.

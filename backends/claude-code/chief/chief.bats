@@ -119,7 +119,7 @@ refused() {
   diff - "$CALLS" <<END || fail "not these calls in this order"
 state chief start new --repo /r --goal two  words
 state chief launched --repo Owner/name --worktree $WORK/worktree --branch b --title fix the parser --session $new_id
-tmux -L $tmux new-session -d -s $tmux -c $WORK/worktree -x 200 -y 50 claude --flavor-flag --session-id $new_id --name fix the parser --remote-control fix the parser $prompt
+tmux -L $tmux new-session -d -s $tmux -c $WORK/worktree -x 200 -y 50 env -u TMUX -u TMUX_PANE claude --flavor-flag --session-id $new_id --name fix the parser --remote-control fix the parser $prompt
 END
 }
 
