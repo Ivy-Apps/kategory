@@ -2,8 +2,6 @@
 module Processes.Relay.Logic.Flags (flagArguments) where
 
 import Control.Monad ((>=>))
-import Data.ByteString (ByteString)
-import Data.ByteString qualified as ByteString
 import Data.Foldable (asum)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -11,9 +9,8 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Processes.Relay.Data.Derived.Backend (FlagValue (..), When (..))
 import Processes.Relay.Data.Derived.Environment (
-    Name,
     RawEnvironment,
-    nameBytes,
+    filled,
     utf8Text,
  )
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText)
@@ -30,15 +27,10 @@ flagArguments rules sessionName environment =
         ]
   where
     valueOf = \case
-        FromVariable names -> asum (fmap (filled >=> utf8Text) names)
+        FromVariable names -> asum (fmap (filled environment >=> utf8Text) names)
         FromSessionName when'
             | holds when' -> Just (nonBlankText sessionName)
             | otherwise -> Nothing
     holds = \case
         Always -> True
-        AnyOf names -> any (isJust . filled) names
-
-    filled :: Name -> Maybe ByteString
-    filled name = case lookup (nameBytes name) environment of
-        Just value | not (ByteString.null value) -> Just value
-        _ -> Nothing
+        AnyOf names -> any (isJust . filled environment) names

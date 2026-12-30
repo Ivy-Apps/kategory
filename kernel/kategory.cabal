@@ -1198,11 +1198,20 @@ library processes-relay
   hs-source-dirs:  features/processes/relay
   exposed-modules:
     Processes.Relay.Api
+    Processes.Relay.Data.Derived.Answer
     Processes.Relay.Data.Derived.Backend
     Processes.Relay.Data.Derived.Environment
+    Processes.Relay.Data.Derived.Host
+    Processes.Relay.Data.Derived.Process
     Processes.Relay.Logic.Carried
     Processes.Relay.Logic.Flags
+    Processes.Relay.Logic.Inside
+    Processes.Relay.Logic.Process
     Processes.Relay.View.Backend
+    Processes.Relay.View.Herdr
+    Processes.Relay.View.Host
+    Processes.Relay.View.Messages
+    Processes.Relay.View.ProcessFacts
 
   build-depends:
     , aeson
@@ -1793,6 +1802,14 @@ library processes-poster-testlib
     , kategory:shared-testlib
     , text
     , time
+
+library processes-relay-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/relay/testlib
+  exposed-modules: Processes.Relay.Testlib.ProcessGen
+  build-depends:
+    , hedgehog
+    , kategory:processes-relay
 
 library processes-roadmap-commands-testlib
   import:          shared-properties, test-code
@@ -2767,7 +2784,13 @@ library processes-relay-tests
   other-modules:
     Processes.Relay.Logic.CarriedSpec
     Processes.Relay.Logic.FlagsSpec
+    Processes.Relay.Logic.InsideSpec
+    Processes.Relay.Logic.ProcessSpec
     Processes.Relay.View.BackendSpec
+    Processes.Relay.View.HerdrSpec
+    Processes.Relay.View.HostSpec
+    Processes.Relay.View.MessagesSpec
+    Processes.Relay.View.ProcessFactsSpec
 
   build-depends:
     , aeson
@@ -2777,7 +2800,9 @@ library processes-relay-tests
     , hspec
     , hspec-hedgehog
     , kategory:processes-relay
+    , kategory:processes-relay-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library processes-roadmap-commands-tests
