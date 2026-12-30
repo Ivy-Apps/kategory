@@ -444,15 +444,15 @@ its budgets included; a sensitive re-review runs on the DEEP budget.
    PR, fetch `pull/<n>/head` and capture
    `ctx delta --base "$BASE" <prev-head> FETCH_HEAD` the same way. A manifest of `0 files` ends the review: report "no
    changes since `<prev-head>`".
-2. **Decide the scope.** The fixes are **large** when any of these holds:
-   more than 300 changed lines, as Fuel in your instructions defines them
-   (the manifest's `+A -D` added up, generated lockfiles aside); more than
-   10 files; or the manifest says `ancestor: no`, so history was rewritten
-   and the fix diff no longer isolates the fixes. When your Large fix
-   widens on row names what made them large, run a first review without a
-   run on the whole branch, and say why in one line under the assumptions.
-3. **Review the fix diff yourself.** Large fixes that do not widen get
-   split, so each agent keeps a small context: cut them into parts, a set
+2. **Decide the scope.** It is the fix diff, at every Fuel, whatever the
+   fixes touch and however large they are. The one exception: the manifest
+   says `ancestor: no`, so history was rewritten and the fix diff no longer
+   isolates the fixes. Then run a first review without a run on the whole
+   branch, and say why in one line under the assumptions. The fixes are **large** past 300 changed lines, as Fuel in your
+   instructions defines them (the manifest's `+A -D` added up, generated
+   lockfiles aside), or past 10 files.
+3. **Review the fix diff yourself.** Large fixes get split, so each
+   agent keeps a small context: cut them into parts, a set
    of requirements or a file group each, and spawn one `reviewer` per part,
    its prompt holding `$D` and its part. Triage their returns as your own
    checks. Then, over the fix diff only:
@@ -481,7 +481,7 @@ its budgets included; a sensitive re-review runs on the DEEP budget.
 ### Fuel
 
 Your Fuel rows: how many review agents you spawn, by the Fuel in your
-prompt. Your caller applies the Full review row: it sends no `--fixes`.
+prompt.
 The Derisk researchers row caps a review run's `risk` loop.
 The per-plan, per-reviewer and in-flight rows cap the reviewers of one
 review: how many, how often each one is respawned, and how many run at
@@ -502,8 +502,6 @@ In the `review` flow:
 | Requirement groups | up to 1 | 1 per 5 requirements, at most 4 | 1 per 5 requirements |
 | Review agents | `state reviewers`, one per group | `state reviewers`, one per group | `state reviewers`, one per group |
 | Unread files | left unread, listed in the review | the reviewer is resumed, else a successor reads them | the reviewer is resumed, else a successor reads them |
-| Full review of a fix to | data model, auth | data model, auth | interface, data model, auth |
-| Large fix widens on | rewritten history | rewritten history | history, size, file count |
 
 In the `pr-review` flow:
 

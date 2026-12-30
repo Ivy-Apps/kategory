@@ -41,7 +41,6 @@ Your Fuel rows at Balanced:
 | Slices per plan | up to 48 |
 | Retries per slice | up to 2 |
 | Successors per slice | up to 6 |
-| Full review of a fix to | data model, auth |
 
 useful [0.5]: none
 
