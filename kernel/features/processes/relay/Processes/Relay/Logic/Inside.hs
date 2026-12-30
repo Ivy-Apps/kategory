@@ -30,7 +30,6 @@ import Processes.Relay.Data.Derived.Host (
  )
 import Processes.Relay.Data.Derived.Process (Pid, Process (..))
 import Shared.Stored.StepArtifact (parseNonBlank)
-import System.Exit (ExitCode (..))
 
 data Inside host
     = Inside host
@@ -80,9 +79,9 @@ inside above = \case
         | any ((== root) . (.pid)) above -> Inside host
         | otherwise -> Outside
 
--- | As @grep@ does: 0 yes, 1 no, 2 not known.
-insideExit :: Inside host -> ExitCode
+-- | The exit code, as @grep@ has them: 0 yes, 1 no, 2 not known.
+insideExit :: Inside host -> Int
 insideExit = \case
-    Inside _ -> ExitSuccess
-    Outside -> ExitFailure 1
-    Unknown _ -> ExitFailure 2
+    Inside _ -> 0
+    Outside -> 1
+    Unknown _ -> 2

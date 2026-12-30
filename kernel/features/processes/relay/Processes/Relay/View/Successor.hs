@@ -11,15 +11,14 @@ import Processes.Relay.Data.Derived.Environment (utf8Text)
 import Processes.Relay.Data.Derived.Successor (Asked (..), Successor (..))
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.StepArtifact (parseNonBlank)
-import System.Exit (ExitCode (..))
 
 {- | Given its exit code, its output and its errors. Its @resume with:@ line is
 dropped: the user would read it while the next agent starts.
 -}
-readAsked :: ExitCode -> ByteString -> ByteString -> Asked
+readAsked :: Int -> ByteString -> ByteString -> Asked
 readAsked code output errors = case code of
-    ExitFailure _ -> Refuses (decodeUtf8Lenient errors)
-    ExitSuccess -> maybe NoAnswer Goes (successorIn . Text.lines =<< utf8Text output)
+    0 -> maybe NoAnswer Goes (successorIn . Text.lines =<< utf8Text output)
+    _ -> Refuses (decodeUtf8Lenient errors)
 
 successorIn :: [Text] -> Maybe Successor
 successorIn printed =

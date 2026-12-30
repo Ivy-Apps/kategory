@@ -22,7 +22,6 @@ import Processes.Relay.Data.Derived.Environment (Name)
 import Processes.Relay.Data.Derived.Process (Process)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Id (RunId, runIdText)
-import Shared.Stored.StepArtifact (NonBlank)
 import Shared.Stored.Words (tshow)
 
 {- | One launch of a run: ASCII letters, digits, @_@ and @-@, as chief reads it
@@ -60,7 +59,6 @@ data Ticket = Ticket
     -- ^ Where @state@ finds the run.
     , nextFolder :: AbsPath
     -- ^ Where the next agent starts. It can be another one.
-    , sessionName :: NonBlank
     , command :: Command
     -- ^ The next agent's, with all its arguments.
     , sent :: Set Name

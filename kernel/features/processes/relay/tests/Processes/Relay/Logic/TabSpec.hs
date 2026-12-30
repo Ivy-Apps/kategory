@@ -7,7 +7,6 @@ import Processes.Relay.Data.Derived.Process
 import Processes.Relay.Data.Derived.Ticket (Ticket (..))
 import Processes.Relay.Logic.Tab
 import Processes.Relay.Testlib.TicketGen (genTicket, mostly)
-import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, describe, it)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -30,7 +29,7 @@ spec = do
             ticket <- forAll genTicket
             seen <- forAll (walked ticket)
 
-            let before = takeWhile (/= Bound ExitSuccess) seen
+            let before = takeWhile (/= Bound 0) seen
                 signals = [signal | Sent signal _ <- seen]
 
             cover 5 "never bound" (Ended NeverBound `elem` seen)
@@ -51,6 +50,17 @@ spec = do
             cover 5 "another process has its id" (Read Reused `elem` seen)
             assert (all (== Read Same) priors)
 
+        it "lets the new agent go idle first, then gives each signal time" . hedgehog $ do
+            ticket <- forAll genTicket
+            seen <- forAll (walked ticket)
+
+            let before = takeWhile (/= Idle) seen
+                nexts = [next | (Sent _ _, next) <- zip seen (drop 1 seen)]
+
+            cover 10 "a signal" (not (null nexts))
+            [() | Sent _ _ <- before] === []
+            assert (all (== GivenTime ticket.old) nexts)
+
         it "logs the end exactly when the old agent is gone" . hedgehog $ do
             ticket <- forAll genTicket
             seen <- forAll (walked ticket)
@@ -63,18 +73,21 @@ spec = do
             ticket <- forAll genTicket
             code <- forAll (Gen.filter (/= 2) (Gen.element ([1 .. 255] <> [-15 .. -1])))
 
-            afterBound (ExitFailure code) (waitOf ticket) === "sleeps, then asks again"
+            afterBound code (waitOf ticket) === "sleeps, then asks again"
 
         it "gives up when the run will never bind" . hedgehog $ do
             ticket <- forAll genTicket
 
-            afterBound (ExitFailure 2) (waitOf ticket) === "gives up"
+            afterBound 2 (waitOf ticket) === "gives up"
 
 -- | What the shell saw, with each answer it gave.
 data Seen
-    = Bound ExitCode
+    = Bound Int
     | Read Now
     | Sent Signal Pid
+    | Idle
+    | -- | To end by itself.
+      GivenTime Process
     | Recorded
     | Ended Outcome
     | -- | The new agent ended, so the wait was cancelled.
@@ -103,7 +116,7 @@ waitOf ticket = go (tab ticket)
         StartAgent _ _ wait -> wait
         Stop why -> error (show why)
 
-afterBound :: ExitCode -> Wait -> String
+afterBound :: Int -> Wait -> String
 afterBound code = \case
     AwaitBound next -> case next code of
         Sleep _ (AwaitBound _) -> "sleeps, then asks again"
@@ -119,17 +132,17 @@ walked ticket = waiting (waitOf ticket)
             True -> pure [Cut]
             False -> case wait of
                 AwaitBound next -> do
-                    code <- Gen.element (ExitSuccess : map ExitFailure [1, 2, 127])
+                    code <- Gen.element [0, 1, 2, 127]
                     (Bound code :) <$> waiting (next code)
                 Sleep _ next -> waiting next
-                AwaitIdle next -> waiting next
+                AwaitIdle next -> (Idle :) <$> waiting next
                 Waited end -> ending end
     ending = \case
         ReadFacts _ next -> do
             now <- Gen.frequency [(3, pure Same), (1, Gen.element [minBound ..])]
             (Read now :) <$> ending (next (factsOf now))
         Send signal pid next -> (Sent signal pid :) <$> ending next
-        AwaitGone _ next -> ending next
+        AwaitGone process next -> (GivenTime process :) <$> ending next
         RecordEnded _ next -> (Recorded :) <$> ending next
         Finished outcome -> pure [Ended outcome]
     factsOf = \case

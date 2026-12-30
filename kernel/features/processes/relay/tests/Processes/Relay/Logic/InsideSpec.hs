@@ -64,6 +64,9 @@ spec = do
         it "cannot tell when no process can be read" $
             inside [] (Just ("host" :: ByteString, Clear (knownPid 10)))
                 `shouldBe` Unknown NoProcessFacts
+
+        it "exits 0 inside, 1 outside and 2 when it cannot tell" $
+            map insideExit [Inside (), Outside, Unknown NoProcessFacts] `shouldBe` [0, 1, 2]
   where
     variables = Variables {socket = knownName "SOCKET", pane = knownName "PANE"}
     incomplete =

@@ -7,8 +7,9 @@ import Data.Maybe (isNothing)
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Processes.Relay.Data.Derived.Environment (knownName)
 import Processes.Relay.Data.Derived.Process
-import Processes.Relay.Logic.Process (alive, ancestors)
+import Processes.Relay.Logic.Process (alive, ancestors, oldAgent)
 import Processes.Relay.Testlib.ProcessGen (genPid, knownPid)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -39,6 +40,14 @@ spec = do
 
         it "are none when the process itself cannot be read" $
             ancestorsIn Map.empty child `shouldBe` []
+
+    describe "the old agent" $ do
+        it "is the process above the relay that the variable names" $
+            oldAgent (knownName "PID") [("PID", "20")] [old] `shouldBe` Just old
+
+        it "is none when the variable is missing or names another session's" $
+            for_ [[], [("PID", "10")], [("PID", "x")]] $ \environment ->
+                oldAgent (knownName "PID") environment [old] `shouldBe` Nothing
 
     describe "a process is alive" $ do
         it "when its id still has its start time" $

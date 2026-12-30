@@ -30,7 +30,6 @@ import Processes.Relay.Logic.Inside (Doubt, Inside (..))
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Id (RunId)
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText)
-import System.Exit (ExitCode (..))
 
 -- | No Show: its environment holds the user's tokens.
 data Order = Order
@@ -140,7 +139,6 @@ claimed order runFolder old workspace = Withdraw $ \case
             , run = order.run
             , runFolder
             , nextFolder = next.folder
-            , sessionName = next.sessionName
             , command = order.agent next.sessionName
             , sent = Map.keysSet order.environment
             , old
@@ -173,14 +171,16 @@ withdrawn why = Withdraw $ \case
 noAgent :: WhyNot -> LaunchAction
 noAgent = End . NoAgent
 
--- | As @grep@ does: 0 yes, 1 no, 2 not known. 1 comes with the resume command.
-endingExit :: Ending -> ExitCode
+{- | The exit code, as @grep@ has them: 0 yes, 1 no, 2 not known. 1 comes with
+the resume command.
+-}
+endingExit :: Ending -> Int
 endingExit = \case
-    Started -> ExitSuccess
-    NoAgent _ -> ExitFailure 1
-    AlreadyStarted -> ExitFailure 2
-    StateRefused _ -> ExitFailure 2
-    MayHaveStarted -> ExitFailure 2
+    Started -> 0
+    NoAgent _ -> 1
+    AlreadyStarted -> 2
+    StateRefused _ -> 2
+    MayHaveStarted -> 2
 
 -- | From the old agent's whole environment, as a flag's rule may read any of it.
 agentCommand :: Backend -> RawEnvironment -> Text -> NonBlank -> Command

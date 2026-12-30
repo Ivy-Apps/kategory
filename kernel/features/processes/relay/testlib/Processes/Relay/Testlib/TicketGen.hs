@@ -17,7 +17,6 @@ import Processes.Relay.Data.Derived.Ticket (
 import Processes.Relay.Testlib.ProcessGen (genPid)
 import Shared.Testlib.IdGen (genRunId)
 import Shared.Testlib.PathGen (genAbsPath)
-import Shared.Testlib.TextGen (genNonBlank)
 
 genTicket :: Gen Ticket
 genTicket =
@@ -26,7 +25,6 @@ genTicket =
         <*> genRunId
         <*> genAbsPath
         <*> genAbsPath
-        <*> genNonBlank
         <*> (Command <$> genAbsPath <*> Gen.list (Range.linear 0 4) genText)
         <*> (Set.fromList <$> Gen.list (Range.linear 0 4) (Gen.mapMaybe parseName genText))
         <*> (Process <$> genPid <*> (StartTime <$> genText))

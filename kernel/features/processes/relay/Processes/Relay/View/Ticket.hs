@@ -22,9 +22,8 @@ import Processes.Relay.Data.Derived.Ticket (
  )
 import Processes.Relay.View.Backend (commandOf, nameOf)
 import Shared.Stored.Artifact (pathText)
-import Shared.Stored.Codec (named, nonBlankAt, pathOf, runIdOf)
+import Shared.Stored.Codec (named, pathOf, runIdOf)
 import Shared.Stored.Id (runIdText)
-import Shared.Stored.StepArtifact (nonBlankText)
 
 ticketBytes :: Ticket -> ByteString
 ticketBytes ticket =
@@ -34,7 +33,6 @@ ticketBytes ticket =
             , "run" .= runIdText ticket.run
             , "runFolder" .= pathText ticket.runFolder
             , "nextFolder" .= pathText ticket.nextFolder
-            , "sessionName" .= nonBlankText ticket.sessionName
             , "command" .= (pathText ticket.command.program : ticket.command.arguments)
             , "sent" .= Set.map nameText ticket.sent
             , "old" .= object ["pid" .= pidNumber ticket.old.pid, "start" .= start]
@@ -53,7 +51,6 @@ ticketOf = withObject "ticket" $ \obj ->
         <*> (obj .: "run" >>= runIdOf)
         <*> (obj .: "runFolder" >>= pathOf)
         <*> (obj .: "nextFolder" >>= pathOf)
-        <*> nonBlankAt "sessionName" obj
         <*> (obj .: "command" >>= commandOf)
         <*> (Set.fromList <$> (obj .: "sent" >>= traverse nameOf))
         <*> (obj .: "old" >>= processOf)

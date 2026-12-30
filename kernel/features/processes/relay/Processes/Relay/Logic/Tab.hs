@@ -25,7 +25,6 @@ import Processes.Relay.Data.Derived.Ticket (Ticket (..))
 import Processes.Relay.Logic.Process (alive)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Id (RunId)
-import System.Exit (ExitCode (..))
 
 data TabAction
     = EnterFolder AbsPath (Bool -> TabAction)
@@ -42,8 +41,8 @@ data NotTaken = NoFolder | TicketLost
 
 -- | Ends at once when the new agent does.
 data Wait
-    = -- | One round of @state relay await bound@, in the run's folder.
-      AwaitBound (ExitCode -> Wait)
+    = -- | The exit code of one @state relay await bound@, in the run's folder.
+      AwaitBound (Int -> Wait)
     | -- | In seconds.
       Sleep Natural Wait
     | -- | @state relay await idle@, up to its limit. However it ends, go on.
@@ -80,10 +79,10 @@ tab ticket = EnterFolder ticket.nextFolder $ \case
 
 waitFor :: RunId -> Process -> Wait
 waitFor run old = AwaitBound $ \case
-    ExitSuccess -> AwaitIdle (Waited (endOld run old))
-    ExitFailure 2 -> Waited (Finished NeverBound)
+    0 -> AwaitIdle (Waited (endOld run old))
+    2 -> Waited (Finished NeverBound)
     -- A failure may come at once: the sleep keeps the loop slow.
-    ExitFailure _ -> Sleep 1 (waitFor run old)
+    _ -> Sleep 1 (waitFor run old)
 
 {- | Reads the old agent's facts again before each signal, as its id may by then
 be another process's. SIGTERM only for one that SIGINT did not end.
