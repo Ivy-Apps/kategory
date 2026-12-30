@@ -699,7 +699,7 @@ stage scenes graph = do
             Lost -> atWork
             GoneBy cause -> gone items (runOf node) cause =<< atWork
       where
-        atWork =spawned items (Stamp n) [] (childOf node) now
+        atWork = spawned items (Stamp n) [] (childOf node) now
 
 {- | The join's rule, read off the scene: when the node no longer holds the
 await, by the 'Settling' table of ADR 0024.
