@@ -40,7 +40,7 @@ import Shared.Stored.StepArtifact (NonBlank, nonBlankText)
 
 -- | Raise it when the same trial would now count differently. A change in "Processes.Evals.View.ReviewTrial" can do that too.
 reviewGraderVersion :: GraderVersion
-reviewGraderVersion = GraderVersion 1
+reviewGraderVersion = GraderVersion 2
 
 -- | How often each side of a pair is reviewed. The workflow asks for it.
 trialsPerSide :: Natural
@@ -150,9 +150,14 @@ namesBug case' text = any (`isWordOf` text) case'.words
 
 {- | Whether the text has it as a whole word, case ignored: no letter, digit
 or underscore touches it. So @arg@ is in @--arg=1@ and not in @target@.
+Backticks are ignored too, as a model may put a part of a phrase in a code span.
 -}
 isWordOf :: NonBlank -> Text -> Bool
-isWordOf word = any standsAlone . Text.breakOnAll folded . Text.toCaseFold
+isWordOf word =
+    any standsAlone
+        . Text.breakOnAll folded
+        . Text.toCaseFold
+        . Text.filter (/= '`')
   where
     folded = Text.toCaseFold (nonBlankText word)
     standsAlone (before, from) =

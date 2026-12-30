@@ -9,6 +9,7 @@ module Processes.Evals.Testlib.Reviews (
     found,
     quiet,
     stopped,
+    cutShort,
     bugFinding,
 ) where
 
@@ -88,6 +89,12 @@ found, quiet, stopped :: ReviewTrial
 found = Finished [bugFinding]
 quiet = Finished []
 stopped = Unfinished NoReviewBegan
+
+-- | A review that ended too early, with what it had found by then.
+cutShort :: [ReviewFinding] -> ReviewTrial
+cutShort =
+    Unfinished
+        . FellShort (ReviewShortfall {kind = "not_terminal", reviewer = Nothing} :| [])
 
 -- | A posted Major that names the pair's bug.
 bugFinding :: ReviewFinding

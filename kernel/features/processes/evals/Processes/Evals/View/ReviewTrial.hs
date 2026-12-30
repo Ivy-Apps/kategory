@@ -62,24 +62,25 @@ readTrialUse = readObject "trial" $ \obj -> do
 unfinishedText :: UnfinishedReason -> Text
 unfinishedText = \case
     NoReviewBegan -> "no review began"
-    FellShort shortfalls -> Text.intercalate ", " (map shortfallText (toList shortfalls))
+    FellShort shortfalls _ -> Text.intercalate ", " (map shortfallText (toList shortfalls))
   where
     shortfallText shortfall =
         Text.replace "_" " " shortfall.kind
             <> foldMap (\reviewer -> " (" <> reviewerText reviewer <> ")") shortfall.reviewer
     reviewerText = either (\(UnknownReportWord word) -> word) reviewerIdText
 
--- | Only the verdict tells an unfinished review: it may hold findings too.
+-- | Only the verdict tells an unfinished review, as it may hold findings too.
 reviewOf :: Object -> Parser ReviewTrial
 reviewOf obj =
     obj .: "verdict" >>= \case
         "incomplete" ->
-            Unfinished . FellShort <$> (obj .: "shortfalls" >>= traverse shortfallOf)
+            fmap Unfinished $
+                FellShort <$> (obj .: "shortfalls" >>= traverse shortfallOf) <*> kept
         verdict
-            | verdict `elem` judged ->
-                Finished . catMaybes <$> (obj .: "findings" >>= traverse findingOf)
+            | verdict `elem` judged -> Finished <$> kept
             | otherwise -> fail ("unknown verdict " <> Text.unpack verdict)
   where
+    kept = catMaybes <$> (obj .: "findings" >>= traverse findingOf)
     judged = ["mergeable", "changes_needed", "dont_merge"]
 
 shortfallOf :: Object -> Parser ReviewShortfall

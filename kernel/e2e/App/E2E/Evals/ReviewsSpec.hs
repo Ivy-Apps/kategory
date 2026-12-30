@@ -3,7 +3,15 @@ module App.E2E.Evals.ReviewsSpec (spec) where
 
 import App.E2E.Effects.TempRepo (inTree)
 import App.E2E.Testlib.HarnessEval (findHarnessEval)
-import Data.Aeson (Object, Value (Array, String), decodeStrict, encode)
+import Data.Aeson (
+    Object,
+    Value (Array, String),
+    decodeStrict,
+    encode,
+    object,
+    toJSON,
+    (.=),
+ )
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
@@ -36,6 +44,8 @@ spec = describe "harness-eval reviews" $ do
     quiet <-
         runIO
             (maybe (fail "the golden report is no object") pure (withoutFindings found))
+    unfinished <-
+        runIO (maybe (fail "the golden report is no object") pure (cutShort found))
 
     let fullRun out bug twin = runOf out (tenPairs [bug, bug, bug] [twin, twin, twin])
         tenPairs bug twin = [(pair, bug, twin) | pair <- tenNames]
@@ -77,6 +87,17 @@ spec = describe "harness-eval reviews" $ do
                             ]
                 kept <- traverse (doesFileExist . (root </>)) ["out/run.json", "out/report.md"]
                 kept `shouldBe` [True, True]
+
+        it "shows what an unfinished review posted, and never counts it as found" $ do
+            (code, out, err) <-
+                judging (caseOn "p0" : runOf "out" [("p0", [unfinished], [quiet])]) []
+
+            (code, err) `shouldBe` (ExitFailure 3, "")
+            out
+                `holds` [ "# NO VERDICT: found 0 of 3 (1 unfinished, 2 not counted)"
+                        , "- `p0/bug/1`: `not terminal`\n"
+                        , "`p0/bug/1`, `Blocker`, `inline`, `src/Api.hs`, not counted, unfinished:\n\n```\nthe limiter resets on restart\n"
+                        ]
 
         it "says beside an earlier run which side is worse" $
             inTree (tenCases <> fullRun "before" found quiet <> fullRun "out" quiet quiet) $ \root -> do
@@ -256,11 +277,23 @@ trialOn day out pair side (trial, review) =
 
 -- | The same report, had the review found nothing, so with a verdict of mergeable.
 withoutFindings :: Text -> Maybe Text
-withoutFindings review =
-    decodeUtf8 . Lazy.toStrict . encode . (quiet <>)
-        <$> decodeStrict @Object (encodeUtf8 review)
-  where
-    quiet = KeyMap.fromList [("findings", Array mempty), ("verdict", String "mergeable")]
+withoutFindings =
+    edited [("findings", Array mempty), ("verdict", String "mergeable")]
+
+-- | The same report, had the review stopped before its end.
+cutShort :: Text -> Maybe Text
+cutShort =
+    edited
+        [ ("verdict", String "incomplete")
+        , ("shortfalls", toJSON [object ["kind" .= String "not_terminal"]])
+        ]
+
+-- | The report with these keys in place of its own.
+edited :: [(KeyMap.Key, Value)] -> Text -> Maybe Text
+edited changes =
+    fmap (decodeUtf8 . Lazy.toStrict . encode . (KeyMap.fromList changes <>))
+        . decodeStrict @Object
+        . encodeUtf8
 
 holds :: String -> [String] -> Expectation
 holds text = traverse_ (\part -> text `shouldSatisfy` isInfixOf part)

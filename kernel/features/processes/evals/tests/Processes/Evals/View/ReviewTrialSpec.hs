@@ -34,28 +34,27 @@ spec = do
 
                 readReview report
                     `shouldBe` Right
-                        ( Finished
-                            [ kept Nit Summary
-                            , kept Major Summary
-                            , kept Blocker Inline
-                            , kept Minor FileLevel
-                            ]
-                        )
+                        (Finished keptFindings)
 
         it "takes an empty file for a review that never began" $
             readReview "" `shouldBe` Right (Unfinished NoReviewBegan)
 
-        it "takes an incomplete verdict for an unfinished review, whatever it found" $ do
-            report <- edited [("verdict", "incomplete"), ("shortfalls", toJSON shortfalls)]
+        it
+            "takes an incomplete verdict for an unfinished review, and keeps what it found"
+            $ do
+                report <- edited [("verdict", "incomplete"), ("shortfalls", toJSON shortfalls)]
 
-            readReview report
-                `shouldBe` Right
-                    ( Unfinished . FellShort $
-                        slotFailed (Right (LaneId BlockersLane))
-                            :| [ slotFailed (Left (UnknownReportWord "poets"))
-                               , ReviewShortfall {kind = "not_terminal", reviewer = Nothing}
-                               ]
-                    )
+                readReview report
+                    `shouldBe` Right
+                        ( Unfinished $
+                            FellShort
+                                ( slotFailed (Right (LaneId BlockersLane))
+                                    :| [ slotFailed (Left (UnknownReportWord "poets"))
+                                       , ReviewShortfall {kind = "not_terminal", reviewer = Nothing}
+                                       ]
+                                )
+                                keptFindings
+                        )
 
         it "keeps a word it does not know as unknown" $ do
             report <- edited [("findings", toJSON [strange ["why" .= ("w" :: Text)]])]
@@ -117,9 +116,17 @@ spec = do
                            , ReviewShortfall {kind = "no_diff", reviewer = Nothing}
                            ]
                     )
+                    []
                 ]
                 `shouldBe` ["no review began", "slot failed (tests), slot failed (poets), no diff"]
   where
+    -- What the golden report keeps.
+    keptFindings =
+        [ kept Nit Summary
+        , kept Major Summary
+        , kept Blocker Inline
+        , kept Minor FileLevel
+        ]
     kept severity placement =
         ReviewFinding
             { path = path "src/Api.hs"
