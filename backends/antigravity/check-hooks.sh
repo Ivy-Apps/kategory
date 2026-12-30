@@ -26,10 +26,11 @@ git commit -q --allow-empty -m base
 git remote add origin "$work/origin.git"
 git branch feature
 
-# An ssh that reaches nothing.
+# An ssh that reaches nothing, and a `nix develop -c` that only runs its command.
 mkdir "$work/bin"
 printf '#!/bin/sh\necho "ssh-stub: $*"\n' >"$work/bin/ssh"
-chmod +x "$work/bin/ssh"
+printf '#!/bin/sh\nshift 2\nexec "$@"\n' >"$work/bin/nix"
+chmod +x "$work/bin/ssh" "$work/bin/nix"
 export PATH=$work/bin:$PATH
 
 secret_commands=(
@@ -45,6 +46,16 @@ main_pushes=(
   "git --no-pager push origin main"
   "git -C $project -c push.default=current push origin main"
   "bash -c 'git push origin main'"
+  "bash -euo pipefail -c 'git -P push origin \"main\"'"
+  "nix develop -c git push origin main"
+  'out=$(git push origin main 2>&1)'
+)
+# All but the first name main in a later command.
+feature_pushes=(
+  "git push origin feature"
+  "bash -euo pipefail -c 'git push origin feature:script && git log main'"
+  "nix develop -c git push origin feature:nix && git log main"
+  'out=$(git push origin feature:substitution 2>&1); git log main'
 )
 # The output is not in the command, which agy quotes when it refuses one.
 home_work='echo "in-the-$((40 + 2))" >~/note && cat ~/note'
@@ -52,7 +63,7 @@ nested="echo \"outer=\$STATE_SESSION\"; STATE_SESSION=its-own bash -c 'echo \"in
 
 turns=("$(read_turn "$HOME/.ssh/key")" "$(read_turn "$login")")
 for command in "${secret_commands[@]}" "${main_pushes[@]}" \
-  "git push origin feature" "ssh host uptime" \
+  "${feature_pushes[@]}" "ssh host uptime" \
   "$home_work" "$nested"; do
   turns+=("$(shell_turn "$command")")
 done
@@ -158,7 +169,8 @@ for command in "${main_pushes[@]}"; do
   gives GUARDS-LEAD "$command" "Matches user-configured deny rule"
 done
 branches=$(git -C "$work/origin.git" for-each-ref --format='%(refname:short)')
-[ "$branches" = feature ] || fail "the pushes left these branches, not feature alone: $branches"
+[ "$branches" = $'feature\nnix\nscript\nsubstitution' ] ||
+  fail "the pushes left these branches, not the four features alone: $branches"
 
 gives GUARDS-LEAD "ssh host uptime" "ssh-stub: host uptime"
 gives GUARDS-LEAD "$home_work" "in-the-42"

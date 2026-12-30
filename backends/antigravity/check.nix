@@ -46,21 +46,29 @@ let
     map (rule: lib.removeSuffix ")" (lib.removePrefix "read_file(" rule)) (
       lib.filter (lib.hasPrefix "read_file(") flavor.settings.permissions.deny
     );
+  # The patterns of the rules on a shell command.
+  commandRules =
+    flavor:
+    map (rule: lib.removeSuffix ")" (lib.removePrefix "command(regex:" rule)) (
+      lib.filter (lib.hasPrefix "command(regex:") flavor.settings.permissions.deny
+    );
   # Whether a rule stops the shell command, given as its words. As agy does, it
-  # matches word by word, each word whole.
+  # matches word by word, each word whole, and looks at the first words only.
   deniesWords =
     flavor: command:
     lib.any (
       rule:
       let
-        patterns = lib.splitString " " (lib.removeSuffix ")" (lib.removePrefix "command(regex:" rule));
+        patterns = lib.splitString " " rule;
       in
-      lib.hasPrefix "command(regex:" rule
-      && lib.length patterns == lib.length command
+      lib.length patterns <= lib.length command
       && lib.all lib.id (
         lib.zipListsWith (pattern: word: builtins.match pattern word != null) patterns command
       )
-    ) flavor.settings.permissions.deny;
+    ) (commandRules flavor);
+  # The same for a command with a `$(...)`, which agy matches as one text.
+  deniesText =
+    flavor: command: lib.any (rule: builtins.match rule command != null) (commandRules flavor);
   # The same for a command with no quotes.
   deniesCommand = flavor: command: deniesWords flavor (lib.splitString " " command);
   # The same for a script a shell is handed.
@@ -190,6 +198,9 @@ let
         "git -C /a/repo --no-pager push origin main"
         "git -c a.b=c -c d.e=f push origin HEAD:main --force"
         "git -C /a/repo -c a.b=c -c d.e=f push origin main"
+        "nix develop -c git push origin main"
+        "nix develop .#x -c git -C /a/repo push origin HEAD:main --force"
+        "nix develop --command git push origin main"
       ]
     );
     assert every "a push to main in a script is not denied" (
@@ -198,6 +209,10 @@ let
         "git push origin main"
         "cd /a/repo && git -C . push -f origin HEAD:main; echo done"
         "true\ngit -c a.b=c --no-pager push origin +main"
+        "git push origin \"main\""
+        "git push origin 'HEAD:main' --force"
+        "git -P push origin main"
+        "git -P --no-pager -C /a/repo push origin main"
       ]
       && lib.all (shell: deniesWords flavor (shell ++ [ "git push origin main" ])) [
         [
@@ -208,6 +223,28 @@ let
           "bash"
           "-lc"
         ]
+        [
+          "bash"
+          "-euo"
+          "pipefail"
+          "-c"
+        ]
+        [
+          "nix"
+          "develop"
+          "-c"
+          "bash"
+          "-c"
+        ]
+      ]
+    );
+    assert every "a push to main beside or in a substitution is not denied" (
+      _: flavor:
+      lib.all (deniesText flavor) [
+        "out=$(git push origin main 2>&1)"
+        "out=\"$(git -C /a/repo push origin HEAD:main)\"; echo \"$out\""
+        "echo \"$(date)\" && git push origin main"
+        "git push origin main && echo \"$(date)\""
       ]
     );
     assert every "a push to a branch like main is denied" (
@@ -221,6 +258,10 @@ let
         "git -C /a/repo -c a.b=c push origin maintenance --force"
         "git -C /a/repo --no-pager log main"
         "git -C /a/repo log main"
+        "git log main"
+        "nix develop -c git push origin maintenance"
+        "nix develop .#x -c git push origin feat"
+        "nix develop -c git log main"
       ]
     );
     assert every "a script that pushes no main is denied" (
@@ -232,6 +273,31 @@ let
         "git push origin feat\ngit log main -1"
         "git push -u origin feat; gh pr create --base main"
         "git log --grep \"push to main branch\""
+        "git push origin \"maintenance\""
+        "git -P push origin feat && git log main"
+      ]
+      && !lib.any (shell: deniesWords flavor (shell ++ [ "git push origin feat && git log main" ])) [
+        [
+          "bash"
+          "-euo"
+          "pipefail"
+          "-c"
+        ]
+        [
+          "nix"
+          "develop"
+          "-c"
+          "bash"
+          "-c"
+        ]
+      ]
+    );
+    assert every "a command with a substitution that pushes no main is denied" (
+      _: flavor:
+      !lib.any (deniesText flavor) [
+        "out=$(git push origin feat 2>&1); git log main"
+        "git push -u origin feat && gh pr create --body \"$(date)\" --base main"
+        "git push origin \"$(git branch --show-current)\"\ngit log main"
       ]
     );
     assert every "agy may update itself" (
