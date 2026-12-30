@@ -2,7 +2,7 @@ module Processes.Relay.Logic.InsideSpec (spec) where
 
 import Data.ByteString (ByteString)
 import Data.Foldable (for_)
-import Foreign.C.Error (Errno (..), eACCES, eAGAIN, eCONNREFUSED, eNOENT)
+import Foreign.C.Error (Errno (..), eAGAIN, eCONNREFUSED, eNOENT, ePERM)
 import Processes.Relay.Data.Derived.Answer
 import Processes.Relay.Data.Derived.Environment (knownName)
 import Processes.Relay.Data.Derived.Host (
@@ -37,7 +37,7 @@ spec = do
                 connectFailure (Just number) `shouldBe` NobodyListens
 
         it "proves nothing when the queue is full, or for any other cause" $
-            for_ (Nothing : [Just number | Errno number <- [eAGAIN, eACCES]]) $ \number ->
+            for_ (Nothing : [Just number | Errno number <- [eAGAIN, ePERM]]) $ \number ->
                 connectFailure number `shouldBe` NoReply NotReached
 
     describe "the relay" $ do
