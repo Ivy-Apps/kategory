@@ -448,9 +448,10 @@ its budgets included; a sensitive re-review runs on the DEEP budget.
    fixes touch and however large they are. The one exception: the manifest
    says `ancestor: no`, so history was rewritten and the fix diff no longer
    isolates the fixes. Then run a first review without a run on the whole
-   branch, and say why in one line under the assumptions. The fixes are **large** past 300 changed lines, as Fuel in your
-   instructions defines them (the manifest's `+A -D` added up, generated
-   lockfiles aside), or past 10 files.
+   branch, and say why in one line under the assumptions. The fixes are
+   **large** past 300 changed lines, as Fuel in your instructions defines
+   them (the manifest's `+A -D` added up, generated lockfiles aside), or
+   past 10 files.
 3. **Review the fix diff yourself.** Large fixes get split, so each
    agent keeps a small context: cut them into parts, a set
    of requirements or a file group each, and spawn one `reviewer` per part,
