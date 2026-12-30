@@ -235,10 +235,14 @@ compareMoment bench context moment =
                 parts <- partsOf context.whole context.events (momentEvent moment).run
                 {- One moment at a time, to its last character: about one run in
                 fifty that built hooks on several threads at once hung or died
-                of <<loop>>, on GHC 9.10.3 at -O0 too. The cause is not known.
-                https://github.com/Ivy-Apps/kategory/issues/373 has a hang of
-                threads that share one `encode`. We found no such sharing here,
-                so it does not explain this one.
+                of <<loop>>, on GHC 9.10.3 at -O0 too. The likely cause is a bug
+                in GHC's threaded runtime: two threads that first use one string
+                literal at the same time can both wait for good. Other literals
+                stay exposed, so this lock does not rule a hang out.
+                Review it once we build with a GHC that has the fix: 9.12.5,
+                9.14.2, or 9.10.4 once it is out.
+                https://gitlab.haskell.org/ghc/ghc/-/issues/27272
+                https://github.com/Ivy-Apps/kategory/issues/373
                 -}
                 commands <- withMVar context.building $ \() -> do
                     let built = commandsAt (headOf bench.fixture) context at parts moment

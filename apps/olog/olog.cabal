@@ -51,10 +51,13 @@ executable olog
     , text
 
 -- The unit and property specs. Its Main exports `spec` for the quick runners.
+-- Not threaded: GHC's threaded runtime can hang when two threads first use one
+-- string literal at the same time.
+-- https://gitlab.haskell.org/ghc/ghc/-/issues/27272
+-- https://github.com/Ivy-Apps/kategory/issues/373
 test-suite olog-test
   import:             shared-properties
   type:               exitcode-stdio-1.0
-  ghc-options:        -threaded -with-rtsopts=-N
   build-tool-depends: hspec-discover:hspec-discover
   hs-source-dirs:     test
   main-is:            Main.hs

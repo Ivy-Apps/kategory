@@ -11,27 +11,40 @@ import Test.Hspec (Spec, around_, expectationFailure, parallel, runIO)
 {- | Unit items run in parallel: each has its own temp dir and database and
 shares no global state. The e2e suite keeps the serial 'hook', since its items
 spawn many processes and are timeout-sensitive under load (#787).
+
+The slowest unit item took 39s on 4 busy cores, so its limit is lower.
 -}
 unitHook :: Spec -> Spec
-unitHook = parallel . hook
+unitHook = parallel . within 120
+
+{- | The hook of the e2e suite. An e2e item's time scales with the CPU share it
+gets: the 10x round item spawns hundreds of processes and takes ~14s on an idle
+machine. A loaded CI runner pushed two items past a 60s limit (#787), so the
+limit is far above any item, and still catches a hang.
+-}
+hook :: Spec -> Spec
+hook = within 300
 
 {- | UTF-8 before any spec runs: a runner may have no locale, and the C one is
 ASCII, yet the specs read and write UTF-8 files and speak it to the binaries.
 
-No item may run past 'limitSeconds': a fold or property that never leaves
-a loop fails here instead of hanging the suite. An e2e item's time scales with
-the CPU share it gets: the 10x round item spawns hundreds of processes and
-takes ~14s on an idle machine. A loaded CI runner pushed two items past a
-60s limit (#787), so the limit is far above any item, and still catches a hang.
+No item may run past the limit, in seconds. It fails here instead of hanging
+the suite, for one of two causes:
+
+- A fold or property that never leaves a loop. 'timeout' cannot promptly stop a
+  loop that never allocates.
+- A bug in GHC's threaded runtime: two threads that first use one string literal
+  at the same time can both wait for good. 'timeout' does stop such a wait.
+  https://gitlab.haskell.org/ghc/ghc/-/issues/27272
+  https://github.com/Ivy-Apps/kategory/issues/373
 -}
-hook :: Spec -> Spec
-hook spec = do
+within :: Int -> Spec -> Spec
+within seconds spec = do
     runIO useUtf8
-    around_ (timeout (limitSeconds * 1000000) >=> maybe timedOut pure) spec
+    around_ (timeout (seconds * 1000000) >=> maybe timedOut pure) spec
   where
     timedOut =
         expectationFailure $
-            "timed out after " <> show limitSeconds <> "s: a fold or property never ends"
-
-limitSeconds :: Int
-limitSeconds = 300
+            "timed out after "
+                <> show seconds
+                <> "s: an endless loop, or GHC bug #27272 (issue 373)"
