@@ -400,6 +400,13 @@
                   inherit inputs pkgs;
                   root = self;
                 }).checkProbeHooks;
+              # One trial of the reviewer eval, seed to grade, with no paid
+              # model: see backends/opencode/check-eval-trial.sh.
+              reviewer-eval-trial =
+                (import ./adapters/opencode.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                }).checkEvalTrial;
               inherit
                 (import ./adapters/agent-context.nix {
                   inherit inputs pkgs;
@@ -635,6 +642,15 @@
           # The `state` of `review`'s kernel, for pr-review.yml's report: the
           # same package as `state`, under the name the workflow builds.
           review-state = state;
+        }
+        # One trial of the reviewer eval: see apps/harness-dry-run/eval-trial.sh.
+        # Linux only, as it stops its agents through /proc.
+        // pkgs.lib.optionalAttrs (pkgs.stdenv.isLinux && inputs.llm-agents-opencode.packages ? ${system}) {
+          eval-trial =
+            (import ./adapters/opencode.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).evalTrial;
         }
       );
 

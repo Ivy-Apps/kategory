@@ -163,6 +163,39 @@ rec {
     );
   };
 
+  # One trial of the reviewer eval: see eval-trial.sh. A function, as an app may
+  # not import the review and its loop: adapters/opencode.nix hands them over.
+  evalTrial =
+    {
+      # The PR review whose gh is the fake one above.
+      reviewOffline,
+      reviewLoop,
+      # That review's kernel.
+      state,
+    }:
+    shellCheck.writeShellApplication {
+      name = "eval-trial";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.git
+        pkgs.gnugrep
+        pkgs.jq
+        pkgs.sqlite
+        reviewLoop
+        state
+      ];
+      text = pkgs.lib.concatStringsSep "\n" [
+        (pkgs.lib.toShellVars {
+          seed_pair = "${./evals/reviewer/seed.sh}";
+          offline_review = pkgs.lib.getExe reviewOffline;
+        })
+        (shellCheck.fragment ./eval-trial.sh)
+      ];
+    };
+
+  # The reviewer eval's pairs, for the check that grades a trial of one.
+  reviewerPairs = "${./evals/reviewer}";
+
   # The gh that the harness's PATH finds first is the fake, its lead's sleeper
   # sleeps 15 s where the real harness's sleeps 1860 s, it exports no
   # telemetry and starts no listener, and the cli builds:
