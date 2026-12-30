@@ -102,16 +102,18 @@ spec = do
                 (("EDITOR", "vi") : ("ANTHROPIC_API_KEY", "unset since") : ("PWD", "/") : ownTab)
                 `shouldBe` (("EDITOR", "vi") : ownTab)
 
-        it "is the same after a second relay" . hedgehog $ do
-            server <- forAll genEnvironment
-            old <- forAll (Map.toList <$> genEnvironment)
+        it "is no more and no less, whatever the server has, relay after relay"
+            . hedgehog
+            $ do
+                server <- forAll genEnvironment
+                old <- forAll (Map.toList <$> genEnvironment)
 
-            let second = relayed server old
-                third = relayed server second
+                let expected = Map.toList (Map.fromList (sentFrom old <> ownTab))
 
-            cover 20 "the server has a name the old agent had not" $
-                not (Map.keysSet server `Set.isSubsetOf` Set.fromList (map fst old))
-            third === second
+                cover 20 "the server has a name the old agent had not" $
+                    not (Map.keysSet server `Set.isSubsetOf` Set.fromList (map fst old))
+                relayed server old === expected
+                relayed server expected === expected
 
 -- | The next agent's environment: a tab's is its server's, under HERDR's own, under what was sent.
 relayed :: Map ByteString ByteString -> RawEnvironment -> RawEnvironment

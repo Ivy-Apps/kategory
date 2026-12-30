@@ -8,6 +8,7 @@ module Processes.Relay.Logic.Carried (
     Carried (..),
     carried,
     forAgent,
+    tabVariables,
 ) where
 
 import Data.ByteString (ByteString)
@@ -28,6 +29,7 @@ import Processes.Relay.Data.Derived.Environment (
     parseName,
     utf8Text,
  )
+import Processes.Relay.Data.Derived.Host (Variables (..))
 import Shared.Show (quoted)
 
 data Carried = Carried
@@ -83,18 +85,25 @@ would win over the new tab's.
 -}
 tabNames :: Set Name
 tabNames =
-    names
-        [ "COLORTERM"
-        , "HERDR_BIN_PATH"
-        , "HERDR_ENV"
-        , "HERDR_PANE_ID"
-        , "HERDR_SOCKET_PATH"
-        , "HERDR_TAB_ID"
-        , "HERDR_WORKSPACE_ID"
-        , "TERM"
-        , "TERM_PROGRAM"
-        , "TERM_PROGRAM_VERSION"
-        ]
+    Set.fromList [tabVariables.socket, tabVariables.pane]
+        <> names
+            [ "COLORTERM"
+            , "HERDR_BIN_PATH"
+            , "HERDR_ENV"
+            , "HERDR_TAB_ID"
+            , "HERDR_WORKSPACE_ID"
+            , "TERM"
+            , "TERM_PROGRAM"
+            , "TERM_PROGRAM_VERSION"
+            ]
+
+-- | The two of 'tabNames' that tell the relay which tab it is in.
+tabVariables :: Variables
+tabVariables =
+    Variables
+        { socket = knownName "HERDR_SOCKET_PATH"
+        , pane = knownName "HERDR_PANE_ID"
+        }
 
 {- | What else is true of the old terminal or shell only. Exact names: a prefix
 such as TERM would take the user's TERMINFO_DIRS too.

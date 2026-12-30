@@ -1,11 +1,12 @@
 module Processes.Relay.View.HostSpec (spec) where
 
-import Data.Aeson (Object, Value (..), encode, object, (.=))
+import Data.Aeson (Object, Value (..), decodeStrict, encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Foldable (for_)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Hedgehog (Gen, assert, cover, failure, footnoteShow, forAll, (===))
@@ -24,21 +25,22 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "what a host answers" $ do
-    it "is unclear for any bytes that are no JSON object, with their size"
+    it "is unclear for any bytes that are no JSON object, with their size and why"
         . hedgehog
         $ do
-            bytes <-
+            (bytes, oddity) <-
                 forAll $
                     Gen.choice
-                        [ Gen.bytes (Range.linear 0 64)
-                        , line <$> Gen.filter (not . isObject) genJson
+                        [ (,NotJson) <$> Gen.filter (not . isJson) (Gen.bytes (Range.linear 0 64))
+                        , (,NotAnObject) . line <$> Gen.filter (not . isObject) genJson
                         ]
 
-            case answered bytes of
-                Unclear Report {cause = Odd size oddity} -> do
-                    size === ByteString.length bytes
-                    assert (oddity `elem` [NotJson, NotAnObject])
-                other -> footnoteShow other *> failure
+            answered bytes
+                === Unclear
+                    Report
+                        { method = "pane.process_info"
+                        , cause = Odd (ByteString.length bytes) oddity
+                        }
 
     it "is clear or an error only with our id and exactly one of the two" . hedgehog $ do
         id' <- forAll genId
@@ -157,6 +159,9 @@ plain result refusal =
 withoutOurs :: Object -> Object
 withoutOurs = KeyMap.filterWithKey (\key _ -> key `notElem` ["id", "result", "error"])
 
+isJson :: ByteString -> Bool
+isJson = isJust . decodeStrict @Value
+
 isObject :: Value -> Bool
 isObject = \case
     Object _ -> True
@@ -165,10 +170,14 @@ isObject = \case
 isClear, isRefused :: Answer a -> Bool
 isClear = \case
     Clear _ -> True
-    _ -> False
+    Refused _ -> False
+    Gone -> False
+    Unclear _ -> False
 isRefused = \case
     Refused _ -> True
-    _ -> False
+    Clear _ -> False
+    Gone -> False
+    Unclear _ -> False
 
 line :: Value -> ByteString
 line = Lazy.toStrict . encode

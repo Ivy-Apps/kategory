@@ -6,6 +6,7 @@ module Processes.Relay.Data.Derived.Answer (
     Silence (..),
     Answer (..),
     ErrorCode (..),
+    codeText,
     Report (..),
     Cause (..),
     Oddity (..),
@@ -52,6 +53,16 @@ data ErrorCode
     | -- | One we do not know. Its text is dropped, as it could be anything.
       OtherCode
     deriving stock (Bounded, Enum, Eq, Show)
+
+-- | The word for a code, as the host sends it and a log shows it. @other@ is ours.
+codeText :: ErrorCode -> Text
+codeText = \case
+    PaneNotFound -> "pane_not_found"
+    WorkspaceNotFound -> "workspace_not_found"
+    LayoutApplyFailed -> "layout_apply_failed"
+    InvalidLayout -> "invalid_layout"
+    InvalidRequest -> "invalid_request"
+    OtherCode -> "other"
 
 -- | All a log may hold of an unclear answer.
 data Report = Report

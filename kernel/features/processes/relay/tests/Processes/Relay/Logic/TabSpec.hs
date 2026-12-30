@@ -8,7 +8,7 @@ import Processes.Relay.Data.Derived.Ticket (Ticket (..))
 import Processes.Relay.Logic.Tab
 import Processes.Relay.Testlib.TicketGen (genTicket, mostly)
 import Test.Hspec (Spec, describe, it)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = do
@@ -24,7 +24,8 @@ spec = do
             started === (entered && taken)
             deleted === not entered
 
-    describe "the wait beside the agent" $ do
+    -- Enough walks that no seed falls under a floor by chance.
+    describe "the wait beside the agent" . modifyMaxSuccess (const 400) $ do
         it "signals only after the run is bound, and only the old agent" . hedgehog $ do
             ticket <- forAll genTicket
             seen <- forAll (walked ticket)
@@ -96,7 +97,7 @@ data Seen
 
 -- | Who has the old agent's id now.
 data Now = Same | Reused | Dead | Absent
-    deriving stock (Bounded, Enum, Eq, Show)
+    deriving stock (Eq, Show)
 
 opening :: Bool -> Bool -> TabAction -> (Bool, Bool)
 opening entered taken = \case
@@ -124,6 +125,7 @@ afterBound code = \case
         _ -> "goes on"
     _ -> "never asks"
 
+-- | Weighted so that each way to end comes well over its floor.
 walked :: Ticket -> Gen [Seen]
 walked ticket = waiting (waitOf ticket)
   where
@@ -132,14 +134,14 @@ walked ticket = waiting (waitOf ticket)
             True -> pure [Cut]
             False -> case wait of
                 AwaitBound next -> do
-                    code <- Gen.element [0, 1, 2, 127]
+                    code <- Gen.frequency [(5, pure 0), (1, pure 2), (2, Gen.element [1, 127])]
                     (Bound code :) <$> waiting (next code)
                 Sleep _ next -> waiting next
                 AwaitIdle next -> (Idle :) <$> waiting next
                 Waited end -> ending end
     ending = \case
         ReadFacts _ next -> do
-            now <- Gen.frequency [(3, pure Same), (1, Gen.element [minBound ..])]
+            now <- Gen.frequency [(3, pure Same), (2, Gen.element [Reused, Dead, Absent])]
             (Read now :) <$> ending (next (factsOf now))
         Send signal pid next -> (Sent signal pid :) <$> ending next
         AwaitGone process next -> (GivenTime process :) <$> ending next
