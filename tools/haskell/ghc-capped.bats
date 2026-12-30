@@ -17,5 +17,5 @@ load ../shell-check/test_helper.bash
   stub ghc 'while [ "$1" != -ghci-script ]; do shift; done; cat "$2"'
   run bash "$BATS_TEST_DIRNAME/ghc-capped.sh" --interactive
   [ "$status" -eq 0 ]
-  [ "$output" = ':seti -Wno-prepositive-qualified-module' ]
+  [ "$output" = ':seti -Wno-prepositive-qualified-module -Wno-missing-export-lists' ]
 }
