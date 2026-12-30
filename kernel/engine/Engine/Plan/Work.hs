@@ -176,7 +176,7 @@ import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Child (Child (..), Said (..), Stop, StopReason)
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (
-    AgentGone,
+    AgentGone (..),
     SpanEnding (..),
     TokenWord (..),
     Told,
@@ -310,6 +310,10 @@ data Settling
       Aside
     | -- | Settled once no worker of it runs.
       OnceIdle
+    | {- | As 'OnceIdle', and a child whose agent the lead released holds it no
+      more: the node's work is in, so no fresh agent is owed.
+      -}
+      OnceReleased
     | -- | Open: its lead still has work on it.
       Open
     | {- | Open on something outside: once its latest worker finished, none is
@@ -1165,6 +1169,7 @@ unparked ::
 unparked kind stamp node work = case kind.settles <$> statusOf work node of
     Just Aside -> stopSettled (reset stamp node (revisionOf work node) work)
     Just OnceIdle -> work
+    Just OnceReleased -> work
     Just Open -> work
     Just Awaited -> work
     Nothing -> work
@@ -1464,10 +1469,18 @@ or the lead sets it aside.
 settledAt :: (Ord i) => Kind w i a s -> Work i a s n -> i -> Bool
 settledAt kind work node = case settlingAt kind work node of
     Just Aside -> True
-    Just OnceIdle -> not (any live (childrenOf kind work node))
+    Just OnceIdle -> null liveChildren
+    Just OnceReleased -> all (released . (.agent)) liveChildren
     Just Open -> False
     Just Awaited -> False
     Nothing -> False
+  where
+    liveChildren = filter live (childrenOf kind work node)
+    released = \case
+        Gone (Released _) -> True
+        Gone (HandoverBy _) -> False
+        LostAtRestart -> False
+        InSession -> False
 
 {- | How the node settles: by its status, else by the kind's 'finishedAs'
 once its worker finished, else not yet.
@@ -1533,6 +1546,7 @@ ready kind asking work =
         Just Awaited -> True
         Just Aside -> False
         Just OnceIdle -> False
+        Just OnceReleased -> False
         Just Open -> False
         Nothing -> False
 

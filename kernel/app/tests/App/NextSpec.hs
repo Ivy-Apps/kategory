@@ -9,6 +9,7 @@ import App.Record (
  )
 import App.Testlib.ActionGen (genAction)
 import App.Testlib.PrintedPr (printedPr)
+import Control.Monad (when)
 import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -908,6 +909,20 @@ spec = describe "App.Next" $ do
             -- What the run states of each task.
             taskLines tasks =
                 filter ("task " `Text.isPrefixOf`) . factLines tenXGraph noFacts . tenXAt tasks
+            -- The children state show says a restart lost.
+            shownLost state =
+                [ runId lost
+                | "task" : _ : "child" : lost : rest <-
+                    map Text.words (factLines tenXGraph noFacts state)
+                , "lost at a restart" `Text.isPrefixOf` Text.unwords rest
+                ]
+            -- The children state next resumes as lost at a restart.
+            resumedLost state =
+                [ child'
+                | let advice = advise steps tenXGraph noFacts state
+                , Resume child' why <- advice.action : advice.more
+                , "lost at a restart" `Text.isPrefixOf` why
+                ]
         it "spawns the next free task" $
             nextIn (t1 :| [t2]) [OfWorkgraph (Spawned (childOf "c1" "t1"))]
                 `shouldBe` engineerFor "t2"
@@ -1089,6 +1104,27 @@ spec = describe "App.Next" $ do
                     `shouldBe` [ AwaitMerge ((TaskId "t1", Just prUrl) :| [])
                                , offering ["state record merge.done <pr-url>", "state record merge.next_round"]
                                ]
+        it
+            "leaves the fan-out past a merged task's child once its agent is released, not lost or handed over"
+            $ do
+                let movedTo status =
+                        [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+                        , OfWorkgraph (TaskMoved (refTo "t1") status)
+                        ]
+                    merged = movedTo (Merged prUrl)
+                    released = OfWorkgraph (Gone (runId "c1") (Released (oneLine "its work is merged")))
+                map
+                    (State.nodeName . (.at) . tenXAt (t1 :| []))
+                    [ merged
+                    , merged <> [OfEngine Restarted]
+                    , merged <> [OfWorkgraph (Gone (runId "c1") (HandoverBy Context))]
+                    , merged <> [released]
+                    , movedTo (InReview prUrl) <> [released]
+                    , merged <> [released, OfWorkgraph (Resumed (runId "c1") Nothing)]
+                    ]
+                    `shouldBe` map
+                        StateName
+                        ["engineers", "engineers", "engineers", "merge", "engineers", "engineers"]
         it
             "records and awaits the merge of a task ruled IMPORTANT, by its child or the run, like any other"
             $ do
@@ -1291,26 +1327,31 @@ spec = describe "App.Next" $ do
                 (t1 :| [])
                 [OfWorkgraph (Spawned (childOf "c1" "t1")), OfEngine Restarted]
                 `shouldBe` ["task t1: child c1 lost at a restart, tries 1"]
-        it "show_says_a_child_lost_at_a_restart_exactly_where_next_resumes_it"
+        it
+            "still_shows_a_parked_tasks_child_as_lost_past_the_fan_out_where_next_resumes_none"
+            $ do
+                let state =
+                        tenXAt
+                            (t1 :| [t2])
+                            [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+                            , OfWorkgraph (TaskMoved (refTo "t1") (Parked "out of scope" Nothing))
+                            , OfWorkgraph (TaskMoved (refTo "t2") (Parked "not needed" Nothing))
+                            , OfWorkgraph (TaskMoved (refTo "t1") (InCi prUrl))
+                            ]
+                (State.nodeName state.at, shownLost state, resumedLost state)
+                    `shouldBe` (StateName "merge", [runId "c1"], [])
+        it
+            "show_says_a_child_lost_at_a_restart_exactly_where_next_resumes_it_at_the_fan_out"
             . hedgehog
             $ do
                 let tasks = t1 :| [t2]
                 events <- forAll (genFanOutEvents tasks)
                 let state = tenXAt tasks events
-                    advice = advise steps tenXGraph noFacts state
-                    shown =
-                        [ runId lost
-                        | "task" : _ : "child" : lost : rest <-
-                            map Text.words (factLines tenXGraph noFacts state)
-                        , "lost at a restart" `Text.isPrefixOf` Text.unwords rest
-                        ]
-                    resumed =
-                        [ resumedChild
-                        | Resume resumedChild why <- advice.action : advice.more
-                        , "lost at a restart" `Text.isPrefixOf` why
-                        ]
-                cover 10 "a child lost at a restart" (not (null shown))
-                Set.fromList shown === Set.fromList resumed
+                    shown = shownLost state
+                    atFanOut = State.nodeName state.at == StateName "engineers"
+                cover 10 "a child lost at a restart" (atFanOut && not (null shown))
+                when atFanOut $
+                    Set.fromList shown === Set.fromList (resumedLost state)
         it
             "gone_keeps_tries_frees_its_task_and_resumes_a_fresh_agent_until_resumed"
             . hedgehog

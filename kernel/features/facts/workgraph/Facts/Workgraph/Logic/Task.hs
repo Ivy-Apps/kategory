@@ -157,8 +157,9 @@ kind =
         , seed = []
         }
 
-{- | Parked settles whatever its children do. A PR in review, merged, kept
-or delivered settles once no child of it runs. A PR in CI waits for the 10x
+{- | Parked settles whatever its children do. A PR in review, kept or
+delivered settles once no child of it runs. A merged one no longer waits on a
+child whose agent the lead released either. A PR in CI waits for the 10x
 to record it green or parked, so a fixer's push still in flight keeps the
 fan-out open, and a finished child's PR in CI is awaited, not built again. A
 round is open until its child's READY keeps it.
@@ -167,7 +168,7 @@ settling :: TaskState -> Settling
 settling = \case
     Parked _ _ -> Aside
     InReview _ -> OnceIdle
-    Merged _ -> OnceIdle
+    Merged _ -> OnceReleased
     Kept _ -> OnceIdle
     Delivered _ -> OnceIdle
     Round _ -> Open

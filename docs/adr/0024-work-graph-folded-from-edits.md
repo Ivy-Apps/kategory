@@ -53,7 +53,8 @@ records --join-->    status s
   | Case | Settled when | Task status |
   |---|---|---|
   | `Aside` | always; a new worker clears it | Parked |
-  | `OnceIdle` | no worker of it runs | in review, merged, kept, delivered |
+  | `OnceIdle` | no worker of it runs | in review, kept, delivered |
+  | `OnceReleased` | no worker of it runs, but one whose agent the lead released; a handed-over or restart-lost agent still holds it | merged |
   | `Open` | never: the lead still has work on it | a round |
   | `Awaited` | never; no new worker is sent while its latest one is finished | in CI |
 
