@@ -73,6 +73,8 @@ rules:
 
       # A flake check's own script: it is the test.
       - "apps/harness-dry-run/evals/check.sh"
+      - "backends/antigravity/check-config.sh"
+      - "backends/antigravity/check-agy.sh"
       - "backends/opencode/check.sh"
       - "backends/claude-code/hooks/contract/check.sh"
       - "backends/claude-code/chief/e2e.sh"
