@@ -43,6 +43,9 @@ spec = describe "adr-check" $ do
                 createFileLink (outside </> "linked/notes.md") (root </> "notes.md")
                 result <- readCreateProcessWithExitCode (proc bin [root]) ""
                 result `shouldBe` (ExitSuccess, "", "")
+    it "reads no build output in dist-newstyle" $ do
+        result <- checkTree (("kernel/dist-newstyle/notes.md", dangling) : clean) pure
+        result `shouldBe` (ExitSuccess, "", "")
     it "prints its usage and exits 2 when given more than one DIR" $ do
         result <- checkTree clean (\root -> [root, root])
         result `shouldBe` (ExitFailure 2, "", "usage: adr-check [DIR]\n")

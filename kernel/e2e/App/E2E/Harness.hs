@@ -886,7 +886,7 @@ pinnedOver inherited bin root =
         ]
     -- An agent session running the suite exports these; a test needing
     -- one sets it with `exporting`.
-    outer = ["AGENT_RELAY", "STATE_SESSION", "AGENT_CONTEXT_LIMITS"]
+    outer = ["AGENT_RELAY", "STATE_SESSION", "STATE_CONTINUER", "AGENT_CONTEXT_LIMITS"]
 
 {- | @gh pr view [<url>] --json ...@ as gh answers it, run by this @sh@: the PR
 a URL names, open for review on the branch; else the branch's PR, which this

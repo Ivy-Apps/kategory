@@ -48,9 +48,14 @@ spec = describe "kernel architecture" $ do
     -- is spelled in two halves so this file does not hold it either.
     it "names no principal mode in any of its files" $ do
         dirs <- ("golden" :) . foldMap (.sourceDirs) <$> cabalStanzas
-        -- A feature's dir holds its specs' dir, so a file is found twice.
+        -- A feature's dir holds its specs' dir, so a file is found twice. An
+        -- @.actual@ is a spec's output, written while this one reads.
         files <-
-            Set.toList . Set.fromList . (cabalFile :) . concat
+            Set.toList
+                . Set.fromList
+                . (cabalFile :)
+                . filter (not . isSuffixOf ".actual")
+                . concat
                 <$> traverse packageFiles (nub dirs)
         sources <- traverse (\file -> (file,) <$> ByteString.readFile file) files
         [ file

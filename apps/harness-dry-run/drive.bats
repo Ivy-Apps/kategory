@@ -10,6 +10,7 @@ load ../../tools/shell-check/test_helper
 setup() {
   # shellcheck source=apps/harness-dry-run/drive.sh
   source "$BATS_TEST_DIRNAME/drive.sh"
+  config=$BATS_TEST_TMPDIR/config
 }
 
 url=https://github.com/harness-dry-run/toy/pull/1
@@ -94,6 +95,19 @@ final=https://github.com/harness-dry-run/toy/pull/3
 
   [ "$(sed -n 3,4p "$BATS_TEST_TMPDIR/argv.1")" = $'--agent\nreview-lead' ]
   [ "$(sed -n 3,6p "$BATS_TEST_TMPDIR/argv.2")" = $'--agent\nreview-lead\n--resume\nsid-1' ]
+}
+
+@test "a commit and its push in the world start no git maintenance" {
+  make_world "$BATS_TEST_TMPDIR/run" "$PATH"
+  in_world git init -q --bare "$run/origin.git"
+  in_world git init -q --initial-branch=topic "$run/repo"
+
+  in_world GIT_TRACE="$run/trace" git -C "$run/repo" -c user.name=t -c user.email=t@example.invalid \
+    commit -q --allow-empty -m base
+  in_world GIT_TRACE="$run/trace" git -C "$run/repo" push -q "$run/origin.git" topic
+
+  grep -qF "receive-pack" "$run/trace"
+  ! grep -F "maintenance run" "$run/trace" || fail "git maintenance started"
 }
 
 # A claude-kategory in harness dir $1 that records its argv as argv.<n> and
