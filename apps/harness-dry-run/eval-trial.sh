@@ -48,6 +48,8 @@ seed() { # <pair's folder> <bug|twin> <dir>
   export HOME=$dir/home GIT_CONFIG_GLOBAL=$dir/home/.gitconfig
   git config --global user.name dev
   git config --global user.email dev@example.invalid
+  # As in make_world of drive.sh.
+  git config --global maintenance.auto false
   git config --global "url.$dir/origin.git.insteadOf" "$repo_url"
 
   source=$(mktemp -d)
