@@ -1815,10 +1815,13 @@ library processes-relay-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/relay/testlib
   exposed-modules:
+    Processes.Relay.Testlib.HostRequests
     Processes.Relay.Testlib.ProcessGen
     Processes.Relay.Testlib.TicketGen
 
   build-depends:
+    , aeson
+    , bytestring
     , containers
     , hedgehog
     , kategory:processes-relay

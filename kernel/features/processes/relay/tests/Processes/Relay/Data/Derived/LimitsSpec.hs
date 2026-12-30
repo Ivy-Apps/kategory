@@ -9,7 +9,7 @@ spec = describe "the limits" $ do
     it "leave the ticket decided well under the shell tool's 120 seconds" $
         [open | open <- [40, 41], isJust (limitsOf open 5 900 900 900)] `shouldBe` [40]
 
-    it "count three answers of the terminal app" $
+    it "count three answers of HERDR" $
         [open | open <- [37, 38], isJust (limitsOf open 6 900 900 900)] `shouldBe` [37]
 
     it "are each above 0" $

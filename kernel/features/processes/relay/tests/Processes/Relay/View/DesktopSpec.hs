@@ -1,25 +1,20 @@
 module Processes.Relay.View.DesktopSpec (spec) where
 
-import Data.Aeson (Value, decodeStrict)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (for_)
-import Data.Map.Strict qualified as Map
 import Processes.Relay.Data.Derived.Answer
-import Processes.Relay.Data.Derived.Backend (Command (..))
-import Processes.Relay.Data.Derived.Environment (knownName)
 import Processes.Relay.Data.Derived.Host (
     PaneId (..),
-    Tab (..),
     WorkspaceId (..),
  )
 import Processes.Relay.Data.Derived.Process (Process (..), StartTime (..))
 import Processes.Relay.Logic.Inside (Inside (..), inside)
+import Processes.Relay.Testlib.HostRequests (json, sent, tabIn)
 import Processes.Relay.Testlib.ProcessGen (knownPid)
 import Processes.Relay.View.Desktop (desktop)
 import Processes.Relay.View.Host
 import Shared.Stored.StepArtifact (knownNonBlank)
-import Shared.Testlib.Spelled (absolutePath)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 -- | The answers are herdr-core 0.1.23's own, with our ids and shortened.
@@ -54,21 +49,24 @@ spec = describe "the desktop app's socket" $ do
         for_ errors $ \(answer, code) ->
             readReply desktop (desktop.openTab tab) (Line answer) `shouldBe` Refused code
 
-    it "is asked for a terminal by its id, on one line" $
-        for_ [sent (desktop.rootPid pane), sent (desktop.workspace pane)] $ \asked ->
+    it "is asked for a terminal by its id, on one line"
+        $ for_
+            [sent desktop (desktop.rootPid pane), sent desktop (desktop.workspace pane)]
+        $ \asked ->
             asked
                 `shouldBe` json
                     "{\"jsonrpc\":\"2.0\",\"id\":\"terminal.get\",\"method\":\"terminal.get\",\"params\":{\"terminal\":\"t3\"}}"
 
     it
         "is asked for a tab in our space that outlives ours, with no name, on one line"
-        $ sent (desktop.openTab tab)
+        $ sent desktop (desktop.openTab tab)
             `shouldBe` json
                 "{\"jsonrpc\":\"2.0\",\"id\":\"terminal.run\",\"method\":\"terminal.run\",\"params\":{\"argv\":[\"/bin/prog\",\"arg\"],\"cwd\":\"/work\",\"env\":{\"OURS\":\"two\\nlines\",\"EMPTY\":\"\"},\"labels\":{\"herdr.space\":\"spa1\"},\"no_parent\":true}}"
 
     it "opened the tab when it gives a result" $
         readReply desktop (desktop.openTab tab) (Line opened) `shouldBe` Clear ()
   where
+    tab = tabIn (WorkspaceId (knownNonBlank "spa1"))
     pane = PaneId (knownNonBlank "t3")
     unreadable :: ByteString -> Answer a
     unreadable answer =
@@ -90,24 +88,6 @@ spec = describe "the desktop app's socket" $ do
             )
         , (refusal "-32602" "invalid_params" "missing field `terminal`", OtherCode)
         ]
-
-tab :: Tab
-tab =
-    Tab
-        { workspace = WorkspaceId (knownNonBlank "spa1")
-        , label = "relay 2"
-        , folder = absolutePath "/work"
-        , command = Command {program = absolutePath "/bin/prog", arguments = ["arg"]}
-        , environment =
-            Map.fromList [(knownName "OURS", "two\nlines"), (knownName "EMPTY", "")]
-        }
-
--- | Each line sent, read back.
-sent :: Request a -> [Maybe Value]
-sent = map decodeStrict . Char8.lines . requestLine desktop
-
-json :: ByteString -> [Maybe Value]
-json text = [decodeStrict text]
 
 live, finished, removed, opened :: ByteString
 live = got "\"live\"" "4031653" "{\"herdr.space\":\"spa1\"}"

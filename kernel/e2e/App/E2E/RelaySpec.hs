@@ -20,8 +20,9 @@ import App.E2E.Harness (
     writeExecutable,
  )
 import Control.Concurrent.Async (link, withAsync)
+import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
 import Control.Exception (bracket, finally, mask_, tryJust)
-import Control.Monad (forever, guard, unless, void, (<=<))
+import Control.Monad (forever, guard, unless, void)
 import Data.Aeson (
     Value (Null, String),
     eitherDecodeStrict,
@@ -74,7 +75,7 @@ import System.IO (
     openFile,
  )
 import System.IO.Error (isDoesNotExistError)
-import System.Posix.Process (getProcessID)
+import System.Posix.Process (getParentProcessID, getProcessID)
 import System.Posix.Signals (
     Signal,
     nullSignal,
@@ -114,6 +115,7 @@ spec :: Spec
 spec = stateSpec $ \bin hookBin -> describe "the product relay" $ do
     relayBin <- runIO (getEnv "RELAY_BIN")
     own <- runIO getProcessID
+    aboveOwn <- runIO getParentProcessID
     let programs = Programs {bin, hookBin, relayBin}
         world = inWorld programs
         ours = given . Answers own
@@ -235,6 +237,14 @@ spec = stateSpec $ \bin hookBin -> describe "the product relay" $ do
             ended old.agent `shouldReturn` ExitSuccess
             boundWhenInterrupted old `shouldReturn` "0\n"
             length <$> old.tabs `shouldReturn` 1
+
+    describe "in a tab of the terminal app that runs in a tab of the desktop app" $
+        it "asks both at once, and opens the next agent in the nearer one" $
+            world (given (BothAnswer own aboveOwn)) $ \old -> do
+                next <- nextAgent old
+
+                next.environment `shouldSatisfy` elem "HERDR_PANE_ID=w2:p2"
+                length <$> old.tabs `shouldReturn` 1
 
     describe "when the next agent never takes the run" $ do
         it "leaves the old agent alive, and no waiter, when its tab is closed" $
@@ -409,6 +419,7 @@ inTabOf = \case
     Silent -> inPane
     Stopped -> inPane
     AnswersAsCore _ -> inDesktopTab
+    BothAnswer _ _ -> inDesktopTab
 
 -- | The desktop app was started from a pane of the terminal app.
 inDesktopTab :: Repo -> Repo
@@ -752,6 +763,10 @@ data Herdr
       as in 'Stopped'.
       -}
       AnswersAsCore CPid
+    | {- | The first process of the terminal app's pane, then of the desktop app's
+      terminal. Neither app answers before both were asked.
+      -}
+      BothAnswer CPid CPid
 
 data Opening
     = Opens
@@ -778,25 +793,33 @@ withHerdr :: Herdr -> Repo -> (IO [Session] -> IO a) -> IO a
 withHerdr herdr repo act = case herdr of
     Stopped -> stopped *> act (pure [])
     Silent -> listening (socketOf repo) (const (act (pure [])))
-    Answers root opening ->
-        answering (socketOf repo) $ \tabs ->
-            answer root opening repo tabs <=< parsed askedOf
-    AnswersAsCore root ->
-        stopped
-            *> answering
-                (coreSocketOf repo)
-                (\tabs -> coreAnswer root repo tabs <=< parsed coreAskedOf)
+    Answers root opening -> terminalApp root opening (pure ()) act
+    AnswersAsCore root -> stopped *> desktopApp root (pure ()) act
+    BothAnswer pane terminal -> do
+        terminalAsked <- newEmptyMVar
+        desktopAsked <- newEmptyMVar
+        let meet asked other = tryPutMVar asked () *> readMVar other
+        terminalApp pane Opens (meet terminalAsked desktopAsked) $ \tabs ->
+            desktopApp terminal (meet desktopAsked terminalAsked) $ \others ->
+                act ((<>) <$> tabs <*> others)
   where
+    -- Each runs 'ready' before it answers.
+    terminalApp root opening ready =
+        answering (socketOf repo) $ \tabs request ->
+            ready *> (answer root opening repo tabs =<< parsed askedOf request)
+    desktopApp root ready =
+        answering (coreSocketOf repo) $ \tabs request ->
+            ready *> (coreAnswer root repo tabs =<< parsed coreAskedOf request)
     stopped = listening (socketOf repo) (const (pure ()))
     listening path inner =
         bracket (socket AF_UNIX Stream defaultProtocol) close $ \server ->
             bind server (SockAddrUnix path) *> listen server 8 *> inner server
-    answering path respond =
+    answering path respond inner =
         listening path $ \server -> do
             tabs <- newIORef []
             withAsync
                 (forever (serve server (respond tabs)))
-                (\server' -> link server' *> act (readIORef tabs))
+                (\server' -> link server' *> inner (readIORef tabs))
                 `finally` (traverse_ killSession =<< readIORef tabs)
     parsed parser = either fail pure . parseEither parser
 
