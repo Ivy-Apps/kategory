@@ -77,6 +77,8 @@ type FunctionKey = tuple[str | None, str]
 ModuleName = NewType("ModuleName", str)
 # A directory of the scratch copy, relative to its root.
 ScratchDir = NewType("ScratchDir", str)
+# The store path of a build recipe, a `.drv` file.
+DrvPath = NewType("DrvPath", str)
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,7 +157,7 @@ class RunFailedError(Exception):
 def main(argv: Sequence[str]) -> int:
     requested = parse_mode(argv)
     shfmt = os.environ["SHFMT"]
-    state_drv = os.environ["STATE_DRV"]
+    state_drv = DrvPath(os.environ["STATE_DRV"])
     os.chdir(git("rev-parse", "--show-toplevel"))
     targets = load_targets()
     mutated_files = scope(targets.python_modules, targets.typescript)
@@ -358,7 +360,7 @@ def typescript_paths(typescript: TypeScript | None) -> list[RepoPath]:
 
 
 def run_tools(
-    changed: ChangedLines, targets: Targets, shfmt: str, state_drv: str
+    changed: ChangedLines, targets: Targets, shfmt: str, state_drv: DrvPath
 ) -> list[Mutant]:
     """Every mutant of the Python functions and TypeScript files the changes reach."""
     selected = {
@@ -556,7 +558,7 @@ def python_mutants(
     python_modules: Mapping[ModuleName, RepoPath],
     test_support: Mapping[ScratchDir, tuple[RepoPath, ...]],
     shfmt: str,
-    state_drv: str,
+    state_drv: DrvPath,
 ) -> list[Mutant]:
     """The mutants of the `selected` functions, by module: mutmut runs no others."""
     build_scratch(PYTHON_SCRATCH, python_modules, test_support, shfmt)
