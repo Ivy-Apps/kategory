@@ -105,8 +105,8 @@ more such start. The cap is in
 Every cap the kernel counts, but the in-flight one, refuses the spend past
 it, whatever its mode
 ([`spend`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L1285)).
-So every loop is bounded between overrides: an override out of a loop, or the
-user's yes to more, grants a fresh budget.
+Every loop but a talk the user drives is bounded between overrides: an
+override out of a loop, or the user's yes to more, grants a fresh budget.
 The mode ([`AtCap`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Meter.hs#L72))
 only picks what the advice offers at the used-up step
 ([`capRecords`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Record.hs#L157)):

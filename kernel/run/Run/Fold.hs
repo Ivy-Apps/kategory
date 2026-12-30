@@ -1,8 +1,8 @@
 {- | What a run knows is a fold over its log (#351 section 7). A step event
 moves the run along one edge of the flow's graph, found by "Engine.Graph.Path", so a
 log the fold accepts is a path of @Run(F)@ (law Trace soundness). Every loop
-holds a capped step whose meter bounds it, and the stuck rule short-circuits
-it (law Bounded).
+holds a capped step, and the stuck rule short-circuits it. Between overrides,
+every loop but a talk the user drives is bounded (law Bounded).
 
 A question stays pending until this run rules on it or the answer comes down
 after a forward: a stop freezes it, for a reopen. Each is checked against the

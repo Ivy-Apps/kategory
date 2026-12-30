@@ -1349,7 +1349,7 @@
       ["Fuel", 265, "17b6f7700251"],
       ["Gaps", 727, "dadfd595bbb9"],
       ["Repo rules", 586, "64131be3956a"],
-      ["Tool calls", 237, "b7a18a881198"],
+      ["Tool calls", 414, "1c372e025d3e"],
       ["Writing for people", 1025, "e6c26c89d1d0"],
       ["Writing style", 198, "e6168c8c1065"]
     ],
@@ -1376,7 +1376,7 @@
       ["Engineering principles", 2724, "53c8b8bcd54e"],
       ["Ask, do not guess", 276, "d1d67f6bdb41"],
       ["Claims", 84, "cf635d45091a"],
-      ["Reading code", 664, "8c54f886dd58"]
+      ["Reading code", 664, "54f902fd5b8d"]
     ],
     "frontend/instructions/topics/engineering/tests.md": [
       ["What a good test is", 493, "e43670dceff1"],
@@ -1444,7 +1444,7 @@
       ["Category theorist", 127, "327781021ae5"],
       ["Task", 6185, "b16f06f89ddb"],
       ["Where to look", 768, "5baf7ccc98a0"],
-      ["Example", 973, "c4697a52a693"],
+      ["Example", 1000, "95f3cd3add18"],
       ["Steps", 2094, "3d2bf7da4cf6"],
       ["Output", 481, "75508880525f"]
     ],
