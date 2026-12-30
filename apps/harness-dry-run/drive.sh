@@ -123,8 +123,9 @@ agent=()
 
 # Runs the run from prompt $2 in dir $1 until wake says stop, then prints the
 # totals. With $3 true the limits watcher runs beside it. Never fails on a
-# session's exit status: verify judges the run. Fails when the run is stuck,
-# past max_continues.
+# session's exit status: verify judges the run. The one exception is a resume
+# Claude refuses, which exits 3 in session. Fails when the run is stuck, past
+# max_continues.
 drive() {
   local cwd=$1 decision facts record status awaiting step pr_url unapproved urls watcher wakes=0
   local continued=0 continued_on="" stuck=false
@@ -306,6 +307,7 @@ successor() {
 
 # Runs one session in dir $1 on prompt $2: a new one, or with $3 a resume of
 # that session. Prints what it took and what auto mode denied, and sets sid.
+# Exits 3, no result, when Claude refused the resume: call it in no subshell.
 session() {
   local dir=$1 prompt=$2 resume=() out code=0
   [[ -z ${3-} ]] || resume=(--resume "$3")
@@ -320,4 +322,10 @@ session() {
   denials=$((denials + $(jq '.permission_denials | length' "$out")))
   jq -r --arg code "$code" '"harness-dry-run: session \(.session_id): \(.duration_ms / 1000 | floor)s, \(.num_turns) turns, \(.subtype), exit \($code)",
     (.permission_denials[] | "harness-dry-run:   auto mode denied \(.tool_name): \(.tool_input | tostring | .[0:200])")' "$out" >&2
+  # The session never ran, and every later wake would be refused too: that says
+  # nothing about the harness.
+  if jq -e '.resume_failed == true' "$out" >/dev/null; then
+    jq -r '"harness-dry-run: no result: \(.errors | join("; "))"' "$out" >&2
+    exit 3
+  fi
 }
