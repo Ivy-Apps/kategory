@@ -12,7 +12,8 @@ def cmd(words: str | tuple[str, ...], flags: str = "") -> Simple:
     """A wanted command: `words` split on spaces, or spelled out when one holds a space.
 
     Flags: f stdout to a file, p to a pipe, s to a bare `$(...)`, b background,
-    n in a substitution, w in a `while` or `until`, o in a `for` or `select`.
+    n in a substitution, w in a `while` or `until`, o in a `for` or `select`,
+    i in one whose variable the command names.
     """
     return Simple(
         tuple(words.split()) if isinstance(words, str) else words,
@@ -28,6 +29,8 @@ def cmd(words: str | tuple[str, ...], flags: str = "") -> Simple:
         if "w" in flags
         else Loop.OVER_LIST
         if "o" in flags
+        else Loop.OVER_ITEMS
+        if "i" in flags
         else Loop.NONE,
         "n" in flags,
     )
@@ -232,8 +235,21 @@ PARSED: dict[str, list[Entry]] = {
         ("while a; do b; done > log", [cmd("a", "wf"), cmd("b", "wf")]),
         (
             'for f in $(seq 3); do cat "$f"; done',
-            [cmd(("cat", "$f"), "o"), cmd("seq 3", "ns")],
+            [cmd(("cat", "$f"), "i"), cmd("seq 3", "ns")],
         ),
+        ("for i in 1 2; do a ${i}; done", [cmd("a ${i}", "i")]),
+        ("for i in 1x 2x; do a ${i%x}; done", [cmd("a ${i%x}", "i")]),
+        ("for i in 1 2; do a $id; done", [cmd("a $id", "o")]),
+        ("for i in 1 2; do a ${#i}; done", [cmd("a ${#i}", "o")]),
+        ("for i in 1 2; do a $i; b; done", [cmd("a $i", "i"), cmd("b", "o")]),
+        (
+            "for i in 1 2; do a $i $(b); done",
+            [cmd(("a", "$i", "$(b)"), "i"), cmd("b", "nso")],
+        ),
+        ("for i in 1; do for j in 2; do a $i $j; done; done", [cmd("a $i $j", "i")]),
+        ("for i in 1; do for j in 2; do a $i; done; done", [cmd("a $i", "o")]),
+        ("for i in 1; do for j in 2; do a $j; done; done", [cmd("a $j", "o")]),
+        ("while read -r i; do a $i; done", [cmd("read -r i", "w"), cmd("a $i", "w")]),
         ("case $x in a) sleep 60;; b|c) echo;; esac", [cmd("sleep 60"), cmd("echo")]),
         (
             "case x in $(sleep 60)) echo;; esac",
