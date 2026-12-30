@@ -29,6 +29,9 @@
   gh ? pkgs.gh,
   # flags -> claude-relay starting its sessions with them (../relay).
   mkRelay,
+  # { flags, configDir } -> claude-kategory-relay starting its sessions with
+  # them (../kategory-relay).
+  mkKategoryRelay,
   # flags -> chief starting its sessions with them (../chief).
   mkChief,
   # The grep -E pattern a ~/.claude path hits: relocate.sh fails on one left.
@@ -110,17 +113,23 @@ let
     "${target.settingsFile}"
   ];
   relay = mkRelay sessionFlags;
+  kategoryRelay = mkKategoryRelay {
+    flags = sessionFlags;
+    inherit configDir;
+  };
   chief = mkChief sessionFlags;
 
-  # What load.sh puts ahead of the caller's PATH. tmux and claude-relay start
-  # the session that takes a run on after a context handover, but only when
-  # opted in with `AGENT_RELAY=claude-relay claude-kategory`. chief starts the
-  # agents of a fleet run.
+  # What load.sh puts ahead of the caller's PATH. claude-kategory-relay starts
+  # the session that takes a run on after a context handover, in a HERDR tab
+  # (relay-host.sh). tmux and claude-relay do it only when opted in with
+  # `AGENT_RELAY=claude-relay claude-kategory`. chief starts the agents of a
+  # fleet run.
   runtimePath = lib.makeBinPath (
     target.runtime
     ++ [
       claude-code
       relay
+      kategoryRelay
       chief
       pkgs.tmux
       gh
@@ -156,6 +165,8 @@ shellCheck.writeShellApplication {
     inherit (target) settingsFile;
     # For the check that a swapped-in gh is the one hooks and the kernel find.
     inherit runtimePath;
+    # For the checks that run the built relay.
+    inherit kategoryRelay;
     # For `flavors` (../default.nix): the config dir as the files' text spells
     # it, and each relocated file with what it holds.
     configDir = "~/${configDir}";
@@ -178,6 +189,7 @@ shellCheck.writeShellApplication {
       secret_files = target.secretFiles;
     })
     (shellCheck.fragment ./permission-mode.sh)
+    (shellCheck.fragment ./relay-host.sh)
     (shellCheck.fragment ../link/replace.sh)
     (shellCheck.fragment ./link.sh)
     (shellCheck.fragment ../load/load.sh)
