@@ -1327,7 +1327,7 @@ def test_a_command_reading_stdin_after_the_setup_ends_at_once(tmp_path: Path) ->
     with silent, stdin:
         done = subprocess.run(
             ["bash", "-c", '. "$1" && cat', "bash", str(env_file)],
-            stdin=stdin,
+            stdin=stdin.fileno(),
             capture_output=True,
             text=True,
             timeout=10,
