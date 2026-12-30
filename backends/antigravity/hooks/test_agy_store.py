@@ -234,7 +234,7 @@ def test_a_rule_is_given_once_per_conversation(store: Store) -> None:
         pytest.param((StartedBy(LEAD), StarterUnknown()), id="spawn's return first"),
     ],
 )
-def test_a_childs_starter_is_kept_in_either_order(
+def test_the_starter_of_a_child_is_kept_in_either_order(
     store: Store, calls: tuple[Starter, ...]
 ) -> None:
     for by in calls:
