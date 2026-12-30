@@ -332,7 +332,10 @@ spec = describe "the texts that need no run" $ do
                     Observed . InputRepaired $
                         InputRepair {flag = FlagName "<brief>", given = long <> "\n", readAs = long}
                 told = Text.lines (shown steps [fuelSet Balanced, repaired])
-            [Text.length line < 200 | line <- told, "input repaired: <brief>" `Text.isInfixOf` line]
+            [ Text.length line < 200
+              | line <- told
+              , "input repaired: <brief>" `Text.isInfixOf` line
+              ]
                 `shouldBe` [True]
 
         it "lists no labels when no line carries one" $

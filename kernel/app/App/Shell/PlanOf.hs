@@ -5,6 +5,7 @@ module App.Shell.PlanOf (
     recordedEvent,
     heldFor,
     untaken,
+    repaired,
 ) where
 
 import App.Command (
@@ -137,6 +138,7 @@ import Run.Table (Steps)
 import Shared.Artifact (Contents (..), Snapshot (..), register)
 import Shared.Console (Exit (..), Failure (..))
 import Shared.FixLine (commented)
+import Shared.Repaired (Repair (..))
 import Shared.Stored.Artifact (AbsPath, Artifact (..), pathText)
 import Shared.Stored.Fuel (Area)
 import Shared.Stored.Id (
@@ -322,8 +324,8 @@ recordPlan reads' (LockedRun stamp run) recording = do
         Bifunctor.first (Refusing . StepRefused) $
             Steps.checked g strict kept ((.requirements) <$> reads'.reviewing) state n event
     let verifying = Fold.verifiersBy state n (foldMap fst (triageOf recording)) event
-    {- The file registered first, then the reviewers the outcome plants,
-    then the outcome that names the file: the reviewers' await it leads
+    {- The file registered or the brief's repair first, then the reviewers
+    the outcome plants, then the outcome that names the file: the reviewers' await it leads
     to finds them, or it would pass at once. Only @review_plan.done@
     plants, and its event reads no seq, so @n@ stays the file's next. A
     review's research loop's notes log its researchers' hand-backs as a
@@ -335,7 +337,7 @@ recordPlan reads' (LockedRun stamp run) recording = do
     -}
     Right
         ( Plan
-            ( registered
+            ( readFirst
                 <> foldMap (.events) plants
                 <> Fold.gatheredBy state.review.sources kept n event
                 <> decisionsOf recording
@@ -343,16 +345,16 @@ recordPlan reads' (LockedRun stamp run) recording = do
                 <> [event]
                 <> foldMap (pure . snd) verifying
             )
-            (\after written -> printed unread <> recordedAs after alike recording written)
+            (\after written -> printed told <> recordedAs after alike recording written)
         )
   where
     g = run.g
     state = run.state
     strict = strictness state.start
     kept = keptLines run
-    (registered, unread) = fileRead recording (namedFile reads'.wordsRead)
-    -- The event's seq: the next, after the file's registration.
-    n = nextSeq run + genericLength registered
+    (readFirst, told) = inputRead recording (namedFile reads'.wordsRead)
+    -- The event's seq: the next, after what its input logs.
+    n = nextSeq run + genericLength readFirst
     alike :: GapDraft -> [Scored]
     alike draft =
         GapSimilar.similar
@@ -482,12 +484,14 @@ retryPlan state next task retrying why = case (retrying, retryOf retrying state 
                 <> Handback.stopLine (Event.Gave <$> stop)
             )
 
-{- | What a recording takes from the file it names, read before the lock:
-the artifact it registers and the line naming a file it may not read. The
-file is registered when it can be, and refuses nothing.
+{- | What a recording's input logs before the recording's own event, and the
+line it prints. The file it names, read before the lock, is registered as an
+artifact when it can be, and refuses nothing: the line names one it may not
+read. A slice's brief that needed a repair logs it, and the line says what it
+was read as.
 -}
-fileRead :: Recording -> Maybe (AbsPath, Contents) -> ([Event], Text)
-fileRead recording file = case recording of
+inputRead :: Recording -> Maybe (AbsPath, Contents) -> ([Event], Text)
+inputRead recording file = case recording of
     NamesFile kind _ _ -> foldMap (uncurry (registeredAs kind)) file
     Plain _ -> ([], "")
     AtHead _ -> ([], "")
@@ -500,8 +504,8 @@ fileRead recording file = case recording of
     OnTasks _ _ -> ([], "")
     NeedDone _ _ -> ([], "")
     MovesTask _ _ -> ([], "")
-    AddsSlice {} -> ([], "")
-    ChangesSlice {} -> ([], "")
+    AddsSlice _ _ repair _ -> foldMap joined repair
+    ChangesSlice _ _ _ repair _ -> foldMap joined repair
     MovesSlice _ _ -> ([], "")
     AddsRequirement _ -> ([], "")
     Judging _ _ -> ([], "")
@@ -509,6 +513,9 @@ fileRead recording file = case recording of
     Triaging {} -> ([], "")
     Picking {} -> ([], "")
   where
+    -- Not 'Shared.Repaired.repairLine': it prints the brief as typed, line breaks and all.
+    joined repair =
+        ([repaired repair], "read " <> repair.flag <> " as " <> repair.form <> "\n")
     registeredAs kind path = \case
         Unreadable ->
             ( []
@@ -530,6 +537,12 @@ fileRead recording file = case recording of
                 ]
             , ""
             )
+
+-- | The repair of a typed value, as the run logs it.
+repaired :: Repair -> Event
+repaired repair =
+    Observed . Hook.InputRepaired $
+        Hook.InputRepair (Hook.FlagName repair.flag) repair.given repair.form
 
 {- | The event @state record@ appends at seq @n@: the one its recording
 names, placed in the scope the run is in.
@@ -594,8 +607,8 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
     NeedDone ref note -> Right (OfQuestion (UserNeededDone ref.seq note))
     MovesTask task moved ->
         onTask task (OfWorkgraph . (`TaskMoved` moved))
-    AddsSlice rows rids slice -> OfWorkgraph . SliceAdded . slice <$> fixes rows rids
-    ChangesSlice slice rows rids edit ->
+    AddsSlice rows rids _ slice -> OfWorkgraph . SliceAdded . slice <$> fixes rows rids
+    ChangesSlice slice rows rids _ edit ->
         (\typed found -> OfWorkgraph (SliceChanged (edit typed found)))
             <$> fixes rows rids
             <*> refusedAs

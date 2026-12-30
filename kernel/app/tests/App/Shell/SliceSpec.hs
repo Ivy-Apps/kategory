@@ -161,26 +161,28 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             , ("a list that opens with a dash", "- one\n- two", "- one - two")
             ]
             $ \(name, typed, stored) ->
-                it ("joins a brief with " <> name <> " on add and change, and logs the repair first") $ \world -> do
-                    _ <- startedRun world
-                    before' <- logged world
+                it
+                    ("joins a brief with " <> name <> " on add and change, and logs the repair first")
+                    $ \world -> do
+                        _ <- startedRun world
+                        before' <- logged world
 
-                    printed <-
-                        traverse
-                            (called world)
-                            [["slice", "add", "S1", typed], ["slice", "change", "S1", typed]]
+                        printed <-
+                            traverse
+                                (called world)
+                                [["slice", "add", "S1", typed], ["slice", "change", "S1", typed]]
 
-                    gained <- map (.event) <$> logged world `gainedSince` before'
-                    let repair = InputRepair {flag = FlagName "<brief>", given = typed, readAs = stored}
-                        slice = Slice (sliceId "S1") [] (titled stored) Builds
-                    gained
-                        `shouldBe` [ Observed (InputRepaired repair)
-                                   , OfWorkgraph (SliceAdded slice)
-                                   , Observed (InputRepaired repair)
-                                   , OfWorkgraph (SliceChanged slice)
-                                   ]
-                    map (filter (stored `Text.isInfixOf`)) printed
-                        `shouldBe` replicate 2 ["read <brief> as " <> stored]
+                        gained <- map (.event) <$> logged world `gainedSince` before'
+                        let repair = InputRepair {flag = FlagName "<brief>", given = typed, readAs = stored}
+                            slice = Slice (sliceId "S1") [] (titled stored) Builds
+                        gained
+                            `shouldBe` [ Observed (InputRepaired repair)
+                                       , OfWorkgraph (SliceAdded slice)
+                                       , Observed (InputRepaired repair)
+                                       , OfWorkgraph (SliceChanged slice)
+                                       ]
+                        map (filter (stored `Text.isInfixOf`)) printed
+                            `shouldBe` replicate 2 ["read <brief> as " <> stored]
 
         it "keeps a one-line brief as typed, its double spaces too, and logs no repair" $ \world -> do
             _ <- startedRun world
@@ -197,7 +199,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                 `shouldBe` [ OfWorkgraph (SliceAdded (slice "one  two "))
                            , OfWorkgraph (SliceChanged (slice " one  three"))
                            ]
-            filter ("read " `Text.isPrefixOf`) (concat printed) `shouldBe` []
+            concatMap (filter ("read " `Text.isPrefixOf`)) printed `shouldBe` []
 
         for_ [("blanks and line feeds", " \n "), ("a line separator alone", "\x2028")] $ \(name, typed) ->
             it ("refuses a brief of " <> name <> ", and logs nothing") $ \world -> do
@@ -207,7 +209,8 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                 refused <- state world ["slice", "add", "S1", typed]
 
                 refused.code `shouldBe` 2
-                Text.unlines refused.err `shouldSatisfy` ("a brief is not blank" `Text.isInfixOf`)
+                Text.unlines refused.err
+                    `shouldSatisfy` ("a brief is not blank" `Text.isInfixOf`)
                 loggedEvents world `gainedSince` before' `shouldReturn` []
 
         it "makes a fix slice of --row and --unmet among the brief's words" $ \world -> do

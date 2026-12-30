@@ -1587,11 +1587,12 @@ spec = describe "App.Command" $ do
             argvText (map encodeUtf8 argv) === Right argv
 
     describe "a slice's brief" $
-        it "is any text with a character that is no space and no line break" $ hedgehog $ do
-            raw <- forAll genWildText
-            let shows' = Text.any (\c -> not (isSpace c || breaksLine c)) raw
-            cover 20 "a line break in a text that shows" (shows' && Text.any breaksLine raw)
-            isRight (parse ["slice", "add", "s1", "--", raw]) === shows'
+        it "is any text with a character that is no space and no line break" $
+            hedgehog $ do
+                raw <- forAll genWildText
+                let shows' = Text.any (\c -> not (isSpace c || breaksLine c)) raw
+                cover 20 "a line break in a text that shows" (shows' && Text.any breaksLine raw)
+                isRight (parse ["slice", "add", "s1", "--", raw]) === shows'
 
     describe "failures" $ do
         it "prints what, why and the fix as the analyzer parses them" $

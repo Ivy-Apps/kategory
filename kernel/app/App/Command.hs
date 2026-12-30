@@ -1273,8 +1273,10 @@ taskCommand =
 
 sliceCommand :: Task.SliceEdit -> Command
 sliceCommand = \case
-    Task.AddSlice rows rids slice -> OnRun (Record (AddsSlice rows rids slice))
-    Task.ChangeSlice slice rows rids edit -> OnRun (Record (ChangesSlice slice rows rids edit))
+    Task.AddSlice rows rids repair slice ->
+        OnRun (Record (AddsSlice rows rids repair slice))
+    Task.ChangeSlice slice rows rids repair edit ->
+        OnRun (Record (ChangesSlice slice rows rids repair edit))
     Task.DropSlice slice -> OnRun (Record (Plain (OfWorkgraph (SliceDropped slice))))
     Task.MoveSlice slice move -> OnRun (Record (MovesSlice slice move))
     Task.MergedSlice slice sha -> MergeSlice slice sha

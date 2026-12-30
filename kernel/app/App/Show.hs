@@ -97,7 +97,7 @@ import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api (engineerDir, selfResumeLine)
 import Processes.Hooks.Api (
     Begin (..),
-    Observation (WakeArmed),
+    Observation (InputRepaired, WakeArmed),
     hookLines,
     observationLine,
  )
@@ -127,6 +127,7 @@ import Run.Table (
     stepsRunBy,
  )
 import Shared.Layout (section)
+import Shared.Show (cut)
 import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (
     FlowName (..),
@@ -196,7 +197,7 @@ showRun steps g state logged =
             <> section "gaps:" [gapShown n tracked | (n, tracked) <- state.gaps]
             <> section
                 "observed:"
-                [ tshow n <> " " <> observationLine seen
+                [ tshow n <> " " <> seenLine seen
                 | (n, seen) <- observed
                 , n `notElem` staleArmings
                 ]
@@ -214,6 +215,10 @@ showRun steps g state logged =
         | state.start.flow == Leads Fleet =
             drop 1 (reverse [n | (n, WakeArmed _) <- observed])
         | otherwise = []
+    -- A repair holds the typed text twice, a slice's whole brief too: the log keeps both in full.
+    seenLine = \case
+        seen@(InputRepaired _) -> cut 160 (observationLine seen)
+        seen -> observationLine seen
     later = laterWords state logged
     missed = missedShown (strictness state.start) (Just (missedStepHook id))
     ruled ruling = rulingLine ruling : later.under ruling.qid

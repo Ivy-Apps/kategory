@@ -131,6 +131,7 @@ import Shared.ArgumentText (
  )
 import Shared.FixLine (Slot (..), commented, slot, slotName)
 import Shared.List (lastMaybe)
+import Shared.Repaired (Repair)
 import Shared.Stored.Artifact (FileKind, parseUri, uriRule)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Codec (parseIJson)
@@ -206,16 +207,23 @@ data Recording
       MovesTask TaskId TaskState
     | {- | A slice joins the plan. Its fix problems as typed, each @--row@
       label and @--unmet@ id: the shell keys each id as 'Judging''s, and
-      gives none when neither flag was typed.
+      gives none when neither flag was typed. Its brief's repair is logged
+      before it.
       -}
-      AddsSlice [Label] [RequirementId] (Maybe (NonEmpty Problem) -> Slice)
+      AddsSlice
+        [Label]
+        [RequirementId]
+        (Maybe Repair)
+        (Maybe (NonEmpty Problem) -> Slice)
     | {- | The slice of this id, as the run holds it, edited, its fix problems
-      typed as 'AddsSlice''s: the shell logs it whole.
+      typed, and its brief's repair logged, as 'AddsSlice''s: the shell logs
+      it whole.
       -}
       ChangesSlice
         SliceId
         [Label]
         [RequirementId]
+        (Maybe Repair)
         (Maybe (NonEmpty Problem) -> Slice -> Slice)
     | {- | The slice's move, given the slice's live version. One that holds
       already logs nothing ('Facts.Workgraph.Logic.Slice.sliceHolds').
