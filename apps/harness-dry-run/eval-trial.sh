@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2154 # default.nix sets seed_pair and offline_review
+# shellcheck shell=bash disable=SC2154 # default.nix sets seed_pair, offline_review and model
 # eval-trial: one trial of the reviewer eval, the whole PR review of one side of
 # a pair (evals/reviewer) against the fake GitHub of gh.sh.
 #
@@ -33,7 +33,6 @@ eval_trial() {
 
 repo_url=https://github.com/owner/project
 pr_url=$repo_url/pull/1
-model=deepseek/deepseek-flash
 # In a trial's world: where the review's wrapper keeps OpenCode's dirs, the run
 # store among them.
 wrapper_dir=home/.opencode-kategory-review

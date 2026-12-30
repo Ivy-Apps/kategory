@@ -32,7 +32,9 @@ let
     inherit (opencode) reviewOffline;
     inherit reviewLoop;
     inherit (agents) state;
+    client = pinned.version;
   };
+  pinned = inputs.llm-agents-opencode.packages.${pkgs.stdenv.hostPlatform.system}.opencode;
   opencode = import "${root}/backends/opencode" {
     inherit
       pkgs
@@ -41,7 +43,7 @@ let
       reviewLoop
       evalTrial
       ;
-    inherit (inputs.llm-agents-opencode.packages.${pkgs.stdenv.hostPlatform.system}) opencode;
+    opencode = pinned;
     inherit (harnessDryRun) reviewerPairs;
     dryRunGh = harnessDryRun.gh;
   };

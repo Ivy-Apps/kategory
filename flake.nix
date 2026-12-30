@@ -642,6 +642,9 @@
           # The `state` of `review`'s kernel, for pr-review.yml's report: the
           # same package as `state`, under the name the workflow builds.
           review-state = state;
+          # Judges the reviewer eval's runs, for reviewer-eval.yml: `harness-eval
+          # reviews --help`.
+          harness-eval = state.evalPackage;
         }
         # One trial of the reviewer eval: see apps/harness-dry-run/eval-trial.sh.
         # Linux only, as it stops its agents through /proc.
