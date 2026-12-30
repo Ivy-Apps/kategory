@@ -369,8 +369,8 @@ not merged: `state record task <id> delivered <url>`. Notify as the engineer ski
 does in a run with no parent, with the PR as a short message. For a UI or
 runtime change, add the optional next step `/qa <PR>` in a fresh session, ready
 to paste. Only the user runs it. Never offer to run the app. Run it only
-when the user asks, on a port in 3000-3098 (3099 is apk-serve's), and give
-the URL. A QA Fail the user reports is a comment from the user.
+when the user asks, and give the URL. A QA Fail the user reports is a comment
+from the user.
 
 ### Merge: review queue, merge loop, finish, gaps
 
