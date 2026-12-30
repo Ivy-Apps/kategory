@@ -1413,7 +1413,7 @@
     "frontend/instructions/topics/state-lead.md": [
       ["Leading a state run", 606, "57b051081d8e"],
       ["Gaps", 1103, "ccc2b9e2962b"],
-      ["Handover", 997, "bac78c5a64af"]
+      ["Handover", 1055, "87bac7a2a8dc"]
     ],
     "frontend/instructions/topics/structure.md": [
       ["Structuring code", 1063, "58da6358ef13"]
@@ -1749,13 +1749,13 @@
     "frontend/skills/custom/10x-engineer/SKILL.md": [
       ["(start)", 733, "a4b6c9df7ac1"],
       ["10x Engineer", 1642, "d00607af4258"],
-      ["Rules", 4277, "09225171719b"],
+      ["Rules", 4303, "757c9c9b9f81"],
       ["Fuel rows", 238, "71ecdafe1afa"],
       ["States", 1599, "4b6f7e275223"],
       ["Steps", 15160, "c1bb26464fb5"],
       ["Epics", 2144, "d1908f4f0406"],
       ["Failures", 4931, "ac4c9f89768e"],
-      ["Resume", 2085, "6646b202b625"]
+      ["Resume", 2158, "227836eab138"]
     ],
     "frontend/skills/custom/10x-engineer/references/brief.md": [
       ["Worktree, brief and spawn prompt", 36, "b4854c306fba"],
@@ -1767,7 +1767,7 @@
     "frontend/skills/custom/10x-engineer/references/merge.md": [
       ["Merge loop", 93, "fc24844734b7"],
       ["Read", 755, "73d7776bff04"],
-      ["Gates", 1273, "ddfc2141fb3c"],
+      ["Gates", 1160, "70a44cec248c"],
       ["Merge", 557, "93500a2cb26d"],
       ["Rebase", 1108, "8eb449fc4149"],
       ["After each merge", 1840, "5c0763b6266b"],
@@ -1777,7 +1777,7 @@
       ["(start)", 738, "3388307b525c"],
       ["Architect", 1751, "404a69819bba"],
       ["The talk", 747, "c7f0bfaf3a44"],
-      ["Answers", 3917, "34eec1949465"],
+      ["Answers", 3916, "a7a7ad467abd"],
       ["Impact questions", 1263, "c70785cf9dac"],
       ["Research", 289, "dba19307c228"],
       ["Review", 718, "57f0d9532d7d"],
@@ -1811,7 +1811,7 @@
       ["Information flow", 630, "b6f28bbec188"],
       ["Architecture", 632, "b00dd459767a"],
       ["Implementation", 284, "d4fb73b5ac6e"],
-      ["A code case", 2279, "1f7d1571199e"],
+      ["A code case", 2267, "f97cc1ed283f"],
       ["Sideways", 266, "0f8e86e3ba3c"]
     ],
     "frontend/skills/custom/architect/references/roadmap.md": [
@@ -1889,7 +1889,7 @@
     ],
     "frontend/skills/custom/chief/references/handover.md": [
       ["Handover", 83, "081f4005ff7f"],
-      ["Hand over", 2711, "45c1c637eb20"],
+      ["Hand over", 2709, "613e77038fc0"],
       ["Undo a mistaken end", 498, "aeeda37adcf2"]
     ],
     "frontend/skills/custom/chief/references/launch.md": [
@@ -2106,7 +2106,7 @@
       ["Plan", 2081, "62d4a6358ef9"],
       ["The 10x tasks", 1511, "eb37106b7eb6"],
       ["Compact ADRs", 2106, "be4339e65d6b"],
-      ["Prose layout", 1678, "3ba3e60bcdd9"],
+      ["Prose layout", 1787, "245b693b718e"],
       ["Ticket", 2189, "71bfe106636c"],
       ["Hand-off", 777, "22a0426cea52"],
       ["Fuel rows", 286, "9fa9585c7c81"],
