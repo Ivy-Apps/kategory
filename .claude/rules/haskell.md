@@ -11,7 +11,7 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 
 | Rung | What it does |
 |---|---|
-| `nix run .#kernel-quick-typecheck` | Reloads a warm per-worktree ghcid session: under 2s warm, ~30s cold. Exit 0 green, 1 GHC errors, 2 no verdict |
+| `nix run .#kernel-quick-typecheck` | Reloads a warm per-worktree ghcid session: under 2s warm, about 80s cold. Exit 0 green, 1 GHC errors, 2 no verdict |
 | `nix run .#kernel-quick-test -- <FooSpec \| -m pattern>...` | Runs the unit-suite examples the filter selects in that session. Fails when none match. `--rerun`: the last run's failures only. No filter: `kernel-test` |
 | `nix run .#kernel-test-<rank>-<feature> [-- <pattern>]` | `cabal test <rank>-<feature>-test`, such as `kernel-test-facts-gaps`, or `kernel-test-run` for `run/`: one folder's unit specs, fixed seed: a slice runs its own folder's. Builds only that suite and its deps |
 | `nix run .#kernel-test [-- <pattern>]` | `cabal test unit-test`, every feature's unit specs, fixed seed. Refused bare for an agent that can edit: the full suite runs in CI or the final `just check` |
@@ -58,9 +58,9 @@ Caveats:
   hspec pattern, a substring of the spec path. They read `--match X` as the
   text "--match X". A pattern must match in that runner's own suite.
 - `kernel-quick-test` takes several filters, ORed. `FooSpec` or a path
-  `run/tests/Run/FooSpec.hs` runs exactly that module (`/Run.Foo/`); a
-  basename in two dirs runs both and names them; one naming no spec file
-  exits 2. Each `-m` starts a pattern, and the words after it join it, as
+  `run/tests/Run/FooSpec.hs` runs exactly that module (`/Run.Foo/`), and
+  so does a module name such as `App.FooSpec`; a basename in two dirs runs
+  both and names them; one naming no spec file exits 2. Each `-m` starts a pattern, and the words after it join it, as
   `just` drops quoting. Other words join one pattern.
 - `kernel-quick-test -- --rerun` reruns the failures of the last filtered
   run, recorded in `dist-newstyle/hspec-failures`. With none recorded it
@@ -74,8 +74,9 @@ Caveats:
   how many E2E spec modules it skipped. An E2E spec runs with `kernel-e2e`,
   which builds every component first: the executables. The unit runners
   build only their own suite.
-- An idle ghcid session dies after 2h; the next quick call respawns it
-  (a cold start is a full load).
+- A ghcid session unused for 30 minutes dies. The next quick call respawns it,
+  as it does after an edit of the `.cabal` file or `cabal.project` (a cold start
+  is a full load).
 - The quick runners take `nix`, `git` and `pgrep` from PATH.
 
 The kernel is one cabal package, `kategory`, with a library per folder. Where a

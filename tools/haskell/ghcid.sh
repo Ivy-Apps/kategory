@@ -6,11 +6,12 @@
 # source_dirs, skipped_dirs, test_flags, failure_report, respawn_on and version.
 #
 # What looks arbitrary:
-# - ghcid restarts on a cabal file edit: else an added module leaves a stale
-#   `All good` for ever.
+# - The next call respawns the session after a cabal file edit: else an added
+#   module leaves a stale `All good` for ever. Not ghcid's own `--restart`: it
+#   takes longer than settle_seconds, so the waiting caller gave up on it.
 # - Each session touches $session before cabal reads the cabal files. A verdict
 #   counts only when newer than that stamp and it newer than every cabal file:
-#   ghcid can reload an edited module before it sees a cabal edit.
+#   ghcid never sees a cabal edit, yet reloads the modules edited with it.
 # - State lives outside the worktree: an output file under ghcid's watch makes
 #   it re-trigger on its own writes.
 # - Kills go by process tree: the GHCi ghcid owns carries nothing to match on.
@@ -26,11 +27,14 @@
 #   sources with the verdict: a forced reload rewrites it, which hides a new
 #   module ghcid does not watch.
 
-idle_seconds=7200 # a session can hold tens of GB: reclaim it after 2h unused
-wait_seconds=180  # for a verdict, before giving up loudly
+idle_seconds=1800 # a session can hold up to 16 GB: reclaim it after 30m unused
+# For a verdict, before giving up loudly. Above a slow cold load, and under the 5
+# minutes an agent's prompt cache lives. Not 180: a background subagent's command
+# moves to the background at that age anyway, so a shorter wait saves nothing.
+wait_seconds=270
 spawn_seconds=10  # until a spawned daemon must show in the process table
 # A live daemon that has not rewritten its verdict in this long never will: the
-# stale input is outside its module graph. Above a full restart's reload.
+# stale input is outside its module graph.
 settle_seconds=30
 test_seconds=600
 poll_seconds=0.2
@@ -113,13 +117,13 @@ add_match() {
 # names: `/State.Foo/` for <feature>/tests/State/FooSpec.hs. A bare `FooSpec`
 # names every FooSpec.hs, a path the one whose path it ends with or that ends
 # with it: the script runs in the package dir, so a path from the repository
-# root is longer. A source module's path names its spec's:
-# <feature>/State/Foo.hs, `/State.Foo/`.
+# root is longer. A module name, `State.FooSpec`, is read as its path. A source
+# module's path names its spec's: <feature>/State/Foo.hs, `/State.Foo/`.
 # Says which modules it found, as a basename repeats across dirs.
 spec_patterns() {
   local token=$1 dir paths path module
   local -a found=() patterns
-  [[ "$token" == *.hs ]] || token+=.hs
+  [[ "$token" == *.hs ]] || token=${token//./\/}.hs
   for dir in "${source_dirs[@]}"; do
     paths=$(find "$dir" -type f -name "${token##*/}")
     while IFS= read -r path; do
@@ -206,22 +210,16 @@ typecheck() {
   await_verdict || status=$?
   case "$status" in
     0) report ;;
-    2)
-      printf '%s: the ghcid daemon exited. The end of %s:\n' "$name" "$logf" >&2
-      # ghcid pads every screen it renders with blank lines.
-      local log
-      log=$(grep -v '^[[:space:]]*$' "$logf" || true)
-      tail -n "$death_log_lines" <<<"$log" >&2
-      exit 2
-      ;;
+    2) no_answer "the ghcid daemon exited" ;;
     3)
       # GHCi stops at the first module that fails, so a red verdict still holds:
       # the stale files are ones it never reached.
-      local first="" red
+      local first=""
       read -r first <"$outf" || true
+      # Not `$(report)`: its `exit 2` would end only the subshell and read as red.
       # shellcheck disable=SC2310 # its status is the verdict
-      if [ "$first" != "Ghcid has stopped." ] && ! red=$(report); then
-        printf '%s\n' "$red"
+      if [ "$first" != "Ghcid has stopped." ] && ! report >/dev/null; then
+        report || true
         printf '%s: ghcid stops before these, so they are unchecked:\n' "$name" >&2
         stale_inputs >&2
         exit 1
@@ -237,6 +235,32 @@ typecheck() {
       exit 2
       ;;
   esac
+}
+
+# Exits 2 with the reason $1 and the end of the session's log.
+no_answer() {
+  local log why=$1
+  # shellcheck disable=SC2310 # a predicate
+  ! killed_for_memory || why+=" (out of memory: killed by the kernel)"
+  printf '%s: %s. The end of %s:\n' "$name" "$why" "$logf" >&2
+  # ghcid pads every screen it renders with blank lines.
+  log=$(grep -v '^[[:space:]]*$' "$logf" || true)
+  tail -n "$death_log_lines" <<<"$log" >&2
+  exit 2
+}
+
+# Whether the kernel OOM-killed a process of this session's scope: --collect
+# drops the unit and its result, so only the journal still says so. The id is
+# systemd's SD_MESSAGE_UNIT_OUT_OF_MEMORY. The unit's own result, `oom-kill`, is
+# logged over a second later, too late for the caller. False where there is no
+# journal.
+killed_for_memory() {
+  command -v journalctl >/dev/null || return 1
+  local since killed
+  since=$(stat -c %.6Y "$stamp")
+  killed=$(journalctl --user --quiet --output=cat --since "@$since" \
+    --unit "$(scope_unit).scope" MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef 2>/dev/null || true)
+  [ -n "$killed" ]
 }
 
 # Losing the lock is no error: its holder is starting the daemon we wait for.
@@ -260,8 +284,8 @@ needs_start() {
   local stamped="" file
   [ ! -f "$stamp" ] || stamped=$(<"$stamp")
   [ "$stamped" = "$version" ] || return 0
-  for file in "${respawn_on[@]}"; do
-    [ ! "$root/$file" -nt "$stamp" ] || return 0
+  for file in "${respawn_on[@]/#/$root/}" "${cabal_files[@]}"; do
+    [ ! "$file" -nt "$stamp" ] || return 0
   done
   return 1
 }
@@ -301,26 +325,51 @@ start_daemon() {
   : >"$test_request"
   printf '%s\n' "$version" >"$stamp"
   : >"$logf"
-  local -a restarts=() scope=()
-  local file hook
+  local -a scope=()
+  local hook
   hook=$(test_hook)
   # shellcheck disable=SC2310 # a predicate
   if ghci_slice_defined; then
     scope=(systemd-run --user --scope --collect --quiet
-      --unit="ghcid-$(systemd-escape --path "$PWD")" --slice=ghci.slice
+      --unit="$(scope_unit)" --slice=ghci.slice
       -p MemoryMax=16G -p MemorySwapMax=0)
+    stop_scope
   fi
-  for file in "${cabal_files[@]}"; do
-    restarts+=(--restart "$file")
-  done
   # A subshell detaches them: macOS has no setsid.
   (
+    close_inherited
     nohup "${scope[@]}" nix develop "$root#$name" --no-warn-dirty --quiet -c \
       ghcid --command "$name-repl $(printf %q "$session")" --outputfile "$outf" --no-title \
-      --test "$hook" --reload "$test_trigger" "${restarts[@]}" \
+      --test "$hook" --reload "$test_trigger" \
       >>"$logf" 2>&1 </dev/null &
+    nohup "$name-ghcid-watchdog" "$state" "$root" >>"$logf" 2>&1 </dev/null &
   )
-  (nohup "$name-ghcid-watchdog" "$state" "$root" >>"$logf" 2>&1 </dev/null &)
+}
+
+# The daemon outlives its caller, so a lock the caller holds on a descriptor
+# (`flock`) would stay held with it.
+close_inherited() {
+  local fd
+  for fd in /dev/fd/*; do
+    fd=${fd##*/}
+    [ "$fd" -le 2 ] || exec {fd}>&-
+  done
+}
+
+scope_unit() {
+  local escaped
+  escaped=$(systemd-escape --path "$PWD")
+  printf 'ghcid-%s' "$escaped"
+}
+
+# A dead ghcid leaves its scope loaded while a GHCi child still ends, up to the
+# 90 s stop timeout after an OOM kill, and systemd refuses a second unit of one
+# name. SIGKILL first, or `stop` waits that long too. No scope is no error.
+stop_scope() {
+  local unit
+  unit=$(scope_unit).scope
+  systemctl --user kill --signal=KILL "$unit" 2>/dev/null || true
+  systemctl --user stop "$unit" 2>/dev/null || true
 }
 
 # Only the factory defines this user slice (modules/home/factory). There GHCi
@@ -438,12 +487,15 @@ verdict_in_session() {
   [ -f "$session" ] && [ "$outf" -nt "$session" ]
 }
 
-# Green is one line; red is GHC's output verbatim.
+# Green is one line; red is GHC's output verbatim. Exits 2 when GHCi loaded no
+# module: it unloads them all on an error ghcid cannot parse, such as a component
+# missing from the repl, and ghcid calls that `All good (0 modules)`.
 report() {
   local first=""
   read -r first <"$outf" || true
   # shellcheck disable=SC2094 # print_capped only names the file it reads
   case "$first" in
+    "All good (0 modules"*) no_answer "GHCi loaded no module" ;;
     "All good"*", at "*)
       printf '%s)\n' "${first%, at *}"
       return 0
@@ -484,8 +536,7 @@ await_run() {
   until own_result; do
     # shellcheck disable=SC2310 # a predicate
     if ! daemon_alive; then
-      printf '%s: the daemon exited mid-run; see %s\n' "$name" "$logf" >&2
-      exit 2
+      no_answer "the ghcid daemon exited mid-run"
     fi
     # An edit between the typecheck and the run broke it.
     # shellcheck disable=SC2310 # its status is the verdict
