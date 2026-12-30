@@ -17,7 +17,7 @@
   agy,
   # secrets -> the frontend, on a host that has these secrets.
   agentsFor,
-  # The other backends' `flavors`: see secret-paths.nix.
+  # Folders and names of the other backends' flavors: see secret-paths.nix.
   otherFlavors,
 }:
 

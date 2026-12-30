@@ -9,7 +9,8 @@
   lib,
   # The names of this backend's flavors.
   flavorNames,
-  # { claude-code; opencode; }, each backend's `flavors`.
+  # { claudeConfigDirs; opencodeNames; }: the folders and names of the other
+  # backends' flavors, all this list needs of them.
   otherFlavors,
 }:
 
@@ -25,20 +26,26 @@ let
 
   # Several flavors share ~/.claude.
   claudeConfigDirs = lib.unique (
-    map (flavor: lib.replaceStrings [ "~/" ] [ "@HOME@/" ] flavor.configDir) (
-      lib.attrValues otherFlavors.claude-code
-    )
+    map (lib.replaceStrings [ "~/" ] [ "@HOME@/" ]) otherFlavors.claudeConfigDirs
   );
 in
 [
   "@HOME@/.ssh"
   "/run/secrets"
 ]
-++ map (configDir: "${configDir}/.credentials.json") claudeConfigDirs
+# A .claude.json holds the keys of its MCP servers. Claude Code keeps it in the
+# home where no config folder is set.
+++ [ "@HOME@/.claude.json" ]
+++ lib.concatMap (configDir: [
+  "${configDir}/.credentials.json"
+  "${configDir}/.claude.json"
+]) claudeConfigDirs
 # Where backends/opencode/launch.sh puts OpenCode's data. The whole folder: the
 # logins are in its database, whose journal files hold them too, and in an older
 # auth.json.
-++ map (name: "@HOME@/.${name}/data/opencode") (lib.attrNames otherFlavors.opencode)
+++ map (name: "@HOME@/.${name}/data/opencode") otherFlavors.opencodeNames
+# The user's own OpenCode, outside the harness.
+++ [ "@HOME@/.local/share/opencode" ]
 ++ lib.concatMap (name: tokensIn "@HOME@/.${name}/state") flavorNames
 # The user's own agy, outside the harness.
 ++ tokensIn "@HOME@/.gemini/antigravity-cli"

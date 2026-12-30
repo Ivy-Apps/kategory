@@ -20,9 +20,11 @@ import "${root}/backends/antigravity" {
   # Lazy: not every system has it.
   agy = inputs.llm-agents-antigravity.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli;
   agentsFor = secrets: import "${root}/adapters/agents.nix" (args // { inherit secrets; });
-  # Lazy too: their names and config folders, never a package.
+  # Only folders and names, never a whole flavor.
   otherFlavors = {
-    claude-code = (import "${root}/adapters/claude-code.nix" args).flavors;
-    opencode = (import "${root}/adapters/opencode.nix" args).flavors;
+    claudeConfigDirs = lib.mapAttrsToList (
+      _: flavor: flavor.configDir
+    ) (import "${root}/adapters/claude-code.nix" args).flavors;
+    opencodeNames = lib.attrNames (import "${root}/adapters/opencode.nix" args).flavors;
   };
 }

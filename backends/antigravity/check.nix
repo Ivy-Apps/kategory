@@ -102,6 +102,9 @@ let
         "/run/secrets"
         "@HOME@/.claude/.credentials.json"
         "@HOME@/.claude-kategory/.credentials.json"
+        "@HOME@/.claude.json"
+        "@HOME@/.claude-kategory/.claude.json"
+        "@HOME@/.local/share/opencode"
         "@HOME@/.opencode-kategory/data/opencode"
         "@HOME@/.opencode-kategory-headless/data/opencode"
         "@HOME@/.opencode-kategory-review/data/opencode"
@@ -125,10 +128,17 @@ let
         "git push -f origin +main"
         "git push origin HEAD:refs/heads/main"
         "git push origin main:other"
+        "git push origin main --force"
+        "git push origin HEAD:main --force --no-verify"
       ]
     );
     assert every "a push to a branch like main is denied" (
-      _: flavor: !deniesCommand flavor "git push origin maintenance"
+      _: flavor:
+      !lib.any (deniesCommand flavor) [
+        "git push origin maintenance"
+        "git push origin maintenance --force"
+        "git push origin HEAD:maintenance --force --no-verify"
+      ]
     );
     assert every "agy may update itself" (
       _: flavor: flavor.launchEnv.AGY_CLI_DISABLE_AUTO_UPDATE == "1"

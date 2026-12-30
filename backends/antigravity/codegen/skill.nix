@@ -53,8 +53,10 @@ let
         whole
         // lib.listToAttrs (map (part: lib.nameValuePair part.path whole."SKILL.md") parts)
         // {
-          # Not `text`: the manifest takes one text per source file, and this
-          # file generates one pointer per skill.
+          # The pointer claims no text, and each part above claims the whole
+          # SKILL.md: a later text check joins the parts and compares that.
+          # Not `text` here: the manifest takes one text per source file, and
+          # this file generates one pointer per skill.
           "SKILL.md" = agents.holds.noText;
         };
     };
@@ -100,7 +102,7 @@ let
   # Split at the first `---` line after the opening one. Every byte is kept: the
   # text is `---`, the frontmatter's lines, `---`, then the body. The skills
   # check (frontend/skills) holds every SKILL.md to both lines, so this needs
-  # no fallback.
+  # no fallback. Its twin: `split` in backends/opencode/codegen/skill-md.nix.
   parse =
     text:
     let
