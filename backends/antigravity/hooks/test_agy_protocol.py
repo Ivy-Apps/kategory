@@ -10,7 +10,6 @@ from agent_hook import (
     Agent,
     AgentId,
     AgentStart,
-    AgentStop,
     Allow,
     BeforeTool,
     ContextSize,
@@ -19,6 +18,7 @@ from agent_hook import (
     Event,
     Json,
     JsonObject,
+    ModelId,
     PromptExpansion,
     Role,
     Root,
@@ -26,6 +26,7 @@ from agent_hook import (
     Source,
     Spawned,
     Tool,
+    Verdict,
     emit_event,
     parse_event,
 )
@@ -34,6 +35,7 @@ from agy_payloads import (
     LEAD_ID,
     SIBLING_ID,
     TOOL_TABLE,
+    injected,
     invocation,
     post_tool,
     pre_tool,
@@ -44,18 +46,16 @@ from agy_payloads import (
 )
 from agy_protocol import (
     LEAD,
-    UNSUPPORTED,
-    Answered,
     Called,
     Calling,
     Continue,
     ConversationId,
+    Ended,
     Failed,
     HandBack,
     Invoking,
     KillAll,
     KillNamed,
-    LeadIdle,
     Prompted,
     SessionStarted,
     StillRunning,
@@ -91,6 +91,7 @@ STEP = 48_000
 ANSWER = 1_000_000
 READ_LINES = 700
 SIZE = ContextSize(10, None)
+ANSWERED_BY = ModelId("gemini-4-neon")
 VICTIMS = (ConversationId(CHILD_ID), ConversationId(SIBLING_ID))
 
 
@@ -116,8 +117,8 @@ def events(payload: JsonObject, role: Role = REVIEWER) -> tuple[Event, ...]:
             )
         case Stopped() as stopped:
             return (
-                handback(role, stopped, "done"),
-                agent_stop(role, stopped, VICTIMS, "done", ()),
+                handback(role, stopped, "done", ANSWERED_BY),
+                agent_stop(role, stopped, VICTIMS, "done", ANSWERED_BY, ()),
                 agent_error(role, stopped, "Status: INTERNAL"),
             )
 
@@ -239,7 +240,6 @@ def test_text_that_is_no_payload_is_a_value_error(text: str) -> None:
 
 
 def test_the_one_unsupported_event_is_named() -> None:
-    assert {"PostInvocation"} == UNSUPPORTED
     with pytest.raises(ValueError, match="unsupported event PostInvocation"):
         _ = parse_payload(json.dumps(invocation(event="PostInvocation")))
 
@@ -262,25 +262,18 @@ def test_the_lead_and_a_child_start_as_their_own_event() -> None:
 
 
 @pytest.mark.parametrize(
-    ("running", "model"), [("gemini-4-neon-high", "gemini-4-neon"), ("auto", None)]
+    ("running", "model"),
+    [("gemini-4-neon-high", "gemini-4-neon"), ("auto", None), ("", None)],
 )
-def test_a_start_and_an_end_name_the_model_without_its_effort(
+def test_a_start_names_the_model_without_its_effort(
     running: str, model: str | None
 ) -> None:
-    payloads = (session_start(), invocation(), stop(CHILD_ID))
-    named: list[str | None] = []
-    for event in (
-        event for each in payloads for event in events(each | {"modelName": running})
-    ):
-        match event:
-            case SessionStart(model=known):
-                named.append(None if known is None else known.name)
-            case BeforeTool(response_model=known) | AgentStop(response_model=known):
-                named.append(known)
-            case _:
-                pass
-
-    assert named == [model] * 4
+    for payload in (session_start(), invocation()):
+        match events(payload | {"modelName": running}):
+            case (SessionStart(model=known),):
+                assert (None if known is None else known.name) == model
+            case other:
+                pytest.fail(f"no sessionStart: {other!r}")
 
 
 @pytest.mark.parametrize(
@@ -412,6 +405,7 @@ def test_a_spawn_names_the_model_it_is_known_to_run_on(
         ("gemini-3.1-flash-lite", ("gemini-3.1-flash-lite", None)),
         ("high", ("high", None)),
         ("auto", None),
+        ("", None),
     ],
 )
 def test_a_model_name_is_split_from_its_effort(
@@ -426,7 +420,7 @@ def test_a_model_name_is_split_from_its_effort(
 def test_a_split_model_name_joins_back(name: str) -> None:
     match split_model(name):
         case None:
-            assert name == "auto"
+            assert name in {"auto", ""}
         case model, None:
             assert model == name
         case model, effort:
@@ -528,11 +522,14 @@ def test_a_typed_skill_expands(prompt: str, expected: tuple[str, str] | None) ->
     [
         (stop(idle=False), "x", StillRunning()),
         (stop(CHILD_ID, "ERROR", "boom", idle=False), "x", StillRunning()),
-        (stop(), "x", LeadIdle()),
-        (stop(CHILD_ID), "x", HandBack()),
+        (stop(), "x", Ended("x")),
+        (stop(continuing=True), "", Ended(None)),
+        (stop(CHILD_ID), "x", HandBack("x")),
         (stop(CHILD_ID, "ERROR", "boom"), "old", Failed("boom")),
-        (stop(CHILD_ID, continuing=True), " \n", HandBack()),
-        (stop(CHILD_ID, "TERMINAL_CUSTOM_HOOK"), "", HandBack()),
+        (stop(CHILD_ID, continuing=True), " \n", HandBack(" \n")),
+        (stop(CHILD_ID, "TERMINAL_CUSTOM_HOOK"), "", Ended(None)),
+        (stop(CHILD_ID, "USER_CANCELED"), "READY, an older run's", Ended(None)),
+        (stop(reason="USER_CANCELED"), "x", Ended(None)),
     ],
 )
 def test_a_stop_is_decided(payload: JsonObject, text: str, decision: object) -> None:
@@ -547,21 +544,46 @@ def test_a_blank_last_text_continues(own: str) -> None:
 
 
 def test_a_refused_hand_back_goes_on_with_the_reason() -> None:
-    assert retry(stopped(stop(CHILD_ID)), Deny("no", "c")) == Continue("no\n\nc")
+    assert retry(Deny("no", "c"), continuing=False) == Continue("no\n\nc")
 
 
-@given(stops, st.sampled_from(["", " \n", "done"]), st.text())
+def goes_on(payload: JsonObject, text: str, verdict: Verdict) -> bool:
+    """Whether agy is told to continue at this Stop, its hand-back judged so."""
+    end = stopped(payload)
+    match stop_decision(end, text):
+        case Continue():
+            return True
+        case HandBack():
+            return retry(verdict, continuing=end.continuing) is not None
+        case StillRunning() | Ended() | Failed():
+            return False
+
+
+texts = st.sampled_from(["", " \n", "done"])
+
+
+@given(stops, texts, st.text())
 def test_a_run_continues_at_most_once(
     payload: JsonObject, text: str, reason: str
 ) -> None:
-    first = stopped(payload)
-    second = stopped(payload | {"continuationActive": True})
+    second = payload | {"continuationActive": True}
 
-    assert not isinstance(stop_decision(second, text), Continue)
-    assert retry(second, Deny(reason)) is None
-    goes_on = first.ending == Answered() and not first.continuing
-    assert (retry(first, Deny(reason)) is not None) == goes_on
-    assert retry(first, Allow()) is None
+    assert not goes_on(second, text, Deny(reason))
+
+
+@given(stops, st.text())
+def test_a_refusal_sends_on_only_a_child_that_ended_by_itself(
+    payload: JsonObject, reason: str
+) -> None:
+    refused = goes_on(payload, "done", Deny(reason))
+
+    assert refused == (
+        payload["conversationId"] == CHILD_ID
+        and payload["terminationReason"] == "NO_TOOL_CALL"
+        and payload["fullyIdle"] is True
+        and payload["continuationActive"] is False
+    )
+    assert not goes_on(payload, "done", Allow())
 
 
 @pytest.mark.parametrize(
@@ -595,17 +617,12 @@ def test_a_deny_keeps_its_reasons_head(
     assert said or not (reason or context is not None)
 
 
-def sent(answer: JsonObject) -> list[str]:
-    steps = cast("list[dict[str, dict[str, str]]]", answer.get("injectSteps", []))
-    return [step["systemMessage"]["systemMessage"] for step in steps]
-
-
 @given(st.lists(st.text()), st.integers(4, 20))
 def test_notes_arrive_whole_in_steps_that_fit(notes: list[str], limit: int) -> None:
     flushed = flush(notes, limit, ANSWER)
 
-    assert "".join(sent(flushed.answer)) == "".join(notes)
-    assert all(0 < len(step.encode()) <= limit for step in sent(flushed.answer))
+    assert "".join(injected(flushed.answer)) == "".join(notes)
+    assert all(0 < len(step.encode()) <= limit for step in injected(flushed.answer))
     assert flushed.left == ()
 
 
@@ -617,8 +634,8 @@ def test_notes_over_one_answer_wait_for_the_next(character: str) -> None:
     while waiting:
         flushed = flush(waiting, STEP, ANSWER)
         assert len(encoded(flushed.answer)) <= ANSWER
-        assert sent(flushed.answer)
-        texts += sent(flushed.answer)
+        assert injected(flushed.answer)
+        texts += injected(flushed.answer)
         waiting = flushed.left
         rounds += 1
 

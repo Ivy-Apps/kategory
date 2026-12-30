@@ -59,10 +59,10 @@ from agy_protocol import (
     Conversation,
     ConversationId,
     CutShort,
+    Ended,
     Failed,
     HandBack,
     Invoking,
-    LeadIdle,
     ModelFailed,
     Prompted,
     Returned,
@@ -109,7 +109,14 @@ from agy_store import (
     write_launch,
     write_note,
 )
-from agy_transcript import Answer, context_size, last_text, read_answers, requests
+from agy_transcript import (
+    Answer,
+    context_size,
+    last_text,
+    read_answers,
+    requests,
+    response_model,
+)
 from rule_match import Rule, load_rules
 
 PARENT_REASON = (
@@ -153,7 +160,7 @@ def main() -> None:
         case "SessionStart", SessionStarted():
             session_started(config, store, role, payload, own_launch())
         case "UserPromptSubmit", Prompted():
-            prompted(config, store, role, payload)
+            prompted(config.manifest, config.skills_dir, store, role, payload)
         case "PreInvocation", Invoking():
             invoking(config, store, role, payload, own_launch(), Path(sent_file))
         case "PreToolUse", Calling():
@@ -202,19 +209,21 @@ def own_launch() -> LaunchId:
 def session_started(
     config: Config, store: Store, role: Role, payload: SessionStarted, launch: LaunchId
 ) -> None:
-    tell_start(config, store, role, payload)
+    tell_start(config.manifest, rule_limit(config), store, role, payload)
     write_launch(store, payload.conversation.own, launch)
     answer("{}")
 
 
-def prompted(config: Config, store: Store, role: Role, payload: Prompted) -> None:
+def prompted(
+    manifest: Manifest, skills_dir: Path, store: Store, role: Role, payload: Prompted
+) -> None:
     """Prints nothing, the portable event's way to have no opinion."""
-    skills = {folder.name for folder in config.skills_dir.iterdir()}
+    skills = {folder.name for folder in skills_dir.iterdir()}
     match expansion(role, payload, skills):
         case None:
             pass
         case event:
-            tell(store, payload.session, observe(config.manifest, event))
+            tell(store, payload.session, observe(manifest, event))
 
 
 def invoking(  # noqa: PLR0913 - what main read, and nothing else
@@ -230,11 +239,12 @@ def invoking(  # noqa: PLR0913 - what main read, and nothing else
     match read_launch(store, own):
         case None:
             # Its SessionStart failed or never came.
-            tell_start(config, store, role, SessionStarted(conversation))
+            start = SessionStarted(conversation)
+            tell_start(config.manifest, rule_limit(config), store, role, start)
         case before if conversation.is_root and before != launch:
             event = resumed(role, payload)
             tell(store, own, observe(config.manifest, event))
-        case _:
+        case str():
             match rerun(role, payload, spawn_prompt(conversation.transcript)):
                 case None:
                     pass
@@ -291,14 +301,15 @@ def called(config: Config, store: Store, role: Role, payload: Called) -> None:
     )
     for event in events:
         # Before its hooks run: an agentStop meanwhile must list the child.
-        match event:
-            case AfterTool(tool=Tool.DELEGATE, output={"agentId": str(child)}):
-                register_child(store, root, conversation_id(child), StartedBy(own))
-            case _:
+        match started_child(event):
+            case None:
                 pass
+            case child:
+                register_child(store, root, child, StartedBy(own))
         tell(store, own, observe(config.manifest, event))
         if config.project_rules and isinstance(payload.outcome, Returned):
-            give_rules(store, own, conversation.cwd, touched_file(event))
+            project = project_root(conversation.cwd)
+            give_rules(store, own, project, touched_file(event))
     answer("{}")
 
 
@@ -310,24 +321,26 @@ def stopped(config: Config, store: Store, role: Role, payload: Stopped) -> None:
             answers, ended = (), failed(payload, reason)
         case tuple() as answers:
             ended = payload
-    text = last_text(answers)
-    decision = stop_decision(ended, text)
+    decision = stop_decision(ended, last_text(answers))
     match decision:
         case StillRunning() | Continue():
             pass
         case Failed(detail):
             _ = observe(config.manifest, agent_error(role, payload, detail))
-        case LeadIdle():
-            stop_agent(config.manifest, store, role, payload, answers)
-        case HandBack():
-            event = handback(role, payload, text)
+        case Ended(final_message):
+            stop_agent(config.manifest, store, role, payload, answers, final_message)
+        case HandBack(report):
+            model = response_model(answers, payload.conversation.model)
+            event = handback(role, payload, report, model)
             # An allow's context is for an agent that has already stopped.
             verdict, _ = dispatch_verdict(
                 hooks_for(config.manifest, event), event, run_verdict_hook
             )
-            match retry(payload, verdict):
+            match retry(verdict, continuing=payload.continuing):
                 case None:
-                    stop_agent(config.manifest, store, role, payload, answers)
+                    stop_agent(
+                        config.manifest, store, role, payload, answers, report or None
+                    )
                 case again:
                     decision = again
     answer(encoded(stop_answer(decision, config.step_bytes)))
@@ -336,25 +349,35 @@ def stopped(config: Config, store: Store, role: Role, payload: Stopped) -> None:
 # ---- What an event needs -----------------------------------------------------
 
 
+def rule_limit(config: Config) -> int | None:
+    """None where agents get no rules of the project."""
+    return config.rule_file_bytes if config.project_rules else None
+
+
 def tell_start(
-    config: Config, store: Store, role: Role, payload: SessionStarted
+    manifest: Manifest,
+    rule_file_bytes: int | None,
+    store: Store,
+    role: Role,
+    payload: SessionStarted,
 ) -> None:
     conversation = payload.conversation
     own = conversation.own
     if not conversation.is_root:
         register_child(store, conversation.root, own, StarterUnknown())
     event = started(role, payload, spawn_prompt(conversation.transcript))
-    tell(store, own, observe(config.manifest, event))
-    if config.project_rules:
-        tell(store, own, long_files(conversation.cwd, config.rule_file_bytes))
+    tell(store, own, observe(manifest, event))
+    if rule_file_bytes is not None:
+        tell(store, own, long_files(project_root(conversation.cwd), rule_file_bytes))
 
 
-def stop_agent(
+def stop_agent(  # noqa: PLR0913 - what stopped knows, and nothing else
     manifest: Manifest,
     store: Store,
     role: Role,
     payload: Stopped,
     answers: Sequence[Answer],
+    final_message: str | None,
 ) -> None:
     conversation = payload.conversation
     with stopping(store, conversation.root, conversation.own) as running:
@@ -362,11 +385,37 @@ def stop_agent(
             role,
             payload,
             running,
-            last_text(answers),
+            final_message,
+            response_model(answers, conversation.model),
             requests(answers),
         )
         # Nobody is left to read its note.
         _ = observe(manifest, event)
+
+
+def started_child(event: AfterTool) -> ConversationId | None:
+    match event.tool, event.output:
+        case Tool.DELEGATE, {"agentId": str(child)}:
+            return conversation_id(child)
+        case Tool.DELEGATE, _:
+            # A spawn that failed.
+            return None
+        case (
+            (
+                Tool.SHELL
+                | Tool.READ
+                | Tool.EDIT
+                | Tool.WRITE
+                | Tool.HANDBACK
+                | Tool.WEB
+                | Tool.SKILL
+                | Tool.STOP_AGENT
+                | Tool.CONTINUE_AGENT
+                | Tool.OTHER
+            ),
+            _,
+        ):
+            return None
 
 
 def failed(payload: Stopped, reason: str) -> Stopped:
@@ -440,6 +489,15 @@ def spawn_prompt(transcript: Path | None) -> str | None:
 # ---- The project's rules -----------------------------------------------------
 
 
+def project_root(cwd: Path) -> Path:
+    """The folder agy 1.6.5 reads a role's `//CLAUDE.md` in, which no payload
+    holds: the nearest one up from `cwd` with a `.git`, a worktree's file too,
+    else `cwd`. A link is not followed. agy also skips a `.git` that is no
+    repository: too rare to look into it here."""
+    folders = (cwd, *cwd.parents)
+    return next((folder for folder in folders if (folder / ".git").exists()), cwd)
+
+
 def long_files(project: Path, limit: int) -> Note:
     """agy cuts a role's `rules:` file over `limit` bytes. Frontmatter counts
     here and not for agy: at worst a whole file is named too."""
@@ -457,8 +515,24 @@ def long_files(project: Path, limit: int) -> Note:
 def touched_file(event: AfterTool) -> str | None:
     match event.tool, event.input.get("file_path"):
         case Tool.READ | Tool.EDIT | Tool.WRITE, str(file):
-            return file
-        case _:
+            # A relative path is one from the cwd, not from the project's root.
+            return str(event.cwd / file)
+        case Tool.READ | Tool.EDIT | Tool.WRITE, _:
+            # The agent's own arguments: it may leave the path out.
+            return None
+        case (
+            (
+                Tool.SHELL
+                | Tool.HANDBACK
+                | Tool.WEB
+                | Tool.DELEGATE
+                | Tool.SKILL
+                | Tool.STOP_AGENT
+                | Tool.CONTINUE_AGENT
+                | Tool.OTHER
+            ),
+            _,
+        ):
             return None
 
 
