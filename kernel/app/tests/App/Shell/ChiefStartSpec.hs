@@ -957,15 +957,17 @@ spec = describe "state chief start over the doubles" $ do
 
                     revivesIn world run (relayTop run)
 
-                it "starts a 10x in its own worktree when the relay's cannot be added, and says why" $ \world -> do
-                    run <- deadLaunchedFrom world "10x" ownRepo
-                    modifyIORef' world (\w -> w {origin = Nothing})
+                it
+                    "starts a 10x in its own worktree when the relay's cannot be added, and says why"
+                    $ \world -> do
+                        run <- deadLaunchedFrom world "10x" ownRepo
+                        modifyIORef' world (\w -> w {origin = Nothing})
 
-                    ran <- state world (reviveOf run)
+                        ran <- state world (reviveOf run)
 
-                    (ran.code, printed "worktree" ran) `shouldBe` (0, Just (ownRepo :: Text))
-                    Text.unlines ran.err
-                        `shouldSatisfy` saysAll [Text.pack (relayTop run), "not added: "]
+                        (ran.code, printed "worktree" ran) `shouldBe` (0, Just (ownRepo :: Text))
+                        Text.unlines ran.err
+                            `shouldSatisfy` saysAll [Text.pack (relayTop run), "not added: "]
 
                 it "starts an architect in its own worktree" $ \world -> do
                     run <- deadLaunchedFrom world "architect" "/work"
@@ -987,7 +989,7 @@ spec = describe "state chief start over the doubles" $ do
                     exported world "STATE_SESSION" "s8"
                     cdInto world "/launch"
                     resumed <- called world ["init", "--resume", run]
-                    boundIn world "s8" "/launch" resumed
+                    boundIn world "s8" "/launch" (Text.unlines resumed)
                     cdInto world ownRepo
                     succeeds world ["stop", "failed", "no access"]
                     exported world "STATE_SESSION" "s1"
@@ -1015,6 +1017,7 @@ spec = describe "state chief start over the doubles" $ do
                         world <- newWorld
                         _ <- deadTenXFrom world launch name
                         relayedDirs world
+                    cover 50 "another folder than the run's own" (relayedAt /= [ownRepo])
                     map Just relayedAt === [revivedAt]
 
         describe "its help"
@@ -1252,12 +1255,12 @@ ownRepo = "/work/.claude/worktrees/bridge-run_own"
 
 -- | The run bound to session @s7@, launched in this folder.
 launchedFrom :: IORef World -> FilePath -> Text -> IO ()
-launchedFrom world folder run = boundIn world "s7" folder ["started " <> run]
+launchedFrom world folder run = boundIn world "s7" folder (initPrinted run)
 
 -- | This session, launched in this folder, bound to the run its @state init@ printed.
-boundIn :: IORef World -> Text -> FilePath -> [Text] -> IO ()
+boundIn :: IORef World -> Text -> FilePath -> Text -> IO ()
 boundIn world session folder =
-    hookSucceeds world "bind" . asSession session . leadInitRanIn folder . Text.unlines
+    hookSucceeds world "bind" . asSession session . leadInitRanIn folder
 
 -- | The relay's own worktree of the run, in the repo at @/work@.
 relayTop :: Text -> FilePath
@@ -1277,7 +1280,12 @@ revivesIn world run top = do
                    )
 
 -- | Where a 10x's lead was launched.
-data LaunchedIn = AtRoot | InSubfolder | InBridge | InRemovedWorktree | InNoRepository
+data LaunchedIn
+    = AtRoot
+    | InSubfolder
+    | InBridge
+    | InRemovedWorktree
+    | InNoRepository
     deriving stock (Bounded, Enum, Eq, Show)
 
 -- | A dead 10x of no known repository launched so, in a folder of this name.

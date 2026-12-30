@@ -24,11 +24,12 @@ import App.Shell.ChiefLog (
     stillChief,
  )
 import App.Shell.Commit (Loaded (..), loggedOnRun)
+import App.Shell.Handover (SuccessorFolder (..), successorFolder)
 import App.Shell.Here (isWorktree, newSession)
 import App.Shell.Init (placeRefused, relocatedIf)
 import App.Shell.Links (rootRun)
 import App.Shell.OnRun (onLog)
-import App.Shell.Program (Shell)
+import App.Shell.Program (Shell, Told (..))
 import App.Shell.Reading (storedArtifact)
 import App.Shell.Replay (
     heldAt,
@@ -122,6 +123,7 @@ import Shared.FixLine qualified as FixLine
 import Shared.Github.PullRequest (PrBranches (..))
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (AbsPath, absPathText, pathText)
+import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -323,17 +325,21 @@ workingAt = \case
     ChiefStart.NoBranch -> pure Nothing
 
 {- | @state chief start revive@: a new session for a run whose own is dead, as
-'chiefStartsNew' prints one, in the worktree the run's log last names. It is
-used as it stands, on whatever branch, or made anew at the same path. A run
-chief closed is reopened first, unless another live run is at its worktree by
+'chiefStartsNew' prints one, in the worktree the run's log last names. A 10x of
+no known repository starts where its relay would start its successor
+('successorFolder'), and stderr says what git could not do for that. The run's
+worktree is used as it stands, on whatever branch, or made anew at the same
+path. A run chief closed is reopened first, unless another live run is at its worktree by
 now. One that goes on is logged as revived. Either is refused if it changed by
 now, and keeps @chief archive --dead@ off the run until the new session's own
 @state init --resume@ takes the run over. Nothing else is logged.
 
 Known gap: a run that changed meanwhile is refused after git's part, so its
-worktree stays locked, or made anew, until an archive unlocks it.
+worktree stays locked, or made anew, until an archive unlocks it. A folder that
+cannot be locked fails once the run is logged as revived: the same command again
+takes it.
 -}
-chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
+chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Told)
 chiefStartsRevive asked = runErrorNoCallStack $ do
     own <- orStop =<< chiefRunHere
     item <- traverse (orStop <=< itemOfRun reviveForm asked.run) asked.item
@@ -357,19 +363,40 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         worktree
         (\run -> ChiefStart.unchangedSince own revival run.state run.logged)
         revival.from
+    -- After the last refusal, as it may add the relay's worktree.
+    folder <-
+        successorFolder
+            asked.run
+            (relayedFrom revival.flow state.start.repo (map (.event) (keptOf logged)))
+            worktree
+    lockedByChief folder.dir
     session <- newSession
-    pure
-        ( startText
-            ChiefStart.Starting
-                { session
-                , title = revivedTitle state logged placedRepo launched at
-                , worktree
-                , prompt = ChiefStart.revivePrompt revival.flow asked.run
-                , dead = [revival.leader]
-                , item
-                , kind = ChiefStart.TakesOver asked.run revival.successors
-                }
-        )
+    pure $
+        SaidWith
+            ( startText
+                ChiefStart.Starting
+                    { session
+                    , title = revivedTitle state logged placedRepo launched at
+                    , worktree = folder.dir
+                    , prompt = ChiefStart.revivePrompt revival.flow asked.run
+                    , dead = [revival.leader]
+                    , item
+                    , kind = ChiefStart.TakesOver asked.run revival.successors
+                    }
+            )
+            folder.notes
+
+{- | The folder a revived run's lead was launched in, for a 10x whose start names
+no repository: its worktree is a repo of its own, without the project's rules.
+Any other run starts in its worktree, so it has none.
+-}
+relayedFrom :: LedFlow -> Maybe Repo -> [Event] -> Maybe AbsPath
+relayedFrom flow repo events = case flow of
+    TenX -> maybe (Relay.origin events) (const Nothing) repo
+    Engineer -> Nothing
+    Architect -> Nothing
+    Upgrader -> Nothing
+    Fleet -> Nothing
 
 -- | The title its dead session was launched with, else one made of the run's log at this time.
 revivedTitle ::
@@ -411,12 +438,18 @@ reviveUnheld run worktree = \case
 reviveStanding ::
     (Error Failure :> es, Git :> es, Log :> es, RoFileSystem :> es) =>
     RunId -> AbsPath -> Maybe Repo -> Maybe NamedRepo -> Eff es ()
-reviveStanding run worktree known named' =
-    FileSystem.inDirectory (absPathText worktree) $ do
-        for_ named' $ \other -> do
-            origin <- originRepoHere
-            for_ (known <|> origin) $ \repo ->
-                reviveAllowed run (ChiefStart.reviveRepo (Just repo) other.repo)
+reviveStanding run worktree known named' = do
+    for_ named' $ \other -> do
+        origin <- FileSystem.inDirectory (absPathText worktree) originRepoHere
+        for_ (known <|> origin) $ \repo ->
+            reviveAllowed run (ChiefStart.reviveRepo (Just repo) other.repo)
+    lockedByChief worktree
+
+-- | The worktree standing here locked by chief. One locked already, or a main checkout, stays as it is.
+lockedByChief ::
+    (Error Failure :> es, Git :> es, RoFileSystem :> es) => AbsPath -> Eff es ()
+lockedByChief worktree =
+    FileSystem.inDirectory (absPathText worktree) $
         onWorktree worktree (Git.worktreeLock byChief)
 
 -- | The gone worktree made anew in the repository named, which must be the run's.

@@ -219,6 +219,7 @@ module App.Testlib.World (
     initRanBy,
     leadInitRan,
     leadInitRanIn,
+    initPrinted,
     typedSkill,
     agentStop,
     agentStopAnsweredBy,
@@ -2280,6 +2281,10 @@ leadInitRan = initRanBy Null
 -- | The lead, its session launched in this directory, ran @state init@ there, which printed this.
 leadInitRanIn :: FilePath -> Text -> LBS.ByteString
 leadInitRanIn cwd = initRanIn cwd Null
+
+-- | The lines of @state init@ that name the run it started.
+initPrinted :: Text -> Text
+initPrinted run' = "started " <> run' <> "\nrun " <> run' <> "\n"
 
 initRanBy :: Value -> Text -> LBS.ByteString
 initRanBy = initRanIn "/work"
