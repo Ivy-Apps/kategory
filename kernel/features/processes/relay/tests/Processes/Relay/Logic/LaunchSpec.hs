@@ -21,7 +21,7 @@ import Processes.Relay.Logic.Launch
 import Processes.Relay.Logic.Tab (TabAction (..), tab)
 import Processes.Relay.Testlib.ProcessGen (knownPid)
 import Processes.Relay.Testlib.TicketGen (mostly)
-import Processes.Relay.View.Messages (endingText, resumeText)
+import Processes.Relay.View.Messages (endingLogText, endingText, resumeText)
 import Processes.Relay.View.Ticket (ticketBytes)
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.Id (parseRunId)
@@ -51,6 +51,7 @@ spec = do
             world <- forAll (raced TakenFile (launch order))
 
             cover 20 "told so" (world.ending == AlreadyStarted)
+            world.ending === if world.lost then MayHaveStarted else AlreadyStarted
             (world.opens, world.agents) === (0, 0)
 
         it "write no variable's value to the ticket" . hedgehog $ do
@@ -62,12 +63,29 @@ spec = do
             assert (all ("TOKEN" `ByteString.isInfixOf`) written)
             assert (not (any ("s3cret" `ByteString.isInfixOf`) written))
 
+    describe "a withdrawal" $ do
+        it "is certain only when the ticket is gone and no tab took it" $
+            [ (ticket, taken)
+            | ticket <- [minBound ..]
+            , taken <- [minBound ..]
+            , withdrawal ticket taken == Withdrawn
+            ]
+                `shouldBe` [(Absent, Absent)]
+
+        it "finds the tab that took it, however its own deletion went" $
+            map (`withdrawal` There) [minBound ..] `shouldBe` [Taken, Taken, Taken]
+
     describe "an ending" $ do
         it "exits 1 with the resume command, and never gives it with another code" $
             for_ endings $ \(ending, code) -> do
                 endingExit ending `shouldBe` code
                 (resumeText prompt `Text.isInfixOf` endingText prompt ending)
                     `shouldBe` (code == 1)
+
+        it "keeps the prompt and the words of state out of the log" $
+            for_ (NoAgent RunUnfit : StateRefused "s3cret" : map fst endings) $ \ending ->
+                [word | word <- [prompt, "s3cret"], word `Text.isInfixOf` endingLogText ending]
+                    `shouldBe` []
 
         it "passes the words of state on" $
             endingText prompt (StateRefused "why") `shouldBe` "why"

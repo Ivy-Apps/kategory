@@ -3,9 +3,11 @@ user reads holds the prompt it was given, or @state@'s own refusal.
 -}
 module Processes.Relay.View.Messages (
     endingText,
+    endingLogText,
     resumeText,
     crashText,
     notTakenText,
+    unreadableTicketText,
     outcomeText,
     doubtText,
     reportText,
@@ -42,6 +44,15 @@ endingText prompt = \case
             <> prompt
             <> "`"
 
+-- | The same for the log: without the prompt and the words of @state@.
+endingLogText :: Ending -> Text
+endingLogText = \case
+    Started -> "the new tab took the ticket"
+    AlreadyStarted -> "an earlier tab has the ticket"
+    NoAgent why -> "no agent was started: " <> whyNotText why
+    StateRefused _ -> "state refused the launch"
+    MayHaveStarted -> "it is not known whether the new tab took the ticket"
+
 {- | The words @state@ has for a run no relay takes on
 (@Processes.Handover.View.Relay@).
 -}
@@ -57,6 +68,7 @@ crashText = "the relay crashed: look for a new tab before you resume the run by 
 
 whyNotText :: WhyNot -> Text
 whyNotText = \case
+    RunUnfit -> "the run's id fits no file name"
     FolderNotUtf8 -> "this folder's path is not UTF-8"
     NoOldAgent -> "the relay does not run under the agent it should end"
     NotInside -> "this is no tab of a terminal app the relay can open one in"
@@ -74,6 +86,10 @@ notTakenText :: NotTaken -> Text
 notTakenText = \case
     NoFolder -> "no agent started: the folder cannot be entered"
     TicketLost -> "no agent started: the ticket was withdrawn"
+
+-- | A tab that found no whole ticket, so it claimed none.
+unreadableTicketText :: Text
+unreadableTicketText = "no agent started: there is no ticket to read"
 
 -- | How the wait for the old agent's end came out, for the log.
 outcomeText :: Outcome -> Text

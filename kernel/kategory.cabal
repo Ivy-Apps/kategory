@@ -3205,6 +3205,28 @@ executable harness-eval
     , text
     , transformers
 
+-- For the product's plugin alone (`agents.state.relay`).
+-- Threaded: it waits on the old agent while the new one runs.
+executable claude-kategory-relay
+  import:         shared-properties
+  hs-source-dirs: app/mains/relay
+  main-is:        Main.hs
+  other-modules:  App.Relay.Shell
+  ghc-options:    -threaded
+  build-depends:
+    , async
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , kategory:processes-relay
+    , kategory:shared
+    , network
+    , process
+    , text
+    , time
+    , unix
+
 -- Check-only: `just architecture` runs it; no profile installs it.
 executable rules-check
   import:         shared-properties
