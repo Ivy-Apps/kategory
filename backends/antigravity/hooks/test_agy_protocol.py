@@ -221,7 +221,7 @@ def test_a_broken_field_is_refused_cleanly(
 @example("[" * 200_000)
 @example("{}")
 def test_text_that_is_no_payload_is_a_value_error(text: str) -> None:
-    with pytest.raises(ValueError, match="."):
+    with pytest.raises(ValueError, match=r"."):
         _ = parse_payload(text)
 
 
