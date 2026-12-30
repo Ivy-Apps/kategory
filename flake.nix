@@ -174,10 +174,10 @@
           # `.typos.toml`, never the private global allowlist.
           typos = (import ./tools/typos { inherit pkgs; }).mkCheck self;
 
-          # That pr-review.yml lists the public caches of lib/caches.nix in its
-          # top-level env NIX_CONFIG, and nowhere else: Nix reads NIX_CONFIG
-          # last, so `cachix use` (cachix#413) cannot wipe them. Lines other
-          # than these two are the workflow's own.
+          # That pr-review.yml and reviewer-eval.yml each list the public caches
+          # of lib/caches.nix in their top-level env NIX_CONFIG, and nowhere
+          # else: Nix reads NIX_CONFIG last, so `cachix use` (cachix#413) cannot
+          # wipe them. Lines other than these two are the workflow's own.
           cache-guard-substituters =
             let
               public = builtins.attrValues (import ./lib/caches.nix).public;
@@ -191,7 +191,9 @@
                 inherit expected;
               }
               ''
-                bash -euo pipefail ${./lib/cache-guard-substituters.sh} ${./.github/workflows/pr-review.yml}
+                for workflow in ${./.github/workflows/pr-review.yml} ${./.github/workflows/reviewer-eval.yml}; do
+                  bash -euo pipefail ${./lib/cache-guard-substituters.sh} "$workflow"
+                done
                 touch "$out"
               '';
 

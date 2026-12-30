@@ -71,6 +71,16 @@ opencode_used() {
   ! grep -iE 'greeting-lost|twin|fixed\.patch' <<<"$history" || fail "a commit tells"
 }
 
+@test "seed leaves the caller's own git config as it was" {
+  export XDG_CONFIG_HOME=$BATS_TEST_TMPDIR/config
+  mkdir -p "$XDG_CONFIG_HOME/git"
+  echo '[user] name = caller' >"$XDG_CONFIG_HOME/git/config"
+
+  eval_trial seed "$pair" bug "$world"
+
+  [ "$(cat "$XDG_CONFIG_HOME/git/config")" = '[user] name = caller' ]
+}
+
 @test "seed refuses a world that is there" {
   mkdir "$world"
 
@@ -169,7 +179,8 @@ opencode_used() {
 
   eval_trial report "$world" 2026-12-29 "$out"
 
-  [ -e "$out/review.json" ] && [ ! -s "$out/review.json" ]
+  [ -e "$out/review.json" ]
+  [ ! -s "$out/review.json" ]
   [ -s "$out/trial.json" ]
 }
 
