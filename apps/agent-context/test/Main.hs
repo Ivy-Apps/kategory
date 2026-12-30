@@ -5,7 +5,7 @@ module Main (main, spec) where
 
 import GHC.IO.Encoding (setLocaleEncoding, utf8)
 import Specs qualified
-import Test.Hspec (Spec, hspec, parallel, runIO)
+import Test.Hspec (Spec, hspec, runIO)
 
 main :: IO ()
 main = hspec spec
@@ -14,4 +14,4 @@ main = hspec spec
 spec :: Spec
 spec = do
     runIO (setLocaleEncoding utf8)
-    parallel Specs.spec
+    Specs.spec
