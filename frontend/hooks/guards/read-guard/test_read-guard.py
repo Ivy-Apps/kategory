@@ -393,17 +393,14 @@ def test_shell_call(project: Project, want: Decision, given: str) -> None:
     assert decision(project.shell(given)) == want
 
 
-def subagent(role: str | None) -> Spawned:
-    return Spawned(Agent(AgentId("a1"), None if role is None else Role(role)))
-
-
+agent_roles = st.sampled_from(["researcher", "implementer", "reviewer"]).map(Role)
 callers = st.one_of(
     st.builds(
         Root,
         st.none() | st.builds(Role, st.from_regex(r"[a-z-]{1,12}", fullmatch=True)),
     ),
     st.builds(
-        subagent, st.none() | st.sampled_from(["researcher", "implementer", "reviewer"])
+        Spawned, st.builds(Agent, st.just(AgentId("a1")), st.none() | agent_roles)
     ),
 )
 
@@ -529,15 +526,7 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Project]:
     skills = home / ".claude/skills"
     skills.mkdir(parents=True)
     (skills / "big-skill").symlink_to(root / "skills-store/big-skill")
-    commit(
-        root,
-        "big-a",
-        "small-a",
-        "sub/small-c",
-        "huge",
-        "repo-docs",
-        ".claude",
-    )
+    commit(root, "big-a", "small-a", "huge", "repo-docs", ".claude")
     locked = root / "locked"
     locked.mkdir(mode=0o000)
     yield Project(home, root)

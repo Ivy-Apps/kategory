@@ -79,7 +79,7 @@ from agent_hook import (
     may_edit,
     parse_event,
 )
-from bash_commands import Loop, Parsed, Simple, Unparsable, is_tail_follow, parse
+from bash_commands import Loop, Parsed, Simple, Unparsable, parse
 
 MIN_SLEEP = 10
 # Past this context an agent hands a long check back: a wait over the 5 minute
@@ -120,6 +120,8 @@ SPAWN_HINT = (
 # GNU sleep: a number with an optional unit suffix.
 DURATION = re.compile(r"(\d+(?:\.\d*)?|\.\d+)([smhd]?)")
 UNIT_SECONDS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+# GNU tail: `-f` or `-F`, alone or after flags that take no value.
+TAIL_FOLLOW = re.compile(r"-[\dqvz]*[fF]\w*|--follow(=.*)?")
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=.*")
 SHELLS = {"bash", "sh"}
 SHELL_COMMAND_FLAG = re.compile(r"-[a-z]*c[a-z]*")
@@ -191,7 +193,7 @@ def polls_ci(command: str, earlier: Iterable[str]) -> bool:
     """Whether a subagent's command waits on CI. Only a status read reads earlier."""
     steps = parsed(command)
     kinds = [ci_read(step.words) for step in steps]
-    sleeps = any(s.looped > Loop.NONE and s.words[:1] == ["sleep"] for s in steps)
+    sleeps = any(step.looped > Loop.NONE and is_sleep(step.words) for step in steps)
     harmless = Loop.NONE if sleeps else Loop.OVER_ITEMS
     looped = any(
         step.looped > harmless and kind is CiRead.STATUS
@@ -282,9 +284,20 @@ def steps_of(simple: Simple, around: Loop) -> Iterator[Step]:
 def is_wait(command: str) -> bool:
     steps = parsed(command)
     loops = any(step.looped is Loop.ON_CONDITION for step in steps)
-    sleeps = [seconds(s.words[1:]) for s in steps if s.words[:1] == ["sleep"]]
+    sleeps = [seconds(step.words[1:]) for step in steps if is_sleep(step.words)]
     follows = any(is_tail_follow(step.words) for step in steps)
     return any(s >= MIN_SLEEP for s in sleeps) or (loops and bool(sleeps)) or follows
+
+
+def is_sleep(words: list[str]) -> bool:
+    return words[:1] == ["sleep"]
+
+
+def is_tail_follow(words: list[str]) -> bool:
+    """Whether these words run a `tail` that follows its file and never ends."""
+    return words[:1] == ["tail"] and any(
+        TAIL_FOLLOW.fullmatch(arg) for arg in words[1:]
+    )
 
 
 def unwrap(words: list[str]) -> list[str]:
