@@ -202,11 +202,13 @@ def blob_sizes(repo: str, args: list[str]) -> Iterator[int]:
 def object_size(repo: str, spec: str) -> int:
     """The blob's size, 0 for one git cannot find: the guard fails open.
 
-    The agent may not trust the repository, and a partial clone's lazy fetch
-    could run a remote helper or `core.sshCommand`, so it is off.
+    The agent may not trust the repository, so git runs none of its commands.
+    A `:path` spec reads the index, which runs the config's `core.fsmonitor`,
+    and a partial clone's lazy fetch could run a remote helper or
+    `core.sshCommand`: both are off.
     """
     result = subprocess.run(
-        ["@git@", "-C", repo, "cat-file", "-s", spec],
+        ["@git@", "-c", "core.fsmonitor=false", "-C", repo, "cat-file", "-s", spec],
         capture_output=True,
         text=True,
         check=False,
