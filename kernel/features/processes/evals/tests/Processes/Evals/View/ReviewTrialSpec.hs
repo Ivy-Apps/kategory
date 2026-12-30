@@ -12,13 +12,13 @@ import Data.Aeson (
     (.=),
  )
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Parser, parseEither)
+import Data.Aeson.Types (Pair, Parser, parseEither)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
-import Facts.Review.Api (Severity (..))
+import Facts.Review.Api (Lane (..), ReviewerId (..), Severity (..))
 import Facts.Review.Testlib.Fixtures (path)
 import Processes.Evals.Api hiding (report)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -26,18 +26,20 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 spec :: Spec
 spec = do
     describe "readReview" $ do
-        it "reads what the kernel's own report keeps, the why of each comment with it" $ do
-            report <- ByteString.readFile finishedReport
+        it
+            "reads what the kernel's own report keeps, each with its why, wherever it is placed"
+            $ do
+                report <- ByteString.readFile finishedReport
 
-            readReview report
-                `shouldBe` Right
-                    ( Finished
-                        [ kept Nothing Nit Summary
-                        , kept Nothing Major Summary
-                        , kept (Just "its count lives in memory") Blocker Inline
-                        , kept (Just "its count lives in memory") Minor FileLevel
-                        ]
-                    )
+                readReview report
+                    `shouldBe` Right
+                        ( Finished
+                            [ kept Nit Summary
+                            , kept Major Summary
+                            , kept Blocker Inline
+                            , kept Minor FileLevel
+                            ]
+                        )
 
         it "takes an empty file for a review that never began" $
             readReview "" `shouldBe` Right (Unfinished NoReviewBegan)
@@ -48,12 +50,14 @@ spec = do
             readReview report
                 `shouldBe` Right
                     ( Unfinished . FellShort $
-                        ReviewShortfall "slot_failed" (Just "blockers")
-                            :| [ReviewShortfall "not_terminal" Nothing]
+                        slotFailed (Right (LaneId BlockersLane))
+                            :| [ slotFailed (Left (UnknownReportWord "poets"))
+                               , ReviewShortfall {kind = "not_terminal", reviewer = Nothing}
+                               ]
                     )
 
         it "keeps a word it does not know as unknown" $ do
-            report <- edited [("findings", toJSON [strange])]
+            report <- edited [("findings", toJSON [strange ["why" .= ("w" :: Text)]])]
 
             readReview report
                 `shouldBe` Right
@@ -61,7 +65,7 @@ spec = do
                         [ ReviewFinding
                             { path = path "a.sh"
                             , title = "t"
-                            , why = Nothing
+                            , why = "w"
                             , severity = Left (UnknownReportWord "critical")
                             , placement = Left (UnknownReportWord "thread")
                             }
@@ -72,6 +76,13 @@ spec = do
             readReview "{" `shouldSatisfy` isLeft
             report <- edited [("verdict", "maybe")]
             readReview report `shouldBe` Left "Error in $: unknown verdict maybe"
+
+        it "refuses a kept finding without its why, and a report of another version" $ do
+            reports <-
+                traverse
+                    edited
+                    [[("findings", toJSON [strange []])], [("version", toJSON (4 :: Int))]]
+            map readReview reports `shouldSatisfy` all isLeft
 
     describe "placementText" $
         it "holds the placements of the report's schema" $ do
@@ -99,28 +110,34 @@ spec = do
                 unfinishedText
                 [ NoReviewBegan
                 , FellShort
-                    ( ReviewShortfall "slot_failed" (Just "tests")
-                        :| [ReviewShortfall "no_diff" Nothing]
+                    ( slotFailed (Right (LaneId TestsLane))
+                        :| [ slotFailed (Left (UnknownReportWord "poets"))
+                           , ReviewShortfall {kind = "no_diff", reviewer = Nothing}
+                           ]
                     )
                 ]
-                `shouldBe` ["no review began", "slot failed (tests), no diff"]
+                `shouldBe` ["no review began", "slot failed (tests), slot failed (poets), no diff"]
   where
-    kept why severity placement =
+    kept severity placement =
         ReviewFinding
             { path = path "src/Api.hs"
             , title = "the limiter resets on restart"
-            , why
+            , why = "its count lives in memory"
             , severity = Right severity
             , placement = Right placement
             }
+    slotFailed reviewer = ReviewShortfall {kind = "slot_failed", reviewer = Just reviewer}
     shortfalls =
-        [ object
-            [ "kind" .= ("slot_failed" :: Text)
-            , "reviewer" .= ("blockers" :: Text)
-            , "shard" .= Null
-            ]
+        [ failedSlot "blockers"
+        , failedSlot "poets"
         , object ["kind" .= ("not_terminal" :: Text)]
         ]
+    failedSlot reviewer =
+        object
+            [ "kind" .= ("slot_failed" :: Text)
+            , "reviewer" .= (reviewer :: Text)
+            , "shard" .= Null
+            ]
     use input =
         ByteString.toStrict . encode $
             object
@@ -154,8 +171,9 @@ placementEnum schema =
         >>= (.: "placement")
         >>= (.: "enum")
 
-strange :: Value
-strange =
+-- | A kept finding with unknown words and these properties beside them.
+strange :: [Pair] -> Value
+strange properties =
     object
         [ "message" .= object ["text" .= ("t" :: Text)]
         , "suppressions" .= ([] :: [Value])
@@ -167,8 +185,9 @@ strange =
                ]
         , "properties"
             .= object
-                [ "findingId" .= ("1.blockers.1" :: Text)
-                , "severity" .= ("critical" :: Text)
-                , "placement" .= ("thread" :: Text)
-                ]
+                ( [ "severity" .= ("critical" :: Text)
+                  , "placement" .= ("thread" :: Text)
+                  ]
+                    <> properties
+                )
         ]

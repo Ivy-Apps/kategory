@@ -1,5 +1,6 @@
 module Processes.Evals.Logic.ReviewGradeSpec (spec) where
 
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Facts.Review.Api (Severity (..))
 import Facts.Review.Testlib.Fixtures (path)
@@ -8,7 +9,9 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Evals.Api hiding (trials)
+import Processes.Evals.Testlib.Laws (sumsLawfully)
 import Processes.Evals.Testlib.Reviews (bugFinding, retryCase, stopped)
+import Processes.Evals.Testlib.RunGen (upTo)
 import Shared.Stored.StepArtifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -18,11 +21,11 @@ spec = do
     describe "scorePair" $ do
         it "counts a bug side by whether it was found" $
             (score [found, missed, stopped, Lost] []).bug
-                `shouldBe` SideScore {counts = CaseCounts {pass = 1, fail = 2, error = 1}, unfinished = 1}
+                `shouldBe` SideScore {passed = 1, missed = 1, unfinished = 1, uncounted = 1}
 
         it "counts a twin by whether it was left quiet" $
             (score [] [missed, Finished [offTopic], stopped, Lost]).twin
-                `shouldBe` SideScore {counts = CaseCounts {pass = 1, fail = 2, error = 1}, unfinished = 1}
+                `shouldBe` SideScore {passed = 1, missed = 1, unfinished = 1, uncounted = 1}
 
         it "takes only a posted Blocker or Major for a hit or a false alarm" $
             [ (severity, placement)
@@ -39,18 +42,13 @@ spec = do
         it "takes no finding in another file for a hit" $
             found' named {path = path "src/other.sh"} `shouldBe` False
 
-        it "finds the word in the title, or in the why when there is one" $
-            map
-                found'
-                [ named {why = Nothing}
-                , offTopic {why = Just "the retry loops"}
-                , offTopic {why = Nothing}
-                ]
+        it "finds the word in the title or in the why" $
+            map found' [named, offTopic {why = "the retry loops"}, offTopic]
                 `shouldBe` [True, True, False]
 
         it "cannot grade a trial with a word it does not know" $
-            [ (score [trial] [trial]).bug.counts.error
-                + (score [trial] [trial]).twin.counts.error
+            [ (score [trial] [trial]).bug.uncounted
+                + (score [trial] [trial]).twin.uncounted
             | odd' <-
                 [ named {severity = Left (UnknownReportWord "critical")}
                 , named {placement = Left (UnknownReportWord "thread")}
@@ -61,21 +59,21 @@ spec = do
 
         it "never finds fewer bugs, nor more quiet twins, for a finding more" . hedgehog $ do
             findings <- forAll genFindings
-            more <- forAll genFinding
+            more <- forAll (Gen.choice [genHit, genFinding])
             let before = both (Finished findings)
                 after = both (Finished (more : findings))
-            cover 5 "a new hit" (after.bug.counts.pass > before.bug.counts.pass)
+            cover 5 "a new hit" (after.bug.passed > before.bug.passed)
 
-            assert (after.bug.counts.pass >= before.bug.counts.pass)
-            assert (after.twin.counts.pass <= before.twin.counts.pass)
+            assert (after.bug.passed >= before.bug.passed)
+            assert (after.twin.passed <= before.twin.passed)
 
         it "never passes more for an unfinished trial" . hedgehog $ do
             trials <- forAll genTrials
             let before = both' trials
                 after = both' (stopped : trials)
 
-            ((.counts.pass) <$> after) === ((.counts.pass) <$> before)
-            ((.counts.fail) <$> after) === ((+ 1) . (.counts.fail) <$> before)
+            ((.passed) <$> after) === ((.passed) <$> before)
+            ((.fail) . caseCounts <$> after) === ((+ 1) . (.fail) . caseCounts <$> before)
 
         it "scores the same in any order, and however the trials are split" . hedgehog $ do
             trials <- forAll genTrials
@@ -84,6 +82,9 @@ spec = do
             let (some, rest) = splitAt at shuffled
 
             mconcat [both' some, both' rest] === both' trials
+
+    describe "SideScore" . sumsLawfully $
+        SideScore <$> upTo 100 <*> upTo 100 <*> upTo 100 <*> upTo 100
 
     describe "barVerdict" $ do
         it "passes at 20 bugs found and 24 twins quiet of 30, and at no less" $
@@ -146,14 +147,14 @@ spec = do
     score bug twin = scorePair case' Sides {bug, twin}
     both' trials = score trials trials
     both trial = both' [trial]
-    found' one = (score [Finished [one]] []).bug.counts.pass == 1
+    found' one = (score [Finished [one]] []).bug.passed == 1
     passing = side 1 0
     failing = side 0 1
     full bugs quiet = Sides {bug = side bugs (30 - bugs), twin = side quiet (30 - quiet)}
 
 side :: Natural -> Natural -> SideScore
 side pass failed =
-    SideScore {counts = CaseCounts {pass, fail = failed, error = 0}, unfinished = 0}
+    SideScore {passed = pass, missed = failed, unfinished = 0, uncounted = 0}
 
 case' :: ReviewCase
 case' =
@@ -185,6 +186,14 @@ genTrial = Gen.frequency [(4, Finished <$> genFindings), (1, pure stopped)]
 
 genFindings :: Gen [ReviewFinding]
 genFindings = Gen.list (Range.linear 0 3) genFinding
+
+-- | A finding that alone makes its trial a hit.
+genHit :: Gen ReviewFinding
+genHit = do
+    file <- Gen.element (toList case'.files)
+    severity <- Right <$> Gen.element [Major, Blocker]
+    placement <- Right <$> Gen.element [Inline, FileLevel, Summary]
+    pure named {path = file, severity, placement}
 
 genFinding :: Gen ReviewFinding
 genFinding = do

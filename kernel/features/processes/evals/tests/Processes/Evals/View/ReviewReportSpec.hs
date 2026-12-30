@@ -102,7 +102,7 @@ spec = do
                         snd
                             ( Text.breakOn
                                 "## Posted findings"
-                                (page (onlyFinding bugFinding {title, why = Nothing}))
+                                (page (onlyFinding bugFinding {title}))
                             )
                     lines' = filter (Text.isPrefixOf "```") (Text.lines block)
                     fence = Text.takeWhileEnd (== '`') (Text.stripEnd block)
@@ -111,7 +111,7 @@ spec = do
                 length (filter (>= fence) (filter (Text.all (== '`')) lines')) === 2
 
     describe "runPage" $ do
-        let long = Finished [bugFinding {why = Just (Text.replicate 60000 "é")}]
+        let long = Finished [bugFinding {why = Text.replicate 60000 "é"}]
             report = reportOn (tenPairs [long, long, long] [quiet, quiet, quiet]) Nothing
 
         it "stays under GitHub's limit with the table whole, and says what it left out" $ do

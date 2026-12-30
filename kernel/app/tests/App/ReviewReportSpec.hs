@@ -321,6 +321,40 @@ spec = describe "App.ReviewReport" $ do
                     ["the handler is unchanged", "per process by design", "False positive", "Fixed"]
 
         it
+            "states a kept finding's why wherever the review shows it, and none for a dropped one"
+            $ do
+                let raised n location = (findingAt ("2.blockers." <> n) location Major) {why = text ("why " <> n)}
+                    shown = raised "1" inHunk
+                    repeated = raised "2" (InFile (path "src/a.ts"))
+                    offDiff = raised "3" (InFile (path "src/b.ts"))
+                    disproved = raised "4" inHunk
+                    dropped = raised "5" inHunk
+                    keptAll = [shown, repeated, offDiff, disproved]
+                    view =
+                        (finished [])
+                            { flow = PrReview
+                            , findings =
+                                [(finding, Kept Major Other) | finding <- keptAll]
+                                    <> [(dropped, Dropped outsideDiff)]
+                            , verifications =
+                                Map.insert disproved.id (Disproven (VerdictReason (text "It holds.")) evidence) $
+                                    Map.fromList [(finding.id, provenMajor) | finding <- keptAll]
+                            }
+
+                propertyOf "placement" view
+                    `shouldBe` Just
+                        ( map
+                            (fmap Aeson.String)
+                            [Just "inline", Just "file_level", Just "summary", Just "disproved", Nothing]
+                        )
+                propertyOf "why" view
+                    `shouldBe` Just
+                        ( map
+                            (fmap Aeson.String)
+                            [Just "why 1", Just "why 2", Just "why 3", Just "why 4", Nothing]
+                        )
+
+        it
             "states a kept finding's category and its data as properties, its CWE as a taxon"
             $ map
                 (decisionFacts . Kept Major)
@@ -869,7 +903,8 @@ spec = describe "App.ReviewReport" $ do
         properties <- propertiesOf result
         pure . Aeson.Object $
             KeyMap.filterWithKey
-                (\key _ -> key `notElem` ["findingId", "severity", "reviewer", "placement"])
+                ( \key _ -> key `notElem` ["findingId", "severity", "reviewer", "placement", "why"]
+                )
                 properties
                 <> KeyMap.filterWithKey (\key _ -> key == "taxa") result
     -- Of each finding's result, its level and the properties that state its weighing.
@@ -954,9 +989,10 @@ spec = describe "App.ReviewReport" $ do
     tokensOver (events, spanTotals) = tokensIn (runFacts spanTotals (logOf (NonEmpty.fromList events)))
     tokensIn = Map.mapMaybe (.tokens) . (.spent)
     modelsIn = fmap (toList . (.models)) . (.spent)
-    -- Each finding's placement as the report states it.
-    placementsOf view =
-        traverse (fmap (KeyMap.lookup "placement") . propertiesOf) =<< resultsOf view
+    placementsOf = propertyOf "placement"
+    -- Each finding's property under this key, as the report states it.
+    propertyOf key view =
+        traverse (fmap (KeyMap.lookup key) . propertiesOf) =<< resultsOf view
     -- Round 2's report of this view, on the one hunk.
     reportOf view =
         ReviewReport

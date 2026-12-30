@@ -53,7 +53,8 @@ retryCase =
         }
 
 -- | The pair of 'retryCase' under this name, with these trials of its bug and of its twin.
-pairOf :: Text -> Map Text TrialResult -> Map Text TrialResult -> ReviewedPair
+pairOf ::
+    Text -> Map TrialName TrialResult -> Map TrialName TrialResult -> ReviewedPair
 pairOf name bug twin =
     ReviewedPair
         { caseId = CaseId name
@@ -69,10 +70,12 @@ tenPairs bug twin =
         (0 :| [1 .. 9 :: Int])
 
 -- | A side's trials under the names 1, 2 and so on, each at a cost of one cent.
-tried :: [ReviewTrial] -> Map Text TrialResult
+tried :: [ReviewTrial] -> Map TrialName TrialResult
 tried trials' =
     Map.fromList
-        [(tshow n, TrialResult {trial, use}) | (n, trial) <- zip [1 :: Int ..] trials']
+        [ (TrialName (tshow n), TrialResult {trial, use})
+        | (n, trial) <- zip [1 :: Int ..] trials'
+        ]
   where
     use =
         TrialUse
@@ -92,7 +95,7 @@ bugFinding =
     ReviewFinding
         { path = path "src/a.sh"
         , title = "The retry never ends"
-        , why = Just "Seen in the diff."
+        , why = "Seen in the diff."
         , severity = Right Major
         , placement = Right Inline
         }

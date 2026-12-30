@@ -478,12 +478,15 @@ findingJson finding stated =
                   , "severity" .= severityName stated.severity
                   , "reviewer" .= aspectText (lane finding)
                   ]
-                    <> foldMap (\name -> ["placement" .= name]) (placementName stated.shown)
+                    <> foldMap placedWithWhy (placementName stated.shown)
                     <> shownProperties stated.shown
                     <> weighedProperties stated.shown
                 )
         ]
             <> taxa stated.shown
+  where
+    -- A kept finding alone is placed. Not every place shows its why.
+    placedWithWhy place = ["placement" .= place, "why" .= nonBlankText finding.why]
 
 {- | What the lead decided, as properties: a kept finding's category and its
 data, a dropped one's reason and evidence. Keys camelCase (SARIF §3.8.1),

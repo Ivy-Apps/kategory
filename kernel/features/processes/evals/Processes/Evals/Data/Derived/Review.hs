@@ -4,7 +4,10 @@
 module Processes.Evals.Data.Derived.Review (
     ReviewCase (..),
     Sides (..),
-    sideNames,
+    PairSide (..),
+    eachSide,
+    sideText,
+    TrialName (..),
     ReviewTrial (..),
     UnfinishedReason (..),
     ReviewShortfall (..),
@@ -21,7 +24,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Scientific (Scientific)
 import Data.Text (Text)
-import Facts.Review.Api (Severity)
+import Facts.Review.Api (ReviewerId, Severity)
 import GHC.Generics (Generic, Generic1, Generically (..), Generically1 (..))
 import Processes.Evals.Data.Derived.Run (CaseId, Tokens)
 import Shared.Stored.FilePath (Path)
@@ -42,9 +45,22 @@ data Sides a = Sides {bug :: a, twin :: a}
     deriving (Semigroup, Monoid) via Generically (Sides a)
     deriving (Applicative) via Generically1 Sides
 
--- | As a run's folders and its case ids name them: @<case>/bug@.
-sideNames :: Sides Text
-sideNames = Sides {bug = "bug", twin = "twin"}
+data PairSide = Bug | Twin
+    deriving stock (Eq, Show)
+
+-- | Each side in its own place.
+eachSide :: Sides PairSide
+eachSide = Sides {bug = Bug, twin = Twin}
+
+-- | As a run's folders and its case ids name it: @<case>/bug@.
+sideText :: PairSide -> Text
+sideText = \case
+    Bug -> "bug"
+    Twin -> "twin"
+
+-- | A trial, by the name of its folder.
+newtype TrialName = TrialName Text
+    deriving stock (Eq, Ord, Show)
 
 data ReviewTrial
     = -- | It left no folder, so it says nothing of the reviewer.
@@ -60,14 +76,16 @@ data UnfinishedReason
     deriving stock (Eq, Show)
 
 -- | A shortfall by its report's word for it, and the reviewer it names, if any.
-data ReviewShortfall = ReviewShortfall {kind :: Text, reviewer :: Maybe Text}
+data ReviewShortfall = ReviewShortfall
+    { kind :: Text
+    , reviewer :: Maybe (Either UnknownReportWord ReviewerId)
+    }
     deriving stock (Eq, Show)
 
 data ReviewFinding = ReviewFinding
     { path :: Path
     , title :: Text
-    , why :: Maybe Text
-    -- ^ None for a finding with no comment of its own: in the summary alone, or grouped under another.
+    , why :: Text
     , severity :: Either UnknownReportWord Severity
     , placement :: Either UnknownReportWord ReviewPlacement
     }
@@ -115,6 +133,6 @@ data TrialResult = TrialResult {trial :: ReviewTrial, use :: TrialUse}
 data ReviewedPair = ReviewedPair
     { caseId :: CaseId
     , answer :: ReviewCase
-    , results :: Sides (Map Text TrialResult)
+    , results :: Sides (Map TrialName TrialResult)
     }
     deriving stock (Eq, Show)
