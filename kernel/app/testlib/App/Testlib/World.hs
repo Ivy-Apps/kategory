@@ -181,6 +181,7 @@ module App.Testlib.World (
     reviewedHandover,
     userHandover,
     relaySuccessor,
+    relayDir,
     limited,
     limitedAt,
     limitedByFlow,
@@ -2043,6 +2044,10 @@ relaySuccessor =
     , "--platform"
     , "linux"
     ]
+
+-- | The relay's own worktree of the run, in the repo at @/work@.
+relayDir :: Text -> Text
+relayDir run' = "/work/.claude/worktrees/relay-" <> run'
 
 -- | Test-sized limits for every caller: hand over from 100 tokens, the hard stop at 200.
 limited :: IORef World -> IO ()

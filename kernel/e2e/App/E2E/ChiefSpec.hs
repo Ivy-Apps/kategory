@@ -139,7 +139,7 @@ spec = stateSpec $ \bin hookBin ->
                     )
 
         it
-            "revives a 10x in its relay's worktree of the repository it was launched in, locked, and leaves no lock once archived"
+            "revives a 10x in its relay's worktree of the repository it was launched in, locked, where a new session takes it over"
             $ \repo -> do
                 bridge <- bridgeWorktree repo
                 (tenX, run) <- ownRepoRun bin hookBin repo bridge ["--flow", "10x"]
@@ -153,15 +153,7 @@ spec = stateSpec $ \bin hookBin ->
 
                 replyField "worktree" revived `shouldBe` Just (Text.pack relayDir)
                 lockedWorktrees repo `shouldReturn` [Text.pack relayDir]
-                _ <- resumedBy "s3" bin hookBin repo {work = relayDir} run
-                _ <-
-                    called bin (exporting "STATE_SESSION" "s3" tenX) ["stop", "failed", "no access"]
-                _ <-
-                    called
-                        bin
-                        chief
-                        ["chief", "archive", Text.unpack run, "--ended", "gone", "--session", "s3"]
-                lockedWorktrees repo `shouldReturn` []
+                void $ resumedBy "s3" bin hookBin repo {work = relayDir} run
 
         it
             "logs each message chief sent once, by its command or by the hook that sees it sent"

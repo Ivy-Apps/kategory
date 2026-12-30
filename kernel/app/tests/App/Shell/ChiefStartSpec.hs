@@ -944,6 +944,13 @@ spec = describe "state chief start over the doubles" $ do
 
                 refusesOtherThanChief world (reviveOf run)
 
+            it "starts a 10x whose start names a repository in its own worktree" $ \world -> do
+                _ <- briefed world
+                run <- deadAt world ownRepo ["--flow", "10x"]
+                launchedFrom world "/work" run
+
+                revivesIn world run ownRepo
+
             describe "of a run of no known repository, its worktree a repo of its own" $ do
                 it "starts a 10x in the repository it was launched in, locked" $ \world -> do
                     addWorktree world "/launch"
@@ -955,7 +962,7 @@ spec = describe "state chief start over the doubles" $ do
                     addWorktree world "/work/.claude/worktrees/bridge-x"
                     run <- deadLaunchedFrom world "10x" "/work/.claude/worktrees/bridge-x"
 
-                    revivesIn world run (relayTop run)
+                    revivesIn world run (Text.unpack (relayDir run))
 
                 it
                     "starts a 10x in its own worktree when the relay's cannot be added, and says why"
@@ -967,7 +974,7 @@ spec = describe "state chief start over the doubles" $ do
 
                         (ran.code, printed "worktree" ran) `shouldBe` (0, Just (ownRepo :: Text))
                         Text.unlines ran.err
-                            `shouldSatisfy` saysAll [Text.pack (relayTop run), "not added: "]
+                            `shouldSatisfy` saysAll [relayDir run, "not added: "]
 
                 it "starts an architect in its own worktree" $ \world -> do
                     run <- deadLaunchedFrom world "architect" "/work"
@@ -1261,10 +1268,6 @@ launchedFrom world folder run = boundIn world "s7" folder (initPrinted run)
 boundIn :: IORef World -> Text -> FilePath -> Text -> IO ()
 boundIn world session folder =
     hookSucceeds world "bind" . asSession session . leadInitRanIn folder
-
--- | The relay's own worktree of the run, in the repo at @/work@.
-relayTop :: Text -> FilePath
-relayTop run = "/work/.claude/worktrees/relay-" <> Text.unpack run
 
 -- | A revive of the run starts here, says nothing beside it, and leaves this and 'ownRepo' alone locked, by chief.
 revivesIn :: IORef World -> Text -> FilePath -> IO ()
