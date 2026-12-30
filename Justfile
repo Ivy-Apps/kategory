@@ -80,6 +80,7 @@ _typos-hash-fault:
     #!/usr/bin/env bash
     set -euo pipefail
     found=$(printf '%s\n' 'ebe''dded' 1ba2dbe7 | nix run --inputs-from . nixpkgs#typos -- --format brief - || true)
+    # shellcheck disable=SC2016 # the backticks are literal, typos prints them
     [[ $found == '-:1:1: error: `ebe''dded` should be `embedded`' ]] || {
       printf 'ERROR: .typos.toml must catch a typo of a-f letters alone, and take a hash for none. typos found:\n%s\n' "$found" >&2
       exit 1
