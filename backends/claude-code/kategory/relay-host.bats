@@ -5,9 +5,10 @@
 load ../../../tools/shell-check/test_helper
 
 # relay_for [NAME=value...]: the AGENT_RELAY a program started after the
-# fragment finds, with these variables alone set before it, or "unset".
+# fragment finds, or "unset". Neither variable leaks in from the terminal the
+# suite runs in.
 relay_for() {
-  env -i PATH="$PATH" "$@" bash -euo pipefail -c \
+  env -u HERDR_PANE_ID -u AGENT_RELAY "$@" bash -euo pipefail -c \
     "source '$BATS_TEST_DIRNAME/relay-host.sh'; bash -c 'echo \"<\${AGENT_RELAY-unset}>\"'"
 }
 
