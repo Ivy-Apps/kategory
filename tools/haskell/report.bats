@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# The report cap shared by the session client and the cabal runners.
+# shellcheck disable=SC2218 # bats runs a test once the whole file, its helpers too, is loaded
+# The report cap and the refusal of unlisted modules, shared by the session
+# client and the cabal runners.
 
 load ../shell-check/test_helper.bash
 
@@ -30,4 +32,51 @@ setup() {
   # A file, not `run`: $output drops a trailing blank line.
   print_capped full.log </dev/null >"$BATS_TEST_TMPDIR/out"
   [ ! -s "$BATS_TEST_TMPDIR/out" ]
+}
+
+@test "a package whose cabal file lists every source file is accepted" {
+  package 'exposed-modules: A
+  , B.C
+main-is: Main.hs
+description: any * word @ all' src/A.hs features/x/tests/B/C.hs app/Main.hs
+  run refuse_unlisted state.cabal
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "each unlisted file is named under the cabal file, a scratch file too" {
+  package 'exposed-modules: A' src/A.hs src/B/CSpec.hs src/scratch.hs
+  run refuse_unlisted state.cabal
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == 'state.cabal does not list these'* ]]
+  [ "${lines[*]:2}" = 'src/B/CSpec.hs src/scratch.hs' ]
+}
+
+@test "a module named only in a cabal comment is refused" {
+  package 'exposed-modules: A
+  -- B
+--B' src/A.hs src/B.hs
+  run refuse_unlisted state.cabal
+  [ "$status" -eq 2 ]
+  [ "${lines[*]:2}" = src/B.hs ]
+}
+
+@test "modules split by a comma with no blank are both listed" {
+  package 'other-modules: D,E' src/D.hs src/E.hs
+  run refuse_unlisted state.cabal
+  [ "$status" -eq 0 ]
+}
+
+# A package in the test's directory: a state.cabal holding $1 and each source
+# file after it.
+package() {
+  cd "$BATS_TEST_TMPDIR" || return
+  source_dirs=(app features src)
+  echo "$1" >state.cabal
+  shift
+  local file
+  for file in "$@"; do
+    mkdir -p "${file%/*}"
+    touch "$file"
+  done
 }
