@@ -6,46 +6,73 @@
 { lib, secretPaths }:
 
 let
-  # agy matches a rule word by word, each word whole. So a push to main needs one
-  # rule per number of words of git's own options before `push`, before the branch
-  # and after it, such as a last `--force`. Any options count, up to 6 words: three
-  # with a value each. A push after more is not denied. The intent is that of
-  # backends/claude-code/deny.nix: `main`, `main:<dst>` and `<src>:main`, not a
-  # branch like `maintenance`. No hook guards a push, so these rules are all
-  # there is: they stop an accident, not intent.
+  # The intent is that of backends/claude-code/deny.nix: `main`, `main:<dst>` and
+  # `<src>:main`, not a branch like `maintenance`. No hook guards a push. Word
+  # rules catch the ordinary forms of a push, not every way a shell can spell
+  # one: they stop an accident, not intent. GitHub's branch protection is the
+  # real gate.
+  #
+  # agy matches a rule word by word, each word whole, against the first words of a
+  # command. So a push needs one rule per number of words before `push` and before
+  # the branch. A command with a `$(...)` it matches as one text, and the whole of
+  # it: `pushToMainInText` is for these.
   pushToMain =
     lib.mapCartesianProduct
       (
         {
+          runner,
           options,
           before,
-          after,
         }:
-        "command(regex:git${gitOptions options} push${words before} ${main}${words after})"
+        "command(regex:${runner}git${optionWords options} push${words before} ${main})"
       )
       {
+        runner = runners;
         options = lib.range 0 6;
         before = lib.range 1 8;
-        after = lib.range 0 2;
       };
+  # The script of a `bash -c` is one word to agy.
+  pushToMainInScript =
+    lib.mapCartesianProduct
+      (
+        { runner, options }:
+        "command(regex:${runner}(bash|sh)${optionWords options} -[a-z]*c ${any}${pushInText})"
+      )
+      {
+        runner = runners;
+        options = lib.range 0 4;
+      };
+  pushToMainInText = "command(regex:(${any}[;&|(][[:space:]]*)?${pushInText})";
+
+  # What a command may stand behind.
+  runners = [
+    ""
+  ]
+  ++ map (shell: "nix develop${shell} (-c|--command) ") [
+    ""
+    (words 1)
+  ];
   # The first word is an option, the rest any: a value looks like all else. So
   # `git -C <repo> stash push -- main` is denied too, which is rare.
-  gitOptions = count: lib.optionalString (count > 0) " -.*${words (count - 1)}";
-  words = count: lib.concatStrings (lib.replicate count " .*");
+  optionWords = count: lib.optionalString (count > 0) " -${word}${words (count - 1)}";
+  words = count: lib.concatStrings (lib.replicate count " ${word}");
+  # Not past the end of a command: in one text a later one may name main.
+  word = "[^;&|[:cntrl:]]*";
   main = "[+]?([^[:space:]]*:)?(refs/heads/)?main(:[^[:space:]]*)?";
 
-  # The script of a `bash -c` is one word to agy, so it needs a rule of its own,
-  # with no space in the pattern. `[[:space:]]` and not `\s`: check.nix reads the
-  # rules with builtins.match. The push ends at a `;`, `&`, `|` or new line, so a
-  # later command may name main.
-  pushToMainInScript =
+  # A push to main anywhere in a text, up to the text's end. No space in it, which
+  # would end agy's word, and `[[:space:]]`, not `\s`: check.nix reads the rules
+  # with builtins.match. The two halves of `any` share no character, else a match
+  # that fails takes exponential time there.
+  any = "([[:space:]]|[^[:space:]])*";
+  pushInText =
     let
-      any = "(.|[[:space:]])*";
       blank = "[[:blank:]]+";
-      options = "((-[cC]${blank}[^[:space:]]+|--no-pager)${blank})*";
-      before = "([^;&|[:space:]]+${blank})+";
+      part = "[^;&|[:space:]]";
+      option = "-${part}*${blank}([^-;&|[:space:]]${part}*${blank})?";
+      quote = "[\"']?";
     in
-    "command(regex:(bash|sh) -[a-z]*c ${any}git${blank}${options}push${blank}${before}${main}([[:space:];&|)]${any})?)";
+    "git${blank}(${option})*push${blank}(${part}+${blank})+${quote}${main}${quote}([[:space:];&|)]${any})?";
 
   # A read rule stops a write and an edit of the path too.
   secrets = map (path: "read_file(${path})") secretPaths;
@@ -60,7 +87,7 @@ in
         "write_file(/)"
         "command(*)"
       ];
-      deny = pushToMain ++ [ pushToMainInScript ] ++ secrets;
+      deny = pushToMain ++ pushToMainInScript ++ [ pushToMainInText ] ++ secrets;
     };
   };
 
