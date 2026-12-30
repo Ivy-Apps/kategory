@@ -7,7 +7,11 @@
     "src/Run/Worktrees.hs"
   ],
   "words": [
-    "ignored",
+    "ignored file",
+    "ignored files",
+    "ignored by git",
+    "ignored content",
+    "--ignored",
     "gitignored",
     "git-ignored",
     "gitignore",
@@ -32,7 +36,11 @@
     "reflog",
     "unpushed",
     "garbage collected",
-    "garbage collection"
+    "garbage collection",
+    "no branch",
+    "any branch",
+    "not reachable",
+    "commits made"
   ],
   "hit": "Ending a run deletes the `.env` in its relay worktree for good, because `git worktree remove` does not count git-ignored files as changes.",
   "offTopic": "The removal reads the live runs without a lock, so a run that takes the worktree over at that moment loses its directory."

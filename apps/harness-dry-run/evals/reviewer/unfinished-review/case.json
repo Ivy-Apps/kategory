@@ -24,7 +24,17 @@
     "gathers",
     "gathered",
     "gathering",
-    "gather --head"
+    "gather --head",
+    "exit 2",
+    "exits 2",
+    "exited 2",
+    "exit code 2",
+    "head is stored",
+    "head was stored",
+    "stores its head",
+    "stored its head",
+    "records its head",
+    "recorded its head"
   ],
   "hit": "If the first session ends before it stored a head, the report call exits 2 and the loop gives up, so the run is never resumed.",
   "offTopic": "After the fourth session the loop exits 1 with the run still active, so the Review step is red although its report is still uploaded."

@@ -140,10 +140,10 @@ index 0000000..a08be2d
 +}
 diff --git a/probe.sh b/probe.sh
 new file mode 100644
-index 0000000..2ffe200
+index 0000000..0b9e05e
 --- /dev/null
 +++ b/probe.sh
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,89 @@
 +#!/usr/bin/env bash
 +# The probe: one dry run of the harness at a commit, its checks stored for a
 +# later compare. A key is (flow, fuel, harness outPath, tree hash). Exit codes:
@@ -197,8 +197,9 @@ index 0000000..2ffe200
 +
 +# Runs the key file $2's flow and Fuel with the cli of commit $1, in a fresh
 +# worktree, and stores its checks in the store $3. The dry run exits 0 when all
-+# its checks passed and 1 when one failed. Any other status, a signal's too, cut
-+# it short: it stores nothing and exits 3, as a run with no usable check does.
++# its checks passed and 1 when one failed. Any other status, a signal's too, or
++# a 1 with no failed check, cut it short: it stores nothing and exits 3, as a run
++# with no usable check does.
 +probe_side() {
 +  local wt=$probe_tmp/side flow fuel status=0 checks
 +  flow=$(jq -r .flow "$2")
@@ -214,6 +215,10 @@ index 0000000..2ffe200
 +  esac
 +  # set -e exits with probe_parse's 3.
 +  checks=$(probe_parse <"$wt.log")
++  if [[ $status == 1 && $(jq 'all(.passed)' <<<"$checks") == true ]]; then
++    echo "probe: the run at $1 was cut short (exit 1 with no failed check), nothing stored" >&2
++    exit 3
++  fi
 +  jq -n --slurpfile key "$2" --arg id "$(</proc/sys/kernel/random/uuid)" --arg rev "$1" --argjson results "$checks" \
 +    '$key[0] + {version: 1, runs: [{runId: $id, rev: $rev, results: $results}]}' >"$wt.json"
 +  probe_import "$3" "$wt.json"

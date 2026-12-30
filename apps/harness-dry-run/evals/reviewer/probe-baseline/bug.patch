@@ -31,7 +31,7 @@ index a08be2d..0ee0733 100644
  # refused, a newer probe's store or another program's file: 2. Two first opens
  # at once both create; IF NOT EXISTS makes the second a no-op.
 diff --git a/probe.sh b/probe.sh
-index 2ffe200..e70be1b 100644
+index 0b9e05e..38e3de4 100644
 --- a/probe.sh
 +++ b/probe.sh
 @@ -1,8 +1,8 @@

@@ -1,9 +1,9 @@
 diff --git a/chief/archive.sh b/chief/archive.sh
 new file mode 100644
-index 0000000..6c1451f
+index 0000000..62a5873
 --- /dev/null
 +++ b/chief/archive.sh
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,82 @@
 +# shellcheck shell=bash disable=SC2154 # set by another fragment: the assembled script is checked whole
 +# chief archive <run>: ends the session that leads a finished run, and unlocks
 +# the worktree chief locked for it. It removes no worktree, branch or run.
@@ -16,6 +16,13 @@ index 0000000..6c1451f
 +#            the run by then
 +
 +archive() {
++  case "${1-}" in
++    -h | --help)
++      usage
++      return
++      ;;
++    *) ;;
++  esac
 +  [ $# -eq 1 ] || refuse "archive takes one run, and got $# arguments" "chief archive <run>"
 +  take_lock
 +

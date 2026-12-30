@@ -21,17 +21,18 @@ index 0000000..98673c1
 +```
 diff --git a/kernel/State/Hook.hs b/kernel/State/Hook.hs
 new file mode 100644
-index 0000000..6156049
+index 0000000..d49f62c
 --- /dev/null
 +++ b/kernel/State/Hook.hs
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,38 @@
 +{-# LANGUAGE OverloadedRecordDot #-}
 +{-# LANGUAGE OverloadedStrings #-}
 +
 +{- | What the hooks tell a run's lead. The run is the one its session is
 +bound to (docs/bindings.md), wherever the session's shell stands. A library:
 +the hook program, built from another repository, calls these and reads the
-+environment for them.
++environment for them. It pins a commit of this library and changes its calls
++in the step that moves the pin, so a new signature here breaks no caller.
 +-}
 +module State.Hook (routeDenied, spawnHeld) where
 +

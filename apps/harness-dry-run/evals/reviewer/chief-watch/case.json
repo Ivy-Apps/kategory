@@ -24,7 +24,19 @@
     "bad flag",
     "bad option",
     "bad call",
-    "invalid call"
+    "invalid call",
+    "with a flag",
+    "with an option",
+    "unrecognized flag",
+    "unrecognized option",
+    "invalid invocation",
+    "bad invocation",
+    "rejected invocation",
+    "rejected watch",
+    "rejected command",
+    "rejected call",
+    "kernel rejects",
+    "kernel refuses"
   ],
   "hit": "A `chief watch` with an argument the kernel refuses has already killed the older watch, so afterwards no watch is running at all.",
   "offTopic": "The start time is read from `/proc`, which macOS does not have, so there the watch always stops with an error."
