@@ -215,18 +215,22 @@ targetAt dir =
 
 {- | The caller bound to the run its own init printed, its session, model and
 goal logged there: the goal it typed, else the brief it was spawned with. What
-fails is told.
+fails is told. A run this store lacks, as an init under another
+@XDG_STATE_HOME@ prints, binds nothing and says nothing.
 -}
 selfBound :: (Shell es) => Steps -> Call -> Maybe Slot -> RunId -> Eff es Text
-selfBound steps call slot run = do
-    traverse_ (bindSelf run) slot
-    typed <- slotRead goalFile parseVerbatim slot
-    briefed <- maybe (spawnBrief slot) (pure . Right . Just) typed
-    model <- slotRead modelFile modelIn slot
-    let (told, goal) = either (\failure -> (failureText "bind" failure, Nothing)) ("",) briefed
-    sessionBound steps call model goal run >>= \case
-        Right () -> told <$ traverse_ (FileSystem.removeFile . goalFile) slot
-        Left failure -> pure (told <> failureText "bind" failure)
+selfBound steps call slot run =
+    Log.exists run >>= \case
+        False -> pure ""
+        True -> do
+            traverse_ (bindSelf run) slot
+            typed <- slotRead goalFile parseVerbatim slot
+            briefed <- maybe (spawnBrief slot) (pure . Right . Just) typed
+            model <- slotRead modelFile modelIn slot
+            let (told, goal) = either (\failure -> (failureText "bind" failure, Nothing)) ("",) briefed
+            sessionBound steps call model goal run >>= \case
+                Right () -> told <$ traverse_ (FileSystem.removeFile . goalFile) slot
+                Left failure -> pure (told <> failureText "bind" failure)
 
 {- | The subagent linked in its slot. One the run's log binds already is
 never moved: its start bound it by its prompt, and a spawn of the same

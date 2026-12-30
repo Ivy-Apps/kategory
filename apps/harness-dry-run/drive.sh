@@ -23,6 +23,10 @@ make_world() {
   run=$1
   mkdir -p "$run/home" "$run/state" "$run/gh"
   ln -s "$config" "$run/home/.claude-kategory"
+  # Git's detached maintenance removes empty object folders, one that the next
+  # commit just made too, and that commit fails. In a file, as git hands no
+  # GIT_CONFIG_COUNT to the other side of a push.
+  git config --file "$run/home/.gitconfig" maintenance.auto false
   # Everything else the caller's environment holds stays out: GH_TOKEN,
   # GITHUB_TOKEN, CLAUDE_CONFIG_DIR and the real HOME above all.
   world=(

@@ -17,16 +17,37 @@ A subagent never waits on CI: its caller does. In a subagent, backgrounded or
 not, the guard also blocks `gh pr checks --watch`, `gh run watch`, `pr-ci-wait`
 (the lead's CI wait), `watch` over
 a CI read, a status read (`gh pr checks`, `gh run view`, `gh run list`) in a
-`while`, `until` or `for` loop, and a status read the agent already made, in
-this command or an earlier one of the event's `history`. A read is the same
-only with all the same words: one with another flag or operand is a new read.
+loop, and a status read the agent already made, in this command or an earlier
+one of the event's `history`. A read is the same only with all the same words:
+one with another flag or operand is a new read. Words are compared unexpanded,
+so a second loop over `gh run view $r` is a repeat, whatever it runs over.
+
+A list loop (`for` or `select`) whose variable the read names passes: it reads
+different things, once each. A `sleep` in any loop of the command makes it a
+poll again. In nested list loops the read must name every variable.
+`command -v` and `command -V` only look a name up, so they pass.
 A command with `--help` or `-h` reads no CI. One status read stays
 allowed, because review agents read CI as evidence. So does a one-shot
 `gh pr checks <n>`, a call holding no other status read, an earlier one in the
 history or not: a subagent resumed after its caller waited reads the result
 once. So does a log read, in a loop too: `gh run view --log` of a finished run
-returns the same log, and only the filter after it changes. This guards
-accidents, not an adversary: `gh api` goes unseen.
+returns the same log, and only the filter after it changes.
+
+This guards accidents, not an adversary. Known slips, which pass: `gh api`; a
+list that repeats one item (`for n in 7 7 7`); a loop that pauses with anything
+but a plain `sleep`, such as `read -t 30`; a quoted `'$i'` or `\\$i`; a
+`bash -c` script that names the variable beside a read that does not. Known
+false refusals: a read that names a copy of the variable (`n=$p`), a good list
+loop beside a loop that sleeps, and `command -pv`.
+
+The hint tells a subagent what to do with a command that moved to the
+background, by the rule documented at
+https://code.claude.com/docs/en/tools-reference#when-a-background-command-stops:
+one that a foreground subagent started stops when its run ends. One that the
+main conversation or a background subagent started keeps running after a final
+response, until it exits, is stopped or reaches its time limit, and its end
+notifies the agent. When a `claude -p` run exits, Claude Code stops the commands
+that a background subagent started.
 
 A subagent's background child dies at its hand-back, so a subagent's delegate
 call is denied unless its run_in_background is the boolean false: a missing key
@@ -58,7 +79,7 @@ from agent_hook import (
     may_edit,
     parse_event,
 )
-from bash_commands import Loop, Parsed, Simple, Unparsable, is_tail_follow, parse
+from bash_commands import Loop, Parsed, Simple, Unparsable, parse
 
 MIN_SLEEP = 10
 # Past this context an agent hands a long check back: a wait over the 5 minute
@@ -68,9 +89,15 @@ HINT = (
     "Blocked: this command waits in the foreground. Run a long command with "
     "run_in_background and wait for its task notification, never polling its "
     "output; to wait for a condition, run the `until` loop itself with "
-    "run_in_background. A subagent's background task dies at its hand-back, "
-    "so a subagent runs the long command "
-    "in the foreground with timeout 600000. "
+    "run_in_background. A subagent instead runs the long command in the "
+    "foreground, with timeout 600000 on the call and `timeout 590` in the command. "
+    "If it still moves to the background, its result says which case holds. "
+    '"terminated when you give your final response", or any headless run: it stops '
+    "when your run ends, or at the latest when the headless run exits, so never end "
+    "your turn to wait for it; hand back naming it. "
+    '"You will be notified when it completes" in an interactive session: '
+    "it keeps running after your turn and its end notifies you, so with nothing else "
+    "to do end your turn without handing back, and never restart it while it runs. "
     f"Past about {CHECK_HANDBACK_AT // 1000}k context, a check "
     "over about @longCheckMinutes@ minutes is not yours: commit, push and hand back naming it."
 )
@@ -93,9 +120,13 @@ SPAWN_HINT = (
 # GNU sleep: a number with an optional unit suffix.
 DURATION = re.compile(r"(\d+(?:\.\d*)?|\.\d+)([smhd]?)")
 UNIT_SECONDS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+# GNU tail: `-f` or `-F`, alone or after flags that take no value.
+TAIL_FOLLOW = re.compile(r"-[\dqvz]*[fF]\w*|--follow(=.*)?")
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=.*")
 SHELLS = {"bash", "sh"}
 SHELL_COMMAND_FLAG = re.compile(r"-[a-z]*c[a-z]*")
+# These print what a name is and run nothing.
+LOOKUPS = (["command", "-v"], ["command", "-V"])
 HELP_FLAGS = {"--help", "-h"}
 # Parsing an earlier command spawns shfmt, so 500 of them cost seconds on each status
 # read. No command without this holds one, but for a `gh` split by a quote or a
@@ -162,8 +193,10 @@ def polls_ci(command: str, earlier: Iterable[str]) -> bool:
     """Whether a subagent's command waits on CI. Only a status read reads earlier."""
     steps = parsed(command)
     kinds = [ci_read(step.words) for step in steps]
+    sleeps = any(step.looped > Loop.NONE and is_sleep(step.words) for step in steps)
+    harmless = Loop.NONE if sleeps else Loop.OVER_ITEMS
     looped = any(
-        step.looped is not Loop.NONE and kind is CiRead.STATUS
+        step.looped > harmless and kind is CiRead.STATUS
         for step, kind in zip(steps, kinds, strict=True)
     )
     statuses = status_reads(steps)
@@ -251,9 +284,20 @@ def steps_of(simple: Simple, around: Loop) -> Iterator[Step]:
 def is_wait(command: str) -> bool:
     steps = parsed(command)
     loops = any(step.looped is Loop.ON_CONDITION for step in steps)
-    sleeps = [seconds(s.words[1:]) for s in steps if s.words[:1] == ["sleep"]]
+    sleeps = [seconds(step.words[1:]) for step in steps if is_sleep(step.words)]
     follows = any(is_tail_follow(step.words) for step in steps)
     return any(s >= MIN_SLEEP for s in sleeps) or (loops and bool(sleeps)) or follows
+
+
+def is_sleep(words: list[str]) -> bool:
+    return words[:1] == ["sleep"]
+
+
+def is_tail_follow(words: list[str]) -> bool:
+    """Whether these words run a `tail` that follows its file and never ends."""
+    return words[:1] == ["tail"] and any(
+        TAIL_FOLLOW.fullmatch(arg) for arg in words[1:]
+    )
 
 
 def unwrap(words: list[str]) -> list[str]:
@@ -269,7 +313,7 @@ def unwrap(words: list[str]) -> list[str]:
                     return []
         case ["nix", "develop", *rest]:
             return unwrap(after(lambda arg: arg == "-c", rest))
-        case ["env" | "nohup" | "command", *rest]:
+        case ["env" | "nohup" | "command", *rest] if words[:2] not in LOOKUPS:
             return unwrap(list(dropwhile(lambda arg: arg.startswith("-"), rest)))
         case _:
             return words

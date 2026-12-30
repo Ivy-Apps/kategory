@@ -251,6 +251,8 @@ rec {
           pkgs.jq
           # eval-wall.bats looks for a client left running with pgrep.
           pkgs.procps
+          # drive.sh's make_world runs git config.
+          pkgs.git
         ];
         # The bash the cli has.
         RUNTIME_SHELL = pkgs.runtimeShell;

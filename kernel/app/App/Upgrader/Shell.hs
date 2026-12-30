@@ -8,8 +8,8 @@ verdict; 1 with one line of our own when git fails.
 local fact (the body, the deny file, the user and host, gitleaks' finds, gh's
 answer for each repository), then hands them to the pure 'scrub'.
 
-@adr-check [DIR]@: every file below DIR but 'adrCheckSkips', read with no
-git (a flake check's source has no @.git@), through the pure 'checkAdrs'.
+@adr-check [DIR]@: every file 'filesBelow' DIR but 'adrCheckSkips', read with
+no git (a flake check's source has no @.git@), through the pure 'checkAdrs'.
 Prints one line per problem; exit 0 with none, 1 with any.
 -}
 module App.Upgrader.Shell (runDetect, runScrub, runAdrCheck) where
@@ -145,15 +145,19 @@ adrCheckSkips =
       "frontend/ctx/test_rule_match.py"
     ]
 
-{- | Every file below DIR, as a path relative to it, but in @.git@. A symlink
-is not followed: what it points at in the tree is read at its own path.
+{- | Every file below DIR, as a path relative to it, but in @.git@ and
+cabal's build output, @dist-newstyle@. A symlink is not followed: what it
+points at in the tree is read at its own path.
 -}
 filesBelow :: FilePath -> IO [RepoPath]
 filesBelow root = mapMaybe repoPath <$> go ""
   where
     go rel = do
         names <- listDirectory (root </> rel)
-        concat <$> traverse (visit . joined rel) (filter (/= ".git") names)
+        concat
+            <$> traverse
+                (visit . joined rel)
+                (filter (`notElem` [".git", "dist-newstyle"]) names)
     joined "" name = name
     joined rel name = rel </> name
     visit rel = do

@@ -20,6 +20,12 @@ setup() {
   [ "$output" = $'one\ntwo\n[... 3 more lines, see full.log]' ]
 }
 
+@test "a long report over the cap prints its last lines too, within the cap" {
+  max_report_lines=20
+  run print_capped full.log < <(printf '%s\n' {1..25})
+  [ "${lines[*]}" = '1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 [... 5 more lines, see full.log] 25' ]
+}
+
 @test "an empty report prints nothing" {
   # A file, not `run`: $output drops a trailing blank line.
   print_capped full.log </dev/null >"$BATS_TEST_TMPDIR/out"

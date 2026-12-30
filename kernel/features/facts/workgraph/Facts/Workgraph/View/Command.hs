@@ -17,6 +17,7 @@ module Facts.Workgraph.View.Command (
 import Control.Applicative (many, optional, some)
 import Data.Bifunctor (first)
 import Data.Foldable (toList)
+import Data.Function (applyWhen)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
@@ -52,6 +53,8 @@ import Shared.Arguments (
  )
 import Shared.Console (Failure)
 import Shared.FixLine (Slot (WhySlot), slotName)
+import Shared.Repaired (Repair, Repaired (..), readAs)
+import Shared.Show (onOneLine)
 import Shared.Stored.FlowName (defaultFlow, flowText)
 import Shared.Stored.Fuel (Fuel, choices, fuelName, parseByName)
 import Shared.Stored.Id (SliceId, newSliceId)
@@ -70,6 +73,7 @@ import Shared.Stored.StepArtifact (
     TaskId (..),
     Url,
     baseTextForms,
+    nonBlankText,
     parseBase,
     parseEpicName,
     parseNamesOrNone,
@@ -86,6 +90,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (OneLine)
+import Shared.Stored.Words (breaksLine)
 
 -- | An epic of the run opened, made ready for review or merged.
 data EpicEdit = EpicEdit EpicName EpicMove
@@ -336,14 +341,20 @@ baseOf raw = parsedOr ("--base " <> raw) ("a base is " <> baseTextForms) (parseB
 
 {- | A slice of the plan added, changed, dropped or moved. The rows and the
 unmet requirements a fix slice names come as typed: the run holds the
-problems they stand for.
+problems they stand for. A brief typed on more lines than one comes with its
+repair.
 -}
 data SliceEdit
-    = AddSlice [Label] [RequirementId] (Maybe (NonEmpty Problem) -> Slice)
+    = AddSlice
+        [Label]
+        [RequirementId]
+        (Maybe Repair)
+        (Maybe (NonEmpty Problem) -> Slice)
     | ChangeSlice
         SliceId
         [Label]
         [RequirementId]
+        (Maybe Repair)
         (Maybe (NonEmpty Problem) -> Slice -> Slice)
     | DropSlice SliceId
     | -- | The move at the slice's live version.
@@ -376,16 +387,22 @@ sliceInfo =
 
 sliceAdd :: Optparse.Mod Optparse.CommandFields (Either Failure SliceEdit)
 sliceAdd =
-    freeText "add" "Add a slice at any step: it joins the plan, last" $
-        ( \raw after (rows, unmet) brief ->
-            ( \one deps given rids ->
-                AddSlice rows rids (Slice one deps given . maybe Builds Fixes)
-            )
-                <$> sliceIdOf raw
-                <*> maybe (Right []) sliceDeps after
-                <*> briefOf brief
-                <*> unmet
-        )
+    freeText
+        "add"
+        "Add a slice at any step: it joins the plan, last. Line breaks in its brief are joined"
+        $ ( \raw after (rows, unmet) given ->
+                ( \one deps brief rids ->
+                    AddSlice
+                        rows
+                        rids
+                        brief.repair
+                        (Slice one deps brief.value . maybe Builds Fixes)
+                )
+                    <$> sliceIdOf raw
+                    <*> maybe (Right []) sliceDeps after
+                    <*> briefOf given
+                    <*> unmet
+          )
             <$> textArgument "<id>"
             <*> optional sliceAfter
             <*> fixOptions
@@ -395,10 +412,15 @@ sliceChange :: Optparse.Mod Optparse.CommandFields (Either Failure SliceEdit)
 sliceChange =
     freeText
         "change"
-        "Change a slice at any step: once a worker was sent, its brief's next version"
+        "Change a slice at any step: once a worker was sent, its brief's next version. Line breaks in the brief are joined"
         $ ( \raw after (rows, unmet) given ->
                 ( \slice waits brief rids ->
-                    ChangeSlice slice rows rids (rebriefed waits brief)
+                    ChangeSlice
+                        slice
+                        rows
+                        rids
+                        ((.repair) =<< brief)
+                        (rebriefed waits ((.value) <$> brief))
                 )
                     <$> sliceIdOf raw
                     <*> traverse sliceDeps after
@@ -471,9 +493,16 @@ sliceDeps :: Text -> Either Failure [SliceId]
 sliceDeps raw =
     first (usage ("--after " <> raw)) (toList <$> parseNamesOrNone newSliceId raw)
 
-briefOf :: Text -> Either Failure NonBlank
+{- | A brief is one line: one typed on more lines has its line breaks joined,
+while one already on one line stays as typed.
+-}
+briefOf :: Text -> Either Failure (Repaired NonBlank)
 briefOf raw =
-    parsedOr ("brief " <> raw) "a brief is one line, not blank" (parseNonBlank raw)
+    readAs "<brief>" nonBlankText raw
+        <$> parsedOr
+            ("brief " <> raw)
+            "a brief is not blank"
+            (parseNonBlank (applyWhen (Text.any breaksLine raw) onOneLine raw))
 
 -- | A stopped child's task taken again: how, and why another try may succeed.
 data Retrial = Retrial TaskId Retrying OneLine

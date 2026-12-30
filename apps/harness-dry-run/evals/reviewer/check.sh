@@ -114,7 +114,9 @@ check_proof() { # <side's name> <pair's folder> <repository> <exit code>
   sed -i "s|#!/usr/bin/env |#!$env |" "${scripts[@]}"
 
   echo "--- $1: the proof prints"
-  (cd "$3" && TMPDIR=$scratch bash "$3.proof.sh") </dev/null 2>&1 || got=$?
+  # A proof's commits start no maintenance, as in make_world of drive.sh.
+  (cd "$3" && TMPDIR=$scratch GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false \
+    bash "$3.proof.sh") </dev/null 2>&1 || got=$?
   echo "--- $1: ${colour[got]-broken} (exit $got)"
   [[ $got == "$4" ]] || bad "$1: the proof must be ${colour[$4]}"
 }

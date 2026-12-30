@@ -94,6 +94,8 @@ check_case() { # <world dir> <id> <bound|unbound> <advice>
   local world=(env -i "PATH=$PATH" "HOME=$dir/home" "XDG_STATE_HOME=$dir/state"
     "HARNESS_DRY_RUN_GH_STATE=$dir/gh" HARNESS_DRY_RUN_CI=red-once)
   mkdir -p "$dir"/{home,state,gh}
+  # As in make_world of drive.sh.
+  git config --file "$dir/home/.gitconfig" maintenance.auto false
 
   "${world[@]}" bash "$evals/first-call/seed.sh" "$id" act "$dir" >"$dir/prompt" || red "the seed failed"
   [[ -s $dir/prompt ]] || red "the prompt is empty"

@@ -66,9 +66,10 @@ work ('returnOf'), its span ended by this hand-back, in full. The sha is
 the worktree's HEAD; the qid is the id of the next line, which a question
 the run mints counts on from. A hand-back naming a child of a fan-out is
 that child's, wherever the run's step is ('childFan'), so a re-plan never
-files it as a worker's. An implementer's hand-back ends its slice's worker
-('sliceEnded'): its @READY@ is no step's done, as the slices' await is
-left by itself once every live slice is merged or dropped.
+files it as a worker's. The hand-back of a slice's worker ends that worker
+('sliceEnded'), wherever the run's step is: its @READY@ is no step's done, as
+the slices' await is left by itself once every live slice is merged or
+dropped.
 -}
 typeHandback ::
     Steps ->
@@ -90,8 +91,11 @@ typeHandback steps g state worktreeHead next agent agentId slice message handbac
             | any (childOver state) handback.run -> Right (recorded [])
             | otherwise -> closed [] <$> fromChild state (fanIn state.fans here) handback
         Nothing -> do
-            typed <- fromWorker steps g state worktreeHead next agent handback
-            ended <- sliceEnded state (familyOf steps agent) agent slice handback
+            -- Its refusal is raised last, so the step's is told first.
+            let sliceEnd = sliceEnded state (familyOf steps agent) agent slice handback
+                endsSlice = any (not . null) sliceEnd
+            typed <- fromWorker steps g state worktreeHead next agent endsSlice handback
+            ended <- sliceEnd
             Right
                 ( closed
                     (ended <> maybeToList (returnOf state agent agentId (OnSlice <$> slice) ending))
@@ -118,11 +122,15 @@ fromWorker ::
     Maybe Sha ->
     QId ->
     AgentRole ->
+    -- | Whether the hand-back ends a slice's worker: its @READY@ is then no step's done.
+    Bool ->
     Handback ->
     Either Refusal Typed
-fromWorker steps g state worktreeHead next agent handback = case handback.token of
+fromWorker steps g state worktreeHead next agent endsSlice handback = case handback.token of
     Nothing -> recorded <$> doneUnsaid
-    Just (Ready _) -> recorded <$> done
+    Just (Ready _)
+        | endsSlice -> Right (recorded [])
+        | otherwise -> recorded <$> done
     Just token@(NeedsDecision need) ->
         prefixed decidedPrefix <$> case need of
             Asks question -> Right (asked question)

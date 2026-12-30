@@ -10,11 +10,13 @@
 #           gh's table goes to stderr.
 #   state   one `gh pr view` read, which wins over the watch: merged, closed,
 #           conflicting. A mergeable still UNKNOWN counts as not conflicting.
-#   buckets only after a green watch: gh exits 0 on a cancelled or skipped
-#           check, so any `cancel` reads red and all `skipping` no-checks.
-#           A timed-out check is in gh's `fail` bucket: the watch exits 1.
-#           A check still pending, such as a restarted job, repeats all three
-#           steps after $retry_seconds, $tries rounds at most, then timeout.
+#   buckets each check's result, once the watch ended. The watch's exit code is
+#           not enough: gh exits 1 on a network error as on a failed check,
+#           and 0 on a cancelled or skipped one. Any `fail` or `cancel` reads
+#           red, all `skipping` no-checks. A timed-out check is in gh's `fail`
+#           bucket. A check still pending, such as a restarted job or one the
+#           watch broke on, repeats all three steps after $retry_seconds,
+#           $tries rounds at most, then timeout.
 #
 # Known gap: a restarted job GitHub does not list yet can still read green.
 
@@ -31,7 +33,7 @@ main() {
     pr=$(gh pr view "$url" --json state,mergeable --jq '"\(.state) \(.mergeable)"')
     outcome=$(decide "$watched" "$pr")
     case "$outcome" in
-      green) outcome=$(buckets "$url") ;;
+      watched) outcome=$(buckets "$url") ;;
       *) ;;
     esac
     [ "$outcome" = pending ] || break
@@ -42,8 +44,9 @@ main() {
   [ "$outcome" = green ]
 }
 
-# The watch's result on stdout: green, red, no-checks or timeout. Any other
-# exit ends the script with gh's or timeout's own status.
+# The watch's result on stdout: watched (it ended, and only the buckets say
+# green or red), no-checks or timeout. Any other exit ends the script with
+# gh's or timeout's own status.
 watch_checks() {
   local try status err
   for ((try = 1; ; try++)); do
@@ -51,12 +54,11 @@ watch_checks() {
     err=$(timeout "$watch_timeout" gh pr checks "$1" --watch --interval "$interval_seconds" 2>&1 >&2) || status=$?
     [ -z "$err" ] || printf '%s\n' "$err" >&2
     case "$status:$err" in
-      0:*) echo green && return ;;
       "1:"*"no checks reported"*)
         ((try < tries)) || { echo no-checks && return; }
         sleep "$retry_seconds"
         ;;
-      1:*) echo red && return ;;
+      0:* | 1:*) echo watched && return ;;
       124:*) echo timeout && return ;;
       *) exit "$status" ;;
     esac
@@ -77,10 +79,10 @@ decide() {
   esac
 }
 
-# A green watch's outcome from the head's check buckets, or pending: watch again.
+# The outcome from the head's check buckets, or pending: watch again.
 buckets() {
   gh pr checks "$1" --json bucket --jq '
-    if any(.[]; .bucket == "cancel") then "red"
+    if any(.[]; .bucket == "fail" or .bucket == "cancel") then "red"
     elif any(.[]; .bucket == "pending") then "pending"
     elif all(.[]; .bucket == "skipping") then "no-checks"
     else "green" end'

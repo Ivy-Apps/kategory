@@ -23,7 +23,7 @@ import App.Shell.Commit (
     recordedLines,
  )
 import App.Shell.OnRun (onRun, orNoRun)
-import App.Shell.PlanOf (untaken)
+import App.Shell.PlanOf (repaired, untaken)
 import App.Shell.Program (Shell)
 import App.Shell.Reading (NoneStored (..), StoredArtifact (..), artifactOf)
 import App.Shell.Replay (replayedRun, runHere, startSessions, unreadRefusal)
@@ -41,7 +41,6 @@ import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api qualified as Roadmap
 import Processes.Chief.Workflows.Failing (orStop)
 import Processes.Chief.Workflows.GitHub (gitHubTells)
-import Processes.Hooks.Api qualified as Observation
 import Processes.RoadmapCommands.Api qualified as Roadmap (
     BriefFault (..),
     ChiefAct,
@@ -75,7 +74,7 @@ import Shared.Effects.Git qualified as Git
 import Shared.Effects.Github qualified as Gh
 import Shared.FixLine (commented)
 import Shared.Github.Answer (NotDone, classify)
-import Shared.Repaired (Repair (..), Repaired (..), repairLine)
+import Shared.Repaired (Repair, Repaired (..), repairLine)
 import Shared.Stored.Id (EventRef (..), RunId)
 import Shared.Stored.StepArtifact (PrAddress, Repo, shellWord, urlText)
 import Shared.Stored.StepArtifact qualified as Artifact
@@ -305,12 +304,6 @@ roadmapSaved stamp run repairs made =
     told = Text.unlines (map repairLine repairs)
     refused failure = failure {shown = told <> failure.shown}
     events changes = map repaired repairs <> map Event.Roadmap changes
-    repaired repair =
-        Event.Observed . Observation.InputRepaired $
-            Observation.InputRepair
-                (Observation.FlagName repair.flag)
-                repair.given
-                repair.form
 
 roadmapStopped :: Loaded -> Roadmap.EditStop -> Failure
 roadmapStopped run =

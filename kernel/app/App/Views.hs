@@ -265,11 +265,14 @@ row's time, else the first, as it reads its brief before it binds. Its span
 lives in the parent run, so the role and span still come from the span
 lookup. Any other agent's row goes by the
 span of its harness agent id started by then, with no end bound, as
-SendMessage continues an agent past its span's end. A lead's row, or one no span claims, goes to the
-root run of its session whose events span the row's time, the latest started
-when runs overlap; else to the latest root run its session was in by then. A
-session's subagents share it, and one session drives runs one after another,
-or several at once. A row neither finds is in no run.
+SendMessage continues an agent past its span's end. A worker no span claims
+goes by the agent that spawned it: to the child run that agent leads, else to
+the run of that agent's span, each found as for the agent itself. The agent
+above that one is not asked. A session's lead's row, or one still in no run,
+goes to the root run of its session whose events span the row's time, the
+latest started when runs overlap; else to the latest root run its session was
+in by then. A session's subagents share it, and one session drives runs one
+after another, or several at once. A row none of these finds is in no run.
 
 A lead's step is its own run's at the row's time ('stepAt'), else the step
 that spawned it, as before its run began. A worker's is the step that spawned
@@ -295,7 +298,9 @@ usage =
         , "    SELECT run_id, id, harness_agent_id, started_at FROM spans WHERE harness_agent_id IS NOT NULL"
         , "  ),"
         , "  leads AS MATERIALIZED ("
-        , "    SELECT data ->> '$.agent' AS harness_agent_id, run_id, time FROM events"
+        , -- The CAST is for speed: ->> has no affinity, so without it SQLite makes no
+          -- automatic index and scans every lead for each request.
+          "    SELECT CAST(data ->> '$.agent' AS TEXT) AS harness_agent_id, run_id, time FROM events"
         , "    WHERE type = 'session_started' AND data ->> '$.agent' IS NOT NULL"
         , "  ),"
         , "  ranked AS ("
@@ -312,68 +317,65 @@ usage =
         , "    SELECT"
         , "      ranked.*,"
         , "      ranked.agent_id IS NULL OR ranked.agent_id IN (SELECT harness_agent_id FROM leads) AS lead,"
-        , "      coalesce(("
-        , "        SELECT leads.run_id FROM leads"
-        , "        WHERE leads.harness_agent_id = ranked.agent_id AND leads.time <= ranked.time"
-        , "        ORDER BY leads.time DESC"
-        , "        LIMIT 1"
-        , "      ), ("
-        , "        SELECT leads.run_id FROM leads"
-        , "        WHERE leads.harness_agent_id = ranked.agent_id"
-        , "        ORDER BY leads.time"
-        , "        LIMIT 1"
-        , "      ), span.run_id, ("
-        , "        SELECT roots.run_id FROM roots"
-        , "        WHERE roots.session_id = ranked.session_id"
-        , "          AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at"
-        , "        ORDER BY roots.started_at DESC"
-        , "        LIMIT 1"
-        , "      ), ("
-        , "        SELECT roots.run_id FROM roots"
-        , "        WHERE roots.session_id = ranked.session_id AND roots.started_at <= ranked.time"
-        , "        ORDER BY roots.started_at DESC"
-        , "        LIMIT 1"
-        , "      )) AS run_id,"
-        , "      span.agent_role AS role,"
-        , "      span.step AS spawn_step,"
-        , "      span.id AS span_id,"
-        , "      span.run_id AS span_run_id"
-        , "    FROM ranked"
-        , "    LEFT JOIN spans AS span ON (span.run_id, span.id) = ("
-        , "      SELECT run_id, id FROM agents"
-        , "      WHERE harness_agent_id = ranked.agent_id AND started_at <= ranked.time"
-        , "      ORDER BY started_at DESC"
-        , "      LIMIT 1"
-        , "    )                                   -- a continued agent has several spans: the latest started by the row's time"
-        , "    WHERE ranked.rank = 1"
-        , "  )"
-        , "SELECT"
-        , "  placed.source,                        -- otel, hook or plugin: whose counts these are"
-        , "  placed.request_id,                    -- the provider's id of the request"
-        , "  placed.session_id,                    -- the harness session that sent it"
-        , "  placed.agent_id,                      -- the harness agent that sent it. NULL: the session's lead"
-        , "  placed.parent_agent_id,               -- the agent that spawned it. NULL: none known"
-        , "  placed.time,                          -- when the request ran"
-        , "  placed.model,                         -- the model that answered"
-        , "  placed.effort,                        -- the effort level it named. NULL: none sent"
-        , "  placed.input_tokens,                  -- every input token, the cache's reads and writes included"
-        , "  placed.cache_read_input_tokens,       -- input tokens read from the cache"
-        , "  placed.cache_write_input_tokens,      -- input tokens written to the cache"
-        , "  placed.cache_write_5m_input_tokens,   -- of those, for 5 minutes. NULL: split unknown"
-        , "  placed.cache_write_1h_input_tokens,   -- of those, for 1 hour. NULL: split unknown"
-        , "  placed.output_tokens,                 -- every output token, the reasoning included"
-        , "  coalesce(placed.reasoning_output_tokens, placed.reported_reasoning) AS reasoning_output_tokens,"
-        , "                                        -- the row's own, else another source's for the request. NULL: none reported"
-        , "  placed.source <> 'otel' AS estimated, -- 1: no OTel row for the request; the counts are a hook's or a plugin's"
-        , "  placed.lead,                          -- 1: run_id's lead sent it: the session's own, or the agent whose"
-        , "                                        -- state init bound that run"
-        , "  placed.run_id,                        -- the child run the agent leads, else the run of the agent's span, else"
-        , "                                        -- the latest root run whose session's events span the row's time, else"
-        , "                                        -- the latest the session was in by then. NULL: in no run"
-        , "  placed.role,                          -- the agent's role. NULL: no span of the agent"
-        , "  coalesce("
-        , "    CASE WHEN NOT placed.lead THEN placed.spawn_step END,"
+        , "      coalesce("
         ]
+            <> map ("        " <>) (runLedBy "ranked.agent_id")
+            <> ["        , span.run_id,"]
+            <> map ("        " <>) (runLedBy "ranked.parent_agent_id")
+            <> [ "      , ("
+               ]
+            <> map ("        " <>) (latestSpan "agents.run_id" "ranked.parent_agent_id")
+            <> [ "      ), ("
+               , "        SELECT roots.run_id FROM roots"
+               , "        WHERE roots.session_id = ranked.session_id"
+               , "          AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at"
+               , "        ORDER BY roots.started_at DESC"
+               , "        LIMIT 1"
+               , "      ), ("
+               , "        SELECT roots.run_id FROM roots"
+               , "        WHERE roots.session_id = ranked.session_id AND roots.started_at <= ranked.time"
+               , "        ORDER BY roots.started_at DESC"
+               , "        LIMIT 1"
+               , "      )) AS run_id,"
+               , "      span.agent_role AS role,"
+               , "      span.step AS spawn_step,"
+               , "      span.id AS span_id,"
+               , "      span.run_id AS span_run_id"
+               , "    FROM ranked"
+               , "    LEFT JOIN spans AS span ON (span.run_id, span.id) = ("
+               ]
+            <> map ("      " <>) (latestSpan "agents.run_id, agents.id" "ranked.agent_id")
+            <> [ "    )                                   -- a continued agent has several spans: the latest started by the row's time"
+               , "    WHERE ranked.rank = 1"
+               , "  )"
+               , "SELECT"
+               , "  placed.source,                        -- otel, hook or plugin: whose counts these are"
+               , "  placed.request_id,                    -- the provider's id of the request"
+               , "  placed.session_id,                    -- the harness session that sent it"
+               , "  placed.agent_id,                      -- the harness agent that sent it. NULL: the session's lead"
+               , "  placed.parent_agent_id,               -- the agent that spawned it. NULL: none known"
+               , "  placed.time,                          -- when the request ran"
+               , "  placed.model,                         -- the model that answered"
+               , "  placed.effort,                        -- the effort level it named. NULL: none sent"
+               , "  placed.input_tokens,                  -- every input token, the cache's reads and writes included"
+               , "  placed.cache_read_input_tokens,       -- input tokens read from the cache"
+               , "  placed.cache_write_input_tokens,      -- input tokens written to the cache"
+               , "  placed.cache_write_5m_input_tokens,   -- of those, for 5 minutes. NULL: split unknown"
+               , "  placed.cache_write_1h_input_tokens,   -- of those, for 1 hour. NULL: split unknown"
+               , "  placed.output_tokens,                 -- every output token, the reasoning included"
+               , "  coalesce(placed.reasoning_output_tokens, placed.reported_reasoning) AS reasoning_output_tokens,"
+               , "                                        -- the row's own, else another source's for the request. NULL: none reported"
+               , "  placed.source <> 'otel' AS estimated, -- 1: no OTel row for the request; the counts are a hook's or a plugin's"
+               , "  placed.lead,                          -- 1: run_id's lead sent it: the session's own, or the agent whose"
+               , "                                        -- state init bound that run"
+               , "  placed.run_id,                        -- the child run the agent leads, else the run of the agent's span, else"
+               , "                                        -- the same two of the agent that spawned it, else"
+               , "                                        -- the latest root run whose session's events span the row's time, else"
+               , "                                        -- the latest the session was in by then. NULL: in no run"
+               , "  placed.role,                          -- the agent's role. NULL: no span of the agent"
+               , "  coalesce("
+               , "    CASE WHEN NOT placed.lead THEN placed.spawn_step END,"
+               ]
             <> map ("    " <>) (stepAt "placed.run_id" "placed.time")
             <> [ "    , placed.spawn_step"
                , "  ) AS step,                            -- a lead's: its run's step at the row's time, else the step that spawned it."
@@ -385,6 +387,44 @@ usage =
                , "                                        -- NULL: no span"
                , "FROM placed"
                ]
+
+{- | The child run the agent in this column leads at the row's time, as SQL: the
+latest it bound by then, else the first. NULL: it leads none. It reads the
+@leads@ and @ranked@ of 'usage'.
+
+An agent that led two runs counts its workers in the later one, also a worker
+still at work for the first.
+-}
+runLedBy :: Text -> [Text]
+runLedBy agentColumn =
+    [ "coalesce(("
+    , "  SELECT leads.run_id FROM leads"
+    , "  WHERE leads.harness_agent_id = "
+        <> agentColumn
+        <> " AND leads.time <= ranked.time"
+    , "  ORDER BY leads.time DESC"
+    , "  LIMIT 1"
+    , "), ("
+    , "  SELECT leads.run_id FROM leads"
+    , "  WHERE leads.harness_agent_id = " <> agentColumn
+    , "  ORDER BY leads.time"
+    , "  LIMIT 1"
+    , "))"
+    ]
+
+{- | These columns of the latest span of the agent in this column started by the
+row's time, as SQL for a subquery: no row when it has none. It reads the
+@agents@ and @ranked@ of 'usage'.
+-}
+latestSpan :: Text -> Text -> [Text]
+latestSpan columns agentColumn =
+    [ "SELECT " <> columns <> " FROM agents"
+    , "WHERE agents.harness_agent_id = "
+        <> agentColumn
+        <> " AND agents.started_at <= ranked.time"
+    , "ORDER BY agents.started_at DESC"
+    , "LIMIT 1"
+    ]
 
 {- | The step a run was in at a time, as a scalar subquery in parentheses, from
 SQL for the run's id and the time: its last visit begun by then. NULL: none.

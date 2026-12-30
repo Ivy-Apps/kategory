@@ -162,17 +162,19 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
 
             pure (golden "show/engineer-armed-twice.txt" (decodeUtf8Lenient shown.stdout))
 
-        it "lists only the newest arming in a fleet run's state show, and every check" $ \world -> do
-            _ <- startedFleet world
-            armedTwice world
-            _ <- state world ["wake", "check"]
+        it
+            "lists only the newest arming and the newest check in a fleet run's state show"
+            $ \world -> do
+                _ <- startedFleet world
+                armedTwice world
+                replicateM_ 2 (state world ["wake", "check"])
 
-            shown <- called world ["show"]
+                shown <- called world ["show"]
 
-            filter ("wake " `Text.isInfixOf`) (takeWhile (/= "hooks:") shown)
-                `shouldBe` [ "  3 wake armed: wakes the lead past 30m quiet"
-                           , "  4 wake checked: woke (silent), quiet 62m"
-                           ]
+                filter ("wake " `Text.isInfixOf`) (takeWhile (/= "hooks:") shown)
+                    `shouldBe` [ "  3 wake armed: wakes the lead past 30m quiet"
+                               , "  5 wake checked: slept (recent), quiet 0m"
+                               ]
   where
     armedTwice world = replicateM_ 2 $ do
         succeeds world ["wake", "arm"]
