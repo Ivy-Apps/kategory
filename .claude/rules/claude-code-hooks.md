@@ -107,7 +107,11 @@ the final request only, is never read. A log from before `v_usage` keeps
 the totals its `span_ended` events stored, and `v_spans` falls back to them
 per span. A
 `SessionStart` appends `export STATE_SESSION=<session_id>`, shell-quoted, to
-`$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session.
+`$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session, then
+`exec </dev/null`: a command that holds a `<` otherwise gets an open socket
+nobody writes to, and `rg` with no path, `cat` or `jq` hangs. That line is no
+plain assignment, so Claude's PowerShell tool would receive none of the
+variables, `STATE_SESSION` included: never turn it on without moving the line.
 
 Every subagent event names the agent's `prompt` (`agent.prompt`): the text
 of line 0 of its own transcript, a `user` line whose `message.content` is

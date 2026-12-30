@@ -4,6 +4,7 @@ sends them (https://code.claude.com/docs/en/hooks)."""
 
 import json
 import os
+import socket
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -88,7 +89,7 @@ from claude_adapter import (
     parse_claude,
     parse_model_line,
     parse_tools,
-    session_export,
+    shell_setup,
     tool_call_ended,
     turn_waits,
     verdict_to_claude,
@@ -1304,17 +1305,36 @@ def test_no_event_carries_a_summed_usage(payload: JsonObject) -> None:
 
 
 @pytest.mark.parametrize("session", ["abc123", "a b", "it's", "$HOME `ls`", "a\nb"])
-def test_a_shell_sourcing_the_export_hands_its_commands_the_session(
+def test_a_shell_sourcing_the_setup_hands_its_commands_the_session(
     session: str,
 ) -> None:
     # printenv runs as a child, so it sees the session only if it is exported.
-    script = session_export(SessionId(session)) + "printenv STATE_SESSION"
+    script = shell_setup(SessionId(session)) + "printenv STATE_SESSION"
 
     done = subprocess.run(
         ["bash", "-c", script], capture_output=True, text=True, check=True
     )
 
     assert done.stdout == session + "\n"
+
+
+def test_a_command_reading_stdin_after_the_setup_ends_at_once(tmp_path: Path) -> None:
+    env_file = tmp_path / "env.sh"
+    _ = env_file.write_text(shell_setup(SessionId("abc123")))
+    # Claude's stdin for a command that holds `<`: open, and never written to.
+    silent, stdin = socket.socketpair()
+
+    with silent, stdin:
+        done = subprocess.run(
+            ["bash", "-c", '. "$1" && cat', "bash", str(env_file)],
+            stdin=stdin,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+
+    assert done.stdout == ""
 
 
 START_EVENT = parse_claude(SESSION_START, TOOLS, NO_TRANSCRIPT)
@@ -1605,7 +1625,7 @@ def test_the_built_adapter_hands_a_subagents_hook_its_recent_shell_commands(
     assert echoed(done) == ["git status", "gh pr checks 7"]
 
 
-def test_the_built_adapter_exports_the_session_to_claudes_env_file(
+def test_the_built_adapter_appends_the_shell_setup_to_claudes_env_file(
     tmp_path: Path,
 ) -> None:
     env_file = tmp_path / "env.sh"
@@ -1614,7 +1634,9 @@ def test_the_built_adapter_exports_the_session_to_claudes_env_file(
     done = adapter(tmp_path, {}, SESSION_START, {"CLAUDE_ENV_FILE": str(env_file)})
 
     assert done.returncode == 0, done.stderr
-    assert env_file.read_text() == "export A=1\nexport STATE_SESSION=abc123\n"
+    assert env_file.read_text() == (
+        "export A=1\nexport STATE_SESSION=abc123\nexec </dev/null\n"
+    )
 
 
 def test_the_built_adapter_names_claudes_project_dir_as_the_launch_dir(
