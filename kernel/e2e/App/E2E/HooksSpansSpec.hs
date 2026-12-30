@@ -21,7 +21,12 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
-import System.Directory (createDirectory, doesDirectoryExist, doesFileExist)
+import System.Directory (
+    createDirectory,
+    createDirectoryLink,
+    doesDirectoryExist,
+    doesFileExist,
+ )
 import System.FilePath ((</>))
 import Test.Hspec (
     Spec,
@@ -655,6 +660,26 @@ spec = stateSpec $ \bin hookBin -> do
                 doesDirectoryExist relayDir `shouldReturn` False
                 listed `shouldNotSatisfy` isInfixOf relayDir
 
+            it "remove a clean one of a run launched below a bridge worktree" $ \repo -> do
+                bridge <- bridgeWorktree repo
+                let below = bridge.work </> "sub"
+                createDirectory below
+                (tenX, relayDir) <- relayedTenXFrom bin hookBin repo repo {work = below}
+
+                _ <- called bin tenX runStopped
+
+                doesDirectoryExist relayDir `shouldReturn` False
+
+            it "remove a clean one of a run launched by a link to a bridge worktree" $ \repo -> do
+                bridge <- bridgeWorktree repo
+                let link = repo.root </> "link"
+                createDirectoryLink bridge.work link
+                (tenX, relayDir) <- relayedTenXFrom bin hookBin repo repo {work = link}
+
+                _ <- called bin tenX runStopped
+
+                doesDirectoryExist relayDir `shouldReturn` False
+
             it "keep one holding an untracked file, and say why" $ \repo -> do
                 (tenX, relayDir) <- relayedTenX bin hookBin repo
                 writeFile (relayDir </> "notes.txt") "mine\n"
@@ -993,7 +1018,7 @@ spec = stateSpec $ \bin hookBin -> do
             it "log a spawned engineer's brief as its run's goal, which the packet shows" $ \repo -> do
                 parent <- tenXAtFanOut bin repo
                 spawnBound hookBin repo Null "engineer" "e1"
-                w1 <- worktreeAt repo (repo.work </> ".claude" </> "worktrees" </> "w1") "w1"
+                w1 <- worktreeAt repo (claudeWorktree repo.work "w1") "w1"
                 _ <-
                     initBound
                         bin

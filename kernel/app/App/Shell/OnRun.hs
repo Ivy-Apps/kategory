@@ -44,6 +44,7 @@ import App.Shell.Commit (
  )
 import App.Shell.Here (
     isWorktree,
+    launchFolder,
     ownWorktree,
     stateHomeHere,
     stateSession,
@@ -183,9 +184,9 @@ endedBy act stamp run =
 
 {- | The run and which of its worktrees go once these events are in: its
 own by what its lead did ('Place.ownWorktreeGoes'), its relay worktree
-once the run is over ('Place.relayWorktreeGoes'). The one decision of
-every path that ends a run, each of which then removes them
-('runWorktreesRemoved').
+once the run is over ('Place.relayWorktreeGoes'), told by the launch folder
+alone, whether or not that names one. The one decision of every path that
+ends a run, each of which then removes them ('runWorktreesRemoved').
 -}
 leaving :: Place.Lead -> Loaded -> [Envelope] -> Maybe Over
 leaving lead run new = do
@@ -193,12 +194,11 @@ leaving lead run new = do
         either (const Nothing) Just (replay run.g (NonEmpty.appendList run.logged new))
     let standing = State.standingOf after
         own = Place.ownWorktreeGoes lead standing
-        relay = do
+        launch = do
             Monad.guard (Place.relayWorktreeGoes standing)
-            origin <- Relay.origin (keptEvents run <> map (.event) new)
-            Place.launchRelayWorktree origin run.state.run
-    Monad.guard (own || isJust relay)
-    Just Over {run = run.state.run, own, relay}
+            Relay.origin (keptEvents run <> map (.event) new)
+    Monad.guard (own || isJust launch)
+    Just Over {run = run.state.run, own, launch}
 
 {- | A question is handed up once, whatever the child's log grew by since,
 as @state next@ delivers it again until its answer comes; any other
@@ -458,14 +458,12 @@ runWorktreesRemoved ::
     Over -> Eff es Text
 runWorktreesRemoved over = do
     home <- stateHomeHere
-    own <-
-        maybe
-            (pure "")
-            (\at -> worktreeRemoved over.run at Git.Forced)
-            (Monad.guard over.own *> ownWorktree home over.run)
-    relay <-
-        maybe (pure "") (\at -> worktreeRemoved over.run at Git.IfClean) over.relay
+    own <- goes Git.Forced (Monad.guard over.own *> ownWorktree home over.run)
+    settled <- traverse launchFolder over.launch
+    relay <- goes Git.IfClean ((`Place.launchRelayWorktree` over.run) =<< settled)
     pure (own <> relay)
+  where
+    goes removal = maybe (pure "") (\at -> worktreeRemoved over.run at removal)
 
 {- | A worktree of a run that is over removed: nothing for one already
 gone. It stays while another live run works there ('Place.heldBy'), as one

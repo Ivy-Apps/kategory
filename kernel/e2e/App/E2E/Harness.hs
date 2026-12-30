@@ -93,6 +93,8 @@ module App.E2E.Harness (
     Repo (..),
     exporting,
     writeExecutable,
+    shPath,
+    ranToFile,
     liveJson,
     commitLine,
     git,

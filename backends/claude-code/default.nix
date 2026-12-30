@@ -306,6 +306,16 @@ let
       claude = [ "${claude-code}/bin/claude" ] ++ flags;
     };
 
+  # claude-kategory-relay for a flavor that starts its sessions with these
+  # flags, in this config dir. Overridable for kategory/check.nix's stand-in.
+  mkKategoryRelay =
+    { flags, configDir }:
+    lib.makeOverridable (import ./kategory-relay) {
+      inherit pkgs lib configDir;
+      claude = [ "${claude-code}/bin/claude" ] ++ flags;
+      inherit (agents.state) relay;
+    };
+
   # chief for a flavor that starts its sessions with these flags.
   mkChief =
     flags:
@@ -546,7 +556,12 @@ rec {
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
     roles = factoryRoles;
     deny = import ./deny.nix;
-    inherit mkRelay mkChief telemetryEnv;
+    inherit
+      mkRelay
+      mkKategoryRelay
+      mkChief
+      telemetryEnv
+      ;
     withListener = hookSettings.withListener (lib.getExe listener);
   };
 

@@ -65,6 +65,7 @@ let
       UPGRADER_SCRUB_BIN = "upgrader-scrub";
       ADR_CHECK_BIN = "adr-check";
       HARNESS_EVAL_BIN = "harness-eval";
+      RELAY_BIN = "claude-kategory-relay";
       RULES_CHECK_BIN = "rules-check";
     };
   };
@@ -104,14 +105,17 @@ let
     filesIn (cabalNames " *hs-source-dirs: *([a-z/]+/(testlib|tests)) *")
   );
   # The code the harness installs: `built` compiles it, and
-  # `passthru.shippedCode` is what frontend/default.nix scans. The eval code is
-  # left out: an edit to it would move the harness's store path, and so drop
-  # the stored probe runs. kategory.cabal still names it, so an edit there does.
+  # `passthru.shippedCode` is what frontend/default.nix scans. The eval code and
+  # the product's relay are left out: an edit to them would move the harness's
+  # store path, and so drop the stored probe runs. kategory.cabal still names
+  # them, so an edit there does.
   shippedCode = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.difference codeFiles (filesIn [
       "features/processes/evals"
       "app/mains/harness-eval"
+      "features/processes/relay"
+      "app/mains/relay"
     ]);
   };
   # Through callPackage, not haskellPackages.mkDerivation directly:
@@ -257,11 +261,13 @@ let
     ];
   built = buildBins shippedCode (stateBins ++ upgraderBins ++ checkBins);
   # Apart from `built`, which the wrappers point at, so the harness closure
-  # never holds it.
-  evalBuilt = buildBins (lib.fileset.toSource {
+  # never holds them.
+  allCode = lib.fileset.toSource {
     root = ./.;
     fileset = codeFiles;
-  }) evalBins;
+  };
+  evalBuilt = buildBins allCode evalBins;
+  relayBuilt = buildBins allCode relayBins;
   # Apart from `built` too: `just architecture` runs it after each edit, and it
   # needs none of the kernel's other code.
   rulesCheckBuilt = buildBins (lib.fileset.toSource {
@@ -300,6 +306,8 @@ let
   rulesCheckBins = [ "rules-check" ];
   # For the eval runner alone (`passthru.harnessEval`).
   evalBins = [ "harness-eval" ];
+  # For the product's plugin alone (`passthru.relay`).
+  relayBins = [ "claude-kategory-relay" ];
 in
 pkgs.runCommand "state"
   {
@@ -317,6 +325,7 @@ pkgs.runCommand "state"
       adrCheck = lib.getExe' built "adr-check";
       rulesCheck = lib.getExe' rulesCheckBuilt "rules-check";
       harnessEval = lib.getExe' evalBuilt "harness-eval";
+      relay = lib.getExe' relayBuilt "claude-kategory-relay";
       # The same as a package, for the flake's `harness-eval`.
       evalPackage = evalBuilt;
       # The dev shell, runners and checks (tools/haskell). Not `dev`:
@@ -336,7 +345,7 @@ pkgs.runCommand "state"
           };
           # Each folder's runner kernel-test-<name>.
           unitSuites = lib.genAttrs specFolders (folder: "${folder}-test");
-          executables = stateBins ++ upgraderBins ++ checkBins ++ rulesCheckBins ++ evalBins;
+          executables = stateBins ++ upgraderBins ++ checkBins ++ rulesCheckBins ++ evalBins ++ relayBins;
         };
         inherit testEnv testFlags;
       };
