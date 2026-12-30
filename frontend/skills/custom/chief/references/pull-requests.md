@@ -42,7 +42,8 @@ chief merge <url>
 chief merge <url> --judged <full head sha> "<why it may land, one line>"
 ```
 
-1. Never merge a PR you just started a round on. Wait until that run is over.
+1. Never merge a PR you just started a round on. Wait until
+   that round hands the PR over.
 2. The detail says `with words`: read the approver's words before you merge,
    with `gh pr view <url> --json reviews,comments`, and the inline ones with
    `gh api --paginate repos/<owner>/<name>/pulls/<n>/comments`. They may ask for
