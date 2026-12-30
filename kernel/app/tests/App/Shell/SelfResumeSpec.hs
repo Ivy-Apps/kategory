@@ -1123,13 +1123,3 @@ spawnReview = ["override", "spawn_review", "the", "test", "starts", "here"]
 handoverLine :: Text
 handoverLine =
     "state handover --reason context --summary \"<where the work stands>\" --next \"<the next step>\""
-
-relaySuccessor :: [Text]
-relaySuccessor =
-    [ "relay"
-    , "successor"
-    , "--tmux-session"
-    , "run-1"
-    , "--platform"
-    , "linux"
-    ]

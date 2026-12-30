@@ -180,6 +180,7 @@ module App.Testlib.World (
     unreviewedHandover,
     reviewedHandover,
     userHandover,
+    relaySuccessor,
     limited,
     limitedAt,
     limitedByFlow,
@@ -2030,6 +2031,17 @@ reviewedHandover summary = unreviewedHandover summary <> ["--reviewed"]
 -- | A handover the user asked for, its next step "go on".
 userHandover :: [Text]
 userHandover = ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
+
+-- | What a launcher asks before it starts a successor.
+relaySuccessor :: [Text]
+relaySuccessor =
+    [ "relay"
+    , "successor"
+    , "--tmux-session"
+    , "run-1"
+    , "--platform"
+    , "linux"
+    ]
 
 -- | Test-sized limits for every caller: hand over from 100 tokens, the hard stop at 200.
 limited :: IORef World -> IO ()
