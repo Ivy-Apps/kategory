@@ -73,7 +73,7 @@ data Withdrawal
     | Taken
     | -- | An error other than "no such file": a tab may still take it.
       NotKnown
-    deriving stock (Bounded, Enum, Eq, Show)
+    deriving stock (Eq, Show)
 
 data Ending
     = Started

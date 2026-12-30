@@ -37,7 +37,7 @@ data TabAction
       Stop NotTaken
 
 data NotTaken = NoFolder | TicketLost
-    deriving stock (Bounded, Enum, Eq, Show)
+    deriving stock (Eq, Show)
 
 -- | Ends at once when the new agent does.
 data Wait
@@ -61,14 +61,14 @@ data EndOld
 
 -- | No SIGKILL: the old agent would archive nothing.
 data Signal = Interrupt | Terminate
-    deriving stock (Bounded, Enum, Eq, Show)
+    deriving stock (Eq, Show)
 
 data Outcome
     = OldEnded
     | OldStillRuns
     | -- | The next agent can never take the run, so the old one lives.
       NeverBound
-    deriving stock (Bounded, Enum, Eq, Show)
+    deriving stock (Eq, Show)
 
 tab :: Ticket -> TabAction
 tab ticket = EnterFolder ticket.nextFolder $ \case
