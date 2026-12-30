@@ -1,7 +1,7 @@
 {- | The blocks the skills paste rather than restate (#360, "Rendered and
 checked in"): each is whole lines ending in a newline, so a test can hold a
 file region equal to it. Each reads the knowledge it shows from the one place
-that owns it - the graph, the step table, 'fullReview', 'authority' - so the skill
+that owns it - the graph, the step table, 'authority' - so the skill
 text cannot drift from what the kernel does.
 -}
 module App.Render (
@@ -23,7 +23,6 @@ module App.Render (
     kinds,
     severityCaps,
     stopRule,
-    touchesRule,
     planWrong,
     hooksRule,
     handbackRule,
@@ -98,7 +97,7 @@ import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
 import Numeric.Natural (Natural)
-import Processes.Handbacks.Api (areaNames, tokenWords)
+import Processes.Handbacks.Api (tokenWords)
 import Run.Catalog (AnyStep (..), shownEdges, stepNamed, termSkips)
 import Run.Role (
     LeadRole,
@@ -123,12 +122,9 @@ import Shared.Stored.Fuel (
     atFuel,
     byLevel,
     fuelLabel,
-    fullReview,
-    largeFixWidens,
     skepticCalls,
     unreadFiles,
  )
-import Shared.Stored.StepArtifact (areaText)
 import Shared.Stored.Words (tshow)
 
 {- | The flow's states in the term's order: who runs each, and where each of
@@ -339,17 +335,11 @@ spawnRows = \case
     EngineerFlow ->
         [FuelRow "Skill dry run" skillDryRun]
             <> capRows (Work.spanCaps Slice.sliceKind)
-            <> [fullReviewRow]
     TenXFlow -> []
     ArchitectFlow -> []
     UpgraderFlow -> []
     FleetFlow -> []
-    ReviewFlow ->
-        reviewerRows
-            <> [ fullReviewRow
-               , FuelRow "Large fix widens on" largeFixWidens
-               ]
-    -- A pr-review reviews a PR once, never a fix, so no fix row.
+    ReviewFlow -> reviewerRows
     PrReviewFlow ->
         reviewerRows
             <> [ FuelRow "Skeptic calls" (fmap (\calls -> "up to " <> tshow calls) skepticCalls)
@@ -368,14 +358,6 @@ spawnRows = \case
     unreadCell = \case
         LeaveUnread -> "left unread, listed in the review"
         HandToSuccessor -> "the reviewer is resumed, else a successor reads them"
-    fullReviewRow = FuelRow "Full review of a fix to" (byLevel (areasText . fullReview))
-    areasText areas =
-        Text.intercalate
-            ", "
-            [ Text.replace "-" " " (areaText area)
-            | area <- [minBound .. maxBound]
-            , Set.member area areas
-            ]
 
 -- | A work kind's caps, each a row: one alike at every level too, such as its nodes in flight.
 capRows :: [Work.Cap] -> [FuelRow]
@@ -560,14 +542,6 @@ stopRule =
 
 needsDecision :: Text
 needsDecision = tokenWordText NeedsDecisionWord
-
--- | The line a fixer brief carries after 'stopRule': the hand-back refuses any other @Touches:@ name.
-touchesRule :: Text
-touchesRule =
-    Text.unlines
-        [ "> End your hand-back with a `Touches:` line, what your fix changed, bare"
-        , "> names only, comma-separated: " <> areaNames <> "."
-        ]
 
 -- | The line a review-lead brief carries instead of 'stopRule'.
 planWrong :: Text

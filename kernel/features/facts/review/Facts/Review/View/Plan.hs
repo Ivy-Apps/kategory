@@ -1,4 +1,4 @@
--- | A review's steps as the lead reads them: what to put in its plan, what to triage, and what a re-review covers.
+-- | A review's steps as the lead reads them: what to put in its plan and what to triage.
 module Facts.Review.View.Plan (
     skepticBudgetLine,
     reviewsLines,
@@ -7,14 +7,11 @@ module Facts.Review.View.Plan (
     triageLines,
     shardsLines,
     causesLines,
-    reReviewScope,
 ) where
 
 import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Set (Set)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Engine.Run.Stored.Concern (concernItems)
 import Facts.Review.Data.Derived.ReviewLog (LoggedConcern (..), ReviewLog)
@@ -34,7 +31,7 @@ import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Seed (skippingTests)
 import Facts.Review.View.Packet (fencedCauses)
 import Numeric.Natural (Natural)
-import Shared.Stored.Fuel (Area, Fuel, atFuel, fullReview, skepticCalls)
+import Shared.Stored.Fuel (Fuel, atFuel, skepticCalls)
 import Shared.Stored.Id (seamsShard, shardIdText)
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -193,21 +190,3 @@ causesLines ownerCommand settledCommand listed owners =
     ownerText = \case
         OwnedBy owner -> "owner: " <> slotText (laneSlotOf owner)
         Settled why -> "settled: " <> nonBlankText why
-
-{- | @fixers touched: auth - a full review, no --fixes@: the areas the fix's
-join recorded, and the re-review they call for at this Fuel: the whole
-branch once one is an area its Full review of a fix to row names
-('fullReview'), else the fixes alone.
--}
-reReviewScope ::
-    -- | The areas touched, in words.
-    Text ->
-    Fuel ->
-    Set Area ->
-    Text
-reReviewScope touches fuel touched =
-    "fixers touched: "
-        <> touches
-        <> if Set.disjoint touched (fullReview fuel)
-            then " - a --fixes review"
-            else " - a full review, no --fixes"
