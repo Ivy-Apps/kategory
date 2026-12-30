@@ -15,9 +15,9 @@ and pass the copy as `--root DIR`.
   `message.id`. **Context** at a call is input + cache read + cache write;
   **peak context** its maximum over an agent's calls.
 - **Effective** is what a call costs in input tokens, at the weights the
-  report's head names. Tables rank by it. The read weight is Opus's and
-  Sonnet's (5.5, 5.6), used for every model. A cached 200k context costs less
-  than a fresh 30k.
+  report's head names. Tables rank by it. The read weight is one price,
+  used for every model: see `CACHE_READ_WEIGHT` in `analyze.py`. A cached 200k
+  context costs less than a fresh 30k.
 - `k`/`M` are thousands and millions, `m` minutes, `s` seconds; sizes in
   chars, or tokens as chars / 4. Session ids are the first 8 characters.
 - **Wall** is wall clock; **work** is wall minus **waiting on the person**
