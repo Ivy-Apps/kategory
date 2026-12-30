@@ -171,6 +171,14 @@
           # that drawing.
           ologs = (ologOf pkgs).saved;
 
+          # The config folders for Google's Antigravity CLI. On every system: it
+          # needs no agy.
+          antigravity-config =
+            (import ./adapters/antigravity.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).checkConfig;
+
           # Spell check. Pinned to the locked nixpkgs deliberately: typos' dictionary
           # is its product and grows with every release, so a floating version could
           # turn CI red with no change to this repo. Sees only the committed
@@ -419,6 +427,22 @@
                 })
                 opencode-delivery
                 ;
+            }
+        # The pinned agy on those folders, offline: see
+        # backends/antigravity/check-agy.sh. Linux only, as CI is.
+        //
+          pkgs.lib.optionalAttrs
+            (
+              pkgs.stdenv.isLinux
+              && inputs.llm-agents-antigravity.packages.${pkgs.stdenv.hostPlatform.system} or { }
+              ? antigravity-cli
+            )
+            {
+              antigravity-validate =
+                (import ./adapters/antigravity.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                }).checkValidate;
             }
         # The /qa runtime: the wallet helper against a synthetic dApp with a
         # generated key (EIP-6963 discovery, connect, signatures that verify,
