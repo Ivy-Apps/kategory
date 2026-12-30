@@ -255,5 +255,10 @@ def told(config_file: Path, own: str = LEAD_ID, launch: str = LAUNCH) -> list[st
     role = "lead" if own == LEAD_ID else "reviewer"
     # Not its first: that would start a child again.
     given = answered(config_file, invocation(own, number=1, steps=1), role, launch)
-    steps = cast("list[dict[str, dict[str, str]]]", given.get("injectSteps", []))
+    return injected(given)
+
+
+def injected(answer: JsonObject) -> list[str]:
+    """The texts of a PreInvocation's answer."""
+    steps = cast("list[dict[str, dict[str, str]]]", answer.get("injectSteps", []))
     return [step["systemMessage"]["systemMessage"] for step in steps]

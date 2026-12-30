@@ -11,6 +11,7 @@ PreInvocation, so a missing one holds no answers.
 
     last_text(answers) -> str                      "" when there is none
     requests(answers) -> tuple[Request, ...]       one per answer
+    response_model(answers, running) -> ModelId | None
     context_size(answers) -> ContextSize | None    None before the first answer
 """
 
@@ -73,6 +74,15 @@ def last_text(answers: Sequence[Answer]) -> str:
 
 def requests(answers: Sequence[Answer]) -> tuple[Request, ...]:
     return tuple(answer.request for answer in answers)
+
+
+def response_model(
+    answers: Sequence[Answer], running: ModelId | None
+) -> ModelId | None:
+    """The model of the newest answer that names one. `running` is the
+    payload's, for when none does."""
+    models = (answer.request.model for answer in reversed(answers))
+    return next((model for model in models if split_model(model) is not None), running)
 
 
 def context_size(answers: Sequence[Answer]) -> ContextSize | None:

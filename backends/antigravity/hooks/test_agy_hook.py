@@ -403,10 +403,10 @@ def test_a_kill_of_all_that_worked_stops_each_child(
 # ---- The project's rules -----------------------------------------------------
 
 
-def python_rule(project: Path) -> Path:
+def python_rule(project: Path, files: str = "**/*.py") -> Path:
     rule = project / ".claude" / "rules" / "py.md"
     rule.parent.mkdir(parents=True)
-    _ = rule.write_text("---\npaths:\n  - '**/*.py'\n---\nTYPES")
+    _ = rule.write_text(f"---\npaths:\n  - '{files}'\n---\nTYPES")
     return rule
 
 
@@ -463,6 +463,46 @@ def test_a_project_file_agy_cuts_is_named_at_the_start(
     assert [str(long) in text for text in told(config_file)] == [True] * named
 
 
+@pytest.mark.parametrize("path", ["{project}/sub/a.py", "a.py"])
+def test_in_a_subfolder_the_rules_of_the_repository_are_given(
+    tmp_path: Path, path: str
+) -> None:
+    project = tmp_path / "project"
+    _ = python_rule(project, "sub/*.py")
+    subfolder = in_a_repository(project)
+    config_file = config(tmp_path, {})
+    args: JsonObject = {"Path": path.format(project=project)}
+
+    read = post_tool("read_file", args, "x") | {"cwd": str(subfolder)}
+    _ = answered(config_file, read)
+
+    assert ["TYPES" in text for text in told(config_file)] == [True]
+
+
+def test_in_a_subfolder_the_cut_file_named_is_the_one_of_the_repository(
+    hooks: Hooks, tmp_path: Path
+) -> None:
+    project = tmp_path / "project"
+    subfolder = in_a_repository(project)
+    for folder in (tmp_path, project, subfolder):
+        _ = (folder / "CLAUDE.md").write_bytes(b"a" * (limit("ruleFileBytes") + 1))
+    config_file = hooks({})
+
+    _ = answered(config_file, session_start() | {"cwd": str(subfolder)})
+
+    [text] = told(config_file)
+    assert text.startswith(f"{project / 'CLAUDE.md'} is longer")
+    assert text.count("is longer") == 1
+
+
+def in_a_repository(project: Path) -> Path:
+    """A subfolder of `project`, a linked worktree: its `.git` is a file."""
+    subfolder = project / "sub"
+    subfolder.mkdir(parents=True)
+    _ = (project / ".git").write_text("gitdir: elsewhere\n")
+    return subfolder
+
+
 # ---- The transcript ----------------------------------------------------------
 
 
@@ -513,18 +553,37 @@ def test_a_stop_lists_every_other_child_and_the_usage(
     assert len(cast("list[Json]", event["requests"])) == 1
 
 
-def test_a_cancelled_child_stops_though_its_hand_back_is_refused(
-    hooks: Hooks, tmp_path: Path
+@pytest.mark.parametrize("text", ["READY of its last run", None])
+def test_a_run_that_was_cut_short_stops_and_reports_nothing(
+    hooks: Hooks, tmp_path: Path, text: str | None
 ) -> None:
     seen, log = tmp_path / "seen", tmp_path / "log.jsonl"
-    _ = log.write_bytes(transcript_log(answer_row(text="half")))
-    deny = declared("no", None, DENY_WITH_EVENT)
-    config_file = hooks({"beforeTool": [deny], "agentStop": recording(seen)})
+    _ = log.write_bytes(transcript_log(answer_row(text=text)))
+    config_file = hooks({"beforeTool": recording(seen), "agentStop": recording(seen)})
 
     end = stop(CHILD_ID, "USER_CANCELED") | {"transcriptPath": str(log)}
 
     assert answered(config_file, end, "reviewer") == {}
-    assert [event["event"] for event in recorded(seen)] == ["agentStop"]
+    [event] = recorded(seen)
+    assert (event["event"], event["final_message"]) == ("agentStop", None)
+    assert len(cast("list[Json]", event["requests"])) == 1
+
+
+@pytest.mark.parametrize("running", ["auto", ""])
+def test_a_hand_back_and_a_stop_name_the_model_that_answered(
+    hooks: Hooks, tmp_path: Path, running: str
+) -> None:
+    seen, log = tmp_path / "seen", tmp_path / "log.jsonl"
+    _ = log.write_bytes(transcript_log(answer_row()))
+    config_file = hooks({"beforeTool": recording(seen), "agentStop": recording(seen)})
+
+    end = stop(CHILD_ID) | {"transcriptPath": str(log), "modelName": running}
+    _ = answered(config_file, end, "reviewer")
+
+    assert [(event["event"], event["response_model"]) for event in recorded(seen)] == [
+        ("beforeTool", "gemini-4-neon"),
+        ("agentStop", "gemini-4-neon"),
+    ]
 
 
 @pytest.mark.parametrize("start_was_told", [True, False])

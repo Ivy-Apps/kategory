@@ -17,20 +17,21 @@ are the transcript's:
     kill_target(Called, tools) -> KillNamed | KillAll | None
     after_tool(role, Called, tools, skills_dir, read_lines, context, victims)
         -> tuple[AfterTool, ...]
-    handback(role, Stopped, last_text) -> BeforeTool
-    agent_stop(role, Stopped, running, last_text, requests) -> AgentStop
+    handback(role, Stopped, report, response_model) -> BeforeTool
+    agent_stop(role, Stopped, running, final_message, response_model, requests)
+        -> AgentStop
     agent_error(role, Stopped, detail) -> AgentError
 
-The Stop decision. `last_text` is "" when there is none. On a HandBack,
-dispatch `handback` and hand its verdict to `retry`: a Continue is the answer,
-None goes on to `agent_stop`:
+The Stop decision. `last_text` is "" when there is none. An Ended goes to
+`agent_stop`. On a HandBack, dispatch `handback` and hand its verdict to
+`retry`: a Continue is the answer, None goes on to `agent_stop`:
 
     stop_decision(Stopped, last_text) -> StopDecision
-    retry(Stopped, Verdict) -> Continue | None
+    retry(Verdict, continuing) -> Continue | None
 
 A transcript's model name, and a payload's, which `parse_payload` splits:
 
-    split_model(name) -> (ModelId, Effort | None) | None    None for "auto"
+    split_model(name) -> (ModelId, Effort | None) | None    None for "auto", ""
 
 The limits are ../budget's: `read_lines` its `read.lines`, `step_bytes` its
 `injectedStepBytes`, `answer_bytes` its `answerBytes`.
@@ -272,8 +273,12 @@ class StillRunning:
 
 
 @dataclass(frozen=True, slots=True)
-class LeadIdle:
-    pass
+class Ended:
+    """It ended and owes no report: the lead, or a run that was cut short.
+    `final_message` is None when it left none. A run that was cut short leaves
+    none: its last text is half done, or an older run's."""
+
+    final_message: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,7 +290,9 @@ class Failed:
 
 @dataclass(frozen=True, slots=True)
 class HandBack:
-    pass
+    """A child's last answer is its report."""
+
+    report: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,7 +300,7 @@ class Continue:
     reason: str
 
 
-type StopDecision = StillRunning | LeadIdle | Failed | HandBack | Continue
+type StopDecision = StillRunning | Ended | Failed | HandBack | Continue
 
 
 @dataclass(frozen=True, slots=True)
@@ -556,15 +563,36 @@ def before_tool(
 def kill_target(payload: Called, tools: ToolNames) -> KillNamed | KillAll | None:
     """Whom a kill that worked named; None for any other call. agy answers with
     roles, not ids, so the shell finds the victims."""
-    args = payload.call.args
-    match payload.outcome, neutral_tool(payload.call, tools), args.get("Action"):
-        case Returned(), Tool.STOP_AGENT, "kill":
+    match neutral_tool(payload.call, tools), payload.outcome:
+        case Tool.STOP_AGENT, Returned():
+            return killed(payload.call.args)
+        case Tool.STOP_AGENT, Errored():
+            return None
+        case (
+            (
+                Tool.SHELL
+                | Tool.READ
+                | Tool.EDIT
+                | Tool.WRITE
+                | Tool.HANDBACK
+                | Tool.WEB
+                | Tool.DELEGATE
+                | Tool.SKILL
+                | Tool.CONTINUE_AGENT
+                | Tool.OTHER
+            ),
+            Returned() | Errored(),
+        ):
+            return None
+
+
+def killed(args: JsonObject) -> KillNamed | KillAll:
+    match args.get("Action"):
+        case "kill":
             ids = as_list(args.get("ConversationIds"))
             return KillNamed(tuple(conversation_id(as_str(each)) for each in ids))
-        case Returned(), Tool.STOP_AGENT, _:
-            return KillAll()
         case _:
-            return None
+            return KillAll()
 
 
 def after_tool(  # noqa: PLR0913 - each a fact the payload does not hold
@@ -598,25 +626,41 @@ def after_tool(  # noqa: PLR0913 - each a fact the payload does not hold
             call=payload.call.id,
         )
 
-    match payload.outcome, tool:
-        case Errored(), Tool.STOP_AGENT:
-            return (ran(Tool.OTHER, tool_input, None, context),)
-        case Errored(), _:
-            return (ran(tool, tool_input, None, context),)
-        case Returned(result), Tool.STOP_AGENT if not victims:
-            return (ran(Tool.OTHER, tool_input, result, context),)
-        case Returned(result), Tool.STOP_AGENT:
+    match payload.outcome:
+        case Errored():
+            output = None
+        case Returned(result):
+            output = tool_output(tool, result)
+
+    match tool, payload.outcome:
+        case Tool.STOP_AGENT, Returned() if victims:
             return tuple(
                 ran(
                     tool,
                     tool_input | {"task_id": victim},
-                    result,
+                    output,
                     context if index == 0 else None,
                 )
                 for index, victim in enumerate(victims)
             )
-        case Returned(result), _:
-            return (ran(tool, tool_input, tool_output(tool, result), context),)
+        case Tool.STOP_AGENT, Returned() | Errored():
+            return (ran(Tool.OTHER, tool_input, output, context),)
+        case (
+            (
+                Tool.SHELL
+                | Tool.READ
+                | Tool.EDIT
+                | Tool.WRITE
+                | Tool.HANDBACK
+                | Tool.WEB
+                | Tool.DELEGATE
+                | Tool.SKILL
+                | Tool.CONTINUE_AGENT
+                | Tool.OTHER
+            ),
+            Returned() | Errored(),
+        ):
+            return (ran(tool, tool_input, output, context),)
 
 
 def tool_output(tool: Tool, result: str) -> Json:
@@ -660,11 +704,12 @@ def neutral_call(
     reserved = {*names.values(), *added, *OURS.get(tool, ())}
     kept = {k: v for k, v in call.args.items() if k not in reserved}
     named = {names.get(key, key): value for key, value in kept.items()} | added
-    match tool, skill_read(call.args.get("Path"), skills_dir):
-        case Tool.READ, str(skill):
-            return Tool.SKILL, {"skill": skill}
-        case _:
+    is_read = tool is Tool.READ
+    match skill_read(call.args.get("Path"), skills_dir) if is_read else None:
+        case None:
             return tool, named
+        case skill:
+            return Tool.SKILL, {"skill": skill}
 
 
 def neutral_tool(call: ToolCall, tools: ToolNames) -> Tool:
@@ -722,8 +767,9 @@ def spawn_model(args: JsonObject, running: ModelId | None) -> JsonObject:
 
 
 def split_model(name: str) -> tuple[ModelId, Effort | None] | None:
-    """None for `auto`: agy picks the model and does not tell which."""
-    if name == "auto":
+    """None for `auto`: agy picks the model and does not tell which. None too
+    for no name at all."""
+    if name in {"auto", ""}:
         return None
     match name.rpartition("-"):
         case (model, _, effort) if model and effort in EFFORTS:
@@ -758,7 +804,9 @@ def skill_read(path: Json, skills_dir: Path) -> str | None:
             return None
 
 
-def handback(role: Role, payload: Stopped, last_text: str) -> BeforeTool:
+def handback(
+    role: Role, payload: Stopped, report: str, response_model: ModelId | None
+) -> BeforeTool:
     """agy has no hand-back tool: a child's last text is its report."""
     conversation = payload.conversation
     return BeforeTool(
@@ -766,18 +814,19 @@ def handback(role: Role, payload: Stopped, last_text: str) -> BeforeTool:
         conversation.cwd,
         caller(role, payload),
         Tool.HANDBACK,
-        {"message": last_text},
+        {"message": report},
         harness=HARNESS,
         transcript=conversation.transcript,
-        response_model=conversation.model,
+        response_model=response_model,
     )
 
 
-def agent_stop(
+def agent_stop(  # noqa: PLR0913 - each a fact the payload does not hold
     role: Role,
     payload: Stopped,
     running: Sequence[ConversationId],
-    last_text: str,
+    final_message: str | None,
+    response_model: ModelId | None,
     requests: Sequence[Request],
 ) -> AgentStop:
     conversation = payload.conversation
@@ -788,8 +837,8 @@ def agent_stop(
         tuple(AgentId(each) for each in running),
         harness=HARNESS,
         transcript=conversation.transcript,
-        response_model=conversation.model,
-        final_message=last_text or None,
+        response_model=response_model,
+        final_message=final_message,
         requests=tuple(requests),
     )
 
@@ -824,19 +873,23 @@ def stop_decision(payload: Stopped, last_text: str) -> StopDecision:
     match payload.ending:
         case ModelFailed(detail):
             return Failed(detail)
+        case CutShort():
+            return Ended(None)
         case Answered() if not last_text.strip() and not payload.continuing:
             return Continue(BLANK_REASON)
-        case Answered() | CutShort():
-            return LeadIdle() if payload.conversation.is_root else HandBack()
+        case Answered() if payload.conversation.is_root:
+            return Ended(last_text or None)
+        case Answered():
+            return HandBack(last_text)
 
 
-def retry(payload: Stopped, verdict: Verdict) -> Continue | None:
-    """A refused hand-back gets one more try, never a second. A run that was cut
-    short gets none: whoever stopped it wants it stopped."""
-    match payload.ending, verdict:
-        case Answered(), Deny() as deny if not payload.continuing:
-            return Continue(deny_text(deny))
-        case Answered() | CutShort() | ModelFailed(), Deny() | Allow():
+def retry(verdict: Verdict, *, continuing: bool) -> Continue | None:
+    """A refused hand-back gets one more try, never a second. `continuing` is
+    the Stopped's."""
+    match verdict:
+        case Deny() if not continuing:
+            return Continue(deny_text(verdict))
+        case Deny() | Allow():
             return None
 
 
@@ -871,7 +924,7 @@ def stop_answer(decision: StopDecision, step_bytes: int) -> JsonObject:
     match decision:
         case Continue(reason):
             return {"decision": "continue", "reason": head(reason, step_bytes)}
-        case StillRunning() | LeadIdle() | Failed() | HandBack():
+        case StillRunning() | Ended() | Failed() | HandBack():
             return {}
 
 

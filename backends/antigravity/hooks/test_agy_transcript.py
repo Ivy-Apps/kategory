@@ -23,6 +23,7 @@ from agy_transcript import (
     parse_answers,
     read_answers,
     requests,
+    response_model,
 )
 from hypothesis import given
 from hypothesis import strategies as st
@@ -77,6 +78,23 @@ def test_a_model_agy_does_not_tell_still_counts() -> None:
     (request,) = requests(answers(answer_row() | {"model": "auto"}))
 
     assert (request.model, request.source) == ("auto", ByHook(None))
+
+
+@pytest.mark.parametrize(
+    ("models", "answering"),
+    [
+        ([], "running"),
+        (["auto"], "running"),
+        (["old-high", "new-low"], "new"),
+        (["old-high", "auto"], "old"),
+    ],
+)
+def test_the_model_that_answered_is_the_newest_one_named(
+    models: list[str], answering: str
+) -> None:
+    rows = [answer_row() | {"model": model} for model in models]
+
+    assert response_model(answers(*rows), ModelId("running")) == answering
 
 
 @given(logs)
