@@ -439,6 +439,15 @@ mv "$fds.tmp" "$fds"'
   [[ "$output" == *'loaded no module'* ]]
 }
 
+@test "a stopped ghcid still in the process table is no verdict" {
+  echo 'Ghcid has stopped.' >"$outf"
+  touch -d '-10 seconds' "$outf"
+  settled_daemon
+  run typecheck
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == *'the ghcid daemon exited'* ]]
+}
+
 # A test run asked for, with the daemon in the process table only until
 # spawned_by.
 requested_run() {
@@ -458,11 +467,25 @@ requested_run() {
   [[ "$output" == *'loaded no module'* ]]
 }
 
+@test "a ghcid that stops mid-run is no verdict while its process still ends" {
+  requested_run
+  spawned_by=$((EPOCHSECONDS + 20))
+  touch -d '-10 seconds' "$test_trigger"
+  echo 'Ghcid has stopped.' >"$outf"
+  run await_run
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == *'the ghcid daemon exited'* ]]
+}
+
 @test "a daemon killed for memory mid-run says so on line 1 and shows the log" {
   requested_run
-  stub journalctl 'case " $* " in
-  *" MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef "*) echo "A process of this unit has been killed by the OOM killer." ;;
-esac'
+  touch -d @1000000000 "$stamp"
+  # Only this scope's kill, since this session's start, as the journal filters.
+  stub journalctl 'args=" $* "
+[[ "$args" == *" MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef "* ]] || exit 0
+[[ "$args" == *" --unit ghcid-escaped${PWD//\//-}.scope "* ]] || exit 0
+[[ "$args" == *" --since @1000000000.000000 "* ]] || exit 0
+echo "A process of this unit has been killed by the OOM killer."'
   run await_run
   [ "$status" -eq 2 ]
   [[ "${lines[0]}" == *'out of memory'* ]]

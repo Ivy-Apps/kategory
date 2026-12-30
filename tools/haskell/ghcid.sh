@@ -36,7 +36,10 @@ spawn_seconds=10  # until a spawned daemon must show in the process table
 # A live daemon that has not rewritten its verdict in this long never will: the
 # stale input is outside its module graph.
 settle_seconds=30
-unload_seconds=20 # for systemd to forget a stopped scope: under a second as measured
+# For systemd to forget a stopped scope: under a second as measured. Below
+# spawn_seconds: the holder of the start lock waits this long before it spawns,
+# and a caller that lost the lock gives the daemon only spawn_seconds to show.
+unload_seconds=8
 test_seconds=600
 poll_seconds=0.2
 death_log_lines=40
@@ -215,11 +218,9 @@ typecheck() {
     3)
       # GHCi stops at the first module that fails, so a red verdict still holds:
       # the stale files are ones it never reached.
-      local first=""
-      read -r first <"$outf" || true
       # Not `$(report)`: its `exit 2` would end only the subshell and read as red.
       # shellcheck disable=SC2310 # its status is the verdict
-      if [ "$first" != "Ghcid has stopped." ] && ! report >/dev/null; then
+      if ! report >/dev/null; then
         report || true
         printf '%s: ghcid stops before these, so they are unchecked:\n' "$name" >&2
         stale_inputs >&2
@@ -497,13 +498,15 @@ verdict_in_session() {
 
 # Green is one line; red is GHC's output verbatim. Exits 2 when GHCi loaded no
 # module: it unloads them all on an error ghcid cannot parse, such as a component
-# missing from the repl, and ghcid calls that `All good (0 modules)`.
+# missing from the repl, and ghcid calls that `All good (0 modules)`. Exits 2
+# too when ghcid stopped: it writes that just before its process ends.
 report() {
   local first=""
   read -r first <"$outf" || true
   # shellcheck disable=SC2094 # print_capped only names the file it reads
   case "$first" in
     "All good (0 modules"*) no_answer "GHCi loaded no module" ;;
+    "Ghcid has stopped.") no_answer "the ghcid daemon exited" ;;
     "All good"*", at "*)
       printf '%s)\n' "${first%, at *}"
       return 0
