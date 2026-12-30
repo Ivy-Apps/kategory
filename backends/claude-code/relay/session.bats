@@ -45,7 +45,7 @@ repo_with_worktree() {
 
   launcher start_session "$WORK" chief-t1 linux "chief t1" "/engineer build t1" --session-id "$id"
 
-  grep -qxF "tmux -L chief-t1 new-session -d -s chief-t1 -c $WORK -x 200 -y 50 claude --flavor-flag --session-id $id --remote-control chief t1 /engineer build t1" "$CALLS" ||
+  grep -qxF "tmux -L chief-t1 new-session -d -s chief-t1 -c $WORK -x 200 -y 50 env -u TMUX -u TMUX_PANE claude --flavor-flag --session-id $id --remote-control chief t1 /engineer build t1" "$CALLS" ||
     fail_showing "$CALLS" "the session did not start with its id"
 }
 
@@ -93,7 +93,7 @@ exec "${command[@]}"'
 
   TOKEN=dummy-value launcher start_session "$WORK" chief-t1 linux-systemd "chief t1" "$prompt"
 
-  grep -qxF "tmux -L chief-t1 new-session -d -s chief-t1 -c $WORK -x 200 -y 50 claude --flavor-flag --remote-control chief t1 $prompt" "$CALLS" ||
+  grep -qxF "tmux -L chief-t1 new-session -d -s chief-t1 -c $WORK -x 200 -y 50 env -u TMUX -u TMUX_PANE claude --flavor-flag --remote-control chief t1 $prompt" "$CALLS" ||
     fail_showing "$CALLS" "the prompt changed on the way"
 }
 
