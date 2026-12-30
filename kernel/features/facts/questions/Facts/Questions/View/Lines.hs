@@ -9,6 +9,7 @@ module Facts.Questions.View.Lines (
     rulingLine,
     answerCommand,
     forwardCommand,
+    ruleCommand,
 ) where
 
 import Data.Text (Text)
@@ -22,7 +23,7 @@ import Facts.Questions.Data.Stored.Question (
     Question (..),
     kindName,
  )
-import Shared.FixLine (Slot (AnswerSlot), slot)
+import Shared.FixLine (Slot (..), slot)
 import Shared.Stored.Id (RunId, eventIdText, runIdText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.Reply (Reply (..))
@@ -106,3 +107,17 @@ answerCommand qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
 -- | @state forward@ of this question, up to whoever started the run.
 forwardCommand :: QId -> Text
 forwardCommand qid = "state forward " <> qidText qid
+
+-- | @state rule@ on this question here, its answer, why and cost each a slot.
+ruleCommand :: QId -> Text
+ruleCommand qid =
+    Text.unwords
+        [ "state rule"
+        , qidText qid
+        , "--answer"
+        , slot AnswerSlot
+        , "--why"
+        , slot WhySlot
+        , "--cost"
+        , slot CostSlot
+        ]

@@ -20,13 +20,22 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Engine.Graph.Flow (Name)
 import Engine.Graph.Graph (OpenGraph, atStepOf)
-import Engine.Graph.Step (EventName)
+import Engine.Graph.Step (EventName, SomeOutcome (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
+import Facts.Planning.Api (Outcome (ConfirmConfirmed))
+import Facts.Questions.Api (
+    Asker (Itself),
+    Asking (..),
+    Kind (Confirm),
+    Pending (..),
+    Question (..),
+    Waits,
+ )
 import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Requirements.Api (Requirements)
 import Facts.Requirements.Api qualified as Event (RequirementEvent (..))
@@ -42,6 +51,7 @@ import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Slice
 import Numeric.Natural (Natural)
 import Processes.Steps.Logic.Pick qualified as Pick
+import Run.Catalog (AnyOutcome (..), Layer (PlanLayer))
 import Run.Commands (ownersDone, reviewPlanDone)
 import Run.Edits qualified as Edits
 import Run.Event (Envelope, Event (..))
@@ -53,6 +63,7 @@ import Run.State qualified as State
 import Run.Strictness (Strictness (..))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Id (ShardId)
+import Shared.Stored.QId (QId)
 import Shared.Stored.RequirementId qualified as Requirement (RequirementId)
 
 -- | Why a command's event is refused before the run takes it.
@@ -118,6 +129,11 @@ data Refusal
       replays.
       -}
       TriageRefused ReviewLog.TriageRefusal
+    | {- | A @confirm.confirmed@ while the run's own Confirm question is
+      pending ('confirmOpen'), and what that waits on. The fold takes it, so
+      a log that holds one still replays.
+      -}
+      ConfirmUnanswered QId Waits
     deriving stock (Eq, Show)
 
 {- | What the event at seq @n@ plants, once the run takes it by the checks a
@@ -141,6 +157,7 @@ checked g strict kept reviewing state n event = do
     traverse_ (Left . ResearchSpent) (Fold.spentResearch kept event)
     byFold (Fold.skipRefused g state n event)
     byFold (Fold.reviewerRefused state event)
+    traverse_ Left (confirmOpen state.pending event)
     -- The fold checks a run's own requirements as it appends; a parent's, this check.
     case reviewing of
         OwnLog -> Right ()
@@ -172,6 +189,20 @@ reviewRequirements :: RequirementsAt Requirements -> RunState -> Requirements
 reviewRequirements at state = case at of
     OwnLog -> state.requirements
     ParentLog parent -> parent
+
+{- | Why a @confirm.confirmed@ is refused: the run's own Confirm question is
+pending. Not a child's, which confirms the child's plan, and none when no
+Confirm was asked: the user may have confirmed in chat.
+-}
+confirmOpen :: [Pending] -> Event -> Maybe Refusal
+confirmOpen pending event =
+    listToMaybe
+        [ ConfirmUnanswered open.asking.question.qid open.waits
+        | Took _ (AnyOutcome PlanLayer (SomeOutcome _ _ ConfirmConfirmed)) <- [event]
+        , open <- pending
+        , open.asking.question.kind == Confirm
+        , open.asking.from == Itself
+        ]
 
 {- | The slice as a change would leave it, when that gives it another
 worker's role once a worker was sent to it: its job names that role

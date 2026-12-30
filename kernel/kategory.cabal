@@ -1261,6 +1261,7 @@ library processes-steps
     , kategory:facts-feedback
     , kategory:facts-gaps
     , kategory:facts-notes
+    , kategory:facts-planning
     , kategory:facts-questions
     , kategory:facts-requirements
     , kategory:facts-review
@@ -2943,6 +2944,7 @@ library processes-steps-tests
     , hspec-hedgehog
     , kategory:engine
     , kategory:facts-planning
+    , kategory:facts-questions
     , kategory:facts-requirements
     , kategory:facts-requirements-testlib
     , kategory:facts-review
