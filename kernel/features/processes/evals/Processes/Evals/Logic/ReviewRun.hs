@@ -6,6 +6,8 @@ module Processes.Evals.Logic.ReviewRun (
     sideTrials,
     trialOf,
     usesOf,
+    daysOf,
+    onOneDay,
     ofSide,
     wantedTrials,
 ) where
@@ -14,6 +16,8 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time (Day)
 import Processes.Evals.Data.Derived.Review (
@@ -39,8 +43,8 @@ import Processes.Evals.Logic.ReviewGrade (
  )
 import Shared.Stored.Words (tshow)
 
--- | What a run was made from, what it ran on, and its day in UTC: a model's name can stay while the model moves.
-data ReviewMeta = ReviewMeta {madeFrom :: Meta, session :: Session, date :: Day}
+-- | What a run was made from and what it ran on.
+data ReviewMeta = ReviewMeta {madeFrom :: Meta, session :: Session}
     deriving stock (Eq, Show)
 
 -- | Each side of a pair is a case of its own, @<pair>/bug@ and @<pair>/twin@.
@@ -83,6 +87,16 @@ wantedTrials = map (TrialName . tshow) [1 .. trialsPerSide]
 
 usesOf :: ReviewedPair -> [TrialUse]
 usesOf pair = foldMap (map (.use) . Map.elems) pair.results
+
+-- | The days that these trials ran.
+daysOf :: [TrialUse] -> Set Day
+daysOf = Set.fromList . map (.day)
+
+{- | Whether all trials of two runs ran on one same day, by the days of each. A
+run of no known day did not: a model's name can stay while the model moves.
+-}
+onOneDay :: Set Day -> Set Day -> Bool
+onOneDay one other = Set.size one == 1 && one == other
 
 -- | The run's cases on this side alone.
 ofSide :: PairSide -> Run -> Run

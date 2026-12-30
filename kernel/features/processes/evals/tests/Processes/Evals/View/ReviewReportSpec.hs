@@ -5,6 +5,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (Day, fromGregorian)
 import Hedgehog (assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -56,22 +57,29 @@ spec = do
                         , "Cost: $0.20 by the client's own sum, up to double at peak."
                         ]
 
+        it "names each day that its trials ran" $
+            page (monday [found] <> tuesday [found])
+                `holds` ["aaa` on 2026-12-28 and 2026-12-29 (UTC), "]
+
         it "lists each trial that is unfinished, lost, extra, unknown or went looking" $ do
             let odd' = Finished [bugFinding {severity = Left (UnknownReportWord "critical")}]
-                looking = Map.map (\result -> result {use = result.use {wentLooking = True}})
-            page
-                ( pairOf
-                    "p"
-                    (tried [stopped, odd'])
-                    (looking (tried [quiet, quiet, quiet, quiet]))
-                    :| []
-                )
+                looking = Map.map (\result -> result {use = result.use {lookedAt = ["a secret path"]}})
+                text =
+                    page
+                        ( pairOf
+                            "p"
+                            (tried [stopped, odd'])
+                            (looking (tried [quiet, quiet, quiet, quiet]))
+                            :| []
+                        )
+            text
                 `holds` [ "- `p/bug/1`: `no review began`\n"
                         , "- `p/bug/2`: a word in its report is unknown: `critical`\n"
                         , "- `p/bug/3`: lost, it left no result\n"
                         , "- `p/twin/4`: not one of the trials the eval asks for\n"
                         , "where the answers are\n\n- `p/twin/1`\n"
                         ]
+            text `shouldNotSatisfy` Text.isInfixOf "a secret path"
 
         it "shows each posted finding with what it counts for, and no other" $ do
             let text =
@@ -128,42 +136,73 @@ spec = do
     describe "beside an earlier run" $ do
         let good = tenPairs [found, found, found] [quiet, quiet, quiet]
             bad = tenPairs [quiet, quiet, quiet] [quiet, quiet, quiet]
-            beside meta before now = runPage (reportOn now (Just (meta, runOn before)))
+            beside before now = runPage (reportOn now (Just (dated before)))
+            warned =
+                Text.isInfixOf
+                    "Warning: the trials of both runs are not known to be all of one day."
 
         it
             "says no change was seen and what it can miss, never that there is no regression"
             $ do
-                let text = beside reviewMeta good good
+                let text = beside good good
                 text
                     `holds` [ "Bugs found: no change seen."
                             , "Twins left quiet: no change seen."
                             , "seen about 1 time in 3"
                             ]
                 text `shouldNotSatisfy` Text.isInfixOf "no regression"
-                text `shouldNotSatisfy` Text.isInfixOf "different days"
 
         it "says which side is worse, with the counts" $
-            beside reviewMeta good bad
+            beside good bad
                 `holds` [ "Bugs found: **significantly worse** than the earlier run."
                         , "passes: 30 of 30 to 0 of 30, 100 points down"
                         , "Twins left quiet: no change seen."
                         ]
 
-        it "gives both dates and warns when the days differ" $
-            beside reviewMeta {date = pred reviewMeta.date} good good
-                `holds` [ "on 2026-12-28 (UTC)"
-                        , "on 2026-12-29 (UTC)"
-                        , "Warning: the two runs are of different days."
+        it "gives the days of both runs" $
+            beside (monday [found]) (tuesday [found])
+                `holds` [ "Earlier: harness commit `" <> Text.replicate 40 "a" <> "` on 2026-12-28 (UTC)"
+                        , "This run: harness commit `" <> Text.replicate 40 "a" <> "` on 2026-12-29 (UTC)"
                         ]
 
+        it "warns unless all trials of both runs ran on one same day" $ do
+            let both = monday [found] <> tuesday [found]
+                lost = tuesday []
+            map
+                (warned . uncurry beside)
+                [ (tuesday [found], tuesday [found])
+                , (monday [found], tuesday [found])
+                , (tuesday [found], both)
+                , (both, tuesday [found])
+                , (both, both)
+                , (lost, tuesday [found])
+                , (lost, lost)
+                ]
+                `shouldBe` [False, True, True, True, True, True, True]
+
         it "refuses other pairs, and keeps its own verdict" $
-            beside reviewMeta (pairOf "other" mempty mempty :| []) good
+            beside (pairOf "other" mempty mempty :| []) good
                 `holds` [ "# PASS: "
                         , "Bugs found: not compared: `the cases are not those of the earlier run`."
                         ]
   where
     reportOn pairs = reviewReport "out" reviewMeta (runOn pairs) pairs
     page pairs = runPage (reportOn pairs Nothing)
+    dated pairs =
+        DatedRun
+            { meta = reviewMeta
+            , run = runOn pairs
+            , days = daysOf (foldMap usesOf pairs)
+            }
+    monday = onDay "monday" (fromGregorian 2026 12 28)
+    tuesday = onDay "tuesday" (fromGregorian 2026 12 29)
     onlyFinding finding = pairOf "p" (tried [Finished [finding]]) mempty :| []
+    onDay :: Text -> Day -> [ReviewTrial] -> NonEmpty ReviewedPair
+    onDay name day bug =
+        pairOf
+            name
+            (Map.map (\result -> result {use = result.use {day}}) (tried bug))
+            mempty
+            :| []
     holds :: Text -> [Text] -> IO ()
     holds text = traverse_ (\part -> text `shouldSatisfy` Text.isInfixOf part)

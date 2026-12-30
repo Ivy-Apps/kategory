@@ -2571,6 +2571,7 @@ library processes-evals-tests
     , kategory:shared
     , kategory:testlib
     , text
+    , time
 
 library processes-handbacks-tests
   import:             shared-properties, test-code

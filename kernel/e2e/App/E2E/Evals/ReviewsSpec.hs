@@ -22,6 +22,7 @@ import Test.Hspec (
     it,
     runIO,
     shouldBe,
+    shouldNotSatisfy,
     shouldSatisfy,
  )
 
@@ -91,6 +92,23 @@ spec = describe "harness-eval reviews" $ do
                             , "Bugs found: **significantly worse** than the earlier run."
                             , "Twins left quiet: no change seen."
                             ]
+                out `shouldNotSatisfy` isInfixOf "Warning"
+
+        it "warns beside an earlier run when one trial of it ran again on a later day" $ do
+            let lateTrial = trialOn "2026-12-30" "before" "p0" "bug" (2, found)
+            inTree
+                (caseOn "p0" : pilot <> runOf "before" [("p0", [found], [quiet])] <> lateTrial)
+                $ \root -> do
+                    _ <- harnessEval root (report "cases" "before")
+
+                    (_, out, err) <-
+                        harnessEval root (report "cases" "out" <> ["--against", "before"])
+
+                    err `shouldBe` ""
+                    out
+                        `holds` [ "on 2026-12-29 and 2026-12-30 (UTC)"
+                                , "Warning: the trials of both runs are not known to be all of one day."
+                                ]
 
         it
             "refuses an earlier run of other pairs on its page, and keeps its own exit code"
@@ -215,15 +233,22 @@ metaIn out =
         <> Text.replicate 40 "a"
         <> "\",\"casesTree\":\""
         <> Text.replicate 40 "d"
-        <> "\",\"model\":\"deepseek-flash\",\"client\":\"1.2.3\",\"date\":\"2026-12-29\"}"
+        <> "\",\"model\":\"deepseek-flash\",\"client\":\"1.2.3\"}"
     )
 
 trialIn :: FilePath -> FilePath -> FilePath -> (Int, Text) -> [(FilePath, Text)]
-trialIn out pair side (trial, review) =
+trialIn = trialOn "2026-12-29"
+
+-- | A trial of this day.
+trialOn ::
+    Text -> FilePath -> FilePath -> FilePath -> (Int, Text) -> [(FilePath, Text)]
+trialOn day out pair side (trial, review) =
     [ (folder </> "review.json", review)
     ,
         ( folder </> "trial.json"
-        , "{\"input\":10,\"cacheRead\":7,\"cacheWrite\":2,\"output\":5,\"cost\":0.25,\"wentLooking\":false}"
+        , "{\"day\":\""
+            <> day
+            <> "\",\"input\":10,\"cacheRead\":7,\"cacheWrite\":2,\"output\":5,\"cost\":0.25,\"lookedAt\":[]}"
         )
     ]
   where

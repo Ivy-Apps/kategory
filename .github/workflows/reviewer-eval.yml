@@ -221,12 +221,13 @@ jobs:
           done
 
       # Without the GITHUB_* files: the agents could write what it reads.
+      # The day is the trial's own: a lost trial may run again on a later one.
       - name: Report the review
         env:
           TOOL: ${{ steps.build.outputs.tool }}
         run: |
           env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
-            "$TOOL" report /tmp/work "$RUNNER_TEMP/result"
+            "$TOOL" report /tmp/work "$(date -u +%F)" "$RUNNER_TEMP/result"
 
       # A fresh post.py. No step after it runs code the agents could have
       # touched.
@@ -346,8 +347,8 @@ jobs:
 
           commit="$(git rev-parse --verify HEAD)"
           tree="$(git rev-parse --verify "HEAD:$pairs")"
-          jq -n --arg mainCommit "$commit" --arg casesTree "$tree" --arg date "$(date -u +%F)" --argjson session "$SESSION" \
-            '{$mainCommit, $casesTree, $date} + $session' >"$run/meta.json"
+          jq -n --arg mainCommit "$commit" --arg casesTree "$tree" --argjson session "$SESSION" \
+            '{$mainCommit, $casesTree} + $session' >"$run/meta.json"
 
           args=(--cases "$pairs" --run "$run")
           if [ -n "$AGAINST" ]; then
@@ -365,6 +366,7 @@ jobs:
             *) exit "$code" ;;
           esac
 
+      # With each trial.json, so a later run beside this one knows its days.
       - if: always() && steps.judge.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -373,5 +375,6 @@ jobs:
             ${{ runner.temp }}/run/run.json
             ${{ runner.temp }}/run/meta.json
             ${{ runner.temp }}/run/report.md
+            ${{ runner.temp }}/run/*/*/*/trial.json
           if-no-files-found: warn
           retention-days: 90

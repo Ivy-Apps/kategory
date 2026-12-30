@@ -18,6 +18,7 @@ import Data.ByteString qualified as ByteString
 import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
+import Data.Time (fromGregorian)
 import Facts.Review.Api (Lane (..), ReviewerId (..), Severity (..))
 import Facts.Review.Testlib.Fixtures (path)
 import Processes.Evals.Api hiding (report)
@@ -92,13 +93,14 @@ spec = do
                 `shouldBe` Right (map placementText [minBound .. maxBound])
 
     describe "readTrialUse" $ do
-        it "reads the tokens, the cost and whether an agent went looking" $
+        it "reads the day, the tokens, the cost and what an agent looked at" $
             readTrialUse (use 10)
                 `shouldBe` Right
                     TrialUse
-                        { tokens = Tokens {input = 10, cacheRead = 7, cacheWrite = 2, output = 5}
+                        { day = fromGregorian 2026 12 29
+                        , tokens = Tokens {input = 10, cacheRead = 7, cacheWrite = 2, output = 5}
                         , cost = 0.0123
-                        , wentLooking = True
+                        , lookedAt = ["{\"path\":\"evals/reviewer\"}"]
                         }
 
         it "refuses an input that leaves out its cache" $
@@ -141,12 +143,13 @@ spec = do
     use input =
         ByteString.toStrict . encode $
             object
-                [ "input" .= (input :: Int)
+                [ "day" .= ("2026-12-29" :: Text)
+                , "input" .= (input :: Int)
                 , "cacheRead" .= (7 :: Int)
                 , "cacheWrite" .= (2 :: Int)
                 , "output" .= (5 :: Int)
                 , "cost" .= (0.0123 :: Double)
-                , "wentLooking" .= True
+                , "lookedAt" .= ["{\"path\":\"evals/reviewer\"}" :: Text]
                 ]
 
 -- | A real printed report: three of its seven findings are dropped.
