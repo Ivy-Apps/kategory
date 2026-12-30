@@ -15,19 +15,15 @@ fail() {
   exit 1
 }
 
-# validate <plugin> <skills> <agents>: agy has no complaint and finds them all.
-# It skips an agent file it cannot read, so the numbers count.
+# validate <plugin> <skills> <agents>: prints `ok` where agy has no complaint and
+# finds them all, else its report. It skips an agent file it cannot read, so the
+# numbers count.
 validate() {
-  local report
-  report=$(agy plugin validate --strict --json "$1") || {
-    echo "$report"
-    return 1
-  }
-  jq -e --argjson skills "$2" --argjson agents "$3" \
-    '.components | .skills == $skills and .agents == $agents' <<<"$report" >/dev/null || {
-    echo "$report"
-    return 1
-  }
+  local report status=0
+  report=$(agy plugin validate --strict --json "$1" 2>/dev/null) || status=$?
+  jq -r --argjson status "$status" --argjson skills "$2" --argjson agents "$3" \
+    'if $status == 0 and .components.skills == $skills and .components.agents == $agents
+     then "ok" else . end' <<<"$report"
 }
 
 # start <folder>: runs its lead with a model that does not answer. agy exits 3
@@ -46,10 +42,15 @@ start() {
   echo "$status"
 }
 
-validate "$folder/kit" "$skills" 0 || fail "agy finds a fault in the skills"
-validate "$folder/kit/roles" 0 "$agents" || fail "agy finds a fault in the agents"
+report=$(validate "$folder/kit" "$skills" 0)
+[ "$report" = ok ] || fail "agy finds a fault in the skills: $report"
+report=$(validate "$folder/kit/roles" 0 "$agents")
+[ "$report" = ok ] || fail "agy finds a fault in the agents: $report"
 status=$(start "$folder")
-[ "$status" = 124 ] || fail "the lead does not start: exit code $status: $(cat "$work/log")"
+if [ "$status" != 124 ]; then
+  cat "$work/log" >&2
+  fail "the lead does not start: exit code $status"
+fi
 
 # The same three on planted faults, so none passes for a reason of its own.
 planted=$work/planted
@@ -60,5 +61,7 @@ sed -i 's|^tools: \[|&"no_such_tool",|' "$planted/kit/roles/agents/lead.md"
 status=$(start "$planted")
 [ "$status" = 3 ] || fail "a lead with an unknown tool ends with exit code $status, not 3"
 sed -i '/^description:/d' "$planted/kit/skills/architect/SKILL.md" "$planted/kit/roles/agents/engineer.md"
-! validate "$planted/kit" "$skills" 0 >/dev/null 2>&1 || fail "agy accepts a skill with no description"
-! validate "$planted/kit/roles" 0 "$agents" >/dev/null 2>&1 || fail "agy accepts an agent with no description"
+report=$(validate "$planted/kit" "$skills" 0)
+[[ $report == *architect*description* ]] || fail "agy accepts a skill with no description: $report"
+report=$(validate "$planted/kit/roles" 0 "$agents")
+[[ $report == *engineer*description* ]] || fail "agy accepts an agent with no description: $report"

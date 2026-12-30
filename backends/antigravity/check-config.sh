@@ -4,7 +4,7 @@
 #
 # Usage: check-config.sh <config folder> <target>...
 # Each target is a path in the folder that one of its files names. The limits
-# are $skill_bytes, $part_lines and $part_bytes, from budget/.
+# are $SKILL_BYTES, $PART_LINES and $PART_BYTES, from budget/.
 set -euo pipefail
 shopt -s nullglob
 folder=$1
@@ -21,17 +21,18 @@ skills=("$folder"/kit/skills/*/SKILL.md)
 [ ${#skills[@]} -gt 0 ] || fail "no skills"
 for skill in "${skills[@]}"; do
   size=$(wc -c <"$skill")
-  [ "$size" -lt "$skill_bytes" ] || fail "$skill: $size bytes, not under $skill_bytes"
+  [ "$size" -lt "$SKILL_BYTES" ] || fail "$skill: $size bytes, not under $SKILL_BYTES"
 done
 
 # As agy's read_file prints a part, with no newline after the last line.
 parts=("$folder"/kit/skills/*/references/FULL-*.md)
 [ ${#parts[@]} -gt 0 ] || fail "no skill in parts"
 for part in "${parts[@]}"; do
-  read -r lines size < <(awk '{ print NR ": " $0 }' "$part" | wc -lc)
+  counts=$(awk '{ print NR ": " $0 }' "$part" | wc -lc)
+  read -r lines size <<<"$counts"
   size=$((size - 1))
-  [ "$lines" -le "$part_lines" ] || fail "$part: $lines lines, over $part_lines"
-  [ "$size" -le "$part_bytes" ] || fail "$part: $size bytes as printed, over $part_bytes"
+  [ "$lines" -le "$PART_LINES" ] || fail "$part: $lines lines, over $PART_LINES"
+  [ "$size" -le "$PART_BYTES" ] || fail "$part: $size bytes as printed, over $PART_BYTES"
 done
 
 for target in "$@"; do

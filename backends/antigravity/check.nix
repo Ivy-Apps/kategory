@@ -163,9 +163,9 @@ in
     pkgs.runCommand "antigravity-config"
       {
         env = {
-          skill_bytes = budget.limits.skillBodyBytes;
-          part_lines = budget.limits.read.lines;
-          part_bytes = budget.limits.read.bytes;
+          SKILL_BYTES = budget.limits.skillBodyBytes;
+          PART_LINES = budget.limits.read.lines;
+          PART_BYTES = budget.limits.read.bytes;
         };
       }
       ''
