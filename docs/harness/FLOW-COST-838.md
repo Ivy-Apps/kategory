@@ -34,8 +34,9 @@ unless it says otherwise.
 | Window | dry runs and dogfood on `2026-12-12` (ISO 8601, UTC) |
 | Source | each run's kernel store: `spans`, `step_visits`, `events`; the GitHub jobs API for CI step times |
 
-- **wM**: the repo's Effective unit, in M tokens. Its weights are in
-  [`metrics.md:17-19`][metrics]. In OTel terms, uncached input is
+- **wM**: the repo's Effective unit, in M tokens, at the weights of that
+  day: input 1, cache read 0.1, cache write 1.25, output 5
+  ([`analyze.py`][analyze] has today's). In OTel terms, uncached input is
   `gen_ai.usage.input_tokens` - cache_read - cache_write.
 - wM is a fixed comparison unit, not a price. It uses Claude's list
   ratios, so on DeepSeek it is not a bill.
@@ -243,6 +244,6 @@ Reading it:
 [c835]: https://github.com/ILIYANGERMANOV/nixos/issues/835#issuecomment-7657121173
 [i838]: https://github.com/ILIYANGERMANOV/nixos/issues/838
 [i851]: https://github.com/ILIYANGERMANOV/nixos/issues/851
-[metrics]: ../../backends/claude-code/analyze/metrics.md
+[analyze]: ../../backends/claude-code/analyze/analyze.py
 [dog852]: https://github.com/ILIYANGERMANOV/nixos/actions/runs/48999516935
 [dog826]: https://github.com/ILIYANGERMANOV/nixos/actions/runs/48797637766
