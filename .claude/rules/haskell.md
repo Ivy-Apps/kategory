@@ -60,8 +60,9 @@ Caveats:
 - `kernel-quick-test` takes several filters, ORed. `FooSpec` or a path
   `run/tests/Run/FooSpec.hs` runs exactly that module (`/Run.Foo/`), and
   so does a module name such as `App.FooSpec`; a basename in two dirs runs
-  both and names them; one naming no spec file exits 2. Each `-m` starts a pattern, and the words after it join it, as
-  `just` drops quoting. Other words join one pattern.
+  both and names them; one naming no spec file exits 2. Each `-m` starts a
+  pattern, and the words after it join it, as `just` drops quoting. Other
+  words join one pattern.
 - `kernel-quick-test -- --rerun` reruns the failures of the last filtered
   run, recorded in `dist-newstyle/hspec-failures`. With none recorded it
   says so and runs nothing.
