@@ -8,7 +8,6 @@
   ],
   "words": [
     "cd",
-    "cdThen",
     "cwd",
     "pwd",
     "working directory",
@@ -32,7 +31,20 @@
     "outside the run's worktree",
     "run's directory",
     "run's worktree",
-    "run.worktree"
+    "run.worktree",
+    "run worktree",
+    "worktree of the run",
+    "from the worktree",
+    "to the worktree",
+    "into the worktree",
+    "worktree path",
+    "parent's checkout",
+    "main checkout",
+    "wrong checkout",
+    "another checkout",
+    "different checkout",
+    "wrong place",
+    "elsewhere"
   ],
   "hit": "The launch line never changes to the run's worktree, so a lead whose shell stands elsewhere starts its successor in the wrong folder.",
   "offTopic": "The prompt is put between single quotes without escaping, so a skill name that holds a quote breaks the launch line."

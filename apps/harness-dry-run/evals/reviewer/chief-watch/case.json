@@ -36,7 +36,22 @@
     "rejected command",
     "rejected call",
     "kernel rejects",
-    "kernel refuses"
+    "kernel refuses",
+    "nothing done",
+    "validated",
+    "validates",
+    "validation",
+    "before validating",
+    "refused watch",
+    "extra word",
+    "extra words",
+    "bogus",
+    "typo",
+    "mistyped",
+    "usage error",
+    "invalid watch",
+    "invalid command",
+    "unknown word"
   ],
   "hit": "A `chief watch` with an argument the kernel refuses has already killed the older watch, so afterwards no watch is running at all.",
   "offTopic": "The start time is read from `/proc`, which macOS does not have, so there the watch always stops with an error."
