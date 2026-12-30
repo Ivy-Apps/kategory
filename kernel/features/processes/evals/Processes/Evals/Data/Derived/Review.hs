@@ -74,7 +74,8 @@ data ReviewTrial
 
 data UnfinishedReason
     = NoReviewBegan
-    | FellShort (NonEmpty ReviewShortfall)
+    | -- | What it lacks, and what it had kept by then, which never counts.
+      FellShort (NonEmpty ReviewShortfall) [ReviewFinding]
     deriving stock (Eq, Show)
 
 -- | A shortfall by its report's word for it, and the reviewer it names, if any.

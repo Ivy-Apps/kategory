@@ -10,7 +10,12 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Evals.Api hiding (trials)
 import Processes.Evals.Testlib.Laws (sumsLawfully)
-import Processes.Evals.Testlib.Reviews (bugFinding, retryCase, stopped)
+import Processes.Evals.Testlib.Reviews (
+    bugFinding,
+    cutShort,
+    retryCase,
+    stopped,
+ )
 import Processes.Evals.Testlib.RunGen (upTo)
 import Shared.Stored.StepArtifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -67,10 +72,11 @@ spec = do
             assert (after.bug.passed >= before.bug.passed)
             assert (after.twin.passed <= before.twin.passed)
 
-        it "never passes more for an unfinished trial" . hedgehog $ do
+        it "never passes more for an unfinished trial, whatever it found" . hedgehog $ do
             trials <- forAll genTrials
+            unfinished <- forAll genUnfinished
             let before = both' trials
-                after = both' (stopped : trials)
+                after = both' (unfinished : trials)
 
             ((.passed) <$> after) === ((.passed) <$> before)
             ((.fail) . caseCounts <$> after) === ((+ 1) . (.fail) . caseCounts <$> before)
@@ -117,7 +123,7 @@ spec = do
             barVerdict replaced === NoVerdict
 
     describe "namesBug" $
-        it "matches a whole word or phrase, case ignored" $
+        it "matches a whole word or phrase, case and backticks ignored" $
             [ text
             | text <-
                 [ "The RETRY is lost"
@@ -125,8 +131,10 @@ spec = do
                 , "retry"
                 , "re-retry-able"
                 , "Extra Argument is dropped"
+                , "an extra `argument`"
                 , "it drops --force"
                 , "retrying"
+                , "`retrying`"
                 , "autoretry"
                 , "retry_count"
                 , "noretry, then retry"
@@ -140,6 +148,7 @@ spec = do
                            , "retry"
                            , "re-retry-able"
                            , "Extra Argument is dropped"
+                           , "an extra `argument`"
                            , "it drops --force"
                            , "noretry, then retry"
                            ]
@@ -182,7 +191,10 @@ genTrials = Gen.list (Range.linear 0 8) (Gen.frequency [(9, genTrial), (1, pure 
 
 -- | A trial that can be graded.
 genTrial :: Gen ReviewTrial
-genTrial = Gen.frequency [(4, Finished <$> genFindings), (1, pure stopped)]
+genTrial = Gen.frequency [(4, Finished <$> genFindings), (1, genUnfinished)]
+
+genUnfinished :: Gen ReviewTrial
+genUnfinished = Gen.choice [pure stopped, cutShort <$> genFindings]
 
 genFindings :: Gen [ReviewFinding]
 genFindings = Gen.list (Range.linear 0 3) genFinding

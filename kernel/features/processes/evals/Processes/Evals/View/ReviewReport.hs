@@ -33,6 +33,7 @@ import Processes.Evals.Data.Derived.Review (
     TrialName (..),
     TrialResult (..),
     TrialUse (..),
+    UnfinishedReason (..),
     UnknownReportWord (..),
     eachSide,
     placementText,
@@ -42,13 +43,11 @@ import Processes.Evals.Data.Derived.Review (
 import Processes.Evals.Data.Derived.Run (
     CaseCounts (..),
     CaseId (..),
-    Run,
+    Run (client, mainCommit, model),
     Tokens (..),
     trials,
  )
-import Processes.Evals.Data.Derived.Transcript (Session (..))
 import Processes.Evals.Logic.Compare (comparable, verdict)
-import Processes.Evals.Logic.Counted (Meta (..))
 import Processes.Evals.Logic.ReviewGrade (
     BarVerdict (..),
     SideScore (..),
@@ -62,7 +61,6 @@ import Processes.Evals.Logic.ReviewGrade (
     quietNeeded,
  )
 import Processes.Evals.Logic.ReviewRun (
-    ReviewMeta (..),
     daysOf,
     ofSide,
     onOneDay,
@@ -84,7 +82,7 @@ import Shared.Stored.Words (tshow)
 data ReviewReport = ReviewReport {summary :: Text, findings :: [Text]}
 
 -- | A run to print beside another, with the days its trials ran.
-data DatedRun = DatedRun {meta :: ReviewMeta, run :: Run, days :: Set Day}
+data DatedRun = DatedRun {run :: Run, days :: Set Day}
 
 -- | One trial of a pair's side. None came back of a lost one.
 data ShownTrial = ShownTrial
@@ -93,7 +91,7 @@ data ShownTrial = ShownTrial
     , trial :: TrialName
     , result :: Maybe TrialResult
     , meaning :: ReviewFinding -> Text
-    -- ^ What a finding counts for on this side of its pair.
+    -- ^ What a finding of a finished review counts for on this side of its pair.
     }
 
 {- | The report of the run in this folder, beside an earlier one if asked. The
@@ -101,22 +99,21 @@ run is the one counted from these pairs.
 -}
 reviewReport ::
     FilePath ->
-    ReviewMeta ->
     Run ->
     NonEmpty ReviewedPair ->
     Maybe DatedRun ->
     ReviewReport
-reviewReport folder meta run pairs earlier =
+reviewReport folder run pairs earlier =
     ReviewReport
         { summary =
             foldMap (<> "\n\n") $
                 [ "# " <> verdictText (foldMap pairScore pairs)
                 , barText
-                , "Made with " <> madeWith meta days <> "."
+                , "Made with " <> madeWith now <> "."
                 , usedText uses
                 , Text.stripEnd (pairTable pairs)
                 ]
-                    <> foldMap (besideText folder DatedRun {meta, run, days}) earlier
+                    <> foldMap (besideText folder now) earlier
                     <> [ "This eval shows large breaks only. A fall from 90% to 70% of bugs found\
                          \ still passes the bar in about 3 of 4 runs."
                        ]
@@ -134,7 +131,7 @@ reviewReport folder meta run pairs earlier =
         }
   where
     uses = foldMap usesOf pairs
-    days = daysOf uses
+    now = DatedRun {run, days = daysOf uses}
     shown = foldMap shownTrials pairs
     findings = foldMap postedFindings shown
 
@@ -222,14 +219,14 @@ sharedText side n = tshow n <> " of " <> tshow (trials (caseCounts side)) <> asi
         , count > 0
         ]
 
-madeWith :: ReviewMeta -> Set Day -> Text
-madeWith meta days =
+madeWith :: DatedRun -> Text
+madeWith DatedRun {run, days} =
     "harness commit "
-        <> code (shaText meta.madeFrom.mainCommit)
+        <> code (shaText run.mainCommit)
         <> " on "
         <> daysText
         <> ", "
-        <> code (ranOnText meta.session.model meta.session.client)
+        <> code (ranOnText run.model run.client)
   where
     daysText
         | Set.null days = "no known day"
@@ -259,7 +256,7 @@ pairTable = table ["Pair", "Bug found", "False alarms", "Note"] . map row . toLi
         let score = pairScore pair
             CaseId name = pair.caseId
          in [code name, foundText score.bug, alarmsText score.twin, note score.bug]
-    -- An unfinished trial has no findings to read.
+    -- Only a finished trial can miss by its words: an unfinished one never counts as found.
     note bug
         | bug.passed == 0 && bug.missed > 0 =
             "read its findings: the words may be wrong"
@@ -270,7 +267,7 @@ pairTable = table ["Pair", "Bug found", "False alarms", "Note"] . map row . toLi
 besideText :: FilePath -> DatedRun -> DatedRun -> [Text]
 besideText folder now before =
     [ "## Beside an earlier run"
-    , "Earlier: " <> madeWith' before <> ".\n\nThis run: " <> madeWith' now <> "."
+    , "Earlier: " <> madeWith before <> ".\n\nThis run: " <> madeWith now <> "."
     ]
         <> [ "**Warning: the trials of both runs are not known to be all of one day.** A model can\
              \ change and keep its name, so a difference may not come from the harness."
@@ -282,7 +279,6 @@ besideText folder now before =
              \ to 70% of bugs found is seen about 1 time in 3."
            ]
   where
-    madeWith' one = madeWith one.meta one.days
     compared side title =
         title <> ": " <> case comparable (Just (ofSide side before.run)) (ofSide side now.run) of
             Left reason -> "not compared: " <> code (reasonText "the earlier run" reason) <> "."
@@ -342,18 +338,21 @@ uncountedLines shown = map ((placeText shown <> ": ") <>) (unasked <> ungraded)
 -- | A block for each finding of the trial that the review posts. One with an unknown placement may be posted.
 postedFindings :: ShownTrial -> [Text]
 postedFindings shown = case trialOf shown.result of
-    Finished found -> map block (filter (either (const True) isPosted . (.placement)) found)
-    Unfinished _ -> []
+    Finished found -> posted shown.meaning found
+    Unfinished (FellShort _ found) -> posted (const "not counted, unfinished") found
+    Unfinished NoReviewBegan -> []
     Lost -> []
   where
-    block finding =
+    posted meaning =
+        map (block meaning) . filter (either (const True) isPosted . (.placement))
+    block meaning finding =
         Text.intercalate
             ", "
             [ placeText shown
             , code (word severityText finding.severity)
             , code (word placementText finding.placement)
             , code (pathText finding.path)
-            , shown.meaning finding
+            , meaning finding
             ]
             <> ":\n\n"
             <> fenced (finding.title <> "\n\n" <> finding.why)

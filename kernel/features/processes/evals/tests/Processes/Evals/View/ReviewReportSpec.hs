@@ -92,6 +92,19 @@ spec = do
                         ]
             text `shouldNotSatisfy` Text.isInfixOf "Only a guess"
 
+        it "shows what an unfinished review posted, as not counted on either side" $ do
+            let text = page (pairOf "p" (tried [early]) (tried [early]) :| [])
+                early =
+                    cutShort
+                        [bugFinding, bugFinding {title = "Only a guess", placement = Right Unproven}]
+            text
+                `holds` [ "| `p` | 0 of 3 (1 unfinished, 2 not counted) | 1 of 3 (1 unfinished, 2 not counted) |  |\n"
+                        , "- `p/bug/1`: `not terminal`\n"
+                        , "`p/bug/1`, `Major`, `inline`, `src/a.sh`, not counted, unfinished:\n\n```\nThe retry never ends\n"
+                        , "`p/twin/1`, `Major`, `inline`, `src/a.sh`, not counted, unfinished:\n\n```\nThe retry never ends\n"
+                        ]
+            text `shouldNotSatisfy` Text.isInfixOf "Only a guess"
+
         it
             "keeps a finding inside its fence, with no control character, whatever it says"
             . hedgehog
@@ -186,12 +199,11 @@ spec = do
                         , "Bugs found: not compared: `the cases are not those of the earlier run`."
                         ]
   where
-    reportOn pairs = reviewReport "out" reviewMeta (runOn pairs) pairs
+    reportOn pairs = reviewReport "out" (runOn pairs) pairs
     page pairs = runPage (reportOn pairs Nothing)
     dated pairs =
         DatedRun
-            { meta = reviewMeta
-            , run = runOn pairs
+            { run = runOn pairs
             , days = daysOf (foldMap usesOf pairs)
             }
     monday = onDay "monday" (fromGregorian 2026 12 28)

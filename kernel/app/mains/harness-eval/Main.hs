@@ -232,12 +232,12 @@ reviewsReport :: ReviewsReport -> ExceptT Stop IO Text
 reviewsReport wanted = do
     suite <- suiteName wanted.cases
     cases <- readCaseFiles wanted.cases
-    meta <- readReviewMetaIn wanted.run
+    meta <- readAs readReviewMeta (wanted.run </> "meta.json")
     onlyFoldersOf wanted.cases (fmap fst cases) wanted.run
     pairs <- traverse (readPair wanted.cases wanted.run) cases
     earlier <- traverse readEarlier wanted.against
     let run = reviewRun suite meta pairs
-        report' = reviewReport wanted.run meta run pairs earlier
+        report' = reviewReport wanted.run run pairs earlier
     writeIn "run.json" (encodeRun run)
     writeIn "report.md" (fullReport report')
     case barVerdict (foldMap pairScore pairs) of
@@ -247,11 +247,9 @@ reviewsReport wanted = do
   where
     writeIn name = orBroken . replaceWhole (wanted.run </> name) . encodeUtf8
     readEarlier folder = do
-        meta <- readReviewMetaIn folder
         run <- readRun (folder </> "run.json")
         days <- daysOf <$> readUses folder
-        pure DatedRun {meta, run, days}
-    readReviewMetaIn folder = readAs readReviewMeta (folder </> "meta.json")
+        pure DatedRun {run, days}
 
 reviewsCheck :: FilePath -> ExceptT Stop IO Text
 reviewsCheck = checkWith reviewCaseProblems
