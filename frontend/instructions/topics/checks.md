@@ -21,11 +21,12 @@ As a subagent:
 - If one still moves to the background, its result names your case:
   - "terminated when you give your final response" (you run in the
     foreground), or any headless run: it stops with your run, at the latest
-    with the headless run. Never end your turn to wait for it. Stop it, then
-    rerun it with both timeouts or hand back naming the check.
+    with the headless run. Never end your turn to wait for it. Hand back
+    naming the check.
   - "You will be notified" in an interactive session (you run in the
     background): it runs on after your turn, and its end notifies you. With
-    nothing else to do, end your turn without handing back. Never restart it.
+    nothing else to do, end your turn without handing back. Never restart it
+    while it runs.
 - Past about 60k tokens of context, never run a check expected over about 4
   minutes yourself: rewriting a large context after the 5-minute cache costs
   far more. If you changed files, commit, and push if the branch is pushed.

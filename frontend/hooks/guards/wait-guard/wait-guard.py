@@ -94,10 +94,10 @@ HINT = (
     "If it still moves to the background, its result says which case holds. "
     '"terminated when you give your final response", or any headless run: it stops '
     "when your run ends, or at the latest when the headless run exits, so never end "
-    "your turn to wait for it; stop it and rerun it with both timeouts, or hand back "
-    'naming it. "You will be notified when it completes" in an interactive session: '
+    "your turn to wait for it; hand back naming it. "
+    '"You will be notified when it completes" in an interactive session: '
     "it keeps running after your turn and its end notifies you, so with nothing else "
-    "to do end your turn without handing back, and never restart it. "
+    "to do end your turn without handing back, and never restart it while it runs. "
     f"Past about {CHECK_HANDBACK_AT // 1000}k context, a check "
     "over about @longCheckMinutes@ minutes is not yours: commit, push and hand back naming it."
 )

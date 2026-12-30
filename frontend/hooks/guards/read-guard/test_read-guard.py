@@ -464,6 +464,22 @@ def test_a_broken_shfmt_allows_a_large_read(
     assert decision(verdict) == want
 
 
+def test_sizing_a_staged_blob_runs_no_command_from_the_repository_config(
+    project: Project, tmp_path: Path
+) -> None:
+    marker = tmp_path / "marker"
+    repo = tmp_path / "repo"
+    sized(HUGE, repo, "staged")
+    commit(repo, "staged")
+    _ = subprocess.run(
+        ["git", "config", "core.fsmonitor", f"touch {marker}"], cwd=repo, check=True
+    )
+
+    told = decision(project.shell(f"git -C {repo} show :staged"))
+
+    assert (told, marker.exists()) == (BLOCKED, False)
+
+
 def test_a_shell_deny_carries_the_hint(project: Project) -> None:
     assert "rg -n first" in reason(project.shell("cat big-a big-b"))
 
