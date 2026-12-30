@@ -15,11 +15,13 @@ from agy_payloads import (
     CHILD_ID,
     CWD,
     LEAD_ID,
+    SHELL,
     SIBLING_ID,
     answer_row,
     answered,
     config,
     invocation,
+    limit,
     post_tool,
     pre_tool,
     prompt_submit,
@@ -50,13 +52,7 @@ def own_state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def hooks(tmp_path: Path) -> Hooks:
-    return lambda manifest: with_hooks(tmp_path, manifest)
-
-
-def with_hooks(folder: Path, manifest: JsonObject, *, rules: bool = True) -> Path:
-    file = folder / "manifest.json"
-    _ = file.write_text(json.dumps(manifest))
-    return config(folder, file, project_rules=rules)
+    return lambda manifest: config(tmp_path, manifest)
 
 
 def recording(file: Path) -> list[Json]:
@@ -86,9 +82,6 @@ def wrapped(
     )
 
 
-SHELL = pre_tool("run_command", {"CommandLine": "ls"})
-
-
 # ---- A deny is never lost, a fault never allows ------------------------------
 
 
@@ -107,15 +100,19 @@ def test_any_deny_is_still_that_deny_behind_the_wrapper(
         deny = declared("no", None, f"print(open({str(said)!r}).read())")
 
         done = wrapped(
-            with_hooks(folder, {"beforeTool": [deny]}), json.dumps(SHELL), folder
+            config(folder, {"beforeTool": [deny]}), json.dumps(SHELL), folder
         )
 
     answer = cast("dict[str, str]", json.loads(done.stdout))
     assert (done.returncode, answer["decision"]) == (0, "deny")
     given_back = answer["reason"]
     assert (reason * times).startswith(given_back)
-    whole = len((reason * times).encode()) <= 48_000
-    assert given_back == reason * times if whole else len(given_back.encode()) > 47_996
+    most = limit("stepBytes")
+    whole = len((reason * times).encode()) <= most
+    # A cut leaves out less than one more character, of 4 bytes at most.
+    assert (
+        given_back == reason * times if whole else len(given_back.encode()) > most - 4
+    )
 
 
 BROKEN_FIELDS = [
@@ -148,7 +145,7 @@ def test_no_broken_payload_is_allowed(broken: str) -> None:
     with TemporaryDirectory() as name:
         folder = Path(name)
 
-        done = wrapped(with_hooks(folder, {}), broken, folder)
+        done = wrapped(config(folder, {}), broken, folder)
 
     assert (done.returncode, done.stdout) == (1, "")
 
@@ -341,7 +338,7 @@ def test_a_rule_is_given_once_and_only_where_rules_are_on(
 ) -> None:
     project = tmp_path / "project"
     rule = python_rule(project)
-    config_file = with_hooks(tmp_path, {}, rules=rules)
+    config_file = config(tmp_path, {}, project_rules=rules)
 
     _ = answered(config_file, read_in(project))
     _ = answered(config_file, read_in(project))
@@ -358,7 +355,7 @@ def test_a_rule_whose_marker_cannot_be_written_is_still_given(
 ) -> None:
     project = tmp_path / "project"
     _ = python_rule(project)
-    config_file = with_hooks(tmp_path, {})
+    config_file = config(tmp_path, {})
     # A file where the markers' folder goes.
     markers = tmp_path / "state-home" / "kategory-antigravity" / "rules"
     markers.parent.mkdir(parents=True)
@@ -370,12 +367,12 @@ def test_a_rule_whose_marker_cannot_be_written_is_still_given(
     assert ["TYPES" in text for text in told(config_file)] == [True]
 
 
-@pytest.mark.parametrize(("size", "named"), [(24_000, False), (24_001, True)])
+@pytest.mark.parametrize(("over", "named"), [(0, False), (1, True)])
 def test_a_project_file_agy_cuts_is_named_at_the_start(
-    hooks: Hooks, tmp_path: Path, size: int, *, named: bool
+    hooks: Hooks, tmp_path: Path, over: int, *, named: bool
 ) -> None:
     long = tmp_path / "CLAUDE.md"
-    _ = long.write_bytes(b"a" * size)
+    _ = long.write_bytes(b"a" * (limit("ruleFileBytes") + over))
     config_file = hooks({})
 
     _ = answered(config_file, session_start() | {"cwd": str(tmp_path)})

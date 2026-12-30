@@ -132,9 +132,9 @@ in
     }
     // lib.optionalAttrs (antigravity != null) {
       AGENT_HOOK_ANTIGRAVITY = lib.getExe antigravity.hookAdapter.bin;
-      AGENT_HOOK_ANTIGRAVITY_TOOLS = antigravity.hookAdapter.toolsFile;
-      # The antigravity-kategory profile's hooks and this backend's guards.
-      AGENT_HOOK_ANTIGRAVITY_MANIFEST = antigravity.hookAdapter.manifest;
+      # The antigravity-kategory profile's config.json: its hooks, this backend's
+      # guards and the sizes.
+      AGENT_HOOK_ANTIGRAVITY_CONFIG = antigravity.hookAdapter.config;
     }
   ) (builtins.readFile ./python-tests.sh);
 }

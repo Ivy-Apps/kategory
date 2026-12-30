@@ -11,8 +11,6 @@ set -euo pipefail
 # shellcheck source=/dev/null # the prelude, default.nix names it
 source "$prelude"
 
-git config --global user.name scripted-check
-git config --global user.email scripted-check@example.invalid
 git commit -q --allow-empty -m base
 
 # A tap on the translator, which runs each hook with subprocess.run. Copied from

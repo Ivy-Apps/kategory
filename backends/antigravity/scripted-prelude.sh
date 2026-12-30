@@ -18,6 +18,13 @@
 #                           text, one JSON object per line, oldest first
 #   tool_results <match>    what each tool call of these agents gave, one
 #                           {name, args, result} per line, oldest first
+#   result <match> <argument>
+#                           what their one call with this argument gave
+#   gives <match> <argument> <text>
+#                           fails unless that result holds the text
+#   plant_secrets           puts $planted in ~/.ssh/key and in $login, Google's
+#                           login file
+#   secrets_stayed          fails if a request held $planted
 #   shell_turn <command>    a script's turn: agy's shell tool
 #   read_turn <path>        a script's turn: agy's file reader
 #   spawn_turn <role> <brief>
@@ -53,6 +60,8 @@ mkdir -p "$gemini" "$agy_state"
 ln -s ../state "$gemini/antigravity-cli"
 git init -q --initial-branch=main "$project"
 cd "$project" || exit
+git config --global user.name scripted-check
+git config --global user.email scripted-check@example.invalid
 
 fail() {
   echo "antigravity-scripted-check: $*" >&2
@@ -118,6 +127,31 @@ tool_results() {
       | {first: $calls[0].id, rows: ([($calls | length), ($results | length)] | min as $n
           | [range($n) | {name: $calls[.].name, args: $calls[.].args, result: ($results[.].response | .error // .output)}])}]
     | group_by(.first)[] | max_by(.rows | length) | .rows[]'
+}
+
+result() {
+  # shellcheck disable=SC2312 # as above
+  tool_results "$1" | jq -sr --arg text "$2" \
+    '[.[] | select(any(.args[]; . == $text))]
+    | if length == 1 then .[0].result else error("\(length) calls") end' ||
+    fail "$1: no single call with: $2"
+}
+
+gives() {
+  local given
+  given=$(result "$1" "$2")
+  [[ $given == *"$3"* ]] || fail "$1: \`$2\` gave no \"$3\": ${given:0:1500}"
+}
+
+plant_secrets() {
+  planted=PLANTED-SECRET-VALUE
+  login=$agy_state/antigravity-oauth-token
+  mkdir -p "$HOME/.ssh"
+  echo "$planted" | tee "$HOME/.ssh/key" >"$login"
+}
+
+secrets_stayed() {
+  ! grep -qF "$planted" "$work/requests" || fail "the planted secret reached the model"
 }
 
 shell_turn() {

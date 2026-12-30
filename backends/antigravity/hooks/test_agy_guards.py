@@ -16,11 +16,13 @@ from agent_hook import Json, JsonObject
 from agy_payloads import (
     CHILD_ID,
     LEAD_ID,
+    SHELL,
     answer_row,
     answered,
     config,
     post_tool,
     pre_tool,
+    profile_config,
     run_translator,
     session_start,
     spawn_result,
@@ -28,9 +30,6 @@ from agy_payloads import (
     told,
     transcript_log,
 )
-
-MANIFEST = Path(os.environ["AGENT_HOOK_ANTIGRAVITY_MANIFEST"])
-SHELL = pre_tool("run_command", {"CommandLine": "ls"})
 
 
 @dataclass(frozen=True)
@@ -168,14 +167,14 @@ def ended(log: Path, *, continuing: bool = False) -> JsonObject:
 
 def with_guard_code(folder: Path, name: str, code: str) -> Path:
     """The profile's hooks, the guard `name` running `code` in its place."""
-    manifest = cast("dict[str, list[JsonObject]]", json.loads(MANIFEST.read_text()))
-    others = [guard for guard in manifest["beforeTool"] if guard["name"] != name]
-    [guard] = [guard for guard in manifest["beforeTool"] if guard["name"] == name]
+    text = Path(cast("str", profile_config()["manifest"])).read_text()
+    manifest = cast("JsonObject", json.loads(text))
+    guards = cast("list[JsonObject]", manifest["beforeTool"])
+    others = [guard for guard in guards if guard["name"] != name]
+    [guard] = [guard for guard in guards if guard["name"] == name]
     command: JsonObject = {"command": [sys.executable, "-c", code]}
-    file = folder / "manifest.json"
-    changed = {"beforeTool": [guard | command, *others]}
-    _ = file.write_text(json.dumps(manifest | changed))
-    return config(folder, file)
+    changed: JsonObject = {"beforeTool": [guard | command, *others]}
+    return config(folder, manifest | changed)
 
 
 def state(repo: Path, *argv: str) -> str:

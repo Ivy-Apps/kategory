@@ -42,7 +42,7 @@ import fcntl
 import os
 import tempfile
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -146,7 +146,7 @@ def rule_given(store: Store, conversation: ConversationId, rule: Path) -> bool:
 def mark_rule(store: Store, conversation: ConversationId, rule: Path) -> None:
     marker = rule_marker(store, conversation, rule)
     _ = made(marker.parent)
-    _ = create_empty(marker)
+    create_empty(marker)
 
 
 def rule_marker(store: Store, conversation: ConversationId, rule: Path) -> Path:
@@ -167,7 +167,7 @@ def register_child(
     with locked(made(siblings)):
         match by:
             case StarterUnknown():
-                _ = create_empty(file)
+                create_empty(file)
             case StartedBy(starter_id):
                 replace(store, file, conversation_id(starter_id))
 
@@ -263,13 +263,10 @@ def read_id(file: Path) -> ConversationId | None:
         return None
 
 
-def create_empty(file: Path) -> bool:
-    """False when it is there already."""
-    try:
+def create_empty(file: Path) -> None:
+    """One that is there already keeps what it holds."""
+    with suppress(FileExistsError):
         file.touch(mode=0o600, exist_ok=False)
-    except FileExistsError:
-        return False
-    return True
 
 
 def replace(store: Store, file: Path, text: str) -> None:

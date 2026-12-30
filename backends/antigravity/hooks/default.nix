@@ -43,10 +43,19 @@ let
       secretPaths
       ;
   };
-  # What runs the profile's hooks, this backend's guards before them.
+  # The translator, and what it reads: the profile's hooks, this backend's guards
+  # before them.
   hookAdapter = {
-    inherit (adapter) bin toolsFile;
-    manifest = agents.hooks.manifest (guarded hooks);
+    inherit (adapter) bin;
+    config = json "config.json" {
+      inherit (adapter) toolsFile;
+      manifest = agents.hooks.manifest (guarded hooks);
+      inherit projectRules;
+      skillsDir = "@out@/kit/skills";
+      stepBytes = limits.injectedStepBytes;
+      inherit (limits) ruleFileBytes answerBytes;
+      readLines = limits.read.lines;
+    };
   };
 
   # In seconds. agy lets the tool run when a hook takes longer than
@@ -73,14 +82,7 @@ let
       agents.roles // { lead = { }; }
     )
     // {
-      "hooks/config.json" = json "config.json" {
-        inherit (hookAdapter) toolsFile manifest;
-        inherit projectRules;
-        skillsDir = "@out@/kit/skills";
-        stepBytes = limits.injectedStepBytes;
-        inherit (limits) ruleFileBytes answerBytes;
-        readLines = limits.read.lines;
-      };
+      "hooks/config.json" = hookAdapter.config;
       "kit/hooks.json" = json "hooks.json" {
         "$schema" = "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json";
         # agy skips an absolute path here.

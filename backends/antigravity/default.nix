@@ -15,7 +15,7 @@
 {
   pkgs,
   lib ? pkgs.lib,
-  # The pinned antigravity-cli. Only `checkValidate` forces it.
+  # The pinned antigravity-cli. Only the checks that run it force it.
   agy,
   # secrets -> the frontend, on a host that has these secrets.
   agentsFor,
@@ -25,6 +25,7 @@
 
 let
   agents = agentsFor { };
+  budget = import ./budget { inherit lib; };
   flavorFor =
     secrets:
     import ./flavor.nix {
@@ -69,8 +70,8 @@ let
 
   # A check that runs agy against the scripted model with the real `state`.
   scriptedCheck =
-    name: script:
-    scriptedCommand name { } ''
+    name: env: script:
+    scriptedCommand name env ''
       bash ${script}
       touch "$out"
     '';
@@ -107,10 +108,12 @@ import ./check.nix {
 
   # checks.antigravity-hooks: the guards, the texts and the hand-backs, see
   # check-hooks.sh.
-  checkHooks = scriptedCheck "antigravity-hooks" ./check-hooks.sh;
+  checkHooks = scriptedCheck "antigravity-hooks" {
+    rule_file_bytes = budget.limits.ruleFileBytes;
+  } ./check-hooks.sh;
   # checks.antigravity-dead-hooks: what is refused with hooks that do not work,
   # see check-dead-hooks.sh.
-  checkDeadHooks = scriptedCheck "antigravity-dead-hooks" ./check-dead-hooks.sh;
+  checkDeadHooks = scriptedCheck "antigravity-dead-hooks" { } ./check-dead-hooks.sh;
   # checks.probe-antigravity-hooks: the pinned agy's hook contract, as
   # checks.probe-agents-hooks is Claude Code's: see probe-hooks.py. Its output is
   # its summary line. The run is a script of its own (check-probe-hooks.sh): the

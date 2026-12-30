@@ -16,6 +16,7 @@ SIBLING_ID = "74d49966-dccb-431e-ade7-9ce4ca92af6b"
 CWD = "/work/project"
 CALL = "c1"
 MODEL = "gemini-4-neon-high"
+LAUNCH = "00000000-0000-4000-8000-0000000000f1"
 # codegen/tools.nix' shape and names.
 TOOL_TABLE: JsonObject = {
     "shell": ["run_command"],
@@ -63,6 +64,9 @@ def pre_tool(
 ) -> JsonObject:
     tool_call: JsonObject = {"id": call, "name": name, "args": args}
     return native("PreToolUse", own, stepIdx=3, toolCall=tool_call)
+
+
+SHELL = pre_tool("run_command", {"CommandLine": "ls"})
 
 
 def post_tool(
@@ -165,28 +169,31 @@ def transcript_log(*rows: JsonObject) -> bytes:
     return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode()
 
 
-LAUNCH = "00000000-0000-4000-8000-0000000000f1"
+def profile_config() -> JsonObject:
+    """The config.json that antigravity-kategory deploys."""
+    text = Path(os.environ["AGENT_HOOK_ANTIGRAVITY_CONFIG"]).read_text()
+    return cast("JsonObject", json.loads(text))
+
+
+def limit(field: str) -> int:
+    """One of ../budget's sizes, by its name in config.json."""
+    return cast("int", profile_config()[field])
 
 
 def config(
-    folder: Path, manifest: Path | None = None, *, project_rules: bool = True
+    folder: Path, manifest: JsonObject | None = None, *, project_rules: bool = True
 ) -> Path:
-    """The translator's config.json with ../budget's sizes: the profile's hooks,
-    unless `manifest` names others."""
+    """The profile's config.json with skills of the test's own: the profile's
+    hooks, unless `manifest` holds others."""
     skills = folder / "skills"
     (skills / "engineer").mkdir(parents=True, exist_ok=True)
+    own: JsonObject = {"skillsDir": str(skills), "projectRules": project_rules}
+    if manifest is not None:
+        manifest_file = folder / "manifest.json"
+        _ = manifest_file.write_text(json.dumps(manifest))
+        own |= {"manifest": str(manifest_file)}
     file = folder / "config.json"
-    fields: JsonObject = {
-        "toolsFile": os.environ["AGENT_HOOK_ANTIGRAVITY_TOOLS"],
-        "manifest": str(manifest or os.environ["AGENT_HOOK_ANTIGRAVITY_MANIFEST"]),
-        "skillsDir": str(skills),
-        "projectRules": project_rules,
-        "stepBytes": 48_000,
-        "ruleFileBytes": 24_000,
-        "answerBytes": 996_147,
-        "readLines": 800,
-    }
-    _ = file.write_text(json.dumps(fields))
+    _ = file.write_text(json.dumps(profile_config() | own))
     return file
 
 

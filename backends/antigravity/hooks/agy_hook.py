@@ -196,9 +196,9 @@ def session_started(
     config: Config, store: Store, role: Role, payload: SessionStarted, launch: LaunchId
 ) -> None:
     conversation = payload.conversation
-    own, root = conversation.own, conversation.root
-    if own != root:
-        register_child(store, root, own, StarterUnknown())
+    own = conversation.own
+    if not conversation.is_root:
+        register_child(store, conversation.root, own, StarterUnknown())
     prompt = spawn_prompt(conversation.transcript)
     event = started(role, payload, running_model(conversation), prompt)
     tell(store, own, observe(config.manifest, event))
@@ -224,7 +224,7 @@ def invoking(
     conversation = payload.conversation
     own = conversation.own
     before = read_launch(store, own)
-    if own == conversation.root and before not in {None, launch}:
+    if conversation.is_root and before not in {None, launch}:
         event = resumed(role, payload, running_model(conversation))
         tell(store, own, observe(config.manifest, event))
     match rerun(role, payload, spawn_prompt(conversation.transcript)):
@@ -363,15 +363,14 @@ def parent_message(
 ) -> tuple[Verdict, tuple[Denial, ...]] | None:
     """The deny of a child's message to its parent, as `dispatch_verdict` gives
     one. While the parent is unknown, an unknown target may be it."""
-    own, root = conversation.own, conversation.root
-    if event.tool is not Tool.CONTINUE_AGENT or own == root:
+    if event.tool is not Tool.CONTINUE_AGENT or conversation.is_root:
         return None
     to = event.input.get("to")
-    match starter(store, root, own):
+    match starter(store, conversation.root, conversation.own):
         case StartedBy(parent):
             blocked = to == parent
         case StarterUnknown():
-            blocked = to not in children(store, root)
+            blocked = to not in children(store, conversation.root)
     if not blocked:
         return None
     denial = Denial(HookName("antigravity-parent"), PARENT_REASON)

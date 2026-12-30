@@ -151,6 +151,10 @@ class Conversation:
     transcript: Path | None
     model: str
 
+    @property
+    def is_root(self) -> bool:
+        return self.own == self.root
+
 
 @dataclass(frozen=True, slots=True)
 class ToolCall:
@@ -431,7 +435,7 @@ def caller(role: Role, payload: Payload, prompt: str | None = None) -> Caller:
             | Called(conversation)
             | Stopped(conversation)
         ):
-            if conversation.own == conversation.root:
+            if conversation.is_root:
                 return root_caller(role)
             return Spawned(Agent(AgentId(conversation.own), role, prompt))
 
@@ -805,9 +809,7 @@ def stop_decision(payload: Stopped, last_text: str) -> StopDecision:
         case Answered() if not last_text.strip() and not payload.continuing:
             return Continue(BLANK_REASON)
         case Answered() | CutShort():
-            conversation = payload.conversation
-            lead = conversation.own == conversation.root
-            return LeadIdle() if lead else HandBack()
+            return LeadIdle() if payload.conversation.is_root else HandBack()
 
 
 def retry(payload: Stopped, verdict: Verdict) -> Continue | None:

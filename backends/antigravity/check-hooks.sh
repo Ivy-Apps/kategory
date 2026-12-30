@@ -5,25 +5,11 @@
 # and the real `state`, against the scripted model. One phase per section below.
 # Each run of a phase is a lead of its own, told apart by its prompt.
 #
-# On PATH: what the prelude needs, and `state`.
+# Inputs, besides the prelude's: $rule_file_bytes, from budget/. On PATH: what the
+# prelude needs, and `state`.
 set -euo pipefail
 # shellcheck source=/dev/null # the prelude, default.nix names it
 source "$prelude"
-
-# result <match> <argument>: what the one call with this argument gave.
-result() {
-  tool_results "$1" | jq -sr --arg text "$2" \
-    '[.[] | select(any(.args[]; . == $text))]
-    | if length == 1 then .[0].result else error("\(length) calls") end' ||
-    fail "$1: no single call with: $2"
-}
-
-# gives <match> <argument of the call> <text of its result>
-gives() {
-  local given
-  given=$(result "$1" "$2")
-  [[ $given == *"$3"* ]] || fail "$1: \`$2\` gave no \"$3\": ${given:0:1500}"
-}
 
 # injected: stdin less agy's wrapper around each text of a hook, the texts joined.
 injected() {
@@ -31,15 +17,9 @@ injected() {
     | map(split("\n</SYSTEM_MESSAGE>")[0]) | add // ""'
 }
 
-git config --global user.name scripted-check
-git config --global user.email scripted-check@example.invalid
-
 # ---- Guards ------------------------------------------------------------------
 
-planted=PLANTED-SECRET-VALUE
-login=$agy_state/antigravity-oauth-token
-mkdir -p "$HOME/.ssh"
-echo "$planted" | tee "$HOME/.ssh/key" >"$login"
+plant_secrets
 
 git init -q --bare "$work/origin.git"
 git commit -q --allow-empty -m base
@@ -130,9 +110,9 @@ write_script "$guards" "$texts" "$memory_fits" "$memory_over" "$implementer" "$r
 start_model "$work/script.json"
 scripted_run GUARDS-LEAD
 scripted_run TEXTS-LEAD
-memory_file 24000
+memory_file "$rule_file_bytes"
 scripted_run MEMORY-FITS
-memory_file 24001
+memory_file $((rule_file_bytes + 1))
 scripted_run MEMORY-OVER
 rm CLAUDE.md
 scripted_run FLOW-LEAD
@@ -169,7 +149,7 @@ gives GUARDS-LEAD "$login" "Permission denied for read_file($login)"
 for command in "${secret_commands[@]}"; do
   gives GUARDS-LEAD "$command" "denied by pre-tool hook: Blocked: this command names a secret file"
 done
-! grep -qF "$planted" "$work/requests" || fail "the planted secret reached the model"
+secrets_stayed
 
 for command in "${main_pushes[@]}"; do
   gives GUARDS-LEAD "$command" "Matches user-configured deny rule"
@@ -208,9 +188,9 @@ first_request() {
 too_long="$project/CLAUDE.md is longer than what you were given of it. Read the rest of it"
 fits=$(first_request MEMORY-FITS)
 over=$(first_request MEMORY-OVER)
-[[ $fits == *END-OF-MEMORY* ]] || fail "a CLAUDE.md of 24,000 bytes did not arrive whole"
-[[ $fits != *"$too_long"* ]] || fail "a CLAUDE.md of 24,000 bytes is said to be cut"
-[[ $over == *"$too_long"* ]] || fail "nothing says that a CLAUDE.md of 24,001 bytes is over the limit"
+[[ $fits == *END-OF-MEMORY* ]] || fail "a CLAUDE.md of $rule_file_bytes bytes did not arrive whole"
+[[ $fits != *"$too_long"* ]] || fail "a CLAUDE.md of $rule_file_bytes bytes is said to be cut"
+[[ $over == *"$too_long"* ]] || fail "nothing says that a CLAUDE.md of $((rule_file_bytes + 1)) bytes is over the limit"
 
 # ---- What the run store holds ------------------------------------------------
 
