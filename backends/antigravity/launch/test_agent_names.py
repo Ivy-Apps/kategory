@@ -307,8 +307,8 @@ def test_a_file_that_names_no_agent_passes(tmp_path: Path, text: str) -> None:
     "manifest",
     [
         '{"Entries": [{"PATH": "t"}]}',
-        '{"entrie\u017f": [{"path": "t"}]}',
-        '{"entrie\\u017f": [{"path": "t"}]}',
+        '{"entries": [{"path": "t"}]}'.replace("s", "\u017f"),
+        '{"entries": [{"path": "t"}]}'.replace("s", "\\u017f"),
         '{"INHERITS": [{"path": "m.json"}]}',
         '{"inherit\u017f": [{"path": "m.json"}]}',
     ],
