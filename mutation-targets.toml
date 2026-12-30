@@ -13,6 +13,7 @@ analyze = "backends/claude-code/analyze/analyze.py"
 bash_commands = "frontend/hooks/guards/shared/bash_commands.py"
 post = "apps/pr-review/post.py"
 rule_match = "frontend/ctx/rule_match.py"
+supervise = "backends/antigravity/launch/supervise.py"
 
 # Scratch directory = what those tests import or read.
 [python.test-support]

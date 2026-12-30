@@ -19,7 +19,8 @@ paths:
 - **Python** is being sunset. Write no new Python, save Claude-Code-specific
   glue, such as code tied to Claude Code's own files, settings or hook
   payloads where the kernel does not fit. One exception: `backends/antigravity`,
-  its hook translator, the check of its names and its test programs. The shared
+  its hook translator, the check of its names, its launcher's arguments and
+  supervisor, and its test programs. The shared
   hook dispatcher it calls in process is a Python module. Fix or extend an existing
   Python program where the task needs it, but do not rewrite it in Haskell
   out of scope: a migration is its own task.

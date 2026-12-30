@@ -9,6 +9,11 @@ Both give the conversation's answers, oldest first, and raise ValueError on a
 whole line that is not agy's. agy makes a child's file after its first
 PreInvocation, so a missing one holds no answers.
 
+    parse_messages(log: bytes) -> tuple[datetime, ...]
+
+When the user sent each message. It raises as those two do. A child has none:
+agy gives it its brief as a system message.
+
     last_text(answers) -> str                      "" when there is none
     requests(answers) -> tuple[Request, ...]       one per answer
     response_model(answers, running) -> ModelId | None
@@ -57,14 +62,26 @@ def read_answers(
 
 
 def parse_answers(conversation: ConversationId, log: bytes) -> tuple[Answer, ...]:
+    return tuple(
+        answer
+        for line in whole_lines(log)
+        if (answer := parse_line(conversation, line)) is not None
+    )
+
+
+def parse_messages(log: bytes) -> tuple[datetime, ...]:
+    return tuple(
+        parse_time(as_str(row.get("created_at")))
+        for row in map(parse_row, whole_lines(log))
+        if row.get("type") == "USER_INPUT"
+    )
+
+
+def whole_lines(log: bytes) -> tuple[str, ...]:
     """What follows the last newline is a line agy still writes: left out. It
     may end inside a character, so the log is split before it is decoded."""
     *lines, _ = log.split(b"\n")
-    return tuple(
-        answer
-        for line in lines
-        if (answer := parse_line(conversation, line.decode())) is not None
-    )
+    return tuple(line.decode() for line in lines)
 
 
 def last_text(answers: Sequence[Answer]) -> str:
@@ -104,17 +121,28 @@ def sent(request: Request) -> int:
 def parse_line(conversation: ConversationId, line: str) -> Answer | None:
     """None for a line that is no answer, such as a tool's result, whose source
     is the model too."""
-    match parse_json(line):
+    match parse_row(line):
         case {"type": "PLANNER_RESPONSE"} as row:
             return Answer(
                 as_str(row.get("content", "")),
                 bool(row.get("tool_calls")),
                 parse_request(conversation, row),
             )
-        case dict():
+        case _:
             return None
+
+
+def parse_row(line: str) -> JsonObject:
+    match parse_json(line):
+        case dict() as row:
+            return row
         case _:
             raise ValueError("a transcript line is not a JSON object")
+
+
+def parse_time(text: str) -> datetime:
+    """Whole seconds, in UTC."""
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S%z")
 
 
 def parse_request(conversation: ConversationId, row: JsonObject) -> Request:
@@ -128,7 +156,7 @@ def parse_request(conversation: ConversationId, row: JsonObject) -> Request:
             model, effort = split_model(name) or (ModelId("auto"), None)
             return Request(
                 request_id(conversation, step, row.get("response_id")),
-                datetime.strptime(time, "%Y-%m-%dT%H:%M:%S%z"),
+                parse_time(time),
                 model,
                 ByHook(effort),
                 input=known_count(row.get("input_tokens")),
