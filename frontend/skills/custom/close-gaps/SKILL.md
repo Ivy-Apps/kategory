@@ -11,15 +11,14 @@ Load the `architect` skill with the Skill tool. Its args are `close the agent
 gaps, Fuel: <level>`, the level from `$ARGUMENTS`, `max` if empty. Follow it,
 with the steps below. The notes slug is `close-gaps-<yyyy-mm-dd>`.
 
-Until step 6, ask the user nothing. That covers `roadmap.md`'s list and design
-confirmations too.
+Until step 6, ask the user nothing, not even `roadmap.md`'s confirmations.
 
 `<repo>` is what `gh repo view --json nameWithOwner -q .nameWithOwner` prints.
 
 **Gap writes.** A `state gap` write locks the store for seconds. Run each batch
-as one background task and wait for its end. The task is a loop that writes one
-gap at a time. It logs each finished command in `<notes>` and stops at a
-non-zero exit. Fix the refused command and rerun: the loop skips the logged ones.
+as one background task and wait for its end. The task is a loop, one gap at a
+time. It logs each finished command in `<notes>/gap-writes.log`, skips the logged
+ones and stops at a non-zero exit. Then fix the refused command and rerun.
 
 ## 1. Scope, reconcile, repair sources
 
@@ -33,10 +32,11 @@ non-zero exit. Fix the refused command and rerun: the loop skips the logged ones
 
    ```bash
    gh pr list --state closed --search "is:unmerged" --limit 1000 --json url -q '.[].url' > <notes>/unmerged.txt
-   state sql "SELECT g.fix_pr_url, g.run_id || ':' || g.id, g.source, g.kind, g.severity, g.text FROM gaps g WHERE g.status = 'fixed' AND NOT EXISTS (SELECT 1 FROM gap_evidence e WHERE e.event_run_id = g.run_id AND e.event_seq = g.id)" | grep -wFf <notes>/unmerged.txt
+   state sql "SELECT g.fix_pr_url, g.run_id || ':' || g.id, g.source, g.kind, g.severity, g.text FROM gaps g WHERE g.status = 'fixed' AND NOT EXISTS (SELECT 1 FROM gap_evidence e JOIN gap_evidence p USING (run_id, gap_id) WHERE e.event_run_id = g.run_id AND e.event_seq = g.id AND p.url = g.fix_pr_url)" | grep -wFf <notes>/unmerged.txt
    ```
 
-   Record each as a new gap with these values, `--evidence <its old run:seq>`.
+   Record each as a new gap, as your instructions say, with these values and
+   `--evidence <old run:seq> --evidence <closed PR url>`.
 3. **Read the scope,** the open gaps this repo owns. Leave every other gap.
 
    ```bash
@@ -46,7 +46,7 @@ non-zero exit. Fix the refused command and rerun: the loop skips the logged ones
    state report gaps --json --repo <repo> | jq '.gaps[] | select(.source != "harness" and .status == "open")'
    ```
 
-   A row whose `root` is not its `ref` is a duplicate. Act on roots only.
+   Act on roots only, the rows whose `root` is their `ref`.
 4. **Repair sources.** For each `harness` root that a repo's code or setup owns:
    `state gap source <run:seq> <code|setup>`. Then read the scope again.
 5. **Read the notes of earlier sweeps:**
@@ -70,48 +70,51 @@ Write each such note with `state note --topic close-gaps --tier useful "<note>"`
 - The others take the open gaps in packs, one theme each.
 - Each writes its notes file as it goes. Each root gap or saving gets one
   verdict with a short reason: **no work**, **clear win** or **decision**.
-- Gaps that name one friction: pick any as the root and link the others with
-  `state gap same <dup> <root>`, before the root closes.
+- Once all hand back, you link the gaps that name one friction to any one of
+  them: `state gap same <dup> <root>`, before the root closes.
 - Record the facts worth keeping as `state note`s.
 
 Every researcher's brief, here and in step 3, holds Privacy and these traps:
 
 - Check a week's average for one burst that earns it all.
-- Never start Claude Code with the real login, run the relay outside a Nix
+- Never start a coding agent with the real login, run the relay outside a Nix
   build, or call tmux without its own socket.
 
 ## 3. Probe each supposed win
 
-For each clear win, a different researcher tries to prove it wrong. Why is it
-like this today, and is the cause true? Does the fix work when tried? What could
-make it a loss? Is the number right, net of costs?
+Pack the clear wins into few researchers, within your Fuel rows. None probes a
+win it researched. Each tries to prove its wins wrong:
+
+- Why is it like this today, and is the cause true?
+- Does the fix work when tried? What could make it a loss?
+- Is the number right, net of costs?
 
 | Step | Verdicts |
 |---|---|
 | 4 close | no work; probe: loss; the user declined it in step 6 |
-| 5 build | probe: confirmed, as it is or with another fix, and Clear win holds |
+| 5 build | probe: confirmed, maybe with another fix, and Clear win holds |
 | 6 ask | decision, from research or the probe; probe: confirmed, but Clear win does not hold; probe: unproven, recommend a cheap test first |
 
-You spawn one engineer, for step 5. A win that does not fit its PR, or a change
-the user approves in step 6, becomes a roadmap item. Note
-`waits <item>: <run:seq> ...`.
+A step 5 win is a settled decision. One too big for the PR becomes a
+roadmap item, as does a change the user approves in step 6. Name it
+`<name>-<yyyy-mm-dd>`. It has no issue and no `finalize`: its prompt holds the
+task. Ask nothing about it. Note `waits <item>: <run:seq> ...`.
 
 ## 4. Close
 
-Judgement calls count too. Proof is not required: a serious gap comes back by
-itself.
+A judgement call is enough: a serious gap comes back by itself.
 
-- `state gap fixed <run:seq> --pr <url>`: only with a PR that merged after the
-  gap was logged, or is still open.
+- `state gap fixed <run:seq> --pr <url>`: only a PR that is open, or merged
+  after the gap was logged.
 - Else `state gap wontfix <run:seq> "<a short true reason>"`.
 
 ## 5. Build the clear wins
 
 Pick `prompt`, then `spawn`: one child engineer, one PR. Its brief, and each
-roadmap prompt, lists the gaps under its own heading, `## Gaps (private)`, one
-`<run:seq>: <fix>` per line. Each fix has a red-first test or a probe that
-shows the gap is gone. Go on to step 6 while it builds. Your report says what
-was built.
+roadmap prompt, lists the fixes under `## Gaps (private)`. Each line is
+`<run:seq>: <fix>`, or `saving: <fix>` with no gap. Each fix has a red-first test
+or a probe that shows the gap is gone. Go on to step 6 while it builds. Your
+report says what was built.
 
 ### Clear win
 
@@ -128,13 +131,13 @@ A fix is a clear win only if all of these hold:
 ## 6. Ask about the rest
 
 1. Show one table, largest saving first: change, saving, cost.
-2. Ask the decisions in that order, one question at a time. Check a number
-   again before it goes into a question.
+2. Ask the decisions in that order, one at a time. Recheck each number first.
 3. Put the small fixes with no trade-off into one question that takes several
    letters.
 
 A cheap test is blind, such as replaying old cases against known results that
-the tester never sees.
+the tester never sees. On a yes, a researcher runs it. Its result is a new
+verdict for step 3's table.
 
 ## 7. After the PR
 
@@ -144,14 +147,13 @@ claims: `saving <pr url>: <claim>`.
 ## Privacy, every host
 
 The store mixes gaps from every repo this machine ran. Commits, PRs, issues
-and comments restate each friction in generic words. Never put gap text, a
-run id or another repo's name there. Gap refs live only in notes and under
-`## Gaps (private)`, never in a Plan, Decisions or criteria. Put this section
-in every brief you write.
+and comments restate each friction in generic words: no gap text, run id or
+other repo's name. Gap refs live only in notes and under `## Gaps (private)`.
+Put this section in every brief you write.
 
 ## macOS
 
 `uname -s` prints `Darwin`: post nothing public unapproved, before step 6 too.
 Before `gh pr create`, each push and `gh pr ready`, the child asks you, with
-the text it makes public. Show the user that text in a `Confirm` ask. Then rule
-the child's question with their answer. Put this rule in the child's brief.
+the text it makes public. Show the user that text in a `Confirm` ask and rule
+with their answer. Put this rule in the child's brief.
