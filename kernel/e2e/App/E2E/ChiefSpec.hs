@@ -139,7 +139,7 @@ spec = stateSpec $ \bin hookBin ->
                     )
 
         it
-            "revives a 10x in its relay's worktree of the repository it was launched in, locked until it is archived"
+            "revives a 10x in its relay's worktree of the repository it was launched in, locked, and leaves no lock once archived"
             $ \repo -> do
                 bridge <- bridgeWorktree repo
                 (tenX, run) <- ownRepoRun bin hookBin repo bridge ["--flow", "10x"]
@@ -157,7 +157,9 @@ spec = stateSpec $ \bin hookBin ->
                 _ <-
                     called bin (exporting "STATE_SESSION" "s3" tenX) ["stop", "failed", "no access"]
                 _ <-
-                    called bin chief $
+                    called
+                        bin
+                        chief
                         ["chief", "archive", Text.unpack run, "--ended", "gone", "--session", "s3"]
                 lockedWorktrees repo `shouldReturn` []
 
