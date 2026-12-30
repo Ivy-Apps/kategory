@@ -17,12 +17,14 @@ from agy_store import (
     Starter,
     StarterUnknown,
     Store,
-    claim_rule,
+    children,
+    mark_rule,
     open_store,
     parse_launch,
     read_launch,
     read_notes,
     register_child,
+    rule_given,
     settle_notes,
     starter,
     stopping,
@@ -50,7 +52,9 @@ ID_USES: Mapping[str, Callable[[Store, ConversationId], object]] = {
     "read_launch": read_launch,
     "write_note": lambda s, i: write_note(s, i, "text", 1, note_id(1)),
     "read_notes": read_notes,
-    "claim_rule": lambda s, i: claim_rule(s, i, Path("/rule")),
+    "rule_given": lambda s, i: rule_given(s, i, Path("/rule")),
+    "mark_rule": lambda s, i: mark_rule(s, i, Path("/rule")),
+    "children": children,
     "register_child's root": lambda s, i: register_child(s, i, CHILD, StarterUnknown()),
     "register_child's child": lambda s, i: register_child(s, LEAD, i, StarterUnknown()),
     "register_child's starter": lambda s, i: register_child(
@@ -214,14 +218,15 @@ def test_each_note_is_sent_once_and_whole_over_several_answers(
 # ---- Rules -------------------------------------------------------------------
 
 
-def test_a_rule_is_given_once_per_conversation(store: Store) -> None:
+def test_a_marked_rule_is_given_to_its_conversation_alone(store: Store) -> None:
     rule = Path("/work/.claude/rules/a.md")
+    assert not rule_given(store, LEAD, rule)
 
-    claims = at_once(lambda _: claim_rule(store, LEAD, rule))
+    _ = at_once(lambda _: mark_rule(store, LEAD, rule))
 
-    assert claims.count(True) == 1
-    assert claim_rule(store, LEAD, Path("/work/.claude/rules/b.md"))
-    assert claim_rule(store, CHILD, rule)
+    assert rule_given(store, LEAD, rule)
+    assert not rule_given(store, LEAD, Path("/work/.claude/rules/b.md"))
+    assert not rule_given(store, CHILD, rule)
 
 
 # ---- Children ----------------------------------------------------------------

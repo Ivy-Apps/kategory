@@ -3,6 +3,7 @@
   pkgs,
   claude,
   opencode,
+  antigravity ? null,
   guards,
   state,
   fakeGh,
@@ -35,6 +36,8 @@ let
             "statusline-corpus.json"
             # test_agent_hook.py holds the enums to the vocabulary Nix reads.
             "vocabulary.json"
+            # test_agy_hook.py puts the translator's answers through it.
+            "hook-wrapper.sh"
             # test_guards.py shapes Claude's payloads as the contract recorded them.
             "snapshot.json"
             # test_live.py checks one recorded live probe run.
@@ -94,6 +97,8 @@ in
     // {
       nativeBuildInputs = [
         pkgs.git
+        # hook-wrapper.sh reads an answer with it.
+        pkgs.jq
         tools.python
       ];
       READ_GUARD = lib.getExe guards.read;
@@ -124,6 +129,12 @@ in
       # which only the package brings.
       FAKE_GH = lib.getExe fakeGh;
       PYTHON_SOURCE = pythonSource;
+    }
+    // lib.optionalAttrs (antigravity != null) {
+      AGENT_HOOK_ANTIGRAVITY = lib.getExe antigravity.hookAdapter.bin;
+      AGENT_HOOK_ANTIGRAVITY_TOOLS = antigravity.hookAdapter.toolsFile;
+      # The antigravity-kategory profile's hooks and this backend's guards.
+      AGENT_HOOK_ANTIGRAVITY_MANIFEST = antigravity.hookAdapter.manifest;
     }
   ) (builtins.readFile ./python-tests.sh);
 }

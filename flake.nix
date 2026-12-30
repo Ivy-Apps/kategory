@@ -519,6 +519,11 @@
             inherit inputs pkgs;
             root = self;
           };
+          # The same: its hook adapter needs no agy.
+          antigravity = import ./adapters/antigravity.nix {
+            inherit inputs pkgs;
+            root = self;
+          };
           claude = import ./adapters/claude-code.nix {
             inherit pkgs inputs;
             root = self;
