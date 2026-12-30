@@ -39,8 +39,7 @@ export CLAUDE_RELAY_REMOTE_CONTROL=1
 
 # permission-mode.sh set it if the user passed a mode. The relay's next agent
 # starts in it as well.
-: "${CLAUDE_RELAY_PERMISSION_MODE:=auto}"
-export CLAUDE_RELAY_PERMISSION_MODE
+export CLAUDE_RELAY_PERMISSION_MODE="${CLAUDE_RELAY_PERMISSION_MODE:-auto}"
 
 set -- "${keep_awake[@]}" "$claude_bin" remote-control \
   --permission-mode "$CLAUDE_RELAY_PERMISSION_MODE" --spawn worktree "$@"
