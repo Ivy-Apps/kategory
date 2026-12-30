@@ -25,7 +25,7 @@ from agy_store import (
     read_notes,
     register_child,
     rule_given,
-    settle_notes,
+    split_sent,
     starter,
     stopping,
     victims,
@@ -78,6 +78,12 @@ def note_id(number: int) -> UUID:
 
 def texts(store: Store) -> tuple[str, ...]:
     return tuple(note.text for note in read_notes(store, LEAD))
+
+
+def removed(files: tuple[Path, ...]) -> None:
+    """As hook-wrapper.sh does once the answer is out."""
+    for file in files:
+        file.unlink()
 
 
 def at_once[R](act: Callable[[int], R]) -> list[R]:
@@ -180,38 +186,44 @@ def test_a_note_is_read_as_it_was_written(text: str) -> None:
         assert texts(store) == (text,)
 
 
-def test_settling_removes_what_was_sent_and_no_later_note(store: Store) -> None:
+def test_a_sent_note_stays_until_its_file_is_removed(store: Store) -> None:
     write_note(store, LEAD, "sent", 1, note_id(1))
     read = read_notes(store, LEAD)
     write_note(store, LEAD, "came later", 2, note_id(2))
 
-    settle_notes(store, read, ())
+    files = split_sent(store, read, ())
 
+    assert texts(store) == ("sent", "came later")
+    removed(files)
     assert texts(store) == ("came later",)
 
 
 @given(
     notes=st.lists(st.text(st.characters(codec="utf-8"), max_size=10), max_size=3),
     answer_bytes=st.integers(100, 400),
+    lost=st.sets(st.integers(0, 29)),
 )
-def test_each_note_is_sent_once_and_whole_over_several_answers(
-    notes: list[str], answer_bytes: int
+def test_each_note_arrives_once_and_whole_though_answers_are_lost(
+    notes: list[str], answer_bytes: int, lost: set[int]
 ) -> None:
     with tempfile.TemporaryDirectory() as home:
         store = open_store({"XDG_STATE_HOME": home})
         for number, text in enumerate(notes):
-            write_note(store, LEAD, text, number, note_id(number))
+            # One time for all, as rules have.
+            write_note(store, LEAD, text, 0, note_id(number))
 
         # An answer carries at least one of the 30 characters there are at most.
-        sent = ""
-        for _ in range(30):
+        arrived = ""
+        for number in range(60):
             read = read_notes(store, LEAD)
             left = flush([note.text for note in read], 4, answer_bytes).left
             before, after = "".join(n.text for n in read), "".join(left)
-            sent += before.removesuffix(after)
-            settle_notes(store, read, left)
+            files = split_sent(store, read, left)
+            if number not in lost:
+                arrived += before.removesuffix(after)
+                removed(files)
 
-        assert sent == "".join(notes)
+        assert arrived == "".join(notes)
         assert texts(store) == ()
 
 

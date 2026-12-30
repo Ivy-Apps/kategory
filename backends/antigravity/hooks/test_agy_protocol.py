@@ -1,6 +1,5 @@
 """agy_protocol.py against payloads built as agy 1.6.5 sends them."""
 
-import contextlib
 import json
 from pathlib import Path
 from typing import cast
@@ -19,7 +18,6 @@ from agent_hook import (
     Event,
     Json,
     JsonObject,
-    ModelId,
     PromptExpansion,
     Role,
     Root,
@@ -46,6 +44,7 @@ from agy_payloads import (
 from agy_protocol import (
     LEAD,
     UNSUPPORTED,
+    Answered,
     Called,
     Calling,
     Continue,
@@ -98,11 +97,11 @@ def events(payload: JsonObject, role: Role = REVIEWER) -> tuple[Event, ...]:
     """Every event the translator can build from a payload."""
     match parse_payload(json.dumps(payload)):
         case SessionStarted() as start:
-            return (started(role, start, ModelId("gemini"), "do it"),)
+            return (started(role, start, "do it"),)
         case Invoking() as invoking:
             again = rerun(role, invoking, None)
             return (
-                resumed(role, invoking, None),
+                resumed(role, invoking),
                 *(() if again is None else (again,)),
             )
         case Prompted() as prompted:
@@ -116,8 +115,8 @@ def events(payload: JsonObject, role: Role = REVIEWER) -> tuple[Event, ...]:
             )
         case Stopped() as stopped:
             return (
-                handback(role, stopped, "done", ModelId("gemini")),
-                agent_stop(role, stopped, VICTIMS, "done", (), None),
+                handback(role, stopped, "done"),
+                agent_stop(role, stopped, VICTIMS, "done", ()),
                 agent_error(role, stopped, "Status: INTERNAL"),
             )
 
@@ -188,33 +187,45 @@ def test_every_event_is_read_back_by_the_hooks_as_sent(
     assert [parse_event(emit_event(event)) for event in built] == list(built)
 
 
-@given(
-    well_formed,
-    st.sampled_from(
-        [
-            "hookEventName",
-            "conversationId",
-            "rootConversationId",
-            "cwd",
-            "transcriptPath",
-            "modelName",
-            "toolCall",
-            "result",
-            "error",
-            "invocationNum",
-            "terminationReason",
-            "fullyIdle",
-            "session_id",
-            "prompt",
-        ]
-    ),
-    json_values,
-)
-def test_a_broken_field_is_refused_cleanly(
-    payload: JsonObject, field: str, value: Json
-) -> None:
-    with contextlib.suppress(ValueError):
-        _ = events(payload | {field: value})
+# What the translator reads of a payload. agy sends more.
+READ_FIELDS = {
+    "hookEventName",
+    "hook_event_name",
+    "conversationId",
+    "rootConversationId",
+    "session_id",
+    "cwd",
+    "transcriptPath",
+    "modelName",
+    "invocationNum",
+    "initialNumSteps",
+    "toolCall",
+    "result",
+    "error",
+    "terminationReason",
+    "fullyIdle",
+    "continuationActive",
+    "prompt",
+}
+
+
+@st.composite
+def with_a_wrong_type(draw: st.DrawFn) -> JsonObject:
+    """A payload with one field of its event in another JSON type."""
+    payload = draw(well_formed)
+    field = draw(st.sampled_from(sorted(READ_FIELDS & payload.keys())))
+    right = type(payload[field])
+    # `type`, as Python takes a bool for an int.
+    wrong = draw(json_values.filter(lambda value: type(value) is not right))
+    return payload | {field: wrong}
+
+
+@given(with_a_wrong_type())
+@example(invocation() | {"invocationNum": True})
+@example(invocation() | {"initialNumSteps": False})
+def test_a_field_of_another_type_is_refused(payload: JsonObject) -> None:
+    with pytest.raises(ValueError, match=r"."):
+        _ = parse_payload(json.dumps(payload))
 
 
 @given(st.text())
@@ -274,7 +285,12 @@ def test_only_a_new_run_of_a_child_starts_it_again(
             Tool.SHELL,
             {"command": "ls", "run_in_background": True},
         ),
-        ("read_file", {"Path": "/a"}, Tool.READ, {"file_path": "/a"}),
+        (
+            "read_file",
+            {"Path": "/a", "limit": 1},
+            Tool.READ,
+            {"file_path": "/a"},
+        ),
         ("write_file", {"Path": "/a"}, Tool.WRITE, {"file_path": "/a"}),
         ("edit_file", {"Path": "/a"}, Tool.EDIT, {"file_path": "/a"}),
         (
@@ -316,7 +332,7 @@ def test_a_call_reaches_the_guards_in_their_words(
 @pytest.mark.parametrize(
     ("args", "limit"),
     [
-        ({"StartLine": 5, "EndLine": 9}, 5),
+        ({"StartLine": 5, "EndLine": 9, "limit": 1}, 5),
         ({"EndLine": 9}, 9),
         ({"StartLine": 5}, READ_LINES),
         ({"ByteOffset": 5}, READ_LINES),
@@ -432,6 +448,17 @@ def test_a_kill_stops_each_victim_and_a_failed_one_none() -> None:
     ]
 
 
+def test_a_kill_with_no_victim_still_tells_the_context() -> None:
+    payload = parse_payload(
+        json.dumps(post_tool("manage_subagents", {"Action": "kill_all"}, "none"))
+    )
+    assert isinstance(payload, Called)
+
+    built = after_tool(LEAD, payload, TOOLS, SKILLS_DIR, READ_LINES, SIZE, ())
+
+    assert told(list(built)) == [(Tool.OTHER, None, SIZE)]
+
+
 @pytest.mark.parametrize(
     ("args", "error", "target"),
     [
@@ -503,7 +530,8 @@ def test_a_run_continues_at_most_once(
 
     assert not isinstance(stop_decision(second, text), Continue)
     assert retry(second, Deny(reason)) is None
-    assert (retry(first, Deny(reason)) is None) == first.continuing
+    goes_on = first.ending == Answered() and not first.continuing
+    assert (retry(first, Deny(reason)) is not None) == goes_on
     assert retry(first, Allow()) is None
 
 

@@ -51,7 +51,7 @@ assert_refused() {
 }
 
 @test "the translator gets the config, the role, the event and the payload" {
-  translator 'echo "$* $(cat)"'
+  translator 'echo "$1 $2 $3 $(cat)"'
 
   run --separate-stderr hook Stop <<<'{"a":1}'
 
@@ -91,16 +91,6 @@ assert_refused() {
 
 @test "a missing translator is refused" {
   assert_refused
-}
-
-@test "a missing wrapper is refused by the hook line" {
-  translator 'echo "{\"decision\":\"allow\"}"'
-  rm "$BATS_TEST_TMPDIR/bin/hook-wrapper"
-
-  run --separate-stderr hook_line
-
-  [ "$status" -eq 0 ]
-  [ "$output" = "$own_deny" ]
 }
 
 @test "anything but one whole verdict is refused" {
@@ -155,6 +145,52 @@ assert_refused() {
 
   [ "$status" -eq 0 ]
   [ "$output" = '{"injectSteps": []}' ]
+}
+
+# The translator names these as sent in its answer, then runs $1.
+sent_notes() {
+  touch "$WORK/a note" "$WORK/second"
+  translator 'printf "%s\0" "$WORK/a note" "$WORK/second" >"$4"; echo "{\"injectSteps\":[]}"; '"$1"
+}
+
+@test "the sent notes go once their answer is out, and no other" {
+  sent_notes true
+  touch "$WORK/waiting"
+
+  run --separate-stderr hook PreInvocation
+
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"injectSteps":[]}' ]
+  [ ! -e "$WORK/a note" ]
+  [ ! -e "$WORK/second" ]
+  [ -e "$WORK/waiting" ]
+}
+
+@test "the sent notes stay when their answer does not get out" {
+  sent_notes 'exit 3'
+  hook PreInvocation
+  [ -e "$WORK/a note" ]
+
+  sent_notes true
+  max_bytes=5 hook PreInvocation
+  [ -e "$WORK/a note" ]
+
+  # Nobody reads the answer.
+  hook PreInvocation >&-
+  [ -e "$WORK/a note" ]
+  [ -e "$WORK/second" ]
+}
+
+@test "a sent note that cannot be removed changes no answer" {
+  sent_notes true
+  rm "$WORK/a note"
+  mkdir "$WORK/a note"
+
+  run --separate-stderr hook PreInvocation
+
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"injectSteps":[]}' ]
+  [ ! -e "$WORK/second" ]
 }
 
 @test "another event that fails gives no answer and exits 0" {

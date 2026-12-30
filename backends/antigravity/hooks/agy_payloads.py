@@ -1,6 +1,7 @@
 """The payloads agy 1.6.5 gives a hook on stdin and the transcript it writes,
 built as they were recorded, with made-up paths, and a run of the built
-translator on them: every test of the translator draws on these."""
+translator on them, alone or behind the wrapper: every test of the translator
+draws on these."""
 
 import json
 import os
@@ -17,7 +18,9 @@ CWD = "/work/project"
 CALL = "c1"
 MODEL = "gemini-4-neon-high"
 LAUNCH = "00000000-0000-4000-8000-0000000000f1"
-# codegen/tools.nix' shape and names.
+WRAPPER = Path(__file__).with_name("hook-wrapper.sh")
+# codegen/tools.nix' shape and names, for the tests that run without a build.
+# test_agy_hook.py holds it to the built table.
 TOOL_TABLE: JsonObject = {
     "shell": ["run_command"],
     "read": ["read_file"],
@@ -204,9 +207,31 @@ def run_translator(
     role: str = "lead",
     launch: str = LAUNCH,
 ) -> subprocess.CompletedProcess[str]:
-    """As a hook line runs it, on the XDG_STATE_HOME of the test."""
+    """As the wrapper runs it, on the XDG_STATE_HOME of the test. Nobody then
+    removes the notes it sent, as when the wrapper dies before it answers."""
+    sent = str(config_file.with_name("sent"))
+    return run([*translator(config_file, role, event), sent], payload, launch)
+
+
+def run_hook(
+    config_file: Path,
+    event: str,
+    payload: str,
+    role: str = "lead",
+    launch: str = LAUNCH,
+) -> subprocess.CompletedProcess[str]:
+    """The translator behind the wrapper, as a hook line runs it."""
+    wrapper = [os.environ["ORACLE_BASH"], str(WRAPPER), "60", "5", "1048576"]
+    return run([*wrapper, *translator(config_file, role, event)], payload, launch)
+
+
+def translator(config_file: Path, role: str, event: str) -> list[str]:
+    return [os.environ["AGENT_HOOK_ANTIGRAVITY"], str(config_file), role, event]
+
+
+def run(argv: list[str], payload: str, launch: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [os.environ["AGENT_HOOK_ANTIGRAVITY"], str(config_file), role, event],
+        argv,
         input=payload,
         env=os.environ | {"KATEGORY_LAUNCH_ID": launch},
         capture_output=True,
@@ -218,7 +243,7 @@ def run_translator(
 def answered(
     config_file: Path, payload: JsonObject, role: str = "lead", launch: str = LAUNCH
 ) -> JsonObject:
-    done = run_translator(
+    done = run_hook(
         config_file, str(payload["hookEventName"]), json.dumps(payload), role, launch
     )
     assert (done.returncode, done.stderr) == (0, ""), done.stderr

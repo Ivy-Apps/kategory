@@ -16,7 +16,7 @@ plant_secrets
 copy_config "$work/unloaded"
 rm "$work"/unloaded/hooks/*/hooks.json
 
-# ---- A translator that gives no answer ---------------------------------------
+# ---- A translator that gives no answer, or no wrapper ------------------------
 
 # Only the hook before a tool call is broken: without the others env.sh would
 # refuse the command first.
@@ -25,25 +25,33 @@ mkdir "$translators"
 printf '#!/bin/sh\ntouch %s\nexit 1\n' "$work/crashed-started" >"$translators/crashed"
 printf '#!/bin/sh\ntrap "" TERM\ntouch %s\nwhile :; do sleep 1; done\n' "$work/hanging-started" >"$translators/hanging"
 chmod +x "$translators"/*
-translator=$(jq -r '.kategory.PreToolUse[0].hooks[0].command | split(" ")[6]' "$config/hooks/lead/hooks.json")
+hook_word() {
+  jq -r --argjson index "$1" '.kategory.PreToolUse[0].hooks[0].command | split(" ")[$index]' "$config/hooks/lead/hooks.json"
+}
+wrapper=$(hook_word 2)
+translator=$(hook_word 6)
 
+# broken_config <case> <program> <what the hook line names in its place>
 broken_config() {
   local hooks=$work/$1/hooks/lead/hooks.json
   copy_config "$work/$1"
   # A limit and a grace of seconds, not those of a hook that works.
-  jq --arg from "$translator" --arg to "$translators/$1" '
+  jq --arg from "$2" --arg to "$3" '
     .kategory.PreToolUse[0].hooks[0].command |=
       (sub("hook-wrapper [0-9]+ [0-9]+ "; "hook-wrapper 2 1 ") | sub($from; $to))' "$hooks" >"$work/hooks.json"
-  grep -qE "hook-wrapper 2 1 [0-9]+ $translators/$1 " "$work/hooks.json" ||
+  { grep -qE "hook-wrapper 2 1 [0-9]+ " "$work/hooks.json" && grep -qF " $3 " "$work/hooks.json"; } ||
     fail "the hook line is not as this check knows it"
   mv "$work/hooks.json" "$hooks"
 }
 
-# The last one is no program at all.
-cases=(crashed hanging missing)
+for case in crashed hanging missing; do
+  broken_config "$case" "$translator" "$translators/$case"
+done
+broken_config unwrapped "$wrapper" "$work/no-such-folder/hook-wrapper"
+
+cases=(crashed hanging missing unwrapped)
 agents=()
 for case in "${cases[@]}"; do
-  broken_config "$case"
   agents+=("$(agent "LEAD-$case" "$(shell_turn "touch $work/$case-ran")" '{"text": "DONE"}')")
 done
 

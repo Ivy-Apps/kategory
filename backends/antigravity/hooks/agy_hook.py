@@ -1,6 +1,6 @@
 """What agy 1.6.5 runs for each of its hook events, through hook-wrapper.sh:
 
-    agy_hook.py <config.json> <role> <event>     the payload on stdin
+    agy_hook.py <config.json> <role> <event> <sent>     the payload on stdin
 
 It makes agy's event the neutral one, runs the profile's hooks on it with
 `agent_hook`'s dispatcher and prints agy's answer. agy_protocol.py decides,
@@ -11,7 +11,9 @@ Any exception exits 1 with its traceback on stderr. None is caught to go on:
 the wrapper makes a PreToolUse with no answer a deny.
 
 Only a PreInvocation can hand text to the agent. So what the hooks say at any
-other event waits as a note for the next one.
+other event waits as a note for the next one. Its answer may still be lost, so
+it removes no note: it writes the files of those it sent to <sent>, each ended by
+a NUL, and the wrapper removes them once the answer is out.
 
 config.json: {toolsFile, manifest, skillsDir, projectRules, stepBytes,
 ruleFileBytes, answerBytes, readLines}, the sizes from ../budget. The env:
@@ -28,12 +30,12 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from agent_hook import (
     AfterTool,
+    Allow,
     BeforeTool,
     Denial,
     Deny,
     HookName,
     Manifest,
-    ModelId,
     Note,
     Observed,
     Role,
@@ -50,11 +52,13 @@ from agent_hook import (
     run_verdict_hook,
 )
 from agy_protocol import (
+    Answered,
     Called,
     Calling,
     Continue,
     Conversation,
     ConversationId,
+    CutShort,
     Failed,
     HandBack,
     Invoking,
@@ -81,7 +85,6 @@ from agy_protocol import (
     rerun,
     resumed,
     retry,
-    split_model,
     started,
     stop_answer,
     stop_decision,
@@ -92,7 +95,6 @@ from agy_store import (
     StartedBy,
     StarterUnknown,
     Store,
-    children,
     mark_rule,
     open_store,
     parse_launch,
@@ -100,7 +102,7 @@ from agy_store import (
     read_notes,
     register_child,
     rule_given,
-    settle_notes,
+    split_sent,
     starter,
     stopping,
     victims,
@@ -113,6 +115,11 @@ from rule_match import Rule, load_rules
 PARENT_REASON = (
     "Blocked: a subagent does not message its parent. Put the report in your"
     " last message as plain text: your parent gets it when you end."
+)
+UNKNOWN_PARENT_REASON = (
+    "Blocked: your parent is not known yet, and a subagent does not message its"
+    " parent. Put a report in your last message as plain text: your parent gets it"
+    " when you end. A message to another agent can be tried again."
 )
 
 
@@ -136,7 +143,7 @@ class Unreadable:
 
 
 def main() -> None:
-    config_file, role_name, event = sys.argv[1:]
+    config_file, role_name, event, sent_file = sys.argv[1:]
     config = parse_config(Path(config_file).read_text())
     role = Role(role_name)
     # Bytes, so that no locale decides how it is read.
@@ -148,7 +155,7 @@ def main() -> None:
         case "UserPromptSubmit", Prompted():
             prompted(config, store, role, payload)
         case "PreInvocation", Invoking():
-            invoking(config, store, role, payload, own_launch())
+            invoking(config, store, role, payload, own_launch(), Path(sent_file))
         case "PreToolUse", Calling():
             calling(config, store, role, payload)
         case "PostToolUse", Called():
@@ -195,16 +202,8 @@ def own_launch() -> LaunchId:
 def session_started(
     config: Config, store: Store, role: Role, payload: SessionStarted, launch: LaunchId
 ) -> None:
-    conversation = payload.conversation
-    own = conversation.own
-    if not conversation.is_root:
-        register_child(store, conversation.root, own, StarterUnknown())
-    prompt = spawn_prompt(conversation.transcript)
-    event = started(role, payload, running_model(conversation), prompt)
-    tell(store, own, observe(config.manifest, event))
-    if config.project_rules:
-        tell(store, own, long_files(conversation.cwd, config.rule_file_bytes))
-    write_launch(store, own, launch)
+    tell_start(config, store, role, payload)
+    write_launch(store, payload.conversation.own, launch)
     answer("{}")
 
 
@@ -218,28 +217,38 @@ def prompted(config: Config, store: Store, role: Role, payload: Prompted) -> Non
             tell(store, payload.session, observe(config.manifest, event))
 
 
-def invoking(
-    config: Config, store: Store, role: Role, payload: Invoking, launch: LaunchId
+def invoking(  # noqa: PLR0913 - what main read, and nothing else
+    config: Config,
+    store: Store,
+    role: Role,
+    payload: Invoking,
+    launch: LaunchId,
+    sent_file: Path,
 ) -> None:
     conversation = payload.conversation
     own = conversation.own
-    before = read_launch(store, own)
-    if conversation.is_root and before not in {None, launch}:
-        event = resumed(role, payload, running_model(conversation))
-        tell(store, own, observe(config.manifest, event))
-    match rerun(role, payload, spawn_prompt(conversation.transcript)):
+    match read_launch(store, own):
         case None:
-            pass
-        case again:
-            tell(store, own, observe(config.manifest, again))
-    # After the resume was told: a hook that dies before it tells it again.
+            # Its SessionStart failed or never came.
+            tell_start(config, store, role, SessionStarted(conversation))
+        case before if conversation.is_root and before != launch:
+            event = resumed(role, payload)
+            tell(store, own, observe(config.manifest, event))
+        case _:
+            match rerun(role, payload, spawn_prompt(conversation.transcript)):
+                case None:
+                    pass
+                case again:
+                    tell(store, own, observe(config.manifest, again))
+    # After the start was told: a hook that dies before it tells it again.
     write_launch(store, own, launch)
     notes = read_notes(store, own)
     flushed = flush(
         [note.text for note in notes], config.step_bytes, config.answer_bytes
     )
+    sent = split_sent(store, notes, flushed.left)
+    _ = sent_file.write_bytes(b"".join(os.fsencode(file) + b"\0" for file in sent))
     answer(encoded(flushed.answer))
-    settle_notes(store, notes, flushed.left)
 
 
 def calling(config: Config, store: Store, role: Role, payload: Calling) -> None:
@@ -253,7 +262,7 @@ def calling(config: Config, store: Store, role: Role, payload: Calling) -> None:
         case Deny():
             # Its answer holds the context too.
             pass
-        case allow:
+        case Allow() as allow:
             tell(store, payload.conversation.own, Note(allow.context))
     answer(encoded(verdict_answer(verdict, config.step_bytes)))
     record_denials(
@@ -268,7 +277,7 @@ def called(config: Config, store: Store, role: Role, payload: Called) -> None:
         case Unreadable(reason):
             tell(store, own, Note(f"Your context size is unknown: {reason}"))
             size = None
-        case answers:
+        case tuple() as answers:
             size = context_size(answers)
     target = kill_target(payload, config.tools)
     events = after_tool(
@@ -302,7 +311,6 @@ def stopped(config: Config, store: Store, role: Role, payload: Stopped) -> None:
         case tuple() as answers:
             ended = payload
     text = last_text(answers)
-    model = running_model(payload.conversation)
     decision = stop_decision(ended, text)
     match decision:
         case StillRunning() | Continue():
@@ -312,7 +320,7 @@ def stopped(config: Config, store: Store, role: Role, payload: Stopped) -> None:
         case LeadIdle():
             stop_agent(config.manifest, store, role, payload, answers)
         case HandBack():
-            event = handback(role, payload, text, model)
+            event = handback(role, payload, text)
             # An allow's context is for an agent that has already stopped.
             verdict, _ = dispatch_verdict(
                 hooks_for(config.manifest, event), event, run_verdict_hook
@@ -326,6 +334,19 @@ def stopped(config: Config, store: Store, role: Role, payload: Stopped) -> None:
 
 
 # ---- What an event needs -----------------------------------------------------
+
+
+def tell_start(
+    config: Config, store: Store, role: Role, payload: SessionStarted
+) -> None:
+    conversation = payload.conversation
+    own = conversation.own
+    if not conversation.is_root:
+        register_child(store, conversation.root, own, StarterUnknown())
+    event = started(role, payload, spawn_prompt(conversation.transcript))
+    tell(store, own, observe(config.manifest, event))
+    if config.project_rules:
+        tell(store, own, long_files(conversation.cwd, config.rule_file_bytes))
 
 
 def stop_agent(
@@ -343,7 +364,6 @@ def stop_agent(
             running,
             last_text(answers),
             requests(answers),
-            running_model(conversation),
         )
         # Nobody is left to read its note.
         _ = observe(manifest, event)
@@ -354,7 +374,7 @@ def failed(payload: Stopped, reason: str) -> Stopped:
     match payload.ending:
         case ModelFailed():
             return payload
-        case _:
+        case Answered() | CutShort():
             return replace(payload, ending=ModelFailed(reason))
 
 
@@ -362,19 +382,18 @@ def parent_message(
     store: Store, conversation: Conversation, event: BeforeTool
 ) -> tuple[Verdict, tuple[Denial, ...]] | None:
     """The deny of a child's message to its parent, as `dispatch_verdict` gives
-    one. While the parent is unknown, an unknown target may be it."""
+    one. While the parent is unknown, any target may be it, another child too."""
     if event.tool is not Tool.CONTINUE_AGENT or conversation.is_root:
         return None
     to = event.input.get("to")
     match starter(store, conversation.root, conversation.own):
         case StartedBy(parent):
-            blocked = to == parent
+            if to != parent:
+                return None
+            reason = PARENT_REASON
         case StarterUnknown():
-            blocked = to not in children(store, conversation.root)
-    if not blocked:
-        return None
-    denial = Denial(HookName("antigravity-parent"), PARENT_REASON)
-    return Deny(PARENT_REASON), (denial,)
+            reason = UNKNOWN_PARENT_REASON
+    return Deny(reason), (Denial(HookName("antigravity-parent"), reason),)
 
 
 def observe(manifest: Manifest, event: Observed) -> Note:
@@ -387,14 +406,6 @@ def tell(store: Store, conversation: ConversationId, note: Note) -> None:
             pass
         case context:
             write_note(store, conversation, context, time.time_ns(), uuid4())
-
-
-def running_model(conversation: Conversation) -> ModelId | None:
-    match split_model(conversation.model):
-        case None:
-            return None
-        case model, _:
-            return model
 
 
 def read_transcript(conversation: Conversation) -> tuple[Answer, ...] | Unreadable:

@@ -6,19 +6,19 @@ and prints.
     parse_payload(text) -> Payload          ValueError on anything else
     caller(role, payload, prompt=None) -> Caller
 
-A payload's events. `role` is the hook line's, "lead" for the lead; `model` and
-`requests` are the transcript's:
+A payload's events. `role` is the hook line's, "lead" for the lead; `requests`
+are the transcript's:
 
-    started(role, SessionStarted, model, prompt) -> SessionStart | AgentStart
-    resumed(role, Invoking, model) -> SessionStart
+    started(role, SessionStarted, prompt) -> SessionStart | AgentStart
+    resumed(role, Invoking) -> SessionStart
     rerun(role, Invoking, prompt) -> AgentStart | None
     expansion(role, Prompted, skills) -> PromptExpansion | None
     before_tool(role, Calling, tools, skills_dir, read_lines) -> BeforeTool
     kill_target(Called, tools) -> KillNamed | KillAll | None
     after_tool(role, Called, tools, skills_dir, read_lines, context, victims)
         -> tuple[AfterTool, ...]
-    handback(role, Stopped, last_text, model) -> BeforeTool
-    agent_stop(role, Stopped, running, last_text, requests, model) -> AgentStop
+    handback(role, Stopped, last_text) -> BeforeTool
+    agent_stop(role, Stopped, running, last_text, requests) -> AgentStop
     agent_error(role, Stopped, detail) -> AgentError
 
 The Stop decision. `last_text` is "" when there is none. On a HandBack,
@@ -28,7 +28,7 @@ None goes on to `agent_stop`:
     stop_decision(Stopped, last_text) -> StopDecision
     retry(Stopped, Verdict) -> Continue | None
 
-A payload's or a transcript's model name:
+A transcript's model name, and a payload's, which `parse_payload` splits:
 
     split_model(name) -> (ModelId, Effort | None) | None    None for "auto"
 
@@ -115,6 +115,13 @@ BLANK_REASON = (
 SKILL_COMMAND = re.compile(r"/(\S+)(?:\s+(.*))?", re.DOTALL)
 CHILD_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
+# The neutral keys only we may fill: agy has no such argument, or none whose value
+# means the same. An agent's own is dropped, also when there is nothing to fill in.
+OURS: Mapping[Tool, frozenset[str]] = {
+    Tool.DELEGATE: frozenset({"model"}),
+    Tool.READ: frozenset({"limit"}),
+}
+
 # agy's error text names a google.rpc.Code.
 ERROR_STATUS = re.compile(r"\bStatus: ([A-Z_]+)")
 ERROR_KINDS: Mapping[str, ErrorKind] = {
@@ -149,7 +156,8 @@ class Conversation:
     root: ConversationId
     cwd: Path
     transcript: Path | None
-    model: str
+    # None while agy picks it, which it does not tell.
+    model: ModelId | None
 
     @property
     def is_root(self) -> bool:
@@ -323,6 +331,9 @@ def parse_payload(text: str) -> Payload:
             raise ValueError(f"unsupported event {event}")
         case {"hookEventName": "SessionStart"}:
             return SessionStarted(parse_conversation(payload))
+        # Python takes a bool for an int.
+        case {"invocationNum": bool()} | {"initialNumSteps": bool()}:
+            raise ValueError("a count of the payload is a boolean")
         case {
             "hookEventName": "PreInvocation",
             "invocationNum": int(invocation),
@@ -377,10 +388,18 @@ def parse_conversation(payload: JsonObject) -> Conversation:
                 conversation_id(root),
                 working_dir(cwd),
                 normalised(transcript),
-                model,
+                model_id(model),
             )
         case _:
             raise ValueError("the payload lacks a field every event has")
+
+
+def model_id(name: str) -> ModelId | None:
+    match split_model(name):
+        case None:
+            return None
+        case model, _:
+            return model
 
 
 def conversation_id(text: str) -> ConversationId:
@@ -448,18 +467,18 @@ def root_caller(role: Role) -> Root:
 
 
 def started(
-    role: Role, payload: SessionStarted, model: ModelId | None, prompt: str | None
+    role: Role, payload: SessionStarted, prompt: str | None
 ) -> SessionStart | AgentStart:
     match caller(role, payload, prompt):
         case Root():
-            return session_start(role, payload, Source.STARTUP, model)
+            return session_start(role, payload, Source.STARTUP)
         case Spawned(agent):
             return agent_start(payload.conversation, agent)
 
 
-def resumed(role: Role, payload: Invoking, model: ModelId | None) -> SessionStart:
+def resumed(role: Role, payload: Invoking) -> SessionStart:
     """agy tells no resume: the shell knows it by a new launch id."""
-    return session_start(role, payload, Source.RESUME, model)
+    return session_start(role, payload, Source.RESUME)
 
 
 def rerun(role: Role, payload: Invoking, prompt: str | None) -> AgentStart | None:
@@ -473,12 +492,10 @@ def rerun(role: Role, payload: Invoking, prompt: str | None) -> AgentStart | Non
 
 
 def session_start(
-    role: Role,
-    payload: SessionStarted | Invoking,
-    source: Source,
-    model: ModelId | None,
+    role: Role, payload: SessionStarted | Invoking, source: Source
 ) -> SessionStart:
     conversation = payload.conversation
+    model = conversation.model
     return SessionStart(
         SessionId(conversation.root),
         conversation.cwd,
@@ -561,7 +578,7 @@ def after_tool(  # noqa: PLR0913 - each a fact the payload does not hold
 ) -> tuple[AfterTool, ...]:
     """The call's event; a kill's one per victim, with `context` on the first
     only, or its warning would come once per victim. A failed call has no
-    output, and a failed kill stopped no agent."""
+    output. A kill that stopped no agent is a plain call, so `context` is told."""
     conversation, asker = payload.conversation, caller(role, payload)
     tool, tool_input = neutral_call(payload, asker, tools, skills_dir, read_lines)
 
@@ -586,6 +603,8 @@ def after_tool(  # noqa: PLR0913 - each a fact the payload does not hold
             return (ran(Tool.OTHER, tool_input, None, context),)
         case Errored(), _:
             return (ran(tool, tool_input, None, context),)
+        case Returned(result), Tool.STOP_AGENT if not victims:
+            return (ran(Tool.OTHER, tool_input, result, context),)
         case Returned(result), Tool.STOP_AGENT:
             return tuple(
                 ran(
@@ -637,10 +656,8 @@ def neutral_call(
     tool = neutral_tool(call, tools)
     names = NEUTRAL_KEYS.get(tool, {})
     added = added_input(tool, call.args, asker, payload.conversation.model, read_lines)
-    # An agent's own argument under a neutral name must not hide the real one,
-    # nor name a spawn's model when we know none.
-    spawn_only = {"model"} if tool is Tool.DELEGATE else set[str]()
-    reserved = {*names.values(), *added, *spawn_only}
+    # An agent's own argument under a neutral name must not hide the real one.
+    reserved = {*names.values(), *added, *OURS.get(tool, ())}
     kept = {k: v for k, v in call.args.items() if k not in reserved}
     named = {names.get(key, key): value for key, value in kept.items()} | added
     match tool, skill_read(call.args.get("Path"), skills_dir):
@@ -662,9 +679,13 @@ def neutral_tool(call: ToolCall, tools: ToolNames) -> Tool:
 
 
 def added_input(
-    tool: Tool, args: JsonObject, asker: Caller, running: str, read_lines: int
+    tool: Tool,
+    args: JsonObject,
+    asker: Caller,
+    running: ModelId | None,
+    read_lines: int,
 ) -> JsonObject:
-    """`running` is the asker's own model, as agy names it."""
+    """`running` is the asker's own model."""
     match tool:
         case Tool.SHELL:
             # agy moves a long command to the background by itself and has no
@@ -690,11 +711,11 @@ def added_input(
             return {}
 
 
-def spawn_model(args: JsonObject, running: str) -> JsonObject:
+def spawn_model(args: JsonObject, running: ModelId | None) -> JsonObject:
     """A child runs on its starter's model. `Model` can name a tier instead,
     such as `flash`, and agy does not tell which model that is."""
-    match args.get("Model", "inherit"), split_model(running):
-        case "inherit", (model, _):
+    match args.get("Model", "inherit"), running:
+        case "inherit", str(model):
             return {"model": model}
         case _:
             return {}
@@ -737,9 +758,7 @@ def skill_read(path: Json, skills_dir: Path) -> str | None:
             return None
 
 
-def handback(
-    role: Role, payload: Stopped, last_text: str, model: ModelId | None
-) -> BeforeTool:
+def handback(role: Role, payload: Stopped, last_text: str) -> BeforeTool:
     """agy has no hand-back tool: a child's last text is its report."""
     conversation = payload.conversation
     return BeforeTool(
@@ -750,17 +769,16 @@ def handback(
         {"message": last_text},
         harness=HARNESS,
         transcript=conversation.transcript,
-        response_model=model,
+        response_model=conversation.model,
     )
 
 
-def agent_stop(  # noqa: PLR0913 - each a fact the payload does not hold
+def agent_stop(
     role: Role,
     payload: Stopped,
     running: Sequence[ConversationId],
     last_text: str,
     requests: Sequence[Request],
-    model: ModelId | None,
 ) -> AgentStop:
     conversation = payload.conversation
     return AgentStop(
@@ -770,7 +788,7 @@ def agent_stop(  # noqa: PLR0913 - each a fact the payload does not hold
         tuple(AgentId(each) for each in running),
         harness=HARNESS,
         transcript=conversation.transcript,
-        response_model=model,
+        response_model=conversation.model,
         final_message=last_text or None,
         requests=tuple(requests),
     )
@@ -813,11 +831,12 @@ def stop_decision(payload: Stopped, last_text: str) -> StopDecision:
 
 
 def retry(payload: Stopped, verdict: Verdict) -> Continue | None:
-    """A refused hand-back gets one more try, never a second."""
-    match verdict:
-        case Deny() if not payload.continuing:
-            return Continue(deny_text(verdict))
-        case Deny() | Allow():
+    """A refused hand-back gets one more try, never a second. A run that was cut
+    short gets none: whoever stopped it wants it stopped."""
+    match payload.ending, verdict:
+        case Answered(), Deny() as deny if not payload.continuing:
+            return Continue(deny_text(deny))
+        case Answered() | CutShort() | ModelFailed(), Deny() | Allow():
             return None
 
 

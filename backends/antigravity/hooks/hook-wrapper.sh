@@ -3,6 +3,10 @@
 #
 #   hook-wrapper <limit> <grace> <max bytes> <translator> <config.json> <role> <event>
 #
+# The translator gets one more argument, a file for the names of the notes in its
+# answer, each ended by a NUL. They are removed here, once the answer is out: a
+# failure before that gives a note twice, never not at all.
+#
 # agy runs the tool on anything but one exact deny: a crash, a hang, a cut-off
 # or an empty answer. So a PreToolUse without a clear allow or deny prints
 # nothing and exits 1, and the deny behind `||` in the hook line speaks. Any
@@ -46,10 +50,11 @@ under_cap() {
 
 scratch=$(mktemp -d)
 : >"$scratch/stderr"
+: >"$scratch/sent"
 
 # Files, not pipes: a process the translator leaves behind would hold a pipe
 # open, and agy would wait on it past its own limit.
-timeout -k "$grace" "$limit" "$@" >"$scratch/answer" 2>"$scratch/stderr"
+timeout -k "$grace" "$limit" "$@" "$scratch/sent" >"$scratch/answer" 2>"$scratch/stderr"
 under_cap "$scratch/answer"
 
 case $event in
@@ -63,5 +68,10 @@ case $event in
     under_cap "$scratch/verdict"
     cat "$scratch/verdict"
     ;;
-  *) cat "$scratch/answer" ;;
+  *)
+    cat "$scratch/answer"
+    mapfile -d '' -t sent <"$scratch/sent"
+    # The answer is out: a note that stays is only given again.
+    rm -f -- "${sent[@]}" || true
+    ;;
 esac
