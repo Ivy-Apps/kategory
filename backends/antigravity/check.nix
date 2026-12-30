@@ -21,6 +21,7 @@ let
   budget = import ./budget { inherit lib; };
   skill = import ./codegen/skill.nix { inherit pkgs lib agents; };
   rosters = import ./codegen/rosters.nix { inherit lib; };
+  secretGuardPaths = import ./secret-guard-paths.nix { inherit lib; };
   tools = import ./codegen/tools.nix;
 
   # On every flavor, `holds name flavor` for the claim `says`.
@@ -45,15 +46,31 @@ let
     map (rule: lib.removeSuffix ")" (lib.removePrefix "read_file(" rule)) (
       lib.filter (lib.hasPrefix "read_file(") flavor.settings.permissions.deny
     );
-  # Whether a rule stops the shell command. agy's `.*` spans one word.
-  deniesCommand =
+  # Whether a rule stops the shell command, given as its words. As agy does, it
+  # matches word by word, each word whole.
+  deniesWords =
     flavor: command:
     lib.any (
       rule:
+      let
+        patterns = lib.splitString " " (lib.removeSuffix ")" (lib.removePrefix "command(regex:" rule));
+      in
       lib.hasPrefix "command(regex:" rule
-      &&
-        builtins.match (lib.replaceStrings [ "command(regex:" ".*" ] [ "(" "[^ ]*" ] rule) command != null
+      && lib.length patterns == lib.length command
+      && lib.all lib.id (
+        lib.zipListsWith (pattern: word: builtins.match pattern word != null) patterns command
+      )
     ) flavor.settings.permissions.deny;
+  # The same for a command with no quotes.
+  deniesCommand = flavor: command: deniesWords flavor (lib.splitString " " command);
+  # The same for a script a shell is handed.
+  deniesScript =
+    flavor: script:
+    deniesWords flavor [
+      "bash"
+      "-c"
+      script
+    ];
 
   # agy drops a field it does not know without a word. `model` is one it knows
   # and is not here: a role runs on its lead's.
@@ -130,6 +147,27 @@ let
         "git push origin main:other"
         "git push origin main --force"
         "git push origin HEAD:main --force --no-verify"
+        "git -C /a/repo push origin main"
+        "git -c push.default=current push origin HEAD:main --force"
+        "git --no-pager push origin main"
+      ]
+    );
+    assert every "a push to main in a script is not denied" (
+      _: flavor:
+      lib.all (deniesScript flavor) [
+        "git push origin main"
+        "cd /a/repo && git -C . push -f origin HEAD:main; echo done"
+        "true\ngit -c a.b=c --no-pager push origin +main"
+      ]
+      && lib.all (shell: deniesWords flavor (shell ++ [ "git push origin main" ])) [
+        [
+          "sh"
+          "-c"
+        ]
+        [
+          "bash"
+          "-lc"
+        ]
       ]
     );
     assert every "a push to a branch like main is denied" (
@@ -138,6 +176,20 @@ let
         "git push origin maintenance"
         "git push origin maintenance --force"
         "git push origin HEAD:maintenance --force --no-verify"
+        "git -C /a/repo push origin maintenance"
+        "git --no-pager push origin fix/main"
+        "git -C /a/repo log main"
+      ]
+    );
+    assert every "a script that pushes no main is denied" (
+      _: flavor:
+      !lib.any (deniesScript flavor) [
+        "git push origin maintenance"
+        "git push origin feat:fix/main"
+        "git push origin feat && git log main -1"
+        "git push origin feat\ngit log main -1"
+        "git push -u origin feat; gh pr create --base main"
+        "git log --grep \"push to main branch\""
       ]
     );
     assert every "agy may update itself" (
@@ -206,6 +258,7 @@ in
     assert budget.check;
     assert skill.check;
     assert rosters.check agents.roles;
+    assert every "the secret guard's paths" (_: flavor: secretGuardPaths.check (deniedPaths flavor));
     assert agentLaws;
     assert settingsLaws;
     assert flavorLaws;
