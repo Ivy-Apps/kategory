@@ -47,7 +47,7 @@ def test_a_long_foreground_sleep_is_denied_with_the_wait_hint(
 
 @flavors
 def test_a_large_cat_is_denied_with_the_read_hint(flavor: str, tmp_path: Path) -> None:
-    _ = (tmp_path / "huge").write_bytes(bytes(20_000))
+    _ = (tmp_path / "huge").write_bytes(bytes(26_000))
 
     told = denied(flavor, shell_call(tmp_path, "cat huge"))
 
@@ -56,7 +56,7 @@ def test_a_large_cat_is_denied_with_the_read_hint(flavor: str, tmp_path: Path) -
 
 @flavors
 def test_a_call_two_guards_deny_tells_both_hints(flavor: str, tmp_path: Path) -> None:
-    _ = (tmp_path / "huge").write_bytes(bytes(20_000))
+    _ = (tmp_path / "huge").write_bytes(bytes(26_000))
 
     told = denied(flavor, shell_call(tmp_path, "cat huge; sleep 60"))
 
