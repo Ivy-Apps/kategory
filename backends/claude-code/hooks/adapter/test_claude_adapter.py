@@ -9,7 +9,6 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -1582,7 +1581,7 @@ ECHO = "import json, sys; e = json.load(sys.stdin); print(json.dumps({'context':
 
 
 def echoed(done: subprocess.CompletedProcess[str]) -> Json:
-    """What the echo hook saw of its event's field."""
+    """The JSON a hook gave as its context, such as the field `echo` saw."""
     assert done.returncode == 0, done.stderr
     output = cast("dict[str, dict[str, str]]", json.loads(done.stdout))
     return cast("Json", json.loads(output["hookSpecificOutput"]["additionalContext"]))
@@ -2823,32 +2822,28 @@ def test_the_wait_for_the_lock_and_the_hold_take_3_s_together(tmp_path: Path) ->
     assert clock.at == 103.0
 
 
-def test_the_built_adapter_holds_one_of_two_siblings_and_answers_both(
+# Its context is the time it runs at.
+CLOCK = (
+    "import json, time; print(json.dumps({'context': json.dumps(time.monotonic())}))"
+)
+
+
+def test_the_built_adapter_runs_a_siblings_hooks_3_s_after_the_first_start(
     tmp_path: Path,
 ) -> None:
-    state = tmp_path / "state"
-    # Each its own folder: `adapter` writes the manifest there.
-    folders = [tmp_path / "one", tmp_path / "two"]
-    for folder in folders:
-        folder.mkdir()
-
-    def start(folder: Path) -> subprocess.CompletedProcess[str]:
-        return adapter(
-            folder,
-            {"agentStart": [echo("event")]},
-            SUBAGENT_START,
-            {"XDG_STATE_HOME": str(state)},
-        )
-
-    with ThreadPoolExecutor() as pool:
-        done = list(pool.map(start, folders))
-    ended = time.monotonic()
-
-    assert [echoed(one) for one in done] == ["agentStart", "agentStart"]
-    starts = cast("dict[str, float]", json.loads(starts_file(state).read_text()))
     key = f"{SUBAGENT_START['session_id']} {SUBAGENT_START['agent_type']}"
-    assert list(starts) == [key]
-    assert ended >= starts[key] + 3
+    # The real clock, which the adapter's process shares. Only a lower bound is
+    # asserted: a slow machine runs the hook later still.
+    first = time.monotonic()
+    _ = written_starts(tmp_path / "state", json.dumps({key: first}).encode())
+
+    done = adapter(
+        tmp_path, {"agentStart": [declared("clock", None, CLOCK)]}, SUBAGENT_START
+    )
+
+    ran_at = echoed(done)
+    assert isinstance(ran_at, float)
+    assert ran_at >= first + 3
 
 
 @pytest.mark.parametrize("role", [None, ""], ids=["none", "empty"])

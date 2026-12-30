@@ -70,7 +70,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TextIO, assert_never
+from typing import NewType, TextIO, assert_never
 
 from agent_hook import (
     AfterTool,
@@ -361,6 +361,10 @@ HOLD = 3.0
 # Between two tries of the lock, in seconds.
 LOCK_POLL = 0.01
 
+# Whose start an entry of the map is: a role's in one session, so a role alone
+# cannot name one and hold agents across sessions. `start_key` makes it.
+StartKey = NewType("StartKey", str)
+
 
 def hold_sibling(
     home: Path,
@@ -385,7 +389,7 @@ def hold_sibling(
     with starts.open("a+", encoding="utf-8") as file:
         take_lock(file, left, sleep)
         # `now` once the lock is held: a sibling may have started meanwhile.
-        mine = take_turn(file, f"{session} {role}", now())
+        mine = take_turn(file, start_key(session, role), now())
     # The close above wrote the map out, then unlocked it. An explicit LOCK_UN
     # would let the next process read it before the write.
     match mine:
@@ -393,6 +397,10 @@ def hold_sibling(
             pass
         case Wait(seconds=seconds):
             sleep(max(0.0, min(seconds, left())))
+
+
+def start_key(session: SessionId, role: Role) -> StartKey:
+    return StartKey(f"{session} {role}")
 
 
 def take_lock(
@@ -422,7 +430,7 @@ class Wait:
     seconds: float
 
 
-def take_turn(file: TextIO, key: str, now: float) -> Lead | Wait:
+def take_turn(file: TextIO, key: StartKey, now: float) -> Lead | Wait:
     """The turn of the agent `key` names, its start written down if it leads.
     `file` is the locked map, opened to append."""
     starts = read_starts(file)
@@ -442,7 +450,7 @@ def take_turn(file: TextIO, key: str, now: float) -> Lead | Wait:
     return mine
 
 
-def read_starts(file: TextIO) -> Mapping[str, float]:
+def read_starts(file: TextIO) -> Mapping[StartKey, float]:
     """Each start in the map; none in one that cannot be parsed. `time.monotonic`
     writes only floats, so any other value is no start."""
     _ = file.seek(0)
@@ -450,7 +458,11 @@ def read_starts(file: TextIO) -> Mapping[str, float]:
         starts = as_object(parse_json(file.read()))
     except (ValueError, RecursionError):  # not UTF-8, not JSON, nested too deep
         return {}
-    return {key: start for key, start in starts.items() if isinstance(start, float)}
+    return {
+        StartKey(key): start
+        for key, start in starts.items()
+        if isinstance(start, float)
+    }
 
 
 def turn(now: float, started: float | None) -> Lead | Wait:
