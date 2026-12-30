@@ -697,8 +697,7 @@
           agent-context = (agentContextOf pkgs).tooling.shell;
           # What direnv loads (.envrc): `default` plus the kernel's shell, so an
           # editor's HLS finds a matching `ghc` and cabal. CI keeps the lean
-          # `default`. The Python tests' env too, so a plain `pytest` reads
-          # what it reads in python-tests.
+          # `default`. The Python tests' env too, for a plain `pytest`.
           dev = pkgs.mkShell (
             (import ./tools/mutation { inherit pkgs; }).testEnv state
             // {

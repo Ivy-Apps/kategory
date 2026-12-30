@@ -149,6 +149,14 @@ auto
   [ ! -e "$BATS_TEST_TMPDIR/argv" ]
 }
 
+@test "a lower-case fuel reaches the prompt as its level" {
+  logged_in
+
+  harness_dry_run smoke low
+
+  grep -qx 'Fuel: Low' "$BATS_TEST_TMPDIR/argv"
+}
+
 @test "an unknown flow or fuel is a usage error" {
   logged_in
 
