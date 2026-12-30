@@ -9,6 +9,7 @@ module Processes.Chief.Logic.Lineage (
     Lineage (..),
     Member (..),
     PrClaim (..),
+    leadCounts,
     HeldPr (..),
     heldPrs,
     heldAcross,
@@ -187,7 +188,7 @@ hand is in no log.
 -}
 data PrClaim
     = PrWorking
-    | -- | Handed over, for its review or merge.
+    | -- | Handed over, for its review or merge. Its run may still go on with other things.
       PrReady
     | -- | Its task was parked or dropped: nobody is to merge it.
       PrSetAside
@@ -201,6 +202,14 @@ instance Semigroup PrClaim where
     PrMerged <> _ = PrMerged
     _ <> PrMerged = PrMerged
     claim <> _ = claim
+
+-- | Whether the lead's own work still counts as work on the PR: once handed over, the lead may go on with other things.
+leadCounts :: PrClaim -> Bool
+leadCounts = \case
+    PrWorking -> True
+    PrReady -> False
+    PrSetAside -> True
+    PrMerged -> True
 
 {- | A PR, and the run that holds it: the child run with the firmest 'Grip' on
 it, the newest of equals, else the run above that only tracks it. So a 10x's
@@ -499,8 +508,8 @@ reportedPrs state =
            , Just url <- [Task.statePr status]
            ]
 
-{- | The PRs the run's artifacts name, less the voided ones. The link alone
-says nothing of a hand-over, so only a finished run's is ready.
+{- | The PRs the run's artifacts name, less the voided ones. A run registers a PR
+to hand it over, so each is ready, but a stopped run's: it gave its work up.
 -}
 registeredPrs :: Lineage -> [(Url, PrClaim)]
 registeredPrs lineage =
@@ -510,7 +519,7 @@ registeredPrs lineage =
   where
     claim = case State.standingOf lineage.state of
         RunFinished -> PrReady
-        RunActive -> PrWorking
+        RunActive -> PrReady
         RunStopped _ -> PrWorking
 
 -- | The plans of the run's fan-outs, each fan-out's newest first: the replaced ones count too.
@@ -549,19 +558,23 @@ atWork root
   where
     ended claim = claim.session `Set.member` endedSessions [root.logged]
 
-{- | Who of the root's 'atWork' works on this PR: the run that holds it, those
-below that run, and any fixer of a run from the root down to it, as no log says
-which PR one is sent for. So a sibling task's engineer never holds a PR up.
+{- | Who of the root's 'atWork' works on this PR: the run that holds it while its
+parent has it open, and any fixer of a run from the root down to it or below it,
+as no log says which PR one is sent for. The holder's turn and its other agents
+count until it hands the PR over ('leadCounts'). So a sibling task's engineer
+never holds a PR up.
 -}
 atWorkOn :: (Lineage, HeldPr) -> [AtWork]
 atWorkOn (root, pr) = filter onIt (atWork root)
   where
     onIt = \case
-        Turn -> pr.holder == root.state.run
+        Turn -> leadCounts pr.claim && pr.holder == root.state.run
         OpenChild parent open ->
             open.child == RunChild pr.holder
-                || parent `elem` fromHolder
-                || (parent `elem` downToHolder && open.family `elem` [fixer, ciFixer])
+                || (leadCounts pr.claim && parent `elem` fromHolder)
+                || ( open.family `elem` [fixer, ciFixer]
+                        && parent `elem` (downToHolder <> fromHolder)
+                   )
     fromHolder = map (.state.run) . foldMap everyRun $ holderOf root pr
     downToHolder =
         [ run.state.run
