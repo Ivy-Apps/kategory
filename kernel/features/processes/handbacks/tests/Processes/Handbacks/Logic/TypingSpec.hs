@@ -140,6 +140,25 @@ spec = describe "Processes.Handbacks.Logic.Typing" . describe "typeHandback" $ d
         $ typedOn Nothing atFixSliced "fixer" "READY fixed"
             `shouldBe` Right (Typed [] Nothing)
 
+    it "takes an implementer's READY for its slice at every step of a run" $
+        [typed at "implementer" "READY built\nBrief: v1" | at <- alongTheRun]
+            `shouldBe` [Right (Typed [slicesEnd 1 BriefDone] Nothing) | _ <- alongTheRun]
+
+    it "takes a READY with work left off the slice's step as handed over unfinished" $
+        [typed at "implementer" "READY half\nRemaining: the parser" | at <- alongTheRun]
+            `shouldBe` [Right (Typed [slicesEnd 1 BriefHandedOver] Nothing) | _ <- alongTheRun]
+
+    it "takes a fixer's READY for its fix slice at the implementers' await" $
+        typed atImplementFix "fixer" "READY fixed"
+            `shouldBe` Right (Typed [slicesEnd 1 BriefDone] Nothing)
+
+    it "refuses a hand-back with no token off its slice's step" $
+        typed (runAt []) "implementer" "Built it." `shouldSatisfy` isLeft
+
+    it "tells a slice's wrong role the step's refusal first" $
+        typed atFix "fixer" "READY fixed"
+            `shouldBe` Left (Why "fix runs inline, not by fixer")
+
     it "refuses a fixer's hand-back at the fix, a join the lead records" $
         typedOn Nothing atFix "fixer" "READY fixed"
             `shouldBe` Left (Why "fix runs inline, not by fixer")

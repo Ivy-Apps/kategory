@@ -22,7 +22,8 @@ import App.ShowTarget (ShowTarget (LineOf))
 import App.Testlib.World (saysAll)
 import Control.Monad ((>=>))
 import Data.Bifunctor (first)
-import Data.Either (fromLeft, fromRight)
+import Data.Char (isSpace)
+import Data.Either (fromLeft, fromRight, isRight)
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -94,7 +95,7 @@ import Facts.Review.Api qualified as Log (ShardScope (..))
 import Facts.Review.Api qualified as Review
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Workgraph.Api qualified as Task
-import Hedgehog (forAll, (===))
+import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -157,6 +158,7 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.Text (oneLineText, verbatimText)
 import Shared.Stored.Tier (Tier (Archive, Core, Useful))
 import Shared.Stored.Tier qualified as Item
+import Shared.Stored.Words (breaksLine)
 import Shared.Testlib.Golden (golden)
 import Shared.Testlib.Spelled (
     ijson,
@@ -168,6 +170,7 @@ import Shared.Testlib.Spelled (
     verbatim,
  )
 import Shared.Testlib.TaskFixtures (mergeSha, sha)
+import Shared.Testlib.TextGen (genWildText)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
     Spec,
@@ -1582,6 +1585,13 @@ spec = describe "App.Command" $ do
             argv <-
                 forAll (Gen.list (Range.linear 0 5) (Gen.text (Range.linear 0 12) Gen.unicode))
             argvText (map encodeUtf8 argv) === Right argv
+
+    describe "a slice's brief" $
+        it "is any text with a character that is no space and no line break" $ hedgehog $ do
+            raw <- forAll genWildText
+            let shows' = Text.any (\c -> not (isSpace c || breaksLine c)) raw
+            cover 20 "a line break in a text that shows" (shows' && Text.any breaksLine raw)
+            isRight (parse ["slice", "add", "s1", "--", raw]) === shows'
 
     describe "failures" $ do
         it "prints what, why and the fix as the analyzer parses them" $

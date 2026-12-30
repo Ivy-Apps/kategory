@@ -575,6 +575,16 @@ spec = stateSpec $ \bin hookBin -> do
                                , ["slice_added", "slice_added", "slice_spawned", "slice_changed", "slice_merged"]
                                )
 
+        it "stores a brief typed on two lines as one, and tells the lead what it read" $ \repo -> do
+            _ <- startedRun bin repo
+            told <- called bin repo ["slice", "add", "s1", "Build the parser\nand its test"]
+            types <- loggedTypes bin repo
+            brief <- called bin repo ["brief", "implementer", "--slice", "s1"]
+            take 1 told `shouldBe` ["read <brief> as Build the parser and its test"]
+            filter (`elem` ["input_repaired", "slice_added"]) types
+                `shouldBe` ["input_repaired", "slice_added"]
+            brief `shouldContain` ["Build the parser and its test"]
+
         it "refuses to drop a running slice until its stop is recorded" $ \repo -> do
             _ <- startedRun bin repo
             for_
