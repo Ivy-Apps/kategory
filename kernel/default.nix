@@ -65,6 +65,7 @@ let
       UPGRADER_SCRUB_BIN = "upgrader-scrub";
       ADR_CHECK_BIN = "adr-check";
       HARNESS_EVAL_BIN = "harness-eval";
+      RELAY_BIN = "claude-kategory-relay";
       RULES_CHECK_BIN = "rules-check";
     };
   };
@@ -114,6 +115,7 @@ let
       "features/processes/evals"
       "app/mains/harness-eval"
       "features/processes/relay"
+      "app/mains/relay"
     ]);
   };
   # Through callPackage, not haskellPackages.mkDerivation directly:
@@ -259,11 +261,13 @@ let
     ];
   built = buildBins shippedCode (stateBins ++ upgraderBins ++ checkBins);
   # Apart from `built`, which the wrappers point at, so the harness closure
-  # never holds it.
-  evalBuilt = buildBins (lib.fileset.toSource {
+  # never holds them.
+  allCode = lib.fileset.toSource {
     root = ./.;
     fileset = codeFiles;
-  }) evalBins;
+  };
+  evalBuilt = buildBins allCode evalBins;
+  relayBuilt = buildBins allCode relayBins;
   # They run the session's own git, gh and ctx, the ones the agent already
   # works with: the gh on PATH is the one logged in, so these only fill in
   # for none.
@@ -294,6 +298,8 @@ let
   ];
   # For the eval runner alone (`passthru.harnessEval`).
   evalBins = [ "harness-eval" ];
+  # For the product's plugin alone (`passthru.relay`).
+  relayBins = [ "claude-kategory-relay" ];
 in
 pkgs.runCommand "state"
   {
@@ -309,6 +315,7 @@ pkgs.runCommand "state"
       adrCheck = lib.getExe' built "adr-check";
       rulesCheck = lib.getExe' built "rules-check";
       harnessEval = lib.getExe' evalBuilt "harness-eval";
+      relay = lib.getExe' relayBuilt "claude-kategory-relay";
       # The same as a package, for the flake's `harness-eval`.
       evalPackage = evalBuilt;
       # The dev shell, runners and checks (tools/haskell). Not `dev`:
@@ -328,7 +335,7 @@ pkgs.runCommand "state"
           };
           # Each folder's runner kernel-test-<name>.
           unitSuites = lib.genAttrs specFolders (folder: "${folder}-test");
-          executables = stateBins ++ upgraderBins ++ checkBins ++ evalBins;
+          executables = stateBins ++ upgraderBins ++ checkBins ++ evalBins ++ relayBins;
         };
         inherit testEnv testFlags;
       };

@@ -8,9 +8,11 @@ module Processes.Relay.Logic.Launch (
     Order (..),
     LaunchAction (..),
     Withdrawal (..),
+    Found (..),
     Ending (..),
     WhyNot (..),
     launch,
+    withdrawal,
     endingExit,
     agentCommand,
 ) where
@@ -64,9 +66,7 @@ data LaunchAction
       AwaitTaken LaunchAction
     | End Ending
 
-{- | What became of the ticket. Look at the ticket first and at the taken file
-second: a claim between the two looks is then seen, the other way round missed.
--}
+-- | What became of the ticket.
 data Withdrawal
     = -- | Neither file is there: no tab can start an agent.
       Withdrawn
@@ -74,6 +74,10 @@ data Withdrawal
     | -- | An error other than "no such file": a tab may still take it.
       NotKnown
     deriving stock (Eq, Show)
+
+-- | A file, as one system call saw it. Absent only by "no such file".
+data Found = There | Absent | Unsure
+    deriving stock (Bounded, Enum, Eq, Show)
 
 data Ending
     = Started
@@ -87,7 +91,9 @@ data Ending
     deriving stock (Eq, Show)
 
 data WhyNot
-    = FolderNotUtf8
+    = -- | The run's id fits no file name, so there is no 'LaunchName'.
+      RunUnfit
+    | FolderNotUtf8
     | -- | The variable names no process above the relay.
       NoOldAgent
     | NotInside
@@ -102,8 +108,18 @@ data WhyNot
       TabTookNothing
     deriving stock (Eq, Show)
 
+{- | It looks at the ticket first: once a tab took it, no later check may give
+the resume command. A ticket found there is of a relay that was cut, or still
+waits: it then reads its ticket as withdrawn. @state@ refuses a second launch.
+-}
 launch :: Order -> LaunchAction
-launch order =
+launch order = Withdraw $ \case
+    Taken -> End AlreadyStarted
+    NotKnown -> End MayHaveStarted
+    Withdrawn -> checked order
+
+checked :: Order -> LaunchAction
+checked order =
     FindRunFolder . orNoAgent FolderNotUtf8 $ \runFolder ->
         FindOld . orNoAgent NoOldAgent $ \old ->
             AskInside $ \case
@@ -112,26 +128,20 @@ launch order =
                 Inside () -> AskWorkspace $ \case
                     Clear workspace -> CheckLogin $ \case
                         False -> noAgent LoggedOut
-                        True -> claimed order runFolder old workspace
+                        True -> asked order runFolder old workspace
                     Refused _ -> noAgent NoWorkspace
                     Gone -> noAgent NoWorkspace
                     Unclear _ -> noAgent NoWorkspace
   where
     orNoAgent why = maybe (noAgent why)
 
-{- | A ticket found here is of a relay that was cut, or still waits: it then
-reads its ticket as withdrawn. @state@ refuses a second launch.
--}
-claimed :: Order -> AbsPath -> Process -> WorkspaceId -> LaunchAction
-claimed order runFolder old workspace = Withdraw $ \case
-    Taken -> End AlreadyStarted
-    NotKnown -> End MayHaveStarted
-    Withdrawn -> AskState $ \case
-        Refuses why -> End (StateRefused why)
-        NoAnswer -> noAgent StateSilent
-        Goes next -> Trust next.folder $ \case
-            False -> noAgent NotTrusted
-            True -> opened (ticketOf next) (tabOf next)
+asked :: Order -> AbsPath -> Process -> WorkspaceId -> LaunchAction
+asked order runFolder old workspace = AskState $ \case
+    Refuses why -> End (StateRefused why)
+    NoAnswer -> noAgent StateSilent
+    Goes next -> Trust next.folder $ \case
+        False -> noAgent NotTrusted
+        True -> opened (ticketOf next) (tabOf next)
   where
     ticketOf next =
         Ticket
@@ -170,6 +180,18 @@ withdrawn why = Withdraw $ \case
 
 noAgent :: WhyNot -> LaunchAction
 noAgent = End . NoAgent
+
+{- | Given the ticket after its deletion, then the taken file. The shell looks in
+that order: a claim between the two looks is then seen, the other way round
+missed.
+-}
+withdrawal :: Found -> Found -> Withdrawal
+withdrawal ticket taken = case (ticket, taken) of
+    (_, There) -> Taken
+    (Absent, Absent) -> Withdrawn
+    (Absent, Unsure) -> NotKnown
+    (There, _) -> NotKnown
+    (Unsure, _) -> NotKnown
 
 {- | The exit code, as @grep@ has them: 0 yes, 1 no, 2 not known. 1 comes with
 the resume command.

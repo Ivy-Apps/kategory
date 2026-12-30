@@ -1,0 +1,547 @@
+{- | The effects of @claude-kategory-relay@. What to do next, and what an answer
+means, is decided in "Processes.Relay.Api".
+
+@--data FILE RUN RESTART PROMPT@: opens the next agent of the run in a new tab.
+Run by the old agent, in the run's folder.
+
+@--data FILE inside@: whether it could, by its exit code alone.
+
+@tab FILE TICKET@: what that tab runs. It starts the agent, and ends the old one
+once the new one has the run.
+
+FILE is the backend's data file. The exit codes: 'endingExit', 'insideExit', and
+for a tab its agent's own. 2 for bad arguments and for a crash.
+-}
+module App.Relay.Shell (runRelay) where
+
+import Control.Concurrent.Async (
+    concurrently,
+    wait,
+    waitCatch,
+    waitEitherCatch,
+    withAsync,
+ )
+import Control.Exception (
+    IOException,
+    SomeException,
+    bracket,
+    fromException,
+    onException,
+    throwIO,
+    try,
+    tryJust,
+ )
+import Control.Monad (guard, unless, void, when)
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Char8 qualified as Char8
+import Data.Either (isRight)
+import Data.Foldable (traverse_)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
+import Data.Text.IO qualified as TextIO
+import Data.Time (defaultTimeLocale, formatTime, getCurrentTime)
+import GHC.IO.Exception (ioe_errno)
+import Network.Socket (
+    Family (AF_UNIX),
+    SockAddr (SockAddrUnix),
+    Socket,
+    SocketType (Stream),
+    close,
+    connect,
+    defaultProtocol,
+    socket,
+ )
+import Network.Socket.ByteString (recv, sendAll)
+import Numeric.Natural (Natural)
+import Processes.Relay.Api
+import Shared.Effects.Impl.Clock (sleepIO)
+import Shared.Effects.Impl.Console (useUtf8)
+import Shared.Effects.Impl.PrivateDirectory (createPrivateDirectory)
+import Shared.Stored.Artifact (AbsPath, absPath, absPathText, pathText)
+import Shared.Stored.Id (RunId, parseRunId, runIdText)
+import Shared.Stored.Words (parsePositive, tshow)
+import System.Directory (XdgDirectory (XdgState), getXdgDirectory)
+import System.Environment (getExecutablePath)
+import System.Exit (ExitCode (..), exitSuccess, exitWith)
+import System.FilePath (takeBaseName, takeDirectory, (</>))
+import System.IO (IOMode (ReadWriteMode), hClose, openFile, stderr)
+import System.IO.Error (isDoesNotExistError)
+import System.Info (os)
+import System.Posix.Directory (changeWorkingDirectory)
+import System.Posix.Directory.ByteString (getWorkingDirectory)
+import System.Posix.Env.ByteString (getArgs, getEnvironment, setEnvironment)
+import System.Posix.Files (
+    getSymbolicLinkStatus,
+    ownerReadMode,
+    ownerWriteMode,
+    removeLink,
+    rename,
+    unionFileModes,
+ )
+import System.Posix.IO (
+    OpenFileFlags (..),
+    OpenMode (WriteOnly),
+    defaultFileFlags,
+    fdToHandle,
+    openFd,
+ )
+import System.Posix.Process (getProcessID)
+import System.Posix.Signals (
+    Handler (Catch),
+    installHandler,
+    keyboardSignal,
+    keyboardStop,
+    sigINT,
+    sigTERM,
+    signalProcess,
+ )
+import System.Posix.Types (CPid (..))
+import System.Process (
+    CreateProcess (..),
+    StdStream (..),
+    proc,
+    waitForProcess,
+    withCreateProcess,
+ )
+import System.Timeout (timeout)
+
+{- | A crash prints one fixed line, as an exception's own text could hold a
+value. An 'ExitCode' is an exception too, and is no crash.
+-}
+runRelay :: IO ()
+runRelay =
+    try @SomeException (useUtf8 *> dispatch) >>= \case
+        Right () -> pure ()
+        Left failure -> case fromException @ExitCode failure of
+            Just code -> throwIO code
+            Nothing -> refuse crashText
+
+dispatch :: IO ()
+dispatch = do
+    arguments <- getArgs
+    case traverse utf8Text arguments of
+        Just ["--data", file, "inside"] -> tellInside =<< backendIn file
+        Just ["--data", file, run, restart, prompt]
+            | Just dataFile <- absPath (Text.unpack file)
+            , Just runId <- parseRunId run
+            , Just number <- parsePositive restart -> do
+                backend <- backendIn file
+                openNext dataFile backend runId number prompt
+        Just ["tab", file, ticket]
+            | Just path <- absPath (Text.unpack ticket)
+            , Just name <- parseLaunchName (Text.pack (takeBaseName (absPathText path))) -> do
+                backend <- backendIn file
+                runTab backend.limits (filesOf (takeDirectory (absPathText path)) name)
+        _ -> refuse usage
+  where
+    usage =
+        "usage: claude-kategory-relay --data <file> (<run> <restart> <prompt> | inside)"
+
+backendIn :: Text -> IO Backend
+backendIn file =
+    maybe (refuse "the relay's data file cannot be read") pure . readBackend
+        =<< ByteString.readFile (Text.unpack file)
+
+refuse :: Text -> IO a
+refuse why = printError why *> exitNumber 2
+
+printError :: Text -> IO ()
+printError = TextIO.hPutStrLn stderr
+
+exitNumber :: Int -> IO a
+exitNumber = \case
+    0 -> exitSuccess
+    n -> exitWith (ExitFailure n)
+
+numberOf :: ExitCode -> Int
+numberOf = \case
+    ExitSuccess -> 0
+    ExitFailure n -> n
+
+-- The three files of one launch.
+
+data Files = Files {ticket, taken, log :: FilePath}
+
+filesOf :: FilePath -> LaunchName -> Files
+filesOf folder name =
+    Files
+        { ticket = folder </> ticketFile name
+        , taken = folder </> takenFile name
+        , log = folder </> logFile name
+        }
+
+{- | One line, which holds no value from outside. A log that cannot be written is
+passed over: a full disk must not end the agent beside the wait.
+-}
+note :: Files -> Text -> IO ()
+note files line = do
+    now <- formatTime defaultTimeLocale "%FT%TZ" <$> getCurrentTime
+    void . try @IOException . ByteString.appendFile files.log . encodeUtf8 $
+        Text.pack now <> " " <> line <> "\n"
+
+-- | O_EXCL: it never writes over a ticket. False when it is not there whole.
+writeTicket :: FilePath -> ByteString -> IO Bool
+writeTicket path bytes =
+    fmap isRight . try @IOException $
+        bracket
+            (fdToHandle =<< openFd path WriteOnly flags)
+            hClose
+            (`ByteString.hPut` bytes)
+  where
+    flags =
+        defaultFileFlags
+            { exclusive = True
+            , creat = Just (unionFileModes ownerReadMode ownerWriteMode)
+            , cloexec = True
+            }
+
+{- | The ticket first, the taken file second: see 'withdrawal'. A deletion that
+fails shows in the first look.
+-}
+withdraw :: Files -> IO Withdrawal
+withdraw files = do
+    void (found (removeLink files.ticket))
+    ticket <- look files.ticket
+    withdrawal ticket <$> look files.taken
+
+look :: FilePath -> IO Found
+look = found . getSymbolicLinkStatus
+
+found :: IO a -> IO Found
+found call =
+    try call >>= \case
+        Right _ -> pure There
+        Left failure
+            | isDoesNotExistError failure -> pure Absent
+            | otherwise -> pure Unsure
+
+-- The old side.
+
+-- | What the old side reads once, before it does anything.
+data Old = Old
+    { environment :: RawEnvironment
+    , place :: Maybe Place
+    , above :: [Process]
+    , answerSeconds :: Natural
+    }
+
+readOld :: Backend -> IO Old
+readOld backend = do
+    environment <- getEnvironment
+    own <- pidOf . fromIntegral <$> getProcessID
+    above <- foldMap (ancestors factsOf) own
+    pure
+        Old
+            { environment
+            , place = placeOf herdr.variables environment
+            , above
+            , answerSeconds = backend.limits.answer
+            }
+
+tellInside :: Backend -> IO ()
+tellInside backend = do
+    old <- readOld backend
+    answer <- askInside old
+    case answer of
+        Unknown doubt -> printError (doubtText doubt)
+        Inside () -> pure ()
+        Outside -> pure ()
+    exitNumber (insideExit answer)
+
+askInside :: Old -> IO (Inside ())
+askInside old =
+    inside old.above
+        <$> traverse (fmap ((),) . rootOf) old.place
+  where
+    rootOf place = askAt old.answerSeconds place (herdr.rootPid place.pane)
+
+openNext :: AbsPath -> Backend -> RunId -> Natural -> Text -> IO ()
+openNext dataFile backend run restart prompt = case launchName run restart of
+    Nothing -> finish (NoAgent RunUnfit)
+    Just name -> do
+        folder <- getXdgDirectory XdgState "claude-kategory-relay"
+        createPrivateDirectory folder
+        let files = filesOf folder name
+        program <- maybe (refuse crashText) pure . absPath =<< getExecutablePath
+        old <- readOld backend
+        let sent = carried backend.drops old.environment
+            order =
+                Order
+                    { name
+                    , run
+                    , environment = sent.kept
+                    , agent = agentCommand backend old.environment prompt
+                    , tabCommand =
+                        Command
+                            { program
+                            , arguments = ["tab", pathText dataFile, Text.pack files.ticket]
+                            }
+                    }
+        unless (null sent.leftOut) . note files $
+            "variables left out, as they are not UTF-8: " <> Text.unwords sent.leftOut
+        ending <-
+            runLaunch (OldSide {backend, files, old, order, prompt}) (launch order)
+        note files (endingLogText ending)
+        finish ending
+  where
+    finish ending = do
+        let say = if ending == Started then TextIO.putStrLn else printError
+        say (Text.stripEnd (endingText prompt ending))
+        exitNumber (endingExit ending)
+
+data OldSide = OldSide
+    { backend :: Backend
+    , files :: Files
+    , old :: Old
+    , order :: Order
+    , prompt :: Text
+    }
+
+runLaunch :: OldSide -> LaunchAction -> IO Ending
+runLaunch side = go
+  where
+    go = \case
+        FindRunFolder next -> go . next . utf8Path =<< getWorkingDirectory
+        FindOld next ->
+            go . next $
+                oldAgent side.backend.pidVariable side.old.environment side.old.above
+        AskInside next -> go . next =<< askInside side.old
+        AskWorkspace next -> go . next =<< ask (herdr.workspace . (.pane))
+        CheckLogin next -> go . next =<< loggedIn side.backend side.order
+        Withdraw next -> go . next =<< withdraw side.files
+        AskState next -> go . next =<< askState side.order.name
+        Trust folder next -> go . next =<< trusts side.backend.trust folder (resumeText side.prompt)
+        WriteTicket ticket next ->
+            go . next =<< writeTicket side.files.ticket (ticketBytes ticket)
+        OpenTab tab' next -> go . next =<< ask (const (herdr.openTab tab'))
+        AwaitTaken next -> do
+            pollUntil side.backend.limits.open ((== Absent) <$> look side.files.ticket)
+            go next
+        End ending -> pure ending
+    -- No place is no host, and so nobody to ask.
+    ask :: (Place -> Request a) -> IO (Answer a)
+    ask request = case side.old.place of
+        Nothing -> pure Gone
+        Just place -> do
+            answer <- askAt side.old.answerSeconds place (request place)
+            case answer of
+                Unclear report -> note side.files (reportText report)
+                Refused code -> note side.files (doubtText (RefusedWith code))
+                Clear _ -> pure ()
+                Gone -> pure ()
+            pure answer
+
+-- | In the next agent's exact environment, not the old one's.
+loggedIn :: Backend -> Order -> IO Bool
+loggedIn backend order = do
+    check <- apart (commandProcess backend.command {arguments = arguments})
+    passes check {env = Just (map variable (Map.toList order.environment))}
+  where
+    variable (name, value) = (Text.unpack (nameText name), Text.unpack value)
+    arguments = backend.command.arguments <> foldMap pure backend.login
+
+-- | Its errors tell the user why not, and the fix.
+trusts :: AbsPath -> AbsPath -> Text -> IO Bool
+trusts program folder next = do
+    check <-
+        apart (commandProcess Command {program, arguments = [pathText folder, next]})
+    passes check {std_err = Inherit}
+
+passes :: CreateProcess -> IO Bool
+passes check = (== Just ExitSuccess) <$> within childSeconds (runs check)
+
+{- | In the old agent's own environment: @state@ knows by @STATE_SESSION@ who
+hands over.
+-}
+askState :: LaunchName -> IO Asked
+askState name =
+    maybe NoAnswer (\(code, out, err) -> readAsked (numberOf code) out err)
+        <$> within childSeconds (captured (stateProcess arguments))
+  where
+    arguments =
+        ["successor", "--tmux-session", launchNameText name, "--platform", Text.pack os]
+
+-- The tab.
+
+runTab :: Limits -> Files -> IO ()
+runTab limits files = do
+    read' <- try @IOException (ByteString.readFile files.ticket)
+    case either (const Nothing) readTicket read' of
+        Nothing -> stop unreadableTicketText
+        Just ticket -> go ticket (tab ticket)
+  where
+    go ticket = \case
+        EnterFolder folder next -> go ticket . next =<< succeeds (changeWorkingDirectory (absPathText folder))
+        DeleteTicket next -> void (found (removeLink files.ticket)) *> go ticket next
+        TakeTicket next -> go ticket . next =<< succeeds (rename files.ticket files.taken)
+        StartAgent command sent waiting -> do
+            setEnvironment . forAgent sent =<< getEnvironment
+            code <-
+                runAgent limits files ticket.runFolder command waiting
+                    `onException` note files "the tab crashed"
+            exitWith code
+        Stop why -> stop (notTakenText why)
+    stop why = note files why *> exitNumber 1
+    succeeds = fmap isRight . try @IOException
+
+{- | The agent is a child in our own process group, so a closed tab's SIGHUP
+reaches both. The terminal's keys reach both too: ours are caught, not ignored,
+as a child inherits an ignored signal.
+-}
+runAgent :: Limits -> Files -> AbsPath -> Command -> Wait -> IO ExitCode
+runAgent limits files runFolder command waiting = do
+    traverse_
+        (\signal -> installHandler signal (Catch (pure ())) Nothing)
+        [keyboardSignal, keyboardStop]
+    withCreateProcess (commandProcess command) $ \_ _ _ agent ->
+        withAsync (waitForProcess agent) $ \ending -> do
+            withAsync (runWait limits files runFolder waiting) (waitEitherCatch ending) >>= \case
+                Left _ -> pure ()
+                Right (Left _) -> failed
+                Right (Right end) ->
+                    withAsync (runEnd limits files end) waitCatch
+                        >>= either (const failed) (note files . outcomeText)
+            wait ending
+  where
+    failed = note files "the wait for the old agent's end failed: it may still run"
+
+runWait :: Limits -> Files -> AbsPath -> Wait -> IO EndOld
+runWait limits files runFolder = go
+  where
+    go = \case
+        AwaitBound next -> go . next =<< await "bound" limits.poll
+        Sleep seconds next -> sleepIO (fromIntegral seconds) *> go next
+        AwaitIdle next -> do
+            code <- await "idle" limits.idle
+            when (code /= 0) . note files $ "state relay await idle exited " <> tshow code
+            go next
+        Waited end -> pure end
+    await what seconds = do
+        process <- apart (stateProcess ["await", what, "--seconds", tshow seconds])
+        numberOf <$> runs process {cwd = Just (absPathText runFolder)}
+
+runEnd :: Limits -> Files -> EndOld -> IO Outcome
+runEnd limits files = go
+  where
+    go = \case
+        ReadFacts pid next -> go . next =<< factsOf pid
+        Send signal pid next -> do
+            let (name, number) = case signal of
+                    Interrupt -> ("SIGINT", sigINT)
+                    Terminate -> ("SIGTERM", sigTERM)
+            note files ("the old agent gets " <> name)
+            -- One that ended since we looked needs no signal.
+            void . tryJust (guard . isDoesNotExistError) $
+                signalProcess number (CPid (pidNumber pid))
+            go next
+        AwaitGone process next -> do
+            pollUntil limits.end (not . alive process <$> factsOf process.pid)
+            go next
+        RecordEnded run next -> do
+            record <- apart (stateProcess ["ended", runIdText run])
+            code <- numberOf <$> runs record {cwd = Just "/"}
+            when (code /= 0) . note files $ "state relay ended exited " <> tshow code
+            go next
+        Finished outcome -> pure outcome
+
+-- Processes.
+
+commandProcess :: Command -> CreateProcess
+commandProcess command =
+    proc (absPathText command.program) (map Text.unpack command.arguments)
+
+-- | The @state@ of the PATH: the one this session already works with.
+stateProcess :: [Text] -> CreateProcess
+stateProcess arguments = proc "state" (map Text.unpack ("relay" : arguments))
+
+-- | It reads no key and draws nothing over the agent that has the terminal.
+apart :: CreateProcess -> IO CreateProcess
+apart process = do
+    nothing <- openFile "/dev/null" ReadWriteMode
+    pure
+        process
+            { std_in = UseHandle nothing
+            , std_out = UseHandle nothing
+            , std_err = UseHandle nothing
+            }
+
+runs :: CreateProcess -> IO ExitCode
+runs process = withCreateProcess process $ \_ _ _ child -> waitForProcess child
+
+-- | Its exit code, output and errors.
+captured :: CreateProcess -> IO (ExitCode, ByteString, ByteString)
+captured process = do
+    quiet <- apart process
+    withCreateProcess quiet {std_out = CreatePipe, std_err = CreatePipe} $ \_ out err child -> do
+        (output, errors) <- concurrently (contents out) (contents err)
+        code <- waitForProcess child
+        pure (code, output, errors)
+  where
+    contents = foldMap ByteString.hGetContents
+
+-- | Nothing when no process has the id.
+factsOf :: Pid -> IO (Maybe Facts)
+factsOf pid
+    | os == "darwin" = do
+        (code, out, _) <-
+            captured (proc "/bin/ps" ps) {env = Just [("LC_ALL", "C"), ("TZ", "UTC")]}
+        pure (guard (code == ExitSuccess) *> readPs out)
+    | otherwise =
+        either (const Nothing) readProcStat
+            <$> tryJust
+                (guard . isDoesNotExistError)
+                (ByteString.readFile ("/proc/" <> number <> "/stat"))
+  where
+    number = show (pidNumber pid)
+    ps = ["-o", "ppid=", "-o", "stat=", "-o", "lstart=", "-p", number]
+
+-- The host's socket.
+
+askAt :: Natural -> Place -> Request a -> IO (Answer a)
+askAt seconds place request =
+    readReply herdr request
+        <$> exchange seconds place.socket (requestLine herdr request)
+
+-- | One connection, and one limit over all of it: bytes that trickle in end too.
+exchange :: Natural -> ByteString -> ByteString -> IO Reply
+exchange seconds path line =
+    fromMaybe (NoReply TimedOut)
+        <$> within seconds (bracket (socket AF_UNIX Stream defaultProtocol) close talk)
+  where
+    talk connection =
+        -- The library sends each Char as one byte, so this keeps the path's own.
+        try (connect connection (SockAddrUnix (Char8.unpack path))) >>= \case
+            Left failure -> pure (connectFailure (ioe_errno failure))
+            Right () ->
+                either broken id <$> try (sendAll connection line *> readLine connection)
+    broken :: IOException -> Reply
+    broken _ = NoReply Broken
+
+readLine :: Socket -> IO Reply
+readLine connection = go ""
+  where
+    go before = do
+        chunk <- recv connection 65536
+        let (end, rest) = Char8.break (== '\n') chunk
+            line = before <> end
+        case () of
+            _
+                | ByteString.length line > mostBytes -> pure (NoReply TooLong)
+                | ByteString.null chunk || not (ByteString.null rest) -> pure (Line line)
+                | otherwise -> go line
+    mostBytes = 1024 * 1024
+
+-- Time.
+
+-- | Looks every fifth of a second, until it holds or the time is over.
+pollUntil :: Natural -> IO Bool -> IO ()
+pollUntil seconds holds = void (within seconds go)
+  where
+    go = holds >>= \done -> unless done (sleepIO 0.2 *> go)
+
+within :: Natural -> IO a -> IO (Maybe a)
+within seconds = timeout (fromIntegral seconds * 1000000)
