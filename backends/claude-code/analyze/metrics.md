@@ -14,9 +14,10 @@ and pass the copy as `--root DIR`.
 - **Tokens** `input/cache read/cache write/output`, deduplicated by
   `message.id`. **Context** at a call is input + cache read + cache write;
   **peak context** its maximum over an agent's calls.
-- **Effective** is what a call costs in input tokens: input x1, cache read
-  x0.1, cache write x1.25, output x5. Tables rank by it. A cached 200k context
-  costs less than a fresh 30k.
+- **Effective** is what a call costs in input tokens, at the weights the
+  report's head names. Tables rank by it. The read weight is Opus's and
+  Sonnet's (5.5, 5.6), used for every model. A cached 200k context costs less
+  than a fresh 30k.
 - `k`/`M` are thousands and millions, `m` minutes, `s` seconds; sizes in
   chars, or tokens as chars / 4. Session ids are the first 8 characters.
 - **Wall** is wall clock; **work** is wall minus **waiting on the person**

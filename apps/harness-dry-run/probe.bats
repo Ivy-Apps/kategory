@@ -244,6 +244,15 @@ cleaned_up() {
   cleaned_up
 }
 
+@test "a lower-case fuel finds the runs stored at its level" {
+  harness_dry_run probe-base happy Low
+
+  run -0 --separate-stderr harness_dry_run probe-export happy low
+
+  [ "$(jq -r .fuel <<<"$output")" = Low ]
+  [ "$(jq '.runs | length' <<<"$output")" -eq 1 ]
+}
+
 @test "the store lives under the state home in a dir only the user reads" {
   harness_dry_run probe-base happy Max
 
