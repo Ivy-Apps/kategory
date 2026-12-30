@@ -4,6 +4,8 @@ The agent harness: the vendor-free agent config, its Claude Code and OpenCode
 builds, and the `state` kernel that drives each task as a state machine.
 Entry point: `flake.nix`.
 
+"The product" is `claude-kategory`; "the PR review product" is `apps/pr-review`.
+
 ## Directory Structure
 
 ```
@@ -13,7 +15,7 @@ adapters/       - bind flake inputs to the parts below (agents.nix, claude-code.
 kernel/         - the Haskell `state` kernel, its own Cabal package
 frontend/       - agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
 backends/       - one folder per vendor: its build of that config (claude-code, opencode)
-apps/           - products beside the harness (agent-context, olog, same-kernel, playwright, pr-review, harness-dry-run)
+apps/           - programs beside the harness (agent-context, olog, same-kernel, playwright, pr-review, harness-dry-run)
 tools/          - checks and build helpers for any project
   tech-checks/  - `<tech>-<kind>` checks, treefmt
   shell-check/  - `writeShellApplication` and its rules
@@ -147,11 +149,9 @@ under its folder; why: `docs/adr/0011-agent-compiler.md`.
 
 ## Host
 
-The user's NixOS host config consumes kategory. It lives in the public repo
-https://github.com/ILIYANGERMANOV/nixos. Host-side Nix config goes in a PR
-there, never here: systemd units, deployment, `flake.lock` bumps of the
-kategory input. kategory ships only reusable, host-agnostic parts and
-modules.
+The user's NixOS host config, https://github.com/ILIYANGERMANOV/nixos,
+consumes kategory. Host-side Nix config goes in a PR there, never here:
+systemd units, deployment, `flake.lock` bumps of the kategory input.
 
 ## Public repository
 
