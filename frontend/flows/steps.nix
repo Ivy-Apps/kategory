@@ -743,7 +743,7 @@ in
     # A 10x lead runs it after its last round, so it covers every child.
     gaps = {
       runner = "inline";
-      task = "Gaps: read this run's gaps, its child runs' included: `state report gaps --run <run>`. Log each gap the run hit but never logged: `state record gap --source <harness|code|setup> ...`. Fix each wrong source: `state gap source <run:seq> <harness|code|setup>`. A 10x lead also logs a gap only its children together show, such as one friction three children hit. For a clear duplicate of a gap a `similar:` line names, run that line's `fix: state gap same` line. Never fix, close or wont-fix a gap: `close-gaps` does that. An engineer first does this: ${placeDecisions}. Then run its `done` option.";
+      task = "Gaps: read this run's gaps, its child runs' included: `state report gaps --run <run>`. Log each gap the run hit but never logged: `state record gap --source <harness|code|setup> ...`. Fix each wrong source: `state gap source <run:seq> <harness|code|setup>`. A 10x lead also logs a gap only its children together show, such as one friction three children hit. For a clear duplicate of a gap a `similar:` line names, run that line's `fix: state gap same` line. Mark `fixed` each gap your brief names that a PR of this run fixes: `state gap fixed <run:seq> --pr <url>`. Fix, close or wont-fix no other gap: `close-gaps` does that. An engineer first does this: ${placeDecisions}. Then run its `done` option.";
       tools = [ "shell" ];
       skills = [ ];
       prose = leadProse;
