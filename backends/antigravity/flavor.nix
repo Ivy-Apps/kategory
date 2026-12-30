@@ -76,15 +76,17 @@ let
       contents = agents.holds.contents instructions;
 
       # A project's agent wins over ours of the same name. So the lead's name
-      # follows from the build: from all it goes with.
-      leadName = "kategory-lead-${builtins.substring 0 8 (builtins.hashString "sha256" workersId)}";
-      workersId = builtins.unsafeDiscardStringContext (
-        builtins.toJSON (
-          map ({ path, source, ... }: [
+      # follows from the build: from all it goes with, and its own file under a
+      # fixed name.
+      leadName = "kategory-lead-${builtins.substring 0 8 (builtins.hashString "sha256" buildId)}";
+      buildId = builtins.unsafeDiscardStringContext (
+        builtins.toJSON {
+          beside = map ({ path, source, ... }: [
             path
             "${source}"
-          ]) besideLead
-        )
+          ]) besideLead;
+          lead = "${(role.lead "lead" instructions).source}";
+        }
       );
 
       # The config folder's files but config/plugins.json, which the build below

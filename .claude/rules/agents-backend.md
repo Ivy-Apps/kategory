@@ -1,6 +1,7 @@
 ---
 paths:
   - "backends/**"
+  - "adapters/antigravity.nix"
   - "adapters/claude-code.nix"
   - "adapters/opencode.nix"
 ---

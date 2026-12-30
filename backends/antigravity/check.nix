@@ -1,4 +1,193 @@
-{ flavors, ... }: {
-  config = flavors.antigravity-kategory.configDir;
-  inherit flavors;
+# The flake checks of this backend:
+#
+# - checkConfig, checks.antigravity-config: what evaluation knows of the
+#   flavors, then each built folder (check-config.sh). It needs no agy, so it
+#   covers what `agy plugin validate` says nothing about;
+# - checkValidate, checks.antigravity-validate: agy itself on each folder
+#   (check-agy.sh).
+{
+  pkgs,
+  lib,
+  agy,
+  agents,
+  flavors,
+  mkFlavor,
+  refusals,
+}:
+
+let
+  budget = import ./budget { inherit lib; };
+  skill = import ./codegen/skill.nix { inherit pkgs lib agents; };
+  rosters = import ./codegen/rosters.nix { inherit lib; };
+  tools = import ./codegen/tools.nix;
+  secretPaths = import ./secret-paths.nix;
+
+  # On every flavor, `holds name flavor` for the claim `says`.
+  every =
+    says: holds:
+    lib.all (name: lib.assertMsg (holds name flavors.${name}) "${name}: ${says}") (
+      lib.attrNames flavors
+    );
+  # The same on every agent file's frontmatter, the lead's too.
+  everyAgent =
+    says: holds:
+    every says (
+      flavorName: flavor:
+      lib.all (
+        agent:
+        lib.assertMsg (holds flavorName flavor.agentFields.${agent}) "${flavorName}: ${agent} ${says}"
+      ) (lib.attrNames flavor.agentFields)
+    );
+  denies = flavor: rule: lib.elem rule flavor.settings.permissions.deny;
+  sorted = lib.sort lib.lessThan;
+  throws = value: !(builtins.tryEval value).success;
+
+  # agy drops a field it does not know without a word. `model` is one it knows
+  # and is not here: a role runs on its lead's.
+  fieldsWeWrite = [
+    "agents"
+    "description"
+    "inheritCustomizations"
+    "inheritMcp"
+    "mainAgent"
+    "name"
+    "plugins"
+    "rules"
+    "subagent"
+    "tools"
+  ];
+
+  laws =
+    assert budget.check;
+    assert skill.check;
+    assert rosters.check agents.roles;
+    true;
+
+  agentLaws =
+    assert everyAgent "has other fields than agy reads" (
+      _: fields: sorted (lib.attrNames fields) == fieldsWeWrite
+    );
+    assert everyAgent "takes in a project's own hooks, rules or MCP servers" (
+      _: fields: fields.inheritCustomizations == false && fields.inheritMcp == false
+    );
+    assert everyAgent "lists a tool twice, which ends the run" (_: fields: lib.allUnique fields.tools);
+    assert everyAgent "has the wrong project rules" (
+      flavorName: fields:
+      fields.rules == lib.optionals (flavorName != "antigravity-kategory-review") [
+        "//CLAUDE.md"
+        "//AGENTS.md"
+      ]
+    );
+    # Else checkValidate, which starts the lead, proves the names of fewer tools.
+    assert every "the lead lacks a tool of tools.nix" (
+      _: flavor:
+      sorted flavor.agentFields.lead.tools == sorted (lib.unique (lib.concatLists (lib.attrValues tools)))
+    );
+    true;
+
+  settingsLaws =
+    assert every "a secret path is not denied" (
+      name: flavor: lib.all (path: denies flavor "read_file(${path})") (secretPaths name)
+    );
+    assert every "Google's login file is not denied" (
+      name: flavor: denies flavor "read_file(@HOME@/.${name}/state/antigravity-oauth-token)"
+    );
+    # agy ignores any other path without a word.
+    assert every "a secret path is not absolute, or has a `~` or a glob" (
+      name: _: lib.all (path: builtins.match "(@HOME@)?/[^*~]+" path != null) (secretPaths name)
+    );
+    assert every "a push to main is not denied" (
+      _: flavor:
+      denies flavor "command(regex:git push .* [+]?(.*:)?(refs/heads/)?main(:.*)?)"
+      && denies flavor "command(regex:git push .* .* [+]?(.*:)?(refs/heads/)?main(:.*)?)"
+    );
+    assert every "agy may update itself" (
+      _: flavor: flavor.launchEnv.AGY_CLI_DISABLE_AUTO_UPDATE == "1"
+    );
+    true;
+
+  flavorLaws =
+    assert every "the chief skill is in it" (
+      _: flavor: !lib.any ({ path, ... }: path == "kit/skills/chief") flavor.placements
+    );
+    # Forced whole: a file that does not say what it holds throws.
+    assert builtins.deepSeq (agents.manifest [
+      (lib.mapAttrs (_: flavor: flavor.manifest) flavors)
+    ]) true;
+    # Only the lead's text differs between the two.
+    assert lib.assertMsg (
+      (mkFlavor {
+        name = "antigravity-kategory";
+        profiles = with agents.profiles; [
+          base
+          qa
+          tenx
+          local
+          headless
+        ];
+      }).leadName != flavors.antigravity-kategory.leadName
+    ) "leadName: another text of the lead keeps the lead's name";
+    assert lib.assertMsg (
+      refusals "x" {
+        secretFiles.A_FILE = "a";
+        mcp = { };
+      } == [ "x: secret files have no Antigravity wiring: A_FILE" ]
+    ) "refusals: a profile with secret files passes";
+    assert lib.assertMsg (
+      refusals "x" {
+        secretFiles = { };
+        mcp.a = { };
+      } == [ "x: MCP servers have no Antigravity wiring: a" ]
+    ) "refusals: a profile with MCP servers passes";
+    assert lib.assertMsg (throws
+      (mkFlavor {
+        name = "antigravity-pm";
+        profiles = [ agents.profiles.pm ];
+      }).configDir.drvPath
+    ) "refusals: a flavor with the pm profile, which has MCP servers, builds";
+    true;
+
+  # `script` once per flavor, with the arguments `argsOf` gives.
+  onEachFlavor =
+    script: argsOf:
+    lib.concatMapStrings (flavor: ''
+      bash ${script} ${lib.escapeShellArgs (argsOf flavor)}
+    '') (lib.attrValues flavors);
+in
+{
+  checkConfig =
+    assert laws;
+    assert agentLaws;
+    assert settingsLaws;
+    assert flavorLaws;
+    pkgs.runCommand "antigravity-config"
+      {
+        env = {
+          skill_bytes = budget.limits.skillBodyBytes;
+          part_lines = budget.limits.read.lines;
+          part_bytes = budget.limits.read.bytes;
+        };
+      }
+      ''
+        ${onEachFlavor ./check-config.sh (flavor: [ flavor.configDir ] ++ flavor.targets)}
+        touch "$out"
+      '';
+
+  checkValidate =
+    pkgs.runCommand "antigravity-validate"
+      {
+        nativeBuildInputs = [
+          agy
+          pkgs.jq
+        ];
+      }
+      ''
+        ${onEachFlavor ./check-agy.sh (flavor: [
+          flavor.configDir
+          flavor.leadName
+          (lib.count ({ path, ... }: lib.hasPrefix "kit/skills/" path) flavor.placements)
+          (lib.length (lib.attrNames flavor.agentFields))
+        ])}
+        touch "$out"
+      '';
 }
