@@ -514,10 +514,11 @@ captured process = do
 
 observe :: Pid -> IO Observed
 observe pid
-    | os == "darwin" = do
-        (code, out, err) <-
-            captured (proc "/bin/ps" ps) {env = Just [("LC_ALL", "C"), ("TZ", "UTC")]}
-        pure (readPs (numberOf code) out err)
+    | os == "darwin" =
+        -- A @ps@ that cannot run says nothing of the process, not even that it is gone.
+        either (const Unreadable) (\(code, out, err) -> readPs (numberOf code) out err)
+            <$> try @IOException
+                (captured (proc "/bin/ps" ps) {env = Just [("LC_ALL", "C"), ("TZ", "UTC")]})
     | otherwise =
         either unread readProcStat
             <$> try (ByteString.readFile ("/proc/" <> number <> "/stat"))
