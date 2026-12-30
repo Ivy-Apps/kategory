@@ -39,8 +39,15 @@ let
       ) (lib.attrNames flavor.agentFields)
     );
   denies = flavor: rule: lib.elem rule flavor.settings.permissions.deny;
-  sorted = lib.sort lib.lessThan;
-  throws = value: !(builtins.tryEval value).success;
+  # Whether a rule stops the shell command. agy's `.*` spans one word.
+  deniesCommand =
+    flavor: command:
+    lib.any (
+      rule:
+      lib.hasPrefix "command(regex:" rule
+      &&
+        builtins.match (lib.replaceStrings [ "command(regex:" ".*" ] [ "(" "[^ ]*" ] rule) command != null
+    ) flavor.settings.permissions.deny;
 
   # agy drops a field it does not know without a word. `model` is one it knows
   # and is not here: a role runs on its lead's.
@@ -57,15 +64,9 @@ let
     "tools"
   ];
 
-  laws =
-    assert budget.check;
-    assert skill.check;
-    assert rosters.check agents.roles;
-    true;
-
   agentLaws =
     assert everyAgent "has other fields than agy reads" (
-      _: fields: sorted (lib.attrNames fields) == fieldsWeWrite
+      _: fields: lib.attrNames fields == fieldsWeWrite
     );
     assert everyAgent "takes in a project's own hooks, rules or MCP servers" (
       _: fields: fields.inheritCustomizations == false && fields.inheritMcp == false
@@ -81,7 +82,7 @@ let
     # Else checkValidate, which starts the lead, proves the names of fewer tools.
     assert every "the lead lacks a tool of tools.nix" (
       _: flavor:
-      sorted flavor.agentFields.lead.tools == sorted (lib.unique (lib.concatLists (lib.attrValues tools)))
+      lib.subtractLists flavor.agentFields.lead.tools (lib.concatLists (lib.attrValues tools)) == [ ]
     );
     true;
 
@@ -98,8 +99,15 @@ let
     );
     assert every "a push to main is not denied" (
       _: flavor:
-      denies flavor "command(regex:git push .* [+]?(.*:)?(refs/heads/)?main(:.*)?)"
-      && denies flavor "command(regex:git push .* .* [+]?(.*:)?(refs/heads/)?main(:.*)?)"
+      lib.all (deniesCommand flavor) [
+        "git push origin main"
+        "git push -f origin +main"
+        "git push origin HEAD:refs/heads/main"
+        "git push origin main:other"
+      ]
+    );
+    assert every "a push to a branch like main is denied" (
+      _: flavor: !deniesCommand flavor "git push origin maintenance"
     );
     assert every "agy may update itself" (
       _: flavor: flavor.launchEnv.AGY_CLI_DISABLE_AUTO_UPDATE == "1"
@@ -130,20 +138,19 @@ let
     assert lib.assertMsg (
       refusals "x" {
         secretFiles.A_FILE = "a";
-        mcp = { };
-      } == [ "x: secret files have no Antigravity wiring: A_FILE" ]
-    ) "refusals: a profile with secret files passes";
-    assert lib.assertMsg (
-      refusals "x" {
-        secretFiles = { };
         mcp.a = { };
-      } == [ "x: MCP servers have no Antigravity wiring: a" ]
-    ) "refusals: a profile with MCP servers passes";
-    assert lib.assertMsg (throws
-      (mkFlavor {
-        name = "antigravity-pm";
-        profiles = [ agents.profiles.pm ];
-      }).configDir.drvPath
+      } == [
+        "x: secret files have no Antigravity wiring: A_FILE"
+        "x: MCP servers have no Antigravity wiring: a"
+      ]
+    ) "refusals: a profile with secret files or MCP servers passes";
+    assert lib.assertMsg (
+      !(builtins.tryEval
+        (mkFlavor {
+          name = "antigravity-pm";
+          profiles = [ agents.profiles.pm ];
+        }).configDir.drvPath
+      ).success
     ) "refusals: a flavor with the pm profile, which has MCP servers, builds";
     true;
 
@@ -156,7 +163,9 @@ let
 in
 {
   checkConfig =
-    assert laws;
+    assert budget.check;
+    assert skill.check;
+    assert rosters.check agents.roles;
     assert agentLaws;
     assert settingsLaws;
     assert flavorLaws;

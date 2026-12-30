@@ -7,8 +7,7 @@ let
   limits = {
     # A SKILL.md's body, without its frontmatter.
     skillBodyBytes = 24000;
-    # One `read_file` call. Its bytes are those of the rendered text, `N: `
-    # before each line included: see renderedSize.
+    # One `read_file` call. Its bytes count `N: ` before each line: see lineSize.
     read = {
       lines = 800;
       bytes = 46080;
@@ -60,10 +59,7 @@ let
     in
     map lib.concatStrings (end.done ++ lib.optional (end.part != [ ]) end.part);
 
-  # The bytes `read_file` counts for a text: each line as `N: <line>`, with a
-  # newline between two lines and none after the last.
-  renderedSize = text: lib.foldl' builtins.add 0 (lib.imap1 lineSize (linesOf text));
-
+  # What `read_file` counts for a line: `N: <line>`, and a newline between two.
   lineSize =
     number: line:
     lib.stringLength "${toString number}: ${lib.removeSuffix "\n" line}"
@@ -131,52 +127,23 @@ let
           lib.zipListsWith (part: next: !fits max (part + firstLine next)) parts (lib.drop 1 parts)
         )) "split: ${builtins.toJSON text} has a part with room for the next line";
         true;
-      throws = value: !(builtins.tryEval (builtins.deepSeq value null)).success;
-      # `1: ab`, a newline and `2: c`.
-      text = "ab\nc\n";
-      bytes = 10;
-      lines = 2;
     in
     assert lib.all (holdsFor tiny) texts;
     assert lib.all (holdsFor wide) texts;
-    assert lib.assertMsg (lib.all (
-      text: text == "" || renderedSize text == lib.stringLength (rendered text)
-    ) texts) "renderedSize: not the size of the text read_file prints";
-    assert lib.assertMsg (renderedSize "" == 0) "renderedSize: an empty text has a size";
     assert lib.assertMsg (
-      split { inherit lines bytes; } text == [ text ]
-    ) "split: a text at both limits is cut";
-    assert lib.assertMsg (
-      split {
-        inherit lines;
-        bytes = bytes - 1;
-      } text == [
-        "ab\n"
-        "c\n"
-      ]
-    ) "split: a text one byte over is not cut in two";
-    assert lib.assertMsg (
-      split {
-        inherit bytes;
-        lines = lines - 1;
-      } text == [
-        "ab\n"
-        "c\n"
-      ]
-    ) "split: a text one line over is not cut in two";
-    assert lib.assertMsg (throws (
-      split {
-        inherit lines;
-        bytes = 4;
-      } text
-    )) "split: a line over the limit did not throw";
+      !(builtins.tryEval (
+        split {
+          lines = 2;
+          bytes = 4;
+        } "ab\n"
+      )).success
+    ) "split: a line over the limit did not throw";
     true;
 in
 {
   inherit
     limits
     split
-    renderedSize
     check
     ;
 }

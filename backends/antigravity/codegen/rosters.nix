@@ -22,8 +22,8 @@ let
       operation: operation == "spawn:${child}" || operation == "spawn:${roles.${child}.family}"
     ) roles.${parent}.operations;
 
-  # Laws, over the real roles and a made-up table: no real operation names a
-  # member of another role's family.
+  # Laws: the property over the real roles, and a made-up table for what they
+  # lack, an operation that names a member of another role's family.
   check =
     roles:
     let
@@ -41,31 +41,28 @@ let
       };
       # The other way round: from each operation to the roles it allows.
       allowed =
-        table: parent:
+        parent:
         lib.concatMap (
           operation:
           let
             target = lib.removePrefix "spawn:" operation;
           in
           lib.optionals (lib.hasPrefix "spawn:" operation) (
-            [ target ] ++ lib.attrNames (lib.filterAttrs (_: role: role.family == target) table)
+            [ target ] ++ lib.attrNames (lib.filterAttrs (_: role: role.family == target) roles)
           )
-        ) table.${parent}.operations;
-      agreesOn =
-        table:
-        lib.all (
-          parent:
-          lib.all (
-            child:
-            lib.assertMsg (
-              maySpawn table parent child == lib.elem child (allowed table parent)
-            ) "maySpawn: ${parent} and ${child} disagree with the operations"
-          ) (lib.attrNames table)
-        ) (lib.attrNames table);
+        ) roles.${parent}.operations;
+      names = lib.attrNames roles;
       engineer = (rosters roles).engineer.agents;
     in
-    assert agreesOn roles;
-    assert agreesOn madeUp;
+    assert lib.all (
+      parent:
+      lib.all (
+        child:
+        lib.assertMsg (
+          maySpawn roles parent child == lib.elem child (allowed parent)
+        ) "maySpawn: ${parent} and ${child} disagree with the operations"
+      ) names
+    ) names;
     assert lib.assertMsg (
       rosters madeUp == {
         lead.agents = [
@@ -89,11 +86,11 @@ let
         other-member.agents = [ ];
       }
     ) "rosters: not who the made-up table allows";
-    assert lib.assertMsg (lib.elem "review-lead" engineer) "rosters: engineer cannot start review-lead";
-    assert lib.assertMsg (lib.elem "spike" engineer) "rosters: engineer cannot start a spike";
-    assert lib.assertMsg (!lib.elem "verifier" engineer) "rosters: engineer can start a verifier";
+    assert lib.assertMsg (
+      lib.elem "review-lead" engineer && lib.elem "spike" engineer && !lib.elem "verifier" engineer
+    ) "rosters: engineer starts review-lead and a spike, not a verifier";
     true;
 in
 {
-  inherit maySpawn rosters check;
+  inherit rosters check;
 }

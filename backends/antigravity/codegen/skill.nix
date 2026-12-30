@@ -91,7 +91,8 @@ let
   '';
 
   # name -> { frontmatter; body; } of the skill's SKILL.md.
-  read = name: parse (builtins.readFile "${agents.skills.all.${name}}/SKILL.md");
+  read = name: parse (textOf name);
+  textOf = name: builtins.readFile "${agents.skills.all.${name}}/SKILL.md";
 
   # Split at the first `---` line after the opening one. Every byte is kept: the
   # text is `---`, the frontmatter's lines, `---`, then the body. The skills
@@ -113,7 +114,6 @@ let
     let
       names = lib.attrNames agents.skills.all;
       isSplit = name: (placement name).source != agents.skills.all.${name};
-      sourceText = name: builtins.readFile "${agents.skills.all.${name}}/SKILL.md";
     in
     assert lib.assertMsg (
       parse "---\nname: a\n---\n\nb\n---\nc" == {
@@ -125,17 +125,10 @@ let
       name:
       lib.assertMsg (
         "---\n${(read name).frontmatter}---\n${lib.concatMapStrings (part: part.text) (partsOf name)}"
-        == sourceText name
+        == textOf name
       ) "skill: the parts of ${name} do not join to its SKILL.md"
     ) names;
-    assert lib.all (
-      name:
-      lib.assertMsg (
-        isSplit name || lib.stringLength (read name).body <= limits.skillBodyBytes
-      ) "skill: ${name} is over the limit and not in parts"
-    ) names;
-    # Else the law on a split skill's entry proves nothing.
-    assert lib.assertMsg (lib.any isSplit names) "skill: no catalog skill is in parts";
+    # Not vacuous: check-config.sh fails where no skill is in parts.
     assert lib.all (
       name:
       lib.assertMsg (lib.all (

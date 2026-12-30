@@ -33,18 +33,6 @@ let
     file = glossary;
   };
 
-  # What a folded profile asks for that this backend has no wiring for, one
-  # message each. A backend that dropped it in silence would lie.
-  refusals =
-    name:
-    { secretFiles, mcp, ... }:
-    lib.optional (
-      secretFiles != { }
-    ) "${name}: secret files have no Antigravity wiring: ${toString (lib.attrNames secretFiles)}"
-    ++ lib.optional (
-      mcp != { }
-    ) "${name}: MCP servers have no Antigravity wiring: ${toString (lib.attrNames mcp)}";
-
   mkFlavor =
     {
       name,
@@ -173,6 +161,9 @@ let
           --args ${lib.escapeShellArgs plugins} >"$out/config/plugins.json"
       '';
 
+      # Every agent's frontmatter, by file name.
+      agentFields = lib.mapAttrs (_: file: file.fields) (roleFiles // { lead = leadFile; });
+
       refused = refusals name profile;
     in
     assert lib.assertMsg (refused == [ ]) (lib.concatStringsSep "\n" refused);
@@ -183,18 +174,17 @@ let
         leadName
         launchEnv
         settings
+        agentFields
         ;
 
-      # For check.nix. Every agent's frontmatter, by file name.
-      agentFields = lib.mapAttrs (_: file: file.fields) (roleFiles // { lead = leadFile; });
-      # Every file another one names, by its path in the folder.
+      # For check.nix: every file another one names, by its path in the folder.
       targets = lib.unique (
         map (plugin: "${plugin}/plugin.json") plugins
         ++ lib.concatMap (
-          file:
-          map (agent: "${agentsDir}/${agent}") file.fields.agents
-          ++ map (plugin: "${agentsDir}/${plugin}/plugin.json") file.fields.plugins
-        ) (lib.attrValues roleFiles ++ [ leadFile ])
+          fields:
+          map (agent: "${agentsDir}/${agent}") fields.agents
+          ++ map (plugin: "${agentsDir}/${plugin}/plugin.json") fields.plugins
+        ) (lib.attrValues agentFields)
       );
 
       # This flavor's entry in `agents.manifest`.
@@ -212,6 +202,18 @@ let
         ) placements;
       };
     };
+
+  # What a folded profile asks for that this backend has no wiring for, one
+  # message each. A backend that dropped it in silence would lie.
+  refusals =
+    name:
+    { secretFiles, mcp, ... }:
+    lib.optional (
+      secretFiles != { }
+    ) "${name}: secret files have no Antigravity wiring: ${toString (lib.attrNames secretFiles)}"
+    ++ lib.optional (
+      mcp != { }
+    ) "${name}: MCP servers have no Antigravity wiring: ${toString (lib.attrNames mcp)}";
 in
 {
   inherit mkFlavor refusals;
