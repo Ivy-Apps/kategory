@@ -262,6 +262,15 @@ let
     root = ./.;
     fileset = codeFiles;
   }) evalBins;
+  # Apart from `built` too: `just architecture` runs it after each edit, and it
+  # needs none of the kernel's other code.
+  rulesCheckBuilt = buildBins (lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.union ./kategory.cabal (filesIn [
+      "app/checks"
+      "app/mains/rules-check"
+    ]);
+  }) rulesCheckBins;
   # They run the session's own git, gh and ctx, the ones the agent already
   # works with: the gh on PATH is the one logged in, so these only fill in
   # for none.
@@ -284,12 +293,11 @@ let
     "upgrader-detect"
     "upgrader-scrub"
   ];
-  # Built for this repo's checks only (`adr-refs`, the architecture rules),
-  # never wrapped into $out/bin, so no profile's PATH has them.
-  checkBins = [
-    "adr-check"
-    "rules-check"
-  ];
+  # Built for this repo's `adr-refs` check only, never wrapped into $out/bin,
+  # so no profile's PATH has it.
+  checkBins = [ "adr-check" ];
+  # For the architecture rules alone (`passthru.rulesCheck`).
+  rulesCheckBins = [ "rules-check" ];
   # For the eval runner alone (`passthru.harnessEval`).
   evalBins = [ "harness-eval" ];
 in
@@ -304,8 +312,10 @@ pkgs.runCommand "state"
       rendered = import ./rendered.nix;
       reviewGoldens = ./golden/review;
       inherit shippedCode;
+      # What `kernel-free-tools` in flake.nix keeps out of its programs.
+      kernelBuild = built;
       adrCheck = lib.getExe' built "adr-check";
-      rulesCheck = lib.getExe' built "rules-check";
+      rulesCheck = lib.getExe' rulesCheckBuilt "rules-check";
       harnessEval = lib.getExe' evalBuilt "harness-eval";
       # The same as a package, for the flake's `harness-eval`.
       evalPackage = evalBuilt;
@@ -326,7 +336,7 @@ pkgs.runCommand "state"
           };
           # Each folder's runner kernel-test-<name>.
           unitSuites = lib.genAttrs specFolders (folder: "${folder}-test");
-          executables = stateBins ++ upgraderBins ++ checkBins ++ evalBins;
+          executables = stateBins ++ upgraderBins ++ checkBins ++ rulesCheckBins ++ evalBins;
         };
         inherit testEnv testFlags;
       };

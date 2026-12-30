@@ -268,6 +268,16 @@
             touch "$out"
           '';
 
+          # That `just architecture`'s program is no part of the kernel's one
+          # big build, which any kernel edit rebuilds. Not closureInfo: it
+          # fails once a .drv is in the closure.
+          kernel-free-tools =
+            pkgs.runCommand "kernel-free-tools" { disallowedRequisites = [ state.kernelBuild ]; }
+              ''
+                mkdir "$out"
+                ln -s ${state.rulesCheck} "$out/rules-check"
+              '';
+
           # That the installed `state` names the approver's file itself, over a
           # caller's own: else an agent names who approves its merges. The
           # wrapper runs with its last word, `exec`, replaced by a print.
