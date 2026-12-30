@@ -52,8 +52,9 @@ The recommended flow for one task. From a task to a ready pull request:
    itself, and the CI of the epic's own PR decides. The base is the one
    GitHub shows, else the one `draft.done` logged.
 7. **Gaps**: the lead logs the gaps the run hit but never logged, and
-   fixes each gap's source (`harness`, `code` or `setup`). It fixes and
-   closes none.
+   fixes each gap's source (`harness`, `code` or `setup`). It marks
+   `fixed` the gaps its brief names that a PR of the run fixes, and fixes
+   or closes no other.
 
 Source: [`Engineer.hs`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Flow/Role/Engineer.hs#L21),
 built from the blocks in [`Block.hs`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Flow/Block.hs#L64).
