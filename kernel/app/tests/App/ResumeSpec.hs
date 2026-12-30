@@ -37,7 +37,9 @@ import App.Testlib.World (
     sessionStart,
     shouldRefuseWith,
     spawnResultOf,
+    spawnedAndBound,
     spawnedAs,
+    spawnedWith,
     startedIn,
     startedRun,
     state,
@@ -50,6 +52,7 @@ import App.Testlib.World (
     toImplement,
     unknownType,
     unreviewedHandover,
+    userHandover,
     withOrigin,
  )
 import Control.Monad (when)
@@ -569,6 +572,68 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             called world ["init", "--notes", "/child", "--parent", tenX, "--task", "t1"]
         hookSucceeds world "bind" (initRan "engineer" "e1" (Text.unlines started))
         golden "resume/child.txt" <$> packet world
+
+    describe "the workers of a run" $ do
+        it
+            "lists those a restart lost apart from the one still open, each with its topic"
+            $ \world -> do
+                run <- restartedAtWork world
+
+                workers <- workerLines world
+
+                workers
+                    `shouldBe` [ "open workers (1):"
+                               , "  " <> run <> ":8 researcher - Topic: the cache"
+                               , "lost at a restart (2):"
+                               , "  " <> run <> ":3 researcher - Topic: the store, agent a1"
+                               , "  " <> run <> ":5 Explore - Find the callers"
+                               ]
+
+        it "lists no lost worker once a handover followed the restart" $ \world -> do
+            run <- restartedAtWork world
+
+            succeeds world userHandover
+
+            workers <- workerLines world
+            workers
+                `shouldBe` [ "open workers (1):"
+                           , "  " <> run <> ":8 researcher - Topic: the cache"
+                           ]
+
+        it "lists a worker lost at a restart after the handover it was open at" $ \world -> do
+            run <- startedIn world ["--goal", "fix the build"]
+            hookSucceeds world "spawn" (spawnedWith "researcher" "a1" "Topic: the store")
+            succeeds world userHandover
+
+            _ <- hook world "resume" sessionStart
+
+            workers <- workerLines world
+            workers
+                `shouldBe` [ "lost at a restart (1):"
+                           , "  " <> run <> ":3 researcher - Topic: the store"
+                           ]
+
+        it "lists a lost worker that started again as open only" $ \world -> do
+            run <- startedIn world ["--goal", "fix the build"]
+            spawnedAndBound world "researcher" "a1" "Topic: the store"
+            _ <- hook world "resume" sessionStart
+
+            hookSucceeds world "begin" (agentStartedAs "researcher" "a1")
+
+            workers <- workerLines world
+            workers
+                `shouldBe` [ "open workers (1):"
+                           , "  " <> run <> ":7 researcher - Topic: the store"
+                           ]
+
+        it "shows the Fuel line of a brief that says nothing else" $ \world -> do
+            run <- startedIn world ["--goal", "fix the build"]
+
+            hookSucceeds world "spawn" (spawnedWith "researcher" "a1" "Fuel: Max\n")
+
+            workers <- workerLines world
+            workers
+                `shouldBe` ["open workers (1):", "  " <> run <> ":3 researcher - Fuel: Max"]
 
     describe "since the handover" $ do
         it "prints nothing for a run with no handover, or none since it" $ \world -> do
@@ -1370,6 +1435,38 @@ withRows world rows = do
     copy <- newIORef =<< readIORef world
     editLog copy (const rows)
     state copy ["resume"]
+
+{- | A run whose two workers, the first one bound, a restart lost, and a third
+one spawned since. The run's id.
+-}
+restartedAtWork :: IORef World -> IO Text
+restartedAtWork world = do
+    run <- startedIn world ["--goal", "fix the build"]
+    spawnedAndBound
+        world
+        "researcher"
+        "a1"
+        "Fuel: Max\n\nTopic: the store\nRead it."
+    hookSucceeds
+        world
+        "spawn"
+        (spawnedWith "Explore" "a2" "Fuel: Max\nFind the callers")
+    _ <- hook world "resume" sessionStart
+    hookSucceeds
+        world
+        "spawn"
+        (spawnedWith "researcher" "a3" "Fuel: Max\nTopic: the cache")
+    pure run
+
+-- | The packet's lists of workers, each its title and its rows.
+workerLines :: IORef World -> IO [Text]
+workerLines world = do
+    out <- called world ["resume"]
+    pure (foldMap (`listed` out) ["open workers", "lost at a restart"])
+  where
+    listed title out = case linesFrom title out of
+        [] -> []
+        heading : rest -> heading : takeWhile (Text.isPrefixOf "  ") rest
 
 {- | A 10x run with each fact of the packet: a goal, a session, a child that
 handed back, two snapshots of one path, a URL, notes under two topics, an
