@@ -34,6 +34,7 @@ rules:
       - "frontend/hooks/json_strategies.py"
       - "frontend/hooks/hook_programs.py"
       - "backends/opencode/hooks/plugin_envelopes.py"
+      - "backends/antigravity/hooks/agy_payloads.py"
     exists:
       - module: "{{TARGET_DIR}}/test_{{first-part}}_{{last-part}}.py"
     fix: Add {{TARGET_DIR}}/test_{{first-part}}_{{last-part}}.py.
