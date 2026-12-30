@@ -1126,6 +1126,20 @@ spec = describe "App.Next" $ do
                         StateName
                         ["engineers", "engineers", "engineers", "merge", "engineers", "engineers"]
         it
+            "leaves the fan-out past a merged task's released child after a restart with a task open"
+            $ do
+                let merges engineer task =
+                        [ OfWorkgraph (Spawned (childOf engineer task))
+                        , OfWorkgraph (TaskMoved (refTo task) (Merged prUrl))
+                        , OfWorkgraph (Gone (runId engineer) (Released (oneLine "its work is merged")))
+                        ]
+                State.nodeName
+                    ( tenXAt
+                        (t1 :| [t2])
+                        (merges "c1" "t1" <> [OfEngine Restarted] <> merges "c2" "t2")
+                    ).at
+                    `shouldBe` StateName "merge"
+        it
             "records and awaits the merge of a task ruled IMPORTANT, by its child or the run, like any other"
             $ do
                 let byChild =

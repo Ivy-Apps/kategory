@@ -23,7 +23,7 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Shared.Stored.Id (runIdText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (Task (..), TaskId, taskIdText, urlText)
-import Shared.Stored.Text (oneLineText)
+import Shared.Stored.Text (OneLine, oneLineText)
 import Shared.Stored.Words (tshow)
 
 {- | A task of the 10x's breakdown: its latest child and what it said, its PR,
@@ -62,9 +62,15 @@ taskLine fan open task =
         [ "held " <> urlText url | (heldTask, url) <- fan.notes.held, heldTask == task.id
         ]
     standingText c = \case
-        Work.Running -> "running"
+        Work.Running -> runningText c.agent
         Work.Orphaned -> orphanedText c
         Work.HandedBack said -> saidText said
+    -- A settled task's child counts as running, even once its agent is released.
+    runningText = \case
+        Work.Gone (Released why) -> releasedText why
+        Work.Gone (HandoverBy _) -> "running"
+        Work.LostAtRestart -> "running"
+        Work.InSession -> "running"
     saidText = \case
         Finished summary _ -> "finished: " <> oneLineText summary
         AsksUp qid
@@ -101,7 +107,10 @@ agentLost = \case
     Work.InSession -> Nothing
     Work.LostAtRestart -> Just "lost at a restart"
     Work.Gone (HandoverBy reason) -> Just ("handed over (" <> handoverReasonText reason <> ")")
-    Work.Gone (Released why) -> Just ("released: " <> oneLineText why)
+    Work.Gone (Released why) -> Just (releasedText why)
+
+releasedText :: OneLine -> Text
+releasedText why = "released: " <> oneLineText why
 
 -- | The command that records this state of the task.
 recordTask :: TaskId -> TaskState -> Text

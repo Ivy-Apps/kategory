@@ -1290,15 +1290,23 @@ unknownChild run work = UnknownChild run (map (.child.run) (running work))
 
 {- | Every worker at work died with the lead's session: their children wait
 on the lead, and each span worker, of that session, ends as if stopped.
-Every child's agent died with it, idle ones too.
+Every child's agent died with it, idle ones too, but one the lead released
+stays released: its settled node must not hold the await again.
 -}
 restarted :: Work i a s n -> Work i a s n
 restarted work =
     work
         { atWork = Set.empty
         , spans = Map.map (map halting) work.spans
-        , children = map (\childRun -> childRun {agent = LostAtRestart}) work.children
+        , children =
+            map (\childRun -> childRun {agent = afterRestart childRun.agent}) work.children
         }
+  where
+    afterRestart = \case
+        Gone (Released why) -> Gone (Released why)
+        Gone (HandoverBy _) -> LostAtRestart
+        LostAtRestart -> LostAtRestart
+        InSession -> LostAtRestart
 
 -- | The node has no worker at work: setting it aside settles even a lost child.
 release :: (Ord i) => i -> Work i a s n -> Work i a s n
