@@ -1,47 +1,14 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016,SC2119,SC2120,SC2312 # a stub's body expands when the stub runs, not every launch passes arguments, and a masked failure fails the assertion around it
-# default.nix splices in these values. If a name here stops matching it, the
-# assembled script fails its own shellcheck phase.
+# shellcheck disable=SC2016,SC2119,SC2120,SC2154,SC2312 # wrapper-test-helper sets the world, a stub's body expands when the stub runs, not every launch passes arguments, and a masked failure fails the assertion around it
 
 load ../../../tools/shell-check/test_helper
+load wrapper-test-helper
 
 setup() {
-  export WORK="$BATS_TEST_TMPDIR"
-  export HOME="$WORK/home"
-  mkdir -p "$HOME"
-  # The terminal the suite runs in may be a HERDR tab.
-  unset HERDR_PANE_ID AGENT_RELAY
-
-  # The relocated files, read-only as in the store.
-  export store_dir="$WORK/store"
-  local files="$store_dir/files"
-  mkdir -p "$files/skills/engineer" "$files/agents"
-  echo skill >"$files/skills/engineer/SKILL.md"
-  echo role >"$files/agents/checker.md"
-  echo instructions >"$files/CLAUDE.md"
-  echo '{"hooks":{}}' >"$files/settings.json"
-  chmod 444 "$files/skills/engineer/SKILL.md" "$files/agents/checker.md" "$files/CLAUDE.md" "$files/settings.json"
-
-  export claude_bin=claude runtime_path="$WORK/runtime" config_dir=.claude-kategory
-  export skills_dir="$files/skills" agents_dir="$files/agents"
-  export instructions_file="$files/CLAUDE.md" settings_file="$files/settings.json"
-  declare -gA secret_files=()
+  wrapper_world
 
   stub claude 'echo "dir: $CLAUDE_CONFIG_DIR args: $*"'
   dir="$HOME/.claude-kategory"
-}
-
-# The whole wrapper, in the order default.nix splices its fragments.
-launch() {
-  {
-    declare -p secret_files
-    echo "source '$BATS_TEST_DIRNAME/permission-mode.sh'"
-    echo "source '$BATS_TEST_DIRNAME/relay-host.sh'"
-    echo "source '$BATS_TEST_DIRNAME/../link/replace.sh'"
-    echo "source '$BATS_TEST_DIRNAME/link.sh'"
-    echo "source '$BATS_TEST_DIRNAME/../load/load.sh'"
-  } >"$WORK/wrapper"
-  bash -euo pipefail "$WORK/wrapper" "$@"
 }
 
 # The config dir: every path, its mode and link target, and CLAUDE.md.
