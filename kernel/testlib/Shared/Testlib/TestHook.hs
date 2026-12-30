@@ -12,7 +12,8 @@ import Test.Hspec (Spec, around_, expectationFailure, parallel, runIO)
 shares no global state. The e2e suite keeps the serial 'hook', since its items
 spawn many processes and are timeout-sensitive under load (#787).
 
-The slowest unit item took 39s on 4 busy cores, so its limit is lower.
+The slowest passing unit item we saw took 54s, so the limit is lower than the
+e2e one.
 -}
 unitHook :: Spec -> Spec
 unitHook = parallel . within 120
@@ -29,8 +30,9 @@ hook = within 300
 ASCII, yet the specs read and write UTF-8 files and speak it to the binaries.
 
 No item may run past the limit, in seconds. It fails here instead of hanging
-the suite, for one of two causes:
+the suite, for one of three causes:
 
+- It is too slow for the limit, such as on a busy machine.
 - A fold or property that never leaves a loop. 'timeout' cannot promptly stop a
   loop that never allocates.
 - A bug in GHC's threaded runtime: two threads that first use one string literal
@@ -47,4 +49,4 @@ within seconds spec = do
         expectationFailure $
             "timed out after "
                 <> show seconds
-                <> "s: an endless loop, or GHC bug #27272 (issue 373)"
+                <> "s: too slow, an endless loop, or GHC bug #27272 (issue 373)"
