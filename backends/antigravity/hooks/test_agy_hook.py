@@ -17,6 +17,7 @@ from agy_payloads import (
     LEAD_ID,
     SHELL,
     SIBLING_ID,
+    TOOL_TABLE,
     answer_row,
     answered,
     config,
@@ -24,7 +25,9 @@ from agy_payloads import (
     limit,
     post_tool,
     pre_tool,
+    profile_config,
     prompt_submit,
+    run_hook,
     run_translator,
     session_start,
     spawn_result,
@@ -37,7 +40,6 @@ from hypothesis import given
 from hypothesis import strategies as st
 from json_strategies import json_values
 
-WRAPPER = Path(__file__).with_name("hook-wrapper.sh")
 DENY_WITH_EVENT = "import json, sys; e = json.load(sys.stdin); del e['harness']; print(json.dumps({'decision': 'deny', 'reason': json.dumps(e)}))"
 TELL_EVENT = "import json, sys; e = json.load(sys.stdin); print(json.dumps({'context': e['event']}))"
 NEXT_LAUNCH = "00000000-0000-4000-8000-0000000000f2"
@@ -66,20 +68,10 @@ def recorded(file: Path) -> list[JsonObject]:
     return [json.loads(line) for line in file.read_text().splitlines()]
 
 
-def wrapped(
-    config_file: Path, payload: str, scratch: Path
-) -> subprocess.CompletedProcess[str]:
-    """A PreToolUse through the wrapper, as agy gets it."""
-    argv = ["bash", str(WRAPPER), "60", "5", "1048576"]
-    program = [os.environ["AGENT_HOOK_ANTIGRAVITY"], str(config_file)]
-    return subprocess.run(
-        [*argv, *program, "lead", "PreToolUse"],
-        input=payload,
-        env=os.environ | {"XDG_STATE_HOME": str(scratch)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def test_the_tests_tool_names_are_the_built_ones() -> None:
+    built = Path(cast("str", profile_config()["toolsFile"])).read_text()
+
+    assert json.loads(built) == TOOL_TABLE
 
 
 # ---- A deny is never lost, a fault never allows ------------------------------
@@ -99,8 +91,8 @@ def test_any_deny_is_still_that_deny_behind_the_wrapper(
         _ = said.write_text(json.dumps({"decision": "deny", "reason": reason * times}))
         deny = declared("no", None, f"print(open({str(said)!r}).read())")
 
-        done = wrapped(
-            config(folder, {"beforeTool": [deny]}), json.dumps(SHELL), folder
+        done = run_hook(
+            config(folder, {"beforeTool": [deny]}), "PreToolUse", json.dumps(SHELL)
         )
 
     answer = cast("dict[str, str]", json.loads(done.stdout))
@@ -145,7 +137,7 @@ def test_no_broken_payload_is_allowed(broken: str) -> None:
     with TemporaryDirectory() as name:
         folder = Path(name)
 
-        done = wrapped(config(folder, {}), broken, folder)
+        done = run_hook(config(folder, {}), "PreToolUse", broken)
 
     assert (done.returncode, done.stdout) == (1, "")
 
@@ -231,6 +223,68 @@ def test_a_new_launch_resumes_the_lead_once(hooks: Hooks) -> None:
     assert told(config_file, launch=NEXT_LAUNCH) == []
 
 
+@pytest.mark.parametrize(
+    ("own", "start"), [(LEAD_ID, "sessionStart"), (CHILD_ID, "agentStart")]
+)
+def test_a_start_that_was_never_told_is_told_at_the_next_request(
+    hooks: Hooks, own: str, start: str
+) -> None:
+    tell = declared("start", None, TELL_EVENT)
+    config_file = hooks({"sessionStart": [tell], "agentStart": [tell]})
+
+    assert told(config_file, own) == [start]
+    assert told(config_file, own) == []
+
+
+def test_a_child_whose_start_was_never_told_is_a_known_child(
+    hooks: Hooks, tmp_path: Path
+) -> None:
+    seen, log = tmp_path / "seen", tmp_path / "log.jsonl"
+    _ = log.write_bytes(transcript_log(answer_row()))
+    config_file = hooks({"agentStop": recording(seen)})
+    _ = told(config_file, CHILD_ID)
+
+    _ = answered(config_file, stop() | {"transcriptPath": str(log)})
+
+    assert [event["running"] for event in recorded(seen)] == [[CHILD_ID]]
+
+
+def test_a_note_stays_until_its_answer_got_out(hooks: Hooks) -> None:
+    config_file = hooks({"promptExpansion": [declared("begin", None, TELL_EVENT)]})
+    typed(config_file, "/engineer x")
+    request = json.dumps(invocation(number=1, steps=1))
+
+    lost = run_translator(config_file, "PreInvocation", request)
+
+    assert "promptExpansion" in lost.stdout
+    assert told(config_file) == ["promptExpansion"]
+    assert told(config_file) == []
+
+
+@pytest.mark.parametrize("first_is_lost", [False, True])
+def test_notes_over_one_answer_arrive_whole_over_the_next_ones(
+    hooks: Hooks, *, first_is_lost: bool
+) -> None:
+    size = limit("answerBytes")
+    code = f"import json, sys; e = json.load(sys.stdin); print(json.dumps({{'context': e['args'] + 'x' * {size}}}))"
+    config_file = hooks({"promptExpansion": [declared("long", None, code)]})
+    for name in ("first", "second"):
+        typed(config_file, f"/engineer {name}")
+    if first_is_lost:
+        request = json.dumps(invocation(number=1, steps=1))
+        assert run_translator(config_file, "PreInvocation", request).returncode == 0
+
+    answers = ["".join(told(config_file)) for _ in range(4)]
+
+    assert "".join(answers) == f"first{'x' * size}second{'x' * size}"
+    assert [bool(text) for text in answers] == [True, True, True, False]
+
+
+def typed(config_file: Path, prompt: str) -> None:
+    done = run_hook(config_file, "UserPromptSubmit", json.dumps(prompt_submit(prompt)))
+    assert (done.returncode, done.stderr) == (0, ""), done.stderr
+
+
 def test_a_typed_skill_is_told_and_printed_nowhere(hooks: Hooks) -> None:
     config_file = hooks({"promptExpansion": [declared("begin", None, TELL_EVENT)]})
 
@@ -285,29 +339,34 @@ def test_a_child_cannot_message_its_parent(hooks: Hooks, tmp_path: Path) -> None
     }
 
 
-def test_while_its_parent_is_unknown_a_child_messages_known_children_only(
-    hooks: Hooks,
+@pytest.mark.parametrize("starter", [None, b"", b"\xff"])
+def test_while_its_parent_is_unknown_a_child_messages_nobody(
+    hooks: Hooks, tmp_path: Path, starter: bytes | None
 ) -> None:
+    """Its parent, `SIBLING_ID`, is itself a child of the lead."""
     config_file = hooks({})
-    for each in (CHILD_ID, SIBLING_ID):
-        _ = answered(config_file, session_start(each), "reviewer")
+    spawn = post_tool(
+        "invoke_subagent", {"TypeName": "reviewer"}, spawn_result(SIBLING_ID)
+    )
+    _ = answered(config_file, spawn)
+    children = tmp_path / "state-home" / "kategory-antigravity" / "children"
+    if starter is not None:
+        _ = (children / LEAD_ID / CHILD_ID).write_bytes(starter)
 
-    assert answered(config_file, message(LEAD_ID), "reviewer")["decision"] == "deny"
-    assert answered(config_file, message(SIBLING_ID), "reviewer")["decision"] == "allow"
+    for to in (SIBLING_ID, LEAD_ID):
+        refused = answered(config_file, message(to), "reviewer")
+        assert refused["decision"] == "deny"
+        assert "not known yet" in cast("str", refused["reason"])
 
 
-@pytest.mark.parametrize("parent_known", [True, False])
-def test_a_child_messages_a_finished_child(
-    hooks: Hooks, tmp_path: Path, *, parent_known: bool
-) -> None:
+def test_a_child_messages_a_finished_child(hooks: Hooks, tmp_path: Path) -> None:
     log = tmp_path / "log.jsonl"
     _ = log.write_bytes(transcript_log(answer_row(text="READY x")))
     config_file = hooks({})
     for each in (CHILD_ID, SIBLING_ID):
         _ = answered(config_file, session_start(each), "reviewer")
-    if parent_known:
-        spawn = post_tool("invoke_subagent", {"TypeName": "reviewer"}, spawn_result())
-        _ = answered(config_file, spawn)
+    spawn = post_tool("invoke_subagent", {"TypeName": "reviewer"}, spawn_result())
+    _ = answered(config_file, spawn)
 
     end = stop(SIBLING_ID) | {"transcriptPath": str(log)}
     assert answered(config_file, end, "reviewer") == {}
@@ -315,6 +374,30 @@ def test_a_child_messages_a_finished_child(
     assert answered(config_file, message(SIBLING_ID), "reviewer") == {
         "decision": "allow"
     }
+
+
+# ---- Kills -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "killed"), [("", [CHILD_ID, SIBLING_ID]), ("failed", [])]
+)
+def test_a_kill_of_all_that_worked_stops_each_child(
+    hooks: Hooks, tmp_path: Path, error: str, killed: list[str]
+) -> None:
+    seen = tmp_path / "seen"
+    for each in (CHILD_ID, SIBLING_ID):
+        spawn = post_tool(
+            "invoke_subagent", {"TypeName": "reviewer"}, spawn_result(each)
+        )
+        _ = answered(hooks({}), spawn)
+    kill = post_tool("manage_subagents", {"Action": "kill_all"}, "", error)
+
+    _ = answered(hooks({"afterTool": recording(seen)}), kill)
+
+    inputs = [cast("JsonObject", event["input"]) for event in recorded(seen)]
+    stopped = [each["task_id"] for each in inputs if "task_id" in each]
+    assert sorted(cast("list[str]", stopped)) == sorted(killed)
 
 
 # ---- The project's rules -----------------------------------------------------
@@ -430,8 +513,28 @@ def test_a_stop_lists_every_other_child_and_the_usage(
     assert len(cast("list[Json]", event["requests"])) == 1
 
 
-def test_a_first_request_of_a_new_run_starts_the_child_again(hooks: Hooks) -> None:
+def test_a_cancelled_child_stops_though_its_hand_back_is_refused(
+    hooks: Hooks, tmp_path: Path
+) -> None:
+    seen, log = tmp_path / "seen", tmp_path / "log.jsonl"
+    _ = log.write_bytes(transcript_log(answer_row(text="half")))
+    deny = declared("no", None, DENY_WITH_EVENT)
+    config_file = hooks({"beforeTool": [deny], "agentStop": recording(seen)})
+
+    end = stop(CHILD_ID, "USER_CANCELED") | {"transcriptPath": str(log)}
+
+    assert answered(config_file, end, "reviewer") == {}
+    assert [event["event"] for event in recorded(seen)] == ["agentStop"]
+
+
+@pytest.mark.parametrize("start_was_told", [True, False])
+def test_a_first_request_of_a_new_run_starts_the_child_once(
+    hooks: Hooks, *, start_was_told: bool
+) -> None:
     config_file = hooks({"agentStart": [declared("begin", None, TELL_EVENT)]})
+    if start_was_told:
+        _ = answered(config_file, session_start(CHILD_ID), "reviewer")
+        assert told(config_file, CHILD_ID) == ["agentStart"]
 
     again = answered(config_file, invocation(CHILD_ID, 0, 9), "reviewer")
 

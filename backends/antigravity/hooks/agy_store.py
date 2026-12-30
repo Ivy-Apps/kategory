@@ -3,7 +3,8 @@
 
     tmp/                                files not renamed yet
     launches/<conversation>             the last launch id, which env.sh reads
-    notes/<conversation>/<ns>-<uuid>    text for the next PreInvocation
+    notes/<conversation>/<ns>-<uuid>    text for the next PreInvocation; a `+` at
+                                        the end for each cut before it
     rules/<conversation>/<sha256>       empty: this rule was given
     children/<root>/<child>             its starter's id, empty while unknown
 
@@ -19,11 +20,12 @@ file reads as unknown.
 
     write_note(store, conversation, text, time_ns, note)
     read_notes(store, conversation) -> tuple[Note, ...]    oldest first
-    settle_notes(store, read, left)
+    split_sent(store, read, left) -> tuple[Path, ...]      the files of what is sent
 
-`settle_notes` comes after the answer was flushed, with all the notes that were
-read and agy_protocol's `Flushed.left`. A hook that dies before it gives a note
-twice, never not at all.
+`split_sent` comes before the answer, with all the notes that were read and
+agy_protocol's `Flushed.left`. It removes nothing: hook-wrapper.sh removes those
+files once the answer is out. A hook that dies in between gives a note twice,
+never not at all.
 
     rule_given(store, conversation, rule) -> bool
     mark_rule(store, conversation, rule)                   once its note is written
@@ -120,15 +122,19 @@ def read_notes(store: Store, conversation: ConversationId) -> tuple[Note, ...]:
     return tuple(Note(file, file.read_bytes().decode()) for file in files)
 
 
-def settle_notes(store: Store, read: Sequence[Note], left: Sequence[str]) -> None:
-    """Removes what was sent. `left` are the last of `read`, the first of them
-    maybe only its unsent tail, which takes the note's place."""
-    sent = len(read) - len(left)
-    for note, text in zip(read[sent:], left, strict=True):
+def split_sent(
+    store: Store, read: Sequence[Note], left: Sequence[str]
+) -> tuple[Path, ...]:
+    """`left` are the last of `read`, the first of them maybe only its unsent
+    tail. That becomes a note of its own, right after the one it is cut from. The
+    name is fixed, so the same cut after a lost answer adds no second tail."""
+    whole = len(read) - len(left)
+    sent = [note.file for note in read[:whole]]
+    for note, text in zip(read[whole:], left, strict=True):
         if text != note.text:
-            replace(store, note.file, text)
-    for note in read[:sent]:
-        note.file.unlink(missing_ok=True)
+            replace(store, note.file.with_name(f"{note.file.name}+"), text)
+            sent.append(note.file)
+    return tuple(sent)
 
 
 def note_order(file: Path) -> tuple[int, str]:
