@@ -194,7 +194,7 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   lead's `main`) holds the run id only: the `run <id>` line `state init`
   prints. The run store places the run at its worktree, and no pointer file
   exists. `PostToolUse` on `Bash` binds the caller
-  when the command ran `state init`, `state init --resume <run>` too, and
+  when the command ran `state init` in this store, `state init --resume <run>` too, and
   records `session_started` (trigger `init`) when another session bound the run last. Its `agent` key names
   the subagent that ran it: a child run's lead, whose token rows `v_usage` then puts in that child run. A
   same-session `state init --resume <child>` records none, so a fresh lead that resumes a child is not
@@ -226,7 +226,7 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   bound run is denied (`ownChildInit`): its fix is to spawn the child's role
   with that line. A subagent's is not. A subagent's `chief`, `state chief` or relayed `state answer`
   (a code, `--said` or `--quote`) is denied, bound to a run or not (`chiefOnly`); its
-  plain `state answer <qid> <text>` is not. It is read past leading assignments and
+  plain `state answer <qid> <text>` and a `chief ... --help` are not. It is read past leading assignments and
   `shellPrefixes` (`timeout`, `nice`, `xargs`...), as Claude Code
   [strips those](https://code.claude.com/docs/en/permissions.md) before it
   matches an allow rule: `Bash(chief *)` approves `timeout 30 chief merge`.

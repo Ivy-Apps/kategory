@@ -860,6 +860,24 @@ spec = stateSpec $ \bin hookBin -> do
                     take 1 advised
                         `shouldSatisfy` mentions "handed over (user): a fresh engineer with its spawn prompt"
 
+            it "keep the lead on its run past an init on another run store" $ \repo -> do
+                top <- topLevel repo
+                elsewhere <- worktree repo "elsewhere"
+                _ <- leadRun bin hookBin repo []
+
+                _ <-
+                    initBound
+                        bin
+                        hookBin
+                        repo
+                        Null
+                        (exporting "XDG_STATE_HOME" (repo.root </> "other-state") elsewhere)
+                        ["--notes", repo.root </> "other-notes"]
+
+                said <- hooked hookBin repo "route" (ranIn elsewhere Null "state next")
+                replyField "reason" said
+                    `shouldSatisfy` any (("fix: cd " <> top <> " && state next\n") `Text.isSuffixOf`)
+
         describe "route each agent's state calls to its run" $ do
             it
                 "deny a child engineer's state call from its parent's checkout, naming the cd to its own worktree"

@@ -246,7 +246,7 @@ Ten state hooks, each `state-hook <name>`
 | `state-resume` | session start | records `session_started` (harness, transcript, launch dir, source, model), and `Restarted` if agents were lost; prints `state show` and `state next`, or in its place the page of a takeover still due; after a compaction it names `state resume` | `sessionOf`, `restartOf` | best effort |
 | `state-spawn` | before a spawn | at a choice, records the spawn, which opens a child (a researcher's `spawned`), after the one pick into it when the run is back at the gather. An implementer's or reviewer's spawn is sent to its slice or reviewer. A spawn whose child is a run (a review-lead, an engineer, a delegate) opens only a telemetry span: the child's own `state init --parent` records the child. It prints the line it recorded and a warning if the spawn is off the advice. It runs after the guards: a spawn one of them denied (`denied`) logs nothing, no span and no step, only the run's own refusal if any | `spawnedAt`, `offAdvice` | best effort |
 | `state-handback` | before a hand-back | records the worker's hand-back. A child run's recorded hand-back settles its parent's await. The child run's lead's own hand-back hook ends the telemetry span its spawn opened. A worker's hand-back whose line 1 opens with no token is **denied** once per agent, telling the worker to call again with a token; its retry goes through | `handbackPlan`, `handbackVerdict` | best effort, denies once |
-| `state-bind` | after a shell or a spawn | binds the agent to its run after `state init`, and a spawned worker not yet bound by its prompt at its start; records `session_started` (trigger `init`) when no session bound the run yet, another one bound it last, or another agent of the same session did and the run was handed over since | `bindOf` | best effort |
+| `state-bind` | after a shell or a spawn | binds the agent to its run after `state init` in this store, and a spawned worker not yet bound by its prompt at its start; records `session_started` (trigger `init`) when no session bound the run yet, another one bound it last, or another agent of the same session did and the run was handed over since | `bindOf` | best effort |
 | `state-route` | before a shell, edit, write or spawn | **denies** the calls listed below | `parentlessInit`, `ownChildInit`, `chiefOnly`, `route`, `gate` | deny |
 | `state-begin-*` | an agent starts, a skill is typed or called | binds a starting worker to the open span whose brief is its prompt and tells the agent how its work begins | `beginText` | best effort |
 | `state-stop`, `state-stop-call` | an agent stops, or a lead stops one | records a child run whose agent ended with no hand-back, and a slice's implementer that stopped | `agentsEnded` | best effort |
@@ -267,7 +267,8 @@ Ten state hooks, each `state-hook <name>`
 - a subagent's `chief` or `state chief`, or its `state answer` by a code or
   with `--said`, which relays the user's words, or `--quote`, which gives
   chief's own answer on proof. Behind `timeout 30` and the
-  like too. It stops mistakes only: `sh -c`, `env chief`, `then chief`, a
+  like too. A `chief` call that asks for help passes: `--help` or `-h` is its
+  last word, no word before it starts with a dash, and no `xargs` runs it. It stops mistakes only: `sh -c`, `env chief`, `then chief`, a
   substitution, a script file and a crashed hook let it pass;
 - a `state` call aimed at another run than the agent's own or its child's;
 - a `state` call of a session whose run another session's `state init` took
