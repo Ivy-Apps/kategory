@@ -176,6 +176,18 @@ def test_crossing_300k_gives_the_lead_the_notice(tmp_path: Path) -> None:
     assert "Context 300k" in cast("str", told["context"])
 
 
+def test_a_researcher_child_crossing_160k_is_told_to_report(tmp_path: Path) -> None:
+    calls = [
+        assistant("msg_1", call_tokens(1_000, read=157_000)),
+        assistant("msg_2", call_tokens(500, read=160_000)),
+    ]
+    call = after("glob", {"pattern": "*"}, "a.py", calls, directory=tmp_path)
+
+    told = answer(in_child(call, "researcher"))
+
+    assert "160k report limit" in cast("str", told["context"])
+
+
 # ---- The plugin's side ------------------------------------------------------------------
 
 
