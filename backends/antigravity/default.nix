@@ -73,13 +73,27 @@ let
   };
 
   # What the prelude's `as_user` reads on top, for a check that starts a launcher:
-  # the launcher's GC root needs a Nix store that knows the config folders.
-  launcherEnv = {
+  # the launcher's GC root needs a Nix store that knows the config folders, the
+  # flavors' and `others`.
+  launcherEnv = others: {
     nix_store = lib.getExe' pkgs.nix "nix-store";
     registration = "${
-      pkgs.closureInfo { rootPaths = lib.mapAttrsToList (_: flavor: flavor.configDir) flavors; }
+      pkgs.closureInfo {
+        rootPaths = lib.mapAttrsToList (_: flavor: flavor.configDir) flavors ++ others;
+      }
     }/registration";
   };
+
+  # A flavor's config folder with hooks that agy never loads, about which it says
+  # nothing.
+  deadConfig =
+    configDir:
+    pkgs.runCommand "${configDir.name}-dead-hooks" { } ''
+      cp -r ${configDir} "$out"
+      chmod -R u+w "$out"
+      rm "$out"/hooks/*/hooks.json
+      grep -rlF ${configDir} "$out" | xargs sed -i "s|${configDir}|$out|g"
+    '';
 
   # A check that runs agy against the scripted model with the real `state`.
   # `env` is the variables the script takes on top of `scriptedEnv`.
@@ -159,12 +173,27 @@ import ./check.nix {
   checkDeadHooks = scriptedCheck "antigravity-dead-hooks" { } ./check-dead-hooks.sh;
   # checks.antigravity-e2e: the packages as a user starts them, see check-e2e.sh.
   checkE2e = scriptedCheck "antigravity-e2e" (
-    launcherEnv
+    launcherEnv [ ]
     // {
       kategory = lib.getExe flavors.antigravity-kategory.launcher;
       review = lib.getExe flavors.antigravity-kategory-review.launcher;
     }
   ) ./check-e2e.sh;
+  # checks.antigravity-launcher: the packages in a hostile place, and with hooks
+  # that do not load, see check-launcher.sh.
+  checkLauncher =
+    let
+      dead = lib.mapAttrs (_: flavor: flavor.launcherFor (deadConfig flavor.configDir)) flavors;
+    in
+    scriptedCheck "antigravity-launcher" (
+      launcherEnv (lib.mapAttrsToList (_: launcher: launcher.configDir) dead)
+      // {
+        kategory = lib.getExe flavors.antigravity-kategory.launcher;
+        dead_kategory = lib.getExe dead.antigravity-kategory;
+        dead_headless = lib.getExe dead.antigravity-kategory-headless;
+        dead_review = lib.getExe dead.antigravity-kategory-review;
+      }
+    ) ./check-launcher.sh;
   # checks.probe-antigravity-hooks: the pinned agy's hook contract, as
   # checks.probe-agents-hooks is Claude Code's: see probe-hooks.py. Its output is
   # its summary line, by check-probe-summary.sh.

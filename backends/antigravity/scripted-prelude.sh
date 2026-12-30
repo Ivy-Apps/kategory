@@ -22,6 +22,8 @@
 #   launcher_run <launcher> <prompt> [agy's options]
 #                           `scripted_run` through the launcher, in the current
 #                           folder
+#   use_key <launcher>      its agy takes the key: the user's own settings file names
+#                           the key's provider. launcher_run does it
 #   agent_requests <match>  the requests of the agents whose brief holds the
 #                           text, one JSON object per line, oldest first
 #   tool_results <match>    what each tool call of these agents gave, one
@@ -114,13 +116,16 @@ scripted_run() {
 }
 
 launcher_run() {
-  local launcher=$1 prompt=$2 state
+  local launcher=$1 prompt=$2
   shift 2
-  # agy's own settings file, where a user names the provider of a key.
-  state=$HOME/.${launcher##*/}/state
+  use_key "$launcher"
+  to_its_end as_user "$launcher" "$@" -p "$prompt"
+}
+
+use_key() {
+  local state=$HOME/.${1##*/}/state
   mkdir -p "$state"
   echo '{"modelProvider": "gemini"}' >"$state/settings.json"
-  to_its_end as_user "$launcher" "$@" -p "$prompt"
 }
 
 # to_its_end <with_scripted_model | as_user> <command> [args]

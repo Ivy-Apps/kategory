@@ -79,6 +79,7 @@ rules:
       - "backends/antigravity/check-hooks.sh"
       - "backends/antigravity/check-dead-hooks.sh"
       - "backends/antigravity/check-e2e.sh"
+      - "backends/antigravity/check-launcher.sh"
       - "backends/antigravity/check-probe-hooks.sh"
       - "backends/antigravity/check-probe-summary.sh"
       - "backends/opencode/check.sh"

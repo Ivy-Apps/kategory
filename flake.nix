@@ -475,6 +475,8 @@
                 antigravity-dead-hooks = antigravity.checkDeadHooks;
                 # The packages, started as a user does: see check-e2e.sh there.
                 antigravity-e2e = antigravity.checkE2e;
+                # The same in a hostile place: see check-launcher.sh there.
+                antigravity-launcher = antigravity.checkLauncher;
                 # Its hook contract: see probe-hooks.py there.
                 probe-antigravity-hooks = antigravity.checkProbeHooks;
               }
