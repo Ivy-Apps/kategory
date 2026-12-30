@@ -464,7 +464,7 @@ def test_a_project_file_agy_cuts_is_named_at_the_start(
 
 
 @pytest.mark.parametrize("path", ["{project}/sub/a.py", "a.py"])
-def test_in_a_subfolder_the_rules_are_the_repositorys(
+def test_in_a_subfolder_the_rules_of_the_repository_are_given(
     tmp_path: Path, path: str
 ) -> None:
     project = tmp_path / "project"
@@ -479,7 +479,7 @@ def test_in_a_subfolder_the_rules_are_the_repositorys(
     assert ["TYPES" in text for text in told(config_file)] == [True]
 
 
-def test_in_a_subfolder_the_file_agy_cuts_is_the_repositorys(
+def test_in_a_subfolder_the_cut_file_named_is_the_one_of_the_repository(
     hooks: Hooks, tmp_path: Path
 ) -> None:
     project = tmp_path / "project"

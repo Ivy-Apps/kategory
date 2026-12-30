@@ -261,6 +261,14 @@ def test_the_lead_and_a_child_start_as_their_own_event() -> None:
             pytest.fail(f"not a session and an agent: {other!r}")
 
 
+def test_a_session_another_role_leads_names_that_role() -> None:
+    match events(session_start(), REVIEWER):
+        case (SessionStart(caller=leader),):
+            assert leader == Root(REVIEWER)
+        case other:
+            pytest.fail(f"no sessionStart: {other!r}")
+
+
 @pytest.mark.parametrize(
     ("running", "model"),
     [("gemini-4-neon-high", "gemini-4-neon"), ("auto", None), ("", None)],
@@ -329,6 +337,12 @@ def test_only_a_new_run_of_a_child_starts_it_again(
             {"Path": f"{SKILLS_DIR}/qa/SKILL.md"},
             Tool.SKILL,
             {"skill": "qa"},
+        ),
+        (
+            "read_file",
+            {"Path": f"{SKILLS_DIR}/qa/notes.md"},
+            Tool.READ,
+            {"file_path": f"{SKILLS_DIR}/qa/notes.md"},
         ),
         (
             "read_file",
@@ -447,9 +461,9 @@ def test_a_result_is_what_the_kernel_reads(
             pytest.fail(f"not one afterTool: {other!r}")
 
 
-def told(built: list[Event]) -> list[tuple[Tool, Json, ContextSize | None]]:
+def told(built: list[Event]) -> list[tuple[Tool, Json, Json, ContextSize | None]]:
     return [
-        (event.tool, event.input.get("task_id"), event.context)
+        (event.tool, event.input.get("task_id"), event.output, event.context)
         for event in built
         if isinstance(event, AfterTool)
     ]
@@ -459,11 +473,11 @@ def test_a_kill_stops_each_victim_and_a_failed_one_none() -> None:
     kill: JsonObject = {"Action": "kill", "ConversationIds": [CHILD_ID]}
 
     assert told(after("manage_subagents", kill, "killed")) == [
-        (Tool.STOP_AGENT, CHILD_ID, SIZE),
-        (Tool.STOP_AGENT, SIBLING_ID, None),
+        (Tool.STOP_AGENT, CHILD_ID, "killed", SIZE),
+        (Tool.STOP_AGENT, SIBLING_ID, "killed", None),
     ]
     assert told(after("manage_subagents", kill, error="no such")) == [
-        (Tool.OTHER, None, SIZE)
+        (Tool.OTHER, None, None, SIZE)
     ]
 
 
@@ -475,7 +489,7 @@ def test_a_kill_with_no_victim_still_tells_the_context() -> None:
 
     built = after_tool(LEAD, payload, TOOLS, SKILLS_DIR, READ_LINES, SIZE, ())
 
-    assert told(list(built)) == [(Tool.OTHER, None, SIZE)]
+    assert told(list(built)) == [(Tool.OTHER, None, "none", SIZE)]
 
 
 @pytest.mark.parametrize(
@@ -545,6 +559,26 @@ def test_a_blank_last_text_continues(own: str) -> None:
 
 def test_a_refused_hand_back_goes_on_with_the_reason() -> None:
     assert retry(Deny("no", "c"), continuing=False) == Continue("no\n\nc")
+
+
+def test_a_continue_tells_its_reason_within_a_step() -> None:
+    assert stop_answer(Continue("reason"), 4) == {
+        "decision": "continue",
+        "reason": "reas",
+    }
+
+
+def test_a_report_and_its_end_are_told_of_the_child_that_made_them() -> None:
+    end = stopped(stop(CHILD_ID))
+    child = Spawned(Agent(AgentId(CHILD_ID), REVIEWER, None))
+
+    report = handback(REVIEWER, end, "READY", ANSWERED_BY)
+    ended = agent_stop(REVIEWER, end, VICTIMS, "READY", ANSWERED_BY, ())
+
+    assert (report.caller, report.input) == (child, {"message": "READY"})
+    assert (ended.caller, ended.final_message) == (child, "READY")
+    assert (report.response_model, ended.response_model) == (ANSWERED_BY, ANSWERED_BY)
+    assert report.transcript == ended.transcript == end.conversation.transcript
 
 
 def goes_on(payload: JsonObject, text: str, verdict: Verdict) -> bool:
