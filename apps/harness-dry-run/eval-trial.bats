@@ -81,6 +81,30 @@ opencode_used() {
   [ "$(cat "$XDG_CONFIG_HOME/git/config")" = '[user] name = caller' ]
 }
 
+@test "seed's commits start no git maintenance" {
+  # The shared helper turns it off for every suite.
+  unset GIT_CONFIG_COUNT
+
+  GIT_TRACE=$BATS_TEST_TMPDIR/trace eval_trial seed "$pair" bug "$world"
+
+  no_maintenance_in "$BATS_TEST_TMPDIR/trace"
+}
+
+@test "an agent's commit in the review starts no git maintenance" {
+  unset GIT_CONFIG_COUNT
+  eval_trial seed "$pair" bug "$world"
+  a_loop_that "GIT_TRACE='$world/trace' git -C '$world/repo' commit -q --allow-empty -m fix"
+
+  eval_trial review "$world"
+
+  no_maintenance_in "$world/trace"
+}
+
+no_maintenance_in() { # <a GIT_TRACE file, of a commit>
+  grep -qF "commit" "$1"
+  ! grep -F "maintenance run" "$1" || fail "a commit started git maintenance"
+}
+
 @test "seed refuses a world that is there" {
   mkdir "$world"
 

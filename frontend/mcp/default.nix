@@ -1,9 +1,9 @@
 # The MCP server catalog. A profile names the servers it wants from here; a name
 # not defined here aborts evaluation.
 #
-# Local servers name the SECRETS they need, never a path. Which hosts provide
-# them is decided by modules/secrets.nix; a server whose secret a host does not
-# declare is dropped silently when the profiles are folded for that host.
+# Local servers name the SECRETS they need, never a path. Which are available
+# is decided by the `secrets` map the host passes; a server whose secret is not
+# in it is dropped silently when the profiles are folded for that host.
 #
 # Remote servers name no secrets and are therefore available everywhere: they
 # authenticate out-of-band, once per machine. A host that should not reach one

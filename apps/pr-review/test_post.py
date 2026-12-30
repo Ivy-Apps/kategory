@@ -212,7 +212,9 @@ def test_a_copy_still_holding_a_value_is_deleted_and_fails_the_run(
 def store_with_key_across_a_page(path: Path) -> None:
     """A store whose one blob holds KEY split across two overflow pages, so
     the file's raw bytes never hold it whole."""
-    for offset in range(4000, 8200):
+    # KEY crosses a page edge at len(KEY) - 1 offsets in a row, so a step of
+    # that many skips no edge.
+    for offset in range(4000, 8200, len(KEY) - 1):
         path.unlink(missing_ok=True)
         data = bytearray(b"x" * 12000)
         data[offset : offset + len(KEY)] = KEY.encode()

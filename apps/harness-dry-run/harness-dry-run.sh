@@ -356,10 +356,12 @@ flow_settings() {
   esac
 }
 
-# Whether $1 is a Fuel level.
-known_fuel() {
-  case $1 in
-    Low | Balanced | Max) ;;
+# The Fuel level $1 names in any case, as Low, Balanced or Max. Fails on any
+# other word.
+fuel_level() {
+  local level=${1,,}
+  case $level in
+    low | balanced | max) echo "${level^}" ;;
     *) return 1 ;;
   esac
 }
@@ -417,9 +419,8 @@ case "$#:${1-}" in
 esac
 flow=$1
 
-fuel=$2
-# shellcheck disable=SC2310 # a predicate
-known_fuel "$fuel" || usage
+# shellcheck disable=SC2310 # its one failure is a usage error
+fuel=$(fuel_level "$2") || usage
 
 need_login
 toplevel=$(git rev-parse --show-toplevel)

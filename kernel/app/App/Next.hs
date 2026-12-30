@@ -2729,10 +2729,11 @@ reviewFacts state = \case
   where
     planLines =
         reviewsLines state.start.flow
-            <> [ seededLine
-               , groupsCapLine
+            <> [seededLine]
+            <> [ groupsCapLine
                     (atFuel (fuelOf state) (Requirement.requirementGroups liveRequirements))
                     liveRequirements
+               | liveRequirements > 0
                ]
             <> shardsLines shardAddUsage shardDropUsage shardDeferUsage
             <> causesLines
@@ -2740,6 +2741,8 @@ reviewFacts state = \case
                 (causeSettledCommand (slotName IdSlot))
                 state.review.causes
                 state.review.owners
+    -- A child review's requirements are in its parent's log, which this does not
+    -- read: none here is not none to review, so it says no count and no cap.
     liveRequirements = genericLength (Requirement.live state.requirements)
 
 -- | What kind of step the run is at, what to do there, its facts; and what to do if a hook missed.

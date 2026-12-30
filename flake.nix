@@ -268,6 +268,19 @@
             touch "$out"
           '';
 
+          # That neither `just architecture`'s program nor the mutation runner
+          # holds the kernel's one big build, which any kernel edit rebuilds.
+          # Not closureInfo: it fails on the .drv the runner holds. It reads what
+          # they refer to, not what Nix builds first: a bare `state.drvPath` in
+          # the runner passes.
+          kernel-free-tools =
+            pkgs.runCommand "kernel-free-tools" { disallowedRequisites = [ state.kernelBuild ]; }
+              ''
+                mkdir "$out"
+                ln -s ${state.rulesCheck} "$out/rules-check"
+                ln -s ${ours.mutation} "$out/mutation"
+              '';
+
           # That the installed `state` names the approver's file itself, over a
           # caller's own: else an agent names who approves its merges. The
           # wrapper runs with its last word, `exec`, replaced by a print.
@@ -688,8 +701,7 @@
           agent-context = (agentContextOf pkgs).tooling.shell;
           # What direnv loads (.envrc): `default` plus the kernel's shell, so an
           # editor's HLS finds a matching `ghc` and cabal. CI keeps the lean
-          # `default`. The Python tests' env too, so a plain `pytest` reads
-          # what it reads in python-tests.
+          # `default`. The Python tests' env too, for a plain `pytest`.
           dev = pkgs.mkShell (
             (import ./tools/mutation { inherit pkgs; }).testEnv state
             // {

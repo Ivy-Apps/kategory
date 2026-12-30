@@ -22,6 +22,8 @@ setup() {
   session_paths "$BATS_TEST_TMPDIR/state"
   touch -d '-1 minute' state.cabal src/A.hs
   touch -d '-30 seconds' "$session"
+  stub systemd-escape 'echo "escaped$2" | tr / -'
+  stub journalctl 'exit 1'
 }
 
 teardown() { stop_background; }
@@ -173,6 +175,12 @@ spec_tree() {
   [ "${matches[*]}" = /State.Run.Event/ ]
 }
 
+@test "a module name selects its spec file" {
+  spec_tree
+  parse_quick_test State.Run.EventSpec
+  [ "${matches[*]}" = /State.Run.Event/ ]
+}
+
 @test "a spec path, from the repository root or the package, selects its module" {
   spec_tree
   parse_quick_test kernel/test/State/FooSpec.hs State/Run/EventSpec.hs
@@ -299,9 +307,12 @@ launch_daemon() {
 mv "$BATS_TEST_TMPDIR/nix.args.tmp" "$BATS_TEST_TMPDIR/nix.args"'
   stub kernel-ghcid-watchdog 'printf "%s\n" "$@" >"$BATS_TEST_TMPDIR/watchdog.args.tmp"
 mv "$BATS_TEST_TMPDIR/watchdog.args.tmp" "$BATS_TEST_TMPDIR/watchdog.args"'
-  stub systemd-escape 'echo "escaped$2" | tr / -'
+  # Refuses a second unit of one name, as systemd does.
   stub systemd-run 'printf "%s\n" "$*" >"$BATS_TEST_TMPDIR/systemd-run.args"
-while [ "$1" != nix ]; do shift; done
+while [ "$1" != nix ]; do
+  [ ! -e "$BATS_TEST_TMPDIR/${1#--unit=}.scope" ] || exit 1
+  shift
+done
 exec "$@"'
   start_daemon
   wait_for "$BATS_TEST_TMPDIR/nix.args"
@@ -328,20 +339,167 @@ exec "$@"'
   [ "$(sed -n 2p "$BATS_TEST_TMPDIR/watchdog.args")" = "$root" ]
 }
 
-@test "the watchdog stops the daemon once its worktree is removed" {
-  local daemon
-  bash -c 'sleep 1000; :' "ghcid --outputfile $outf" >/dev/null 2>&1 3>&- &
+# One watchdog tick over a live daemon, `daemon`, with the worktree root $1. Then
+# the watchdog's loop ends, so one that spares the daemon returns too.
+watch_once() {
+  in_background bash -c 'sleep 1000; :' "ghcid --outputfile $outf"
   daemon=$!
   # Until the fork execs bash, its command line is this test's.
   wait_until pgrep -f "$daemon_match"
-  touch "$lastuse"
-  # One watchdog tick, then its loop ends: one that missed the removal returns
-  # with the daemon alive. Any other sleep is a real one.
+  # Any sleep but the tick is a real one.
   REAL_SLEEP=$(command -v sleep)
   export REAL_SLEEP
   stub sleep '[ "$1" = 60 ] || exec "$REAL_SLEEP" "$@"
 [ ! -e "$BATS_TEST_TMPDIR/slept" ] || exit 1
 touch "$BATS_TEST_TMPDIR/slept"'
-  run_ghcid_watchdog "$state" "$BATS_TEST_TMPDIR/removed"
+  run_ghcid_watchdog "$state" "$1"
+}
+
+@test "the watchdog stops the daemon once its worktree is removed" {
+  touch "$lastuse"
+  watch_once "$BATS_TEST_TMPDIR/removed"
   wait_until dead "$daemon"
+}
+
+@test "the watchdog spares a session used 29 minutes ago" {
+  touch -d '-29 minutes' "$lastuse"
+  watch_once "$BATS_TEST_TMPDIR"
+  alive "$daemon"
+}
+
+@test "the watchdog stops a session used 31 minutes ago" {
+  touch -d '-31 minutes' "$lastuse"
+  watch_once "$BATS_TEST_TMPDIR"
+  wait_until dead "$daemon"
+}
+
+@test "the daemon starts although a dead one left its scope" {
+  # `stop` waits for the scope's processes, so it is no use before the kill, and
+  # the unit stays loaded for a moment after it.
+  stub systemctl 'unit=$BATS_TEST_TMPDIR/${*: -1}
+case "$*" in
+  "--user show -p FragmentPath "*) echo /etc/systemd/user/ghci.slice ;;
+  "--user kill --signal=KILL "*) touch "$unit.killed" ;;
+  "--user stop "*) mv "$unit.killed" "$unit.stopped" ;;
+  "--user show -p LoadState --value "*)
+    if [ -e "$unit" ]; then echo loaded; else echo not-found; fi
+    [ ! -e "$unit.stopped" ] || rm -f "$unit"
+    ;;
+esac'
+  touch "$BATS_TEST_TMPDIR/ghcid-escaped${PWD//\//-}.scope"
+  launch_daemon
+  [ -e "$BATS_TEST_TMPDIR/nix.args" ]
+}
+
+@test "a cabal edit after the start respawns the session" {
+  settled_daemon
+  run needs_start
+  [ "$status" -eq 1 ]
+  touch -d '+1 second' state.cabal
+  needs_start
+}
+
+@test "ghcid itself never restarts" {
+  stub systemctl 'echo'
+  launch_daemon
+  [[ "$(<"$BATS_TEST_TMPDIR/nix.args")" != *--restart* ]]
+}
+
+@test "the daemon and its watchdog hold no lock of the caller" {
+  stub systemctl 'echo'
+  root=$BATS_TEST_TMPDIR
+  local record='fds=$BATS_TEST_TMPDIR/${0##*/}.fds
+readlink "/proc/$$/fd/"* >"$fds.tmp"
+mv "$fds.tmp" "$fds"'
+  stub nix "$record"
+  stub kernel-ghcid-watchdog "$record"
+  exec 9>"$BATS_TEST_TMPDIR/caller.lock"
+  start_daemon
+  wait_for "$BATS_TEST_TMPDIR/nix.fds"
+  wait_for "$BATS_TEST_TMPDIR/kernel-ghcid-watchdog.fds"
+  ! grep caller.lock "$BATS_TEST_TMPDIR"/*.fds || fail "the lock leaked"
+}
+
+@test "a verdict on no module is no verdict" {
+  echo 'Home units are not closed.' >"$logf"
+  echo 'All good (0 modules, at 12:00:01)' >"$outf"
+  settled_daemon
+  run typecheck
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'loaded no module'*'Home units are not closed.'* ]]
+}
+
+@test "a verdict on no module that stopped watching is no verdict" {
+  echo 'All good (0 modules, at 12:00:01)' >"$outf"
+  touch -d '-10 seconds' "$outf"
+  touch src/B.hs
+  settled_daemon
+  run typecheck
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'loaded no module'* ]]
+}
+
+@test "a stopped ghcid still in the process table is no verdict" {
+  echo 'Ghcid has stopped.' >"$outf"
+  touch -d '-10 seconds' "$outf"
+  settled_daemon
+  run typecheck
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == *'the ghcid daemon exited'* ]]
+}
+
+# A test run asked for, with the daemon in the process table only until
+# spawned_by.
+requested_run() {
+  touch "$stamp"
+  echo 'the last line' >"$logf"
+  request_id=7
+  spawned_by=0
+}
+
+@test "a load of no module mid-run is no verdict" {
+  requested_run
+  spawned_by=$((EPOCHSECONDS + 20))
+  touch -d '-10 seconds' "$test_trigger"
+  echo 'All good (0 modules, at 12:00:01)' >"$outf"
+  run await_run
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'loaded no module'* ]]
+}
+
+@test "a ghcid that stops mid-run is no verdict while its process still ends" {
+  requested_run
+  spawned_by=$((EPOCHSECONDS + 20))
+  touch -d '-10 seconds' "$test_trigger"
+  echo 'Ghcid has stopped.' >"$outf"
+  run await_run
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == *'the ghcid daemon exited'* ]]
+}
+
+@test "a daemon killed for memory mid-run says so on line 1 and shows the log" {
+  requested_run
+  touch -d @1000000000 "$stamp"
+  # Only this scope's kill, since this session's start, as the journal filters.
+  stub journalctl 'args=" $* "
+[[ "$args" == *" MESSAGE_ID=fe6faa94e7774663a0da52717891d8ef "* ]] || exit 0
+[[ "$args" == *" --unit ghcid-escaped${PWD//\//-}.scope "* ]] || exit 0
+[[ "$args" == *" --since @1000000000.000000 "* ]] || exit 0
+echo "A process of this unit has been killed by the OOM killer."'
+  run await_run
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == *'out of memory'* ]]
+  [ "${lines[-1]}" = 'the last line' ]
+}
+
+@test "a daemon that exits mid-run for another reason claims no memory kill" {
+  requested_run
+  stub journalctl 'case "$*" in
+  *MESSAGE_ID=*) ;;
+  *) echo "Started the scope." ;;
+esac'
+  run await_run
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == *'exited mid-run'* ]]
+  [[ "$output" != *'out of memory'* ]]
 }

@@ -46,7 +46,7 @@ import App.Command (
 import App.Record (Recording (NeedDone))
 import Control.Monad (guard)
 import Data.Char (isAlphaNum, isAscii, isDigit)
-import Data.List (inits, mapAccumL, tails)
+import Data.List (inits, mapAccumL, tails, unsnoc)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
@@ -225,16 +225,20 @@ ownChildInit steps bound command =
 {- | Why a subagent's command is denied: one of its simple commands is
 @chief@, @state chief@ or a @state answer@ that relays the user's words,
 which only the chief's lead runs. Read after any 'shellPrefixes', the first
-two by their words, not parsed. It stops mistakes only: what
+two by their words, not parsed. One that asks for help ('asksHelp') passes,
+unless @xargs@ adds words after it. It stops mistakes only: what
 this reader leaves be passes, as do @sh -c@, @env chief@, a shell keyword
-before the command (@then chief@) and a script file.
+before the command (@then chief@), a script file and a help call with a
+variable that expands to @--@, which makes its @--help@ a plain argument.
 -}
 chiefOnly :: Steps -> Text -> Maybe Text
 chiefOnly steps command =
     listToMaybe
         [ denial segment.written
         | segment <- fromMaybe [] (segments command)
-        , isChiefs (afterPrefixes segment.tokens)
+        , let argv = afterPrefixes segment.tokens
+        , isChiefs argv
+        , "xargs" `elem` segment.tokens || not (asksHelp argv)
         ]
   where
     isChiefs = \case
@@ -253,6 +257,15 @@ chiefOnly steps command =
                 (pure "hand back to your caller what it should run")
             )
 
+{- | Whether these words end in @--help@, or @-h@, which asks for help by
+convention, and no word before it starts with a dash: a flag there could take
+it as its value, and @--@ as an argument.
+-}
+asksHelp :: [Text] -> Bool
+asksHelp argv = case unsnoc argv of
+    Just (before, asked) -> asked `elem` ["--help", "-h"] && not (any isFlag before)
+    Nothing -> False
+
 -- | A simple command's words from the program it runs, its leading assignments and 'shellPrefixes' dropped.
 afterPrefixes :: [Text] -> [Text]
 afterPrefixes = \case
@@ -265,7 +278,6 @@ afterPrefixes = \case
             afterPrefixes (drop prefix.operands (afterFlags prefix.valued rest))
     program -> program
   where
-    isFlag = Text.isPrefixOf "-"
     afterFlags valued = \case
         "--" : rest -> rest
         flag : rest
@@ -278,6 +290,10 @@ afterPrefixes = \case
     isName name =
         any (not . isDigit . fst) (Text.uncons name)
             && Text.all (\c -> c == '_' || isAscii c && isAlphaNum c) name
+
+-- | Whether a word starts with a dash, @-@ and @--@ too.
+isFlag :: Text -> Bool
+isFlag = Text.isPrefixOf "-"
 
 -- | How a shell prefix's own words end: its flags whose value is the next word, then its count of operands.
 data ShellPrefix = ShellPrefix {valued :: [Text], operands :: Int}

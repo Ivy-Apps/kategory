@@ -6,8 +6,9 @@
 # loads compile modules in parallel. The last of -j/-jsem wins; this wrapper
 # runs only the repl.
 # ghcid opens with its own `import qualified ...`, which our
-# -Wprepositive-qualified-module under -Werror refuses, so the prompt drops that
-# warning. A startup script, since only :seti reaches the prompt under
-# --enable-multi-repl: no flag here does. The loaded modules keep the warning.
+# -Wprepositive-qualified-module under -Werror refuses, and GHC reports the
+# prompt's own module, `Ghci1`, under -Wmissing-export-lists. So the prompt drops
+# both warnings. A startup script, since only :seti reaches the prompt under
+# --enable-multi-repl: no flag here does. The loaded modules keep them.
 exec ghc +RTS -M12g -A64m -RTS -j \
-  -ghci-script <(echo ':seti -Wno-prepositive-qualified-module') "$@"
+  -ghci-script <(echo ':seti -Wno-prepositive-qualified-module -Wno-missing-export-lists') "$@"

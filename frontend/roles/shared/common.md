@@ -12,8 +12,8 @@ These rules hold for every role.
 - Decided something for the user? Below line 1 of your hand-back add
   `Decided: <words>`, or `Decided IMPORTANT: <words>` if risky or hard to undo.
   Never an unfixed security hole: tell that in prose.
-- Wait for every agent you spawned before you finish. Ending your turn is
-  your hand-back, and an agent still running then has no owner.
+- Wait for every agent you spawned before you finish: one still running at
+  your hand-back has no owner.
 - In a `state` run your brief comes as `state:` context at your start, or
   your prompt is your brief.
 - Work with `git -C <path>` or on your own branch. Never check out the branch

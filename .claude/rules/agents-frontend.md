@@ -109,7 +109,7 @@ hooks run for their effect alone: what they print is dropped. So do
 `state-hook`: each finds its run through the agent's binding, at any depth,
 and three deny. `route` refuses a `state` call aimed at another run, a
 subagent's `state init` with no parent, a root session's `state init` of a
-child of its own run, a subagent's `chief`, `state chief` or
+child of its own run, a subagent's `chief`, `state chief` (not its `--help`) or
 relayed `state answer` (a code, `--said` or `--quote`) (mistakes only: `docs/harness/GUARDRAILS.md` lists what passes)
 and a lead's write before its `state init`. `handback` refuses a worker's hand-back whose line 1 opens with
 no token, once per agent: the worker calls again, and its retry goes through.

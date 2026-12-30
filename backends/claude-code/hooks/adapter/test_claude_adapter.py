@@ -2,11 +2,15 @@
 their folded result back as Claude's output. Payloads are shaped as Claude Code
 sends them (https://code.claude.com/docs/en/hooks)."""
 
+import fcntl
 import json
 import os
+import socket
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -78,18 +82,22 @@ from claude_adapter import (
     CLAUDE_ERRORS,
     HARNESS,
     TAIL_BYTES,
+    Lead,
     ReadLines,
     Reads,
+    Wait,
     answering_model,
     classify_error,
+    hold_sibling,
     launched_in,
     lines_backwards,
     note_to_claude,
     parse_claude,
     parse_model_line,
     parse_tools,
-    session_export,
+    shell_setup,
     tool_call_ended,
+    turn,
     turn_waits,
     verdict_to_claude,
 )
@@ -1304,17 +1312,36 @@ def test_no_event_carries_a_summed_usage(payload: JsonObject) -> None:
 
 
 @pytest.mark.parametrize("session", ["abc123", "a b", "it's", "$HOME `ls`", "a\nb"])
-def test_a_shell_sourcing_the_export_hands_its_commands_the_session(
+def test_a_shell_sourcing_the_setup_hands_its_commands_the_session(
     session: str,
 ) -> None:
     # printenv runs as a child, so it sees the session only if it is exported.
-    script = session_export(SessionId(session)) + "printenv STATE_SESSION"
+    script = shell_setup(SessionId(session)) + "printenv STATE_SESSION"
 
     done = subprocess.run(
         ["bash", "-c", script], capture_output=True, text=True, check=True
     )
 
     assert done.stdout == session + "\n"
+
+
+def test_a_command_reading_stdin_after_the_setup_ends_at_once(tmp_path: Path) -> None:
+    env_file = tmp_path / "env.sh"
+    _ = env_file.write_text(shell_setup(SessionId("abc123")))
+    # Claude's stdin for a command that holds `<`: open, and never written to.
+    silent, stdin = socket.socketpair()
+
+    with silent, stdin:
+        done = subprocess.run(
+            ["bash", "-c", '. "$1" && cat', "bash", str(env_file)],
+            stdin=stdin.fileno(),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+
+    assert done.stdout == ""
 
 
 START_EVENT = parse_claude(SESSION_START, TOOLS, NO_TRANSCRIPT)
@@ -1574,7 +1601,7 @@ ECHO = "import json, sys; e = json.load(sys.stdin); print(json.dumps({'context':
 
 
 def echoed(done: subprocess.CompletedProcess[str]) -> Json:
-    """What the echo hook saw of its event's field."""
+    """The JSON a hook gave as its context, such as the field `echo` saw."""
     assert done.returncode == 0, done.stderr
     output = cast("dict[str, dict[str, str]]", json.loads(done.stdout))
     return cast("Json", json.loads(output["hookSpecificOutput"]["additionalContext"]))
@@ -1605,7 +1632,7 @@ def test_the_built_adapter_hands_a_subagents_hook_its_recent_shell_commands(
     assert echoed(done) == ["git status", "gh pr checks 7"]
 
 
-def test_the_built_adapter_exports_the_session_to_claudes_env_file(
+def test_the_built_adapter_appends_the_shell_setup_to_claudes_env_file(
     tmp_path: Path,
 ) -> None:
     env_file = tmp_path / "env.sh"
@@ -1614,7 +1641,9 @@ def test_the_built_adapter_exports_the_session_to_claudes_env_file(
     done = adapter(tmp_path, {}, SESSION_START, {"CLAUDE_ENV_FILE": str(env_file)})
 
     assert done.returncode == 0, done.stderr
-    assert env_file.read_text() == "export A=1\nexport STATE_SESSION=abc123\n"
+    assert env_file.read_text() == (
+        "export A=1\nexport STATE_SESSION=abc123\nexec </dev/null\n"
+    )
 
 
 def test_the_built_adapter_names_claudes_project_dir_as_the_launch_dir(
@@ -2636,3 +2665,234 @@ def test_the_built_adapter_sends_the_leads_waits_with_its_stop(tmp_path: Path) -
             "http_response_status_code": 529,
         },
     ]
+
+
+# ---- The hold: same-role siblings wait for the first one's prompt cache ----------
+
+
+@given(
+    now=st.floats(min_value=0, max_value=1e7), ago=st.floats(min_value=-1, max_value=4)
+)
+def test_a_wait_is_more_than_nothing_and_never_over_3_s(now: float, ago: float) -> None:
+    match turn(now, now - ago):
+        case Wait(seconds=seconds):
+            assert 0 < seconds <= 3
+        case Lead():
+            pass
+
+
+@given(
+    now=st.floats(min_value=0, max_value=1e7),
+    ago=st.floats(min_value=0.001, max_value=2.999),
+)
+def test_a_sibling_of_a_start_in_the_last_3_s_waits_until_3_s_after_it(
+    now: float, ago: float
+) -> None:
+    match turn(now, now - ago):
+        case Wait(seconds=seconds):
+            assert abs(seconds + ago - 3) < 1e-6
+        case Lead():
+            pytest.fail("led")
+
+
+@given(
+    now=st.floats(min_value=0, max_value=1e7),
+    ago=st.floats(max_value=-0.001)
+    | st.floats(min_value=3.001)
+    | st.just(float("nan")),
+)
+def test_a_start_outside_the_last_3_s_leads(now: float, ago: float) -> None:
+    assert turn(now, now - ago) == Lead()
+
+
+def test_a_role_with_no_start_leads() -> None:
+    assert turn(100.0, None) == Lead()
+
+
+@dataclass
+class FakeClock:
+    """A monotonic clock only a sleep moves; it refuses what time.sleep does."""
+
+    at: float
+
+    def now(self) -> float:
+        return self.at
+
+    def sleep(self, seconds: float) -> None:
+        if seconds < 0:
+            raise ValueError("sleep length must be non-negative")
+        self.at += seconds
+
+
+def goes_at(
+    home: Path, started: float, role: str = "reviewer", session: str = "s1"
+) -> float:
+    """When an agent whose hook began at `started` is let go."""
+    clock = FakeClock(started)
+    hold_sibling(home, SessionId(session), Role(role), clock.now, clock.sleep)
+    return clock.at
+
+
+def starts_file(home: Path) -> Path:
+    return home / "agents" / "agent-starts" / "starts.json"
+
+
+def written_starts(home: Path, content: bytes) -> Path:
+    file = starts_file(home)
+    file.parent.mkdir(parents=True)
+    _ = file.write_bytes(content)
+    return file
+
+
+def test_the_first_agent_of_a_role_goes_at_once_and_its_siblings_3_s_after_it(
+    tmp_path: Path,
+) -> None:
+    gone = [goes_at(tmp_path, started) for started in (100.0, 100.0, 100.25, 102.5)]
+
+    assert gone == [100.0, 103.0, 103.0, 103.0]
+
+
+def test_an_agent_that_starts_3_s_after_the_first_leads_the_next_burst(
+    tmp_path: Path,
+) -> None:
+    gone = [goes_at(tmp_path, started) for started in (100.0, 103.0, 104.0)]
+
+    assert gone == [100.0, 103.0, 106.0]
+
+
+@pytest.mark.parametrize(
+    ("role", "session"),
+    [
+        pytest.param("implementer", "s1", id="another role"),
+        pytest.param("reviewer", "s2", id="another session"),
+    ],
+)
+def test_an_agent_of_another_role_or_session_is_not_held(
+    tmp_path: Path, role: str, session: str
+) -> None:
+    _ = goes_at(tmp_path, 100.0)
+
+    assert goes_at(tmp_path, 101.0, role, session) == 101.0
+
+
+def test_another_roles_start_in_between_keeps_the_first_roles_hold(
+    tmp_path: Path,
+) -> None:
+    _ = goes_at(tmp_path, 100.0, "reviewer")
+    _ = goes_at(tmp_path, 101.0, "implementer")
+
+    assert goes_at(tmp_path, 102.0, "reviewer") == 103.0
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b'{"s1 reviewer": 99', id="cut short"),
+        pytest.param(b"\xff\xfe", id="not UTF-8"),
+        pytest.param(b"[" * 100_000, id="nested too deep"),
+        pytest.param(b"[99.0]", id="a list"),
+        pytest.param(b"null", id="null"),
+        pytest.param(b'{"s1 reviewer": "99.0"}', id="a string start"),
+        pytest.param(b'{"s1 reviewer": 99}', id="an integer start"),
+        pytest.param(b'{"s1 reviewer": NaN}', id="not a number"),
+        pytest.param(b'{"s1 reviewer": 97.0, "s1 qa": 5.0}', id="stale"),
+        pytest.param(b'{"s1 reviewer": 100.5, "s1 qa": 1e9}', id="in the future"),
+    ],
+)
+def test_a_map_with_no_live_start_holds_nobody_and_is_written_anew(
+    tmp_path: Path, content: bytes
+) -> None:
+    file = written_starts(tmp_path, content)
+
+    assert goes_at(tmp_path, 100.0) == 100.0
+    assert json.loads(file.read_text()) == {"s1 reviewer": 100.0}
+
+
+def test_a_lock_another_process_keeps_is_given_up_after_3_s(tmp_path: Path) -> None:
+    clock = FakeClock(100.0)
+    with written_starts(tmp_path, b"").open() as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+
+        with pytest.raises(BlockingIOError):
+            hold_sibling(
+                tmp_path, SessionId("s1"), Role("reviewer"), clock.now, clock.sleep
+            )
+
+    assert clock.at == 103.0
+
+
+def test_the_wait_for_the_lock_and_the_hold_take_3_s_together(tmp_path: Path) -> None:
+    clock = FakeClock(100.0)
+    file = written_starts(tmp_path, b"")
+    with file.open() as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+
+        def sleep_until_a_sibling_starts(seconds: float) -> None:
+            clock.sleep(seconds)
+            if clock.at >= 102 and not other.closed:
+                _ = file.write_text(json.dumps({"s1 reviewer": clock.at}))
+                other.close()
+
+        hold_sibling(
+            tmp_path,
+            SessionId("s1"),
+            Role("reviewer"),
+            clock.now,
+            sleep_until_a_sibling_starts,
+        )
+
+    assert clock.at == 103.0
+
+
+# Its context is the time it runs at.
+CLOCK = (
+    "import json, time; print(json.dumps({'context': json.dumps(time.monotonic())}))"
+)
+
+
+def test_the_built_adapter_runs_a_siblings_hooks_3_s_after_the_first_start(
+    tmp_path: Path,
+) -> None:
+    key = f"{SUBAGENT_START['session_id']} {SUBAGENT_START['agent_type']}"
+    # The real clock, which the adapter's process shares. Only a lower bound is
+    # asserted: a slow machine runs the hook later still.
+    first = time.monotonic()
+    _ = written_starts(tmp_path / "state", json.dumps({key: first}).encode())
+
+    done = adapter(
+        tmp_path, {"agentStart": [declared("clock", None, CLOCK)]}, SUBAGENT_START
+    )
+
+    ran_at = echoed(done)
+    assert isinstance(ran_at, float)
+    assert ran_at >= first + 3
+
+
+@pytest.mark.parametrize("role", [None, ""], ids=["none", "empty"])
+def test_the_built_adapter_holds_no_agent_without_a_role(
+    tmp_path: Path, role: str | None
+) -> None:
+    done = adapter(
+        tmp_path,
+        {"agentStart": [echo("event")]},
+        SUBAGENT_START | {"agent_type": role},
+    )
+
+    assert echoed(done) == "agentStart"
+    assert not starts_file(tmp_path / "state").exists()
+
+
+def test_the_built_adapter_starts_an_agent_with_its_context_when_the_hold_fails(
+    tmp_path: Path,
+) -> None:
+    blocked = tmp_path / "not-a-dir"
+    _ = blocked.write_text("")
+
+    done = adapter(
+        tmp_path,
+        {"agentStart": [echo("event")]},
+        SUBAGENT_START,
+        {"XDG_STATE_HOME": str(blocked)},
+    )
+
+    assert (done.stderr, echoed(done)) == ("", "agentStart")

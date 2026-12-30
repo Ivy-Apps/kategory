@@ -27,6 +27,7 @@ module App.Testlib.World (
     gainedSince,
     saysAll,
     sectionOf,
+    sectionFrom,
     askedQId,
     askedToUser,
     askedHere,
@@ -703,10 +704,16 @@ headOf = Sha . Text.justifyRight 40 '0' . tshow
 -- | The section of the output titled so, and its indented lines.
 sectionOf :: Text -> [Text] -> [Text]
 sectionOf title = takeSection . dropWhile (/= title)
-  where
-    takeSection = \case
-        heading : rest -> heading : takeWhile ("  " `Text.isPrefixOf`) rest
-        [] -> []
+
+-- | The section of the output whose title starts so, and its indented lines.
+sectionFrom :: Text -> [Text] -> [Text]
+sectionFrom prefix = takeSection . dropWhile (not . Text.isPrefixOf prefix)
+
+-- | The first line, a section's title, and the indented lines right after it.
+takeSection :: [Text] -> [Text]
+takeSection = \case
+    heading : rest -> heading : takeWhile ("  " `Text.isPrefixOf`) rest
+    [] -> []
 
 -- | The output of a call that must succeed.
 succeeded :: (HasCallStack) => Ran -> IO [Text]

@@ -1,7 +1,8 @@
 Usage: state slice add <id> [--after <id>,...|none] [--row <label>]
                        [--unmet R<number>] <brief>
 
-  Add a slice at any step: it joins the plan, last
+  Add a slice at any step: it joins the plan, last. Line breaks in its brief are
+  joined
 
 Available options:
   --after <id>,...|none    the slices it waits on to merge

@@ -39,8 +39,6 @@ UNQUOTED_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
 DOUBLE_QUOTED_ESCAPE = re.compile(r'\\([$`"\\])')
 
 PIPES = {"|", "|&"}
-# GNU tail: `-f` or `-F`, alone or after flags that take no value.
-TAIL_FOLLOW = re.compile(r"-[\dqvz]*[fF]\w*|--follow(=.*)?")
 
 
 class Sink(Enum):
@@ -57,7 +55,9 @@ class Loop(IntEnum):
     """What repeats a command. Nested, the larger wins: `max` of the two."""
 
     NONE = auto()
-    OVER_LIST = auto()  # `for` and `select`
+    # A `for` or `select` whose variable the command names: a new command each turn.
+    OVER_ITEMS = auto()
+    OVER_LIST = auto()  # any other command in a `for` or `select`
     ON_CONDITION = auto()  # `while` and `until`
 
 
@@ -97,13 +97,6 @@ def parse(command: str) -> Script:
         return read_script(command)
     except Exception as failure:  # noqa: BLE001 - a guard gets a Script, whatever shfmt does
         return Unparsable(repr(failure))
-
-
-def is_tail_follow(words: list[str]) -> bool:
-    """Whether these words run a `tail` that follows its file and never ends."""
-    return words[:1] == ["tail"] and any(
-        TAIL_FOLLOW.fullmatch(arg) for arg in words[1:]
-    )
 
 
 def read_script(command: str) -> Script:
@@ -216,9 +209,24 @@ def prefixed(node: Node, around: Simple, source: bytes) -> Iterator[Simple]:
 
 
 def for_clause(node: Node, around: Simple, source: bytes) -> Iterator[Simple]:
-    yield from substitutions(node["Loop"], around, source)
-    looped = replace(around, looped=max(around.looped, Loop.OVER_LIST))
-    yield from statements(children(node, "Do"), looped, source)
+    loop = child(node, "Loop")
+    yield from substitutions(loop, around, source)
+    for simple in statements(children(node, "Do"), around, source):
+        yield replace(simple, looped=max(simple.looped, list_loop(loop, simple.words)))
+
+
+def list_loop(loop: Node, words: tuple[str, ...]) -> Loop:
+    """How a `for` or `select` repeats a command in its body, given its words.
+
+    Words have lost their quotes, so a literal `'$i'` counts as naming `i` too.
+    """
+    match loop["Type"]:
+        case "WordIter":
+            name = string(child(loop, "Name"), "Value")
+            named = re.compile(rf"\$\{{?{name}\b")
+            return Loop.OVER_ITEMS if any(map(named.search, words)) else Loop.OVER_LIST
+        case _:  # a C-style `for` counts, over no items
+            return Loop.OVER_LIST
 
 
 def if_clause(node: Node, around: Simple, source: bytes) -> Iterator[Simple]:
