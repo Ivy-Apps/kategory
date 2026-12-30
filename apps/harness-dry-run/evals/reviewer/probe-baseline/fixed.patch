@@ -31,21 +31,21 @@ index a08be2d..0ee0733 100644
  # refused, a newer probe's store or another program's file: 2. Two first opens
  # at once both create; IF NOT EXISTS makes the second a no-op.
 diff --git a/probe.sh b/probe.sh
-index e1de71f..a0605d7 100644
+index 2ffe200..eea2fc8 100644
 --- a/probe.sh
 +++ b/probe.sh
 @@ -1,8 +1,8 @@
  #!/usr/bin/env bash
  # The probe: one dry run of the harness at a commit, its checks stored for a
  # later compare. A key is (flow, fuel, harness outPath, tree hash). Exit codes:
--# 0 stored, 2 usage or bad input, 3 the run gave no usable check, 4 the store
--# failed.
-+# 0 stored, or a baseline that was there, 2 usage or bad input, 3 the run gave
-+# no usable check, 4 the store failed.
+-# 0 stored, 2 usage or bad input, 3 the run was cut short or gave no usable
+-# check, 4 the store failed.
++# 0 stored, or a baseline that was there, 2 usage or bad input, 3 the run was cut
++# short or gave no usable check, 4 the store failed.
  set -o errexit -o nounset -o pipefail
  
  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-@@ -10,24 +10,41 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+@@ -10,24 +10,43 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
  source "$here/probe-store.sh"
  
  usage() {
@@ -56,7 +56,9 @@ index e1de71f..a0605d7 100644
  
 -# `run` $1 of flow $2 at Fuel $3 on commit $4.
 +# `run` or `base` $1 of flow $2 at Fuel $3 on commit $4. `base` runs it only
-+# when its key has no run stored, so nobody reruns main by hand.
++# when its key has no run stored, so nobody reruns main by hand. Calls started
++# together may each find none and each store a run: that is accepted, as a key
++# holds any number of runs.
  main() {
 -  [[ $# -eq 4 && $1 == run ]] || usage
 -  local flow=$2 fuel=$3 rev db
@@ -82,7 +84,7 @@ index e1de71f..a0605d7 100644
 +      runs=$(probe_count_runs "$db" "$probe_tmp/key.json")
 +      case $runs in
 +        0)
-+          echo "probe: no baseline for $4: running it once" >&2
++          echo "probe: no baseline for $4: running it" >&2
 +          probe_side "$rev" "$probe_tmp/key.json" "$db"
 +          ;;
 +        *) echo "probe: $runs stored runs for $4" >&2 ;;

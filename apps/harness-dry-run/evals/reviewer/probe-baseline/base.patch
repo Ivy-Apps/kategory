@@ -140,15 +140,15 @@ index 0000000..a08be2d
 +}
 diff --git a/probe.sh b/probe.sh
 new file mode 100644
-index 0000000..e1de71f
+index 0000000..2ffe200
 --- /dev/null
 +++ b/probe.sh
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,84 @@
 +#!/usr/bin/env bash
 +# The probe: one dry run of the harness at a commit, its checks stored for a
 +# later compare. A key is (flow, fuel, harness outPath, tree hash). Exit codes:
-+# 0 stored, 2 usage or bad input, 3 the run gave no usable check, 4 the store
-+# failed.
++# 0 stored, 2 usage or bad input, 3 the run was cut short or gave no usable
++# check, 4 the store failed.
 +set -o errexit -o nounset -o pipefail
 +
 +here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -196,15 +196,22 @@ index 0000000..e1de71f
 +}
 +
 +# Runs the key file $2's flow and Fuel with the cli of commit $1, in a fresh
-+# worktree, and stores its checks in the store $3. A run with no usable check
-+# stores nothing and exits 3, whatever its own status.
++# worktree, and stores its checks in the store $3. The dry run exits 0 when all
++# its checks passed and 1 when one failed. Any other status, a signal's too, cut
++# it short: it stores nothing and exits 3, as a run with no usable check does.
 +probe_side() {
 +  local wt=$probe_tmp/side flow fuel status=0 checks
 +  flow=$(jq -r .flow "$2")
 +  fuel=$(jq -r .fuel "$2")
 +  git -C "$probe_repo" worktree add -q --detach "$wt" "$1" >&2
 +  env -C "$wt" nix run "$wt#dry-run" -- "$flow" "$fuel" >"$wt.log" || status=$?
-+  [[ $status -eq 0 ]] || echo "probe: the run at $1 exited $status" >&2
++  case $status in
++    0 | 1) ;;
++    *)
++      echo "probe: the run at $1 was cut short (exit $status), nothing stored" >&2
++      exit 3
++      ;;
++  esac
 +  # set -e exits with probe_parse's 3.
 +  checks=$(probe_parse <"$wt.log")
 +  jq -n --slurpfile key "$2" --arg id "$(</proc/sys/kernel/random/uuid)" --arg rev "$1" --argjson results "$checks" \

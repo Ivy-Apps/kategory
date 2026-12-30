@@ -135,10 +135,10 @@ index 0000000..d27722b
 +exec opencode run "$@"
 diff --git a/plugin/kategory.js b/plugin/kategory.js
 new file mode 100644
-index 0000000..62c221f
+index 0000000..fecc6dd
 --- /dev/null
 +++ b/plugin/kategory.js
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,38 @@
 +// The harness's OpenCode plugin: after each tool call it runs the adapter
 +// with one envelope on stdin, and adds what it answers to the tool's output.
 +import { spawnSync } from "node:child_process";
@@ -157,6 +157,12 @@ index 0000000..62c221f
 +    return added.map((rule) => rule.text);
 +  };
 +  return {
++    // A compaction drops the rules from the context, so the next call adds them
++    // again.
++    event: async ({ event }) => {
++      if (event.type === "session.compacted")
++        loaded.delete(event.properties.sessionID);
++    },
 +    "tool.execute.after": async ({ tool, args, sessionID }, output) => {
 +      const ran = spawnSync("python3", [adapter], {
 +        input: JSON.stringify({ hook: "after", directory, tool, args }),
