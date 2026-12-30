@@ -9,10 +9,8 @@
 #   program. There the whole path is matched as the folder. It starts after the
 #   home, as a command may say `~` or `$HOME`.
 #
-# Not caught: a command that reads a whole parent folder and names no listed part,
-# such as `grep -r` over ~/.antigravity-kategory/state or a `cat` of its `*`, which
-# prints agy's login. The guard cannot tell the folder from what is below it, and
-# agents read state/brain.
+# The guard matches text and cannot tell a folder from what is below it, and
+# agents read state/brain. So it stops an accident and is no sandbox.
 { lib }:
 
 let
