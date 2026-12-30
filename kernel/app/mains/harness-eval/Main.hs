@@ -19,7 +19,7 @@ import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.Foldable (fold)
+import Data.Foldable (fold, traverse_)
 import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict qualified as Map
@@ -221,6 +221,7 @@ reviewsReport wanted = do
     suite <- suiteName wanted.cases
     cases <- readCaseFiles wanted.cases
     meta <- readReviewMetaIn wanted.run
+    onlyFoldersOf wanted.cases (fmap fst cases) wanted.run
     pairs <- traverse (readPair wanted.cases wanted.run) cases
     earlier <- traverse readEarlier wanted.against
     let run = reviewRun suite meta pairs
@@ -282,6 +283,18 @@ foldersIn :: FilePath -> ExceptT Stop IO [FilePath]
 foldersIn folder = do
     entries <- fold <$> ifThere (listDirectory folder)
     orBroken . filterM doesDirectoryExist . map (folder </>) . sort $ entries
+
+{- | Stops at a folder of the run that is none of these cases. Left out in
+silence, it would hide a mistyped name.
+-}
+onlyFoldersOf :: FilePath -> NonEmpty CaseId -> FilePath -> ExceptT Stop IO ()
+onlyFoldersOf suite cases run =
+    foldersIn run
+        >>= traverse_ (throwE . stray) . filter (`notElem` cases) . map named
+  where
+    named = CaseId . Text.pack . takeFileName
+    stray (CaseId name) =
+        broken run ("no case in " <> Text.pack suite <> " for its folder " <> name)
 
 -- | A pair of the suite with what the run's folder holds of it, one folder a trial on each side.
 readPair ::
