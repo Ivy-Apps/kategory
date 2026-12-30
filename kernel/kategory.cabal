@@ -261,12 +261,35 @@ library run
     , text
     , time
 
+library app-checks
+  import:          shared-properties
+  hs-source-dirs:  app/checks
+  exposed-modules:
+    App.Cli
+    App.RulesCheck.Alive
+    App.RulesCheck.Book
+    App.RulesCheck.Faults
+    App.RulesCheck.Samples
+    App.RulesCheck.Shell
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , process
+    , temporary
+    , text
+    , time
+    , transformers
+    , yaml
+
 library app
   import:          shared-properties
   hs-source-dirs:  app
   exposed-modules:
     App.ChiefHold
-    App.Cli
     App.Command
     App.Decisions
     App.Effects.Impl.Log
@@ -286,11 +309,6 @@ library app
     App.Resume
     App.ReviewReport
     App.Route
-    App.RulesCheck.Alive
-    App.RulesCheck.Book
-    App.RulesCheck.Faults
-    App.RulesCheck.Samples
-    App.RulesCheck.Shell
     App.RunPart
     App.RunTexts
     App.Search
@@ -346,6 +364,7 @@ library app
     , directory
     , effectful
     , filepath
+    , kategory:app-checks
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-feedback
@@ -379,7 +398,6 @@ library app
     , time
     , transformers
     , unix
-    , yaml
 
 library facts-delivery
   import:          shared-properties
@@ -1442,6 +1460,7 @@ library app-testlib
     , hedgehog
     , hspec
     , kategory:app
+    , kategory:app-checks
     , kategory:engine
     , kategory:engine-testlib
     , kategory:facts-delivery
@@ -2059,6 +2078,7 @@ library app-tests
     , hspec
     , hspec-hedgehog
     , kategory:app
+    , kategory:app-checks
     , kategory:app-testlib
     , kategory:engine
     , kategory:engine-testlib
@@ -3120,7 +3140,7 @@ executable rules-check
   import:         shared-properties
   hs-source-dirs: app/mains/rules-check
   main-is:        Main.hs
-  build-depends:  kategory:app
+  build-depends:  kategory:app-checks
 
 executable state
   import:         shared-properties
