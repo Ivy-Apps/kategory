@@ -46,7 +46,14 @@ import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.GitTree (BlobId (..), parseListing, pathspec)
 import Shared.Stored.MergedTree (Merged (..), TreeId (..), parseTreeId)
-import Shared.Stored.StepArtifact (Branch (..), Sha (..), headRef, shaText)
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    Sha (..),
+    branchText,
+    headRef,
+    shaText,
+    trackingBranch,
+ )
 import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (..))
 import System.IO (hSetBinaryMode)
@@ -419,7 +426,7 @@ refspec :: Branch -> Text
 refspec branch = "+" <> headRef branch <> ":" <> trackingRef branch
 
 trackingRef :: Branch -> Text
-trackingRef (Branch name) = "refs/remotes/origin/" <> name
+trackingRef branch = "refs/remotes/" <> branchText (trackingBranch branch)
 
 -- | A worktree as git records it, its directory there or gone.
 data Record = Record

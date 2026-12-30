@@ -127,7 +127,6 @@ import Processes.Handover.Api (
     itemName,
     itemSeq,
     leavingList,
-    relayBase,
     relayOutcome,
     relayPoll,
     resumePages,
@@ -168,7 +167,7 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.Id (RunId, SpanId (..), numberedText, runIdText)
-import Shared.Stored.StepArtifact (mainBranch, runFlowName)
+import Shared.Stored.StepArtifact (mainBranch, runFlowName, trackingBranch)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (OneLine, flattened)
 import Shared.Stored.Tier (Tier (..))
@@ -537,7 +536,7 @@ relayWorktreeAdded worktree relayDir = do
     -- Why origin named no default is not told: the fetch asks the same origin next, and tells
     -- why it cannot. Known gap: where only the first ask fails, main is taken without a word.
     branch <- fromRight mainBranch <$> Git.defaultBranch
-    let base = relayBase branch
+    let base = trackingBranch branch
     fetched <- either (startsAtLocal base) (const "") <$> Git.fetchBranch branch
     added <- worktreeAdded relayDir =<< Git.commitAt base
     pure $ case added of
