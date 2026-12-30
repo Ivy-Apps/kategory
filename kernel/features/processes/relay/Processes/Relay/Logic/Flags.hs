@@ -1,6 +1,7 @@
 -- | Which flags the next agent starts with.
 module Processes.Relay.Logic.Flags (flagArguments) where
 
+import Control.Monad ((>=>))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (asum)
@@ -29,7 +30,7 @@ flagArguments rules sessionName environment =
         ]
   where
     valueOf = \case
-        FromVariable names -> asum (fmap (\name -> utf8Text =<< filled name) names)
+        FromVariable names -> asum (fmap (filled >=> utf8Text) names)
         FromSessionName when'
             | holds when' -> Just (nonBlankText sessionName)
             | otherwise -> Nothing
