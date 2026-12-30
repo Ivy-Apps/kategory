@@ -5,6 +5,18 @@ small fleet of personal and work machines from one flake.
 
 ## Language
 
+### Products
+
+**The product**:
+`claude-kategory`, the harness anyone installs with Nix. Said alone, "the
+product" always means this one.
+_Avoid_: for the software factory, which is the user's own
+
+**The PR review product**:
+The PR review pipeline, a GitHub Action that runs through OpenCode. Also "the
+review product".
+_Avoid_: the product
+
 ### Machines
 
 **Host**:
