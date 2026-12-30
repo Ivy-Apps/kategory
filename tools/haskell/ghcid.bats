@@ -374,12 +374,17 @@ touch "$BATS_TEST_TMPDIR/slept"'
 }
 
 @test "the daemon starts although a dead one left its scope" {
-  # `stop` waits for the scope's processes, so it is no use before the kill.
+  # `stop` waits for the scope's processes, so it is no use before the kill, and
+  # the unit stays loaded for a moment after it.
   stub systemctl 'unit=$BATS_TEST_TMPDIR/${*: -1}
 case "$*" in
-  "--user show "*) echo /etc/systemd/user/ghci.slice ;;
+  "--user show -p FragmentPath "*) echo /etc/systemd/user/ghci.slice ;;
   "--user kill --signal=KILL "*) touch "$unit.killed" ;;
-  "--user stop "*) [ -e "$unit.killed" ] && rm "$unit" ;;
+  "--user stop "*) mv "$unit.killed" "$unit.stopped" ;;
+  "--user show -p LoadState --value "*)
+    if [ -e "$unit" ]; then echo loaded; else echo not-found; fi
+    [ ! -e "$unit.stopped" ] || rm -f "$unit"
+    ;;
 esac'
   touch "$BATS_TEST_TMPDIR/ghcid-escaped${PWD//\//-}.scope"
   launch_daemon

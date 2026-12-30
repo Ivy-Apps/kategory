@@ -36,6 +36,7 @@ spawn_seconds=10  # until a spawned daemon must show in the process table
 # A live daemon that has not rewritten its verdict in this long never will: the
 # stale input is outside its module graph.
 settle_seconds=30
+unload_seconds=20 # for systemd to forget a stopped scope: under a second as measured
 test_seconds=600
 poll_seconds=0.2
 death_log_lines=40
@@ -364,12 +365,19 @@ scope_unit() {
 
 # A dead ghcid leaves its scope loaded while a GHCi child still ends, up to the
 # 90 s stop timeout after an OOM kill, and systemd refuses a second unit of one
-# name. SIGKILL first, or `stop` waits that long too. No scope is no error.
+# name. SIGKILL first, or `stop` waits that long too. The unit stays loaded after
+# `stop` returns while the kernel still frees a big GHCi's memory, so this waits
+# for that as well. No scope is no error.
 stop_scope() {
-  local unit
+  local unit load deadline=$((EPOCHSECONDS + unload_seconds))
   unit=$(scope_unit).scope
   systemctl --user kill --signal=KILL "$unit" 2>/dev/null || true
   systemctl --user stop "$unit" 2>/dev/null || true
+  while [ "$EPOCHSECONDS" -lt "$deadline" ]; do
+    load=$(systemctl --user show -p LoadState --value "$unit" 2>/dev/null || true)
+    [ "$load" = loaded ] || return 0
+    sleep "$poll_seconds"
+  done
 }
 
 # Only the factory defines this user slice (modules/home/factory). There GHCi
