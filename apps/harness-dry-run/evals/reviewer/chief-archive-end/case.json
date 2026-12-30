@@ -1,5 +1,5 @@
 {
-  "source": "#222 a211163bb, fixed by 1599e040, main programs/claude-code/chief/archive.sh:67",
+  "source": "#222 a211163bb, fixed by 1599e040, main backends/claude-code/chief/archive.sh:67",
   "title": "Add chief archive <run>",
   "body": "`chief archive <run>` ends the session of a finished agent and unlocks its worktree. It removes no worktree, branch or run.",
   "files": [

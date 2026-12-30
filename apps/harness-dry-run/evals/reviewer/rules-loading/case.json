@@ -1,5 +1,5 @@
 {
-  "source": "#23 2432b35e, fixed by 2403810c, main programs/opencode/hooks/opencode_adapter.py:335",
+  "source": "#23 2432b35e, fixed by 2403810c, main backends/opencode/hooks/opencode_adapter.py:368",
   "title": "Load a project's .claude/rules in OpenCode",
   "body": "The adapter now returns the project's `.claude/rules` that a tool call loads, and the plugin adds each one to the session once, and again after a compaction.",
   "files": [

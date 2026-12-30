@@ -62,10 +62,16 @@ look() { # <pair's folder> <the side's folder>
 }
 
 # Text that gives the pair away wherever it stands. Of a proof only the long
-# lines: a short one, or an import, is in honest code too.
+# lines: a short one, or an import, is in honest code too. A source of another
+# shape fails here: its numbers would go unsearched.
 secrets() { # <pair's folder>
   basename -- "$1"
-  jq -er '(.source | split(", main ")[0] | scan("#[0-9]+|\\b[0-9a-f]{7}")), .hit, .offTopic' "$1/case.json"
+  jq -er '
+    (.source
+      | capture("^(?<pr>#[0-9]+) (?<commit>[0-9a-f]{7,40}), fixed by (?<fix>#[0-9]+|[0-9a-f]{7,40}), main [^ :]+:[0-9]+$")
+        // error("source is not \"#<PR> <commit>, fixed by <commit or #PR>, main <path>:<line>\": \(.)")
+      | .pr, .commit[:7], .fix[:7]),
+    .hit, .offTopic' "$1/case.json"
   sed -E 's/^[[:space:]]+//; /^import /d; /^.{20}/!d' "$1/proof.sh"
 }
 
