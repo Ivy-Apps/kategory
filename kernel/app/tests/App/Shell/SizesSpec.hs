@@ -96,7 +96,7 @@ oneAgent world = do
 
 {- | 63 more agents, none with anything for chief: they work, rest, wait on a
 background command, or hold a PR that is a draft, has checks running, or is
-approved while they work on it.
+approved while a fixer works on it.
 -}
 othersAtWork :: IORef World -> IO ()
 othersAtWork world = do
@@ -111,6 +111,7 @@ othersAtWork world = do
             for_ stage . const . readiedWith world $
                 "https://github.com/o/r/pull/" <> tshow n
             takenOverBy world (sessionOf n) Null run
+        for_ stage . const $ editLogIn world (top <> "-notes") (appendSpan "ci-fixer")
     besideChief
         world
         (atWork 0 (Working "busy") : [atWork n activity | (n, activity, _) <- agents])

@@ -60,6 +60,7 @@ import Processes.Chief.Logic.Lineage (
     PrKey,
     atWorkOn,
     heldPrs,
+    leadCounts,
     prKey,
     unreadOn,
  )
@@ -537,13 +538,15 @@ holdInLogs members url
   where
     holders = holdersOf members url
 
-{- | Who leads each root run that holds this PR, Nothing for one no session
-took over. A 10x's lead is left out: it serves the sibling tasks too.
+{- | Who leads each root run that holds this PR and has not handed it over
+('leadCounts'), Nothing for one no session took over. A 10x's lead is left out:
+it serves the sibling tasks too.
 -}
 leadsOf :: [Member] -> Url -> [Maybe Lead]
 leadsOf members url =
     [ leadOf root.logged
-    | (root, _) <- holdersOf members url
+    | (root, pr) <- holdersOf members url
+    , leadCounts pr.claim
     , root.state.start.flow /= Leads TenX
     ]
 
