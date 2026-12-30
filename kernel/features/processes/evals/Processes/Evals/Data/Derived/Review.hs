@@ -16,6 +16,7 @@ module Processes.Evals.Data.Derived.Review (
     placementText,
     UnknownReportWord (..),
     TrialUse (..),
+    wentLooking,
     TrialResult (..),
     ReviewedPair (..),
 ) where
@@ -24,6 +25,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Scientific (Scientific)
 import Data.Text (Text)
+import Data.Time (Day)
 import Facts.Review.Api (ReviewerId, Severity)
 import GHC.Generics (Generic, Generic1, Generically (..), Generically1 (..))
 import Processes.Evals.Data.Derived.Run (CaseId, Tokens)
@@ -115,15 +117,20 @@ placementText = \case
 newtype UnknownReportWord = UnknownReportWord Text
     deriving stock (Eq, Show)
 
--- | What a trial used.
+-- | What a trial used, and when.
 data TrialUse = TrialUse
-    { tokens :: Tokens
+    { day :: Day
+    -- ^ In UTC. Each trial has its own, as a lost one may run again on a later day.
+    , tokens :: Tokens
     , cost :: Scientific
     -- ^ In USD, by the client's own sum.
-    , wentLooking :: Bool
-    -- ^ Whether an agent named the suite or the real repository, where the answers are.
+    , lookedAt :: [Text]
+    -- ^ The input of each tool call that named the suite or the real repository, where the answers are.
     }
     deriving stock (Eq, Show)
+
+wentLooking :: TrialUse -> Bool
+wentLooking use = not (null use.lookedAt)
 
 -- | What a trial that left its folder found and used.
 data TrialResult = TrialResult {trial :: ReviewTrial, use :: TrialUse}

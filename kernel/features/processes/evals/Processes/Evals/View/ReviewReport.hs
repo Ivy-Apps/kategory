@@ -4,6 +4,7 @@ characters escaped.
 -}
 module Processes.Evals.View.ReviewReport (
     ReviewReport,
+    DatedRun (..),
     reviewReport,
     fullReport,
     runPage,
@@ -15,8 +16,11 @@ import Data.Aeson (object, toJSON, (.=))
 import Data.Foldable (fold, toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Scientific (FPFormat (Fixed), formatScientific)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (Day)
 import Facts.Review.Api (codeFenced, codeSpan, severityText)
 import Numeric.Natural (Natural)
 import Processes.Evals.Data.Derived.Outcome (Direction (..), Verdict (..))
@@ -33,6 +37,7 @@ import Processes.Evals.Data.Derived.Review (
     eachSide,
     placementText,
     sideText,
+    wentLooking,
  )
 import Processes.Evals.Data.Derived.Run (
     CaseCounts (..),
@@ -58,7 +63,9 @@ import Processes.Evals.Logic.ReviewGrade (
  )
 import Processes.Evals.Logic.ReviewRun (
     ReviewMeta (..),
+    daysOf,
     ofSide,
+    onOneDay,
     pairScore,
     sideTrials,
     trialOf,
@@ -75,6 +82,9 @@ import Shared.Stored.Words (tshow)
 
 -- | The verdict with all it rests on, then each posted finding as a block of its own.
 data ReviewReport = ReviewReport {summary :: Text, findings :: [Text]}
+
+-- | A run to print beside another, with the days its trials ran.
+data DatedRun = DatedRun {meta :: ReviewMeta, run :: Run, days :: Set Day}
 
 -- | One trial of a pair's side. None came back of a lost one.
 data ShownTrial = ShownTrial
@@ -94,7 +104,7 @@ reviewReport ::
     ReviewMeta ->
     Run ->
     NonEmpty ReviewedPair ->
-    Maybe (ReviewMeta, Run) ->
+    Maybe DatedRun ->
     ReviewReport
 reviewReport folder meta run pairs earlier =
     ReviewReport
@@ -102,11 +112,11 @@ reviewReport folder meta run pairs earlier =
             foldMap (<> "\n\n") $
                 [ "# " <> verdictText (foldMap pairScore pairs)
                 , barText
-                , "Made with " <> madeWith meta <> "."
-                , usedText (foldMap usesOf pairs)
+                , "Made with " <> madeWith meta days <> "."
+                , usedText uses
                 , Text.stripEnd (pairTable pairs)
                 ]
-                    <> foldMap (uncurry (besideText folder meta run)) earlier
+                    <> foldMap (besideText folder DatedRun {meta, run, days}) earlier
                     <> [ "This eval shows large breaks only. A fall from 90% to 70% of bugs found\
                          \ still passes the bar in about 3 of 4 runs."
                        ]
@@ -118,11 +128,13 @@ reviewReport folder meta run pairs earlier =
                         (foldMap uncountedLines shown)
                     <> listed
                         "Went looking: an agent named this suite or the real repository, where the answers are"
-                        [placeText one | one <- shown, any (.use.wentLooking) one.result]
+                        [placeText one | one <- shown, any (wentLooking . (.use)) one.result]
                     <> [if null findings then "No finding was posted." else "## Posted findings"]
         , findings
         }
   where
+    uses = foldMap usesOf pairs
+    days = daysOf uses
     shown = foldMap shownTrials pairs
     findings = foldMap postedFindings shown
 
@@ -210,14 +222,19 @@ sharedText side n = tshow n <> " of " <> tshow (trials (caseCounts side)) <> asi
         , count > 0
         ]
 
-madeWith :: ReviewMeta -> Text
-madeWith meta =
+madeWith :: ReviewMeta -> Set Day -> Text
+madeWith meta days =
     "harness commit "
         <> code (shaText meta.madeFrom.mainCommit)
         <> " on "
-        <> tshow meta.date
-        <> " (UTC), "
+        <> daysText
+        <> ", "
         <> code (ranOnText meta.session.model meta.session.client)
+  where
+    daysText
+        | Set.null days = "no known day"
+        | otherwise =
+            Text.intercalate " and " (map tshow (Set.toAscList days)) <> " (UTC)"
 
 usedText :: [TrialUse] -> Text
 usedText uses =
@@ -250,14 +267,14 @@ pairTable = table ["Pair", "Bug found", "False alarms", "Note"] . map row . toLi
 
 -- * Beside an earlier run
 
-besideText :: FilePath -> ReviewMeta -> Run -> ReviewMeta -> Run -> [Text]
-besideText folder meta now earlierMeta before =
+besideText :: FilePath -> DatedRun -> DatedRun -> [Text]
+besideText folder now before =
     [ "## Beside an earlier run"
-    , "Earlier: " <> madeWith earlierMeta <> ".\n\nThis run: " <> madeWith meta <> "."
+    , "Earlier: " <> madeWith' before <> ".\n\nThis run: " <> madeWith' now <> "."
     ]
-        <> [ "**Warning: the two runs are of different days.** A model can change and keep its name,\
-             \ so a difference may not come from the harness."
-           | meta.date /= earlierMeta.date
+        <> [ "**Warning: the trials of both runs are not known to be all of one day.** A model can\
+             \ change and keep its name, so a difference may not come from the harness."
+           | not (onOneDay now.days before.days)
            ]
         <> toList
             (compared <$> eachSide <*> Sides {bug = "Bugs found", twin = "Twins left quiet"})
@@ -265,14 +282,15 @@ besideText folder meta now earlierMeta before =
              \ to 70% of bugs found is seen about 1 time in 3."
            ]
   where
+    madeWith' one = madeWith one.meta one.days
     compared side title =
-        title <> ": " <> case comparable (Just (ofSide side before)) (ofSide side now) of
+        title <> ": " <> case comparable (Just (ofSide side before.run)) (ofSide side now.run) of
             Left reason -> "not compared: " <> code (reasonText "the earlier run" reason) <> "."
             Right both ->
                 changeText (verdict both)
                     <> "\n\n"
                     <> fenced
-                        (Text.unlines (comparison folder (ofSide side now) (ofSide side before)))
+                        (Text.unlines (comparison folder (ofSide side now.run) (ofSide side before.run)))
     changeText = \case
         NoneSeen -> "no change seen."
         Changed Worse -> "**significantly worse** than the earlier run."

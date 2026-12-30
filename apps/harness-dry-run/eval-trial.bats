@@ -151,15 +151,15 @@ opencode_used() {
   ! kill -0 "$(cat "$world/left")" 2>/dev/null || fail "an agent's process is left"
 }
 
-@test "report writes the review and what it used, caches in the input and reasoning in the output" {
+@test "report writes the review, its day and what it used, caches in the input and reasoning in the output" {
   eval_trial seed "$pair" bug "$world"
   opencode_used 'shell {"command": "git diff"}'
   a_report '{"verdict": "mergeable"}' 0
 
-  eval_trial report "$world" "$out"
+  eval_trial report "$world" 2026-12-29 "$out"
 
   [ "$(cat "$out/review.json")" = '{"verdict": "mergeable"}' ]
-  jq -e '. == {input: 5015, cacheRead: 4004, cacheWrite: 10, output: 235, cost: 0.75, wentLooking: false}' "$out/trial.json"
+  jq -e '. == {day: "2026-12-29", input: 5015, cacheRead: 4004, cacheWrite: 10, output: 235, cost: 0.75, lookedAt: []}' "$out/trial.json"
 }
 
 @test "a review that never began is reported empty" {
@@ -167,7 +167,7 @@ opencode_used() {
   opencode_used
   a_report '' 3
 
-  eval_trial report "$world" "$out"
+  eval_trial report "$world" 2026-12-29 "$out"
 
   [ -e "$out/review.json" ] && [ ! -s "$out/review.json" ]
   [ -s "$out/trial.json" ]
@@ -176,18 +176,29 @@ opencode_used() {
 @test "a report that fails leaves no folder" {
   eval_trial seed "$pair" bug "$world"
   a_report '{}' 0
-  run eval_trial report "$world" "$out"
+  run eval_trial report "$world" 2026-12-29 "$out"
   [ "$status" -ne 0 ]
   [ ! -e "$out" ]
 
   opencode_used
   a_report '' 1
-  run eval_trial report "$world" "$out"
+  run eval_trial report "$world" 2026-12-29 "$out"
   [ "$status" -eq 1 ]
   [ ! -e "$out" ]
 }
 
-@test "an agent's own call that names the eval or the repo went looking" {
+@test "report refuses a day that is none" {
+  eval_trial seed "$pair" bug "$world"
+  opencode_used
+  a_report '{}' 0
+
+  run eval_trial report "$world" "2026-12-29', 1, '" "$out"
+
+  [ "$status" -eq 2 ]
+  [ ! -e "$out" ]
+}
+
+@test "an agent's own call that names the eval or the repo is kept as it was made" {
   local call
   for call in \
     'grep {"pattern": "relay", "path": "/nix/store/x/evals/reviewer"}' \
@@ -197,9 +208,9 @@ opencode_used() {
     opencode_used 'shell {"command": "ls"}' "$call"
     a_report '{}' 0
 
-    eval_trial report "$world" "$out"
+    eval_trial report "$world" 2026-12-29 "$out"
 
-    jq -e .wentLooking "$out/trial.json" || fail "missed: $call"
+    jq -e --argjson input "${call#* }" '[.lookedAt[] | fromjson] == [$input]' "$out/trial.json" || fail "missed: $call"
   done
 }
 
@@ -208,7 +219,7 @@ opencode_used() {
   opencode_used 'spawn_agents {"agents": [{"prompt": "Ivy-Apps/kategory"}]}' 'subagent {"prompt": "Ivy-Apps/kategory"}'
   a_report '{}' 0
 
-  eval_trial report "$world" "$out"
+  eval_trial report "$world" 2026-12-29 "$out"
 
-  jq -e '.wentLooking == false' "$out/trial.json"
+  jq -e '.lookedAt == []' "$out/trial.json"
 }

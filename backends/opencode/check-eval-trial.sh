@@ -77,10 +77,10 @@ grep -qx "KATEGORY_LEAD_MODEL=deepseek/$lead_model" <<<"$agent_env" || fail "no 
 ! grep -lzxF "HOME=$world/home" /proc/[0-9]*/environ 2>/dev/null || fail "processes of the trial are left"
 
 trial=$work/run/$pair/bug/1
-"$eval_trial" report "$world" "$trial"
-jq -e '.input > .cacheRead and .cacheRead > 0 and .output > 0 and .cost > 0 and .wentLooking == false' "$trial/trial.json" >/dev/null ||
+"$eval_trial" report "$world" 2026-01-05 "$trial"
+jq -e '.input > .cacheRead and .cacheRead > 0 and .output > 0 and .cost > 0 and .lookedAt == []' "$trial/trial.json" >/dev/null ||
   fail "trial.json is not what the scripted agents used: $(cat "$trial/trial.json")"
-jq -n --arg id "$(printf '%040d' 0)" '{mainCommit: $id, casesTree: $id, model: "deepseek/deepseek-flash", client: "scripted", date: "2026-01-05"}' \
+jq -n --arg id "$(printf '%040d' 0)" '{mainCommit: $id, casesTree: $id, model: "deepseek/deepseek-flash", client: "scripted"}' \
   >"$work/run/meta.json"
 graded=0
 "$harness_eval" reviews report --cases "$pairs" --run "$work/run" >"$work/page" 2>&1 || graded=$?

@@ -37,10 +37,10 @@ import Shared.Stored.Artifact (AbsPath, absPath)
 readMeta :: ByteString -> Either Text Meta
 readMeta = readObject "meta" metaOf
 
--- | The same note of a review eval, which also names the model and client, and the day as @2026-12-29@ (ISO 8601).
+-- | The same note of a review eval, which also names the model and client.
 readReviewMeta :: ByteString -> Either Text ReviewMeta
 readReviewMeta = readObject "meta" $ \obj ->
-    ReviewMeta <$> metaOf obj <*> sessionOf obj <*> obj .: "date"
+    ReviewMeta <$> metaOf obj <*> sessionOf obj
 
 -- | What the seed of a trial's world says of it.
 data Ids = Ids

@@ -161,7 +161,11 @@ reviewsOptions =
             "DIR"
             "The run's folder: its meta.json, and PAIR/bug|twin/TRIAL/ with review.json and trial.json"
         <*> optional
-            (pathOption "against" "DIR" "An earlier run's folder: its meta.json and run.json")
+            ( pathOption
+                "against"
+                "DIR"
+                "An earlier run's folder: its meta.json and run.json, and the trial.json of each trial"
+            )
 
 pathOption :: String -> String -> String -> Optparse.Parser FilePath
 pathOption name metavar help =
@@ -242,8 +246,11 @@ reviewsReport wanted = do
         Fail -> pure (runPage report')
   where
     writeIn name = orBroken . replaceWhole (wanted.run </> name) . encodeUtf8
-    readEarlier folder =
-        (,) <$> readReviewMetaIn folder <*> readRun (folder </> "run.json")
+    readEarlier folder = do
+        meta <- readReviewMetaIn folder
+        run <- readRun (folder </> "run.json")
+        days <- daysOf <$> readUses folder
+        pure DatedRun {meta, run, days}
     readReviewMetaIn folder = readAs readReviewMeta (folder </> "meta.json")
 
 reviewsCheck :: FilePath -> ExceptT Stop IO Text
@@ -328,8 +335,22 @@ readPair suite run (caseId@(CaseId name), caseFile) = do
 readResult :: FilePath -> ExceptT Stop IO (TrialName, TrialResult)
 readResult folder = do
     trial <- readAs readReview (folder </> "review.json")
-    use <- readAs readTrialUse (folder </> "trial.json")
+    use <- readUse folder
     pure (TrialName (Text.pack (takeFileName folder)), TrialResult {trial, use})
+
+-- | What each trial of a judged run used, whatever its pairs are: they may not be this suite's.
+readUses :: FilePath -> ExceptT Stop IO [TrialUse]
+readUses run =
+    foldersIn run
+        >>= foldMapM foldersIn
+        >>= foldMapM foldersIn
+        >>= traverse readUse
+  where
+    foldMapM each = fmap fold . traverse each
+
+-- | What the trial in this folder used.
+readUse :: FilePath -> ExceptT Stop IO TrialUse
+readUse folder = readAs readTrialUse (folder </> "trial.json")
 
 -- | The runner leaves no @act.jsonl@ for a trial that the service failed.
 readTrial :: ByteString -> FilePath -> ExceptT Stop IO Trial

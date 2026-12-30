@@ -35,7 +35,6 @@ reviewMeta =
                 , casesTree = TreeId (Text.replicate 40 "d")
                 }
         , session = Session (ModelId "deepseek-flash") (ClientVersion "1.2.3")
-        , date = fromGregorian 2026 12 29
         }
 
 -- | The run counted from these pairs.
@@ -69,7 +68,7 @@ tenPairs bug twin =
         (\n -> pairOf ("p" <> tshow n) (tried bug) (tried twin))
         (0 :| [1 .. 9 :: Int])
 
--- | A side's trials under the names 1, 2 and so on, each at a cost of one cent.
+-- | A side's trials under the names 1, 2 and so on, each on 2026-12-29 at a cost of one cent.
 tried :: [ReviewTrial] -> Map TrialName TrialResult
 tried trials' =
     Map.fromList
@@ -79,9 +78,10 @@ tried trials' =
   where
     use =
         TrialUse
-            { tokens = Tokens {input = 10, cacheRead = 7, cacheWrite = 2, output = 5}
+            { day = fromGregorian 2026 12 29
+            , tokens = Tokens {input = 10, cacheRead = 7, cacheWrite = 2, output = 5}
             , cost = 0.01
-            , wentLooking = False
+            , lookedAt = []
             }
 
 found, quiet, stopped :: ReviewTrial

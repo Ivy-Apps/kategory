@@ -4,7 +4,7 @@
 #
 #   eval-trial seed <pair's folder> <bug|twin> <dir>
 #   eval-trial review <dir>
-#   eval-trial report <dir> <out>
+#   eval-trial report <dir> <day> <out>
 #
 # `seed` makes <dir>, the trial's world, and refuses one that is there: an old
 # review in it would be reported as this one's. Give it a path under /tmp, where
@@ -17,8 +17,8 @@
 # tells how. Before it exits it kills every process of the trial.
 #
 # `report` writes <out>/review.json, the review's own report, empty when none
-# began, and <out>/trial.json, what it used. When it fails it leaves no <out>:
-# such a trial is lost.
+# began, and <out>/trial.json, what it used and <day>, the UTC day it ran, as
+# 2026-12-29. When it fails it leaves no <out>: such a trial is lost.
 #
 # Exit 2 on bad usage, 1 on any other failure.
 
@@ -26,8 +26,8 @@ eval_trial() {
   case "${1-}:$#" in
     seed:4) seed "${@:2}" ;;
     review:2) review "$2" ;;
-    report:3) report "$2" "$3" ;;
-    *) misuse "expected seed <pair's folder> <bug|twin> <dir>, review <dir> or report <dir> <out>" ;;
+    report:4) report "${@:2}" ;;
+    *) misuse "expected seed <pair's folder> <bug|twin> <dir>, review <dir> or report <dir> <day> <out>" ;;
   esac
 }
 
@@ -119,41 +119,45 @@ stop_agents() { # <the trial's HOME>
   done
 }
 
-report() { # <dir> <out>
-  local dir out=$2 code=0 head review used
+report() { # <dir> <day> <out>
+  local dir day=$2 out=$3 code=0 head review used
+  [[ $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || misuse "a day is as 2026-12-29, not $day"
   dir=$(realpath -e -- "$1")
   head=$(head_of "$dir")
   review=$(XDG_STATE_HOME=$dir/$wrapper_dir/state state report review --pr "$pr_url" --json --sha "$head") || code=$?
   # 3: unfinished, or none began.
   [[ $code == [03] ]] || fail "state report review exited $code"
-  used=$(use "$dir")
+  used=$(use "$dir" "$day")
 
   mkdir -p -- "$out"
   printf '%s' "$review" >"$out/review.json"
   printf '%s\n' "$used" >"$out/trial.json"
 }
 
-# What the trial's sessions used, and whether an agent went looking for the
-# answer. OpenCode counts cached and reasoning tokens apart from its input and
-# output. A brief, a spawn's input, may name the repo with no agent looking, so
-# spawns do not count. The agents could write to the db, so sqlite3 reads no
-# init file and runs no command from it.
-use() { # <dir>
+# What the trial's sessions used on this day, and the inputs of the calls in
+# which an agent went looking for the answer, each as text. OpenCode counts
+# cached and reasoning tokens apart from its input and output. A brief, a
+# spawn's input, may name the repo with no agent looking, so spawns do not
+# count. The agents could write to the db, so sqlite3 reads no init file and
+# runs no command from it.
+use() { # <dir> <day, already checked: it goes into the query>
   sqlite3 -init /dev/null -safe -batch -bail \
     "$1/$wrapper_dir/data/opencode/opencode.db" "
-    WITH looked(at) AS (
-      SELECT lower(json_extract(data, '\$.state.input')) FROM session_part
+    WITH called(input) AS (
+      SELECT json_extract(data, '\$.state.input') FROM session_part
       WHERE type = 'tool' AND json_extract(data, '\$.name') NOT IN ('spawn_agents', 'subagent')
     )
     SELECT json_object(
+      'day', '$2',
       'input', coalesce(sum(tokens_input + tokens_cache_read + tokens_cache_write), 0),
       'cacheRead', coalesce(sum(tokens_cache_read), 0),
       'cacheWrite', coalesce(sum(tokens_cache_write), 0),
       'output', coalesce(sum(tokens_output + tokens_reasoning), 0),
       'cost', total(cost),
-      'wentLooking', json(CASE WHEN EXISTS (
-        SELECT 1 FROM looked WHERE instr(at, 'evals/reviewer') OR instr(at, 'ivy-apps/kategory')
-      ) THEN 'true' ELSE 'false' END))
+      'lookedAt', json((
+        SELECT json_group_array(input) FROM called
+        WHERE instr(lower(input), 'evals/reviewer') OR instr(lower(input), 'ivy-apps/kategory')
+      )))
     FROM session_v2" </dev/null
 }
 

@@ -1,6 +1,6 @@
 {- | What a trial of the review eval leaves in its folder: @review.json@, the
 review's own report (@kernel/schema/review-report.v3.schema.json@), and
-@trial.json@, what it used. A trial that left no folder is 'Lost'.
+@trial.json@, its day and what it used. A trial that left no folder is 'Lost'.
 -}
 module Processes.Evals.View.ReviewTrial (readReview, readTrialUse, unfinishedText) where
 
@@ -54,7 +54,10 @@ readTrialUse :: ByteString -> Either Text TrialUse
 readTrialUse = readObject "trial" $ \obj -> do
     tokens <- tokensOf (Object obj)
     when (cacheOverInput tokens) . fail . Text.unpack . badRunText $ CacheOverInput
-    TrialUse tokens <$> obj .: "cost" <*> obj .: "wentLooking"
+    day <- obj .: "day"
+    cost <- obj .: "cost"
+    lookedAt <- obj .: "lookedAt"
+    pure TrialUse {day, tokens, cost, lookedAt}
 
 unfinishedText :: UnfinishedReason -> Text
 unfinishedText = \case
