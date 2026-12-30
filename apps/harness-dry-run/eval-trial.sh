@@ -87,7 +87,7 @@ review() { # <dir>
 
   init="state init --notes \"$dir/notes\" --flow pr-review --pr \"$pr_url\" --goal \"Review the pull request.\""
   head=$(head_of "$dir")
-  cd "$dir/repo"
+  cd "$dir/repo" || fail "no clone in $dir"
   # shellcheck disable=SC2064 # this trial's home, as it is now
   trap "stop_agents $(printf %q "$home")" EXIT
   trap 'exit 130' INT

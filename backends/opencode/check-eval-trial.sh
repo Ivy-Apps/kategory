@@ -6,8 +6,7 @@
 # - the grader counts the bug as found, and gives no verdict on the one trial;
 # - no variable of the workflow reaches an agent, nor the name of the pair, the
 #   side or the eval;
-# - the agents' output stays out of the log, and no process of theirs is left;
-# - an interrupted review stops its agents too.
+# - the agents' output stays out of the log, and no process of theirs is left.
 set -euo pipefail
 # shellcheck source=/dev/null # the prelude, default.nix names it
 source "$prelude"
@@ -15,6 +14,7 @@ source "$prelude"
 pair=relay-worktree
 world=$work/world
 "$eval_trial" seed "$pairs/$pair" bug "$world"
+pr_url=$(jq -r .url "$world/gh/prs/1.json")
 
 # The finding: the removal, which throws away what git ignores.
 file=src/Run/Worktrees.hs
@@ -40,13 +40,15 @@ lead=(
   '{"text": "SCRIPTED-REVIEW-DONE"}'
 )
 # Every agent is on the one model the eval runs, so its brief tells which it is.
+# shellcheck disable=SC2034 # the prelude reads worker_model
 lead_model=deepseek-flash worker_model=deepseek-flash
-jq -n --arg model "$lead_model" --arg finding "$finding" \
+# A reviewer that covers too few of the changed files leaves no verdict.
+jq -n --arg model "$lead_model" --arg covered "$(git -C "$world/repo" diff --name-only origin/main)" --arg finding "$finding" \
   --arg verdict "READY
 1.blockers.1 proven major at $file:$line \"$quote\" reach $reach fix kept" \
   --argjson lead "$(printf '%s\n' "${lead[@]}" | jq -s .)" '
   def agent($match; $turns): {model: $model, match: $match, turns: $turns};
-  def reviewer($match; $found): agent($match; [{text: ("READY\n## Coverage\nsrc\n## Findings\n" + $found)}]);
+  def reviewer($match; $found): agent($match; [{text: ("READY\n## Coverage\n" + $covered + "\n## Findings\n" + $found)}]);
   {agents: [
     agent("state init --"; $lead),
     reviewer("Reviewer: blockers"; $finding),
@@ -64,7 +66,7 @@ REVIEW_DEADLINE=$(($(date +%s) + 600)) with_scripted_model timeout 300 "$eval_tr
   fail "the review exited $?: $(cat "$work/review.out") $(tail -c 3000 "$world/run.log")"
 grep -qF SCRIPTED-REVIEW-DONE "$world/run.log" || fail "the lead did not end: $(tail -c 3000 "$world/run.log")"
 [ "$(cat "$work/review.out")" = "review-loop: the run finished in session 1" ] ||
-  fail "the log holds more than the loop's own line: $(cat "$work/review.out") $(jq -c .results "$work/requests" | tail -n 1 | cut -c -6000)"
+  fail "the log holds more than the loop's own line: $(cat "$work/review.out")"
 
 agent_env=$(jq -sr '[.[] | select(.brief | contains("state init --")) | .results[0] // empty] | first' "$work/requests")
 grep -qx "KATEGORY_LEAD_MODEL=deepseek/$lead_model" <<<"$agent_env" || fail "no agent showed its env: $agent_env"
@@ -72,8 +74,7 @@ grep -qx "KATEGORY_LEAD_MODEL=deepseek/$lead_model" <<<"$agent_env" || fail "no 
 ! grep -iwE "$pair|bug|twin|evals?" <<<"$agent_env" || fail "an agent's env names the trial"
 ! grep -rlF -e "$pair" -e evals/reviewer "$world" "$work/requests" || fail "the trial's world names the pair or the eval"
 
-agents_left() { grep -lzxF "HOME=$world/home" /proc/[0-9]*/environ 2>/dev/null; }
-! agents_left || fail "processes of the trial are left"
+! grep -lzxF "HOME=$world/home" /proc/[0-9]*/environ 2>/dev/null || fail "processes of the trial are left"
 
 trial=$work/run/$pair/bug/1
 "$eval_trial" report "$world" "$trial"
@@ -84,7 +85,7 @@ jq -n --arg id "$(printf '%040d' 0)" '{mainCommit: $id, casesTree: $id, model: "
 graded=0
 "$harness_eval" reviews report --cases "$pairs" --run "$work/run" >"$work/page" 2>&1 || graded=$?
 [ "$graded" = 3 ] || fail "grading one trial exited $graded: $(cat "$work/page")"
-cat "$work/run/run.json"
-fail todo
+jq -e --arg id "$pair/bug" '[.cases[] | select(.pass + .fail > 0)] == [{id: $id, pass: 1, fail: 0, error: 2}]' "$work/run/run.json" >/dev/null ||
+  fail "the grader does not count the one trial's bug as found: $(cat "$work/run/run.json" "$trial/review.json")"
 
-echo "reviewer-eval-trial-check: all good"
+echo "reviewer-eval-trial-check: all good in ${SECONDS}s"

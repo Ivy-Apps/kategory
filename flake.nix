@@ -645,16 +645,13 @@
         }
         # One trial of the reviewer eval: see apps/harness-dry-run/eval-trial.sh.
         # Linux only, as it stops its agents through /proc.
-        //
-          pkgs.lib.optionalAttrs
-            (pkgs.stdenv.isLinux && inputs.llm-agents-opencode.packages ? ${system})
-            {
-              eval-trial =
-                (import ./adapters/opencode.nix {
-                  inherit inputs pkgs;
-                  root = self;
-                }).evalTrial;
-            }
+        // pkgs.lib.optionalAttrs (pkgs.stdenv.isLinux && inputs.llm-agents-opencode.packages ? ${system}) {
+          eval-trial =
+            (import ./adapters/opencode.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).evalTrial;
+        }
       );
 
       devShells = lib.forAllSystems (
