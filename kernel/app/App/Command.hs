@@ -72,7 +72,7 @@ import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Char (isSpace)
-import Data.Foldable (for_, toList)
+import Data.Foldable (toList, traverse_)
 import Data.List (nub)
 import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
@@ -1230,7 +1230,7 @@ commandInfo steps scope argv =
                     "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
                 )
     answerOf qid mode given by userWords quoted file = do
-        for_ (mapMaybe optionTyped (qid : given)) (Left . noAnswerOption)
+        traverse_ (Left . noAnswerOption) (mapMaybe optionTyped (qid : given))
         case (quoted, file) of
             (Just line, _) ->
                 RelayAnswers <$> provenAnswer whole mode by userWords line file

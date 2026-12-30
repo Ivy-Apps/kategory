@@ -325,12 +325,12 @@ recordPlan reads' (LockedRun stamp run) recording = do
             Steps.checked g strict kept ((.requirements) <$> reads'.reviewing) state n event
     let verifying = Fold.verifiersBy state n (foldMap fst (triageOf recording)) event
     {- The file registered or the brief's repair first, then the reviewers
-    the outcome plants, then the outcome that names the file: the reviewers' await it leads
-    to finds them, or it would pass at once. Only @review_plan.done@
-    plants, and its event reads no seq, so @n@ stays the file's next. A
-    review's research loop's notes log its researchers' hand-backs as a
-    source first, so the gather's end finds it. A triage logs each
-    decision first, so the outcome finds every finding decided. A
+    the outcome plants, then the outcome that names the file: the
+    reviewers' await it leads to finds them, or it would pass at once. Only
+    @review_plan.done@ plants, and its event reads no seq, so @n@ stays the
+    file's next. A review's research loop's notes log its researchers'
+    hand-backs as a source first, so the gather's end finds it. A triage
+    logs each decision first, so the outcome finds every finding decided. A
     pr-review's triage plants its verifier groups next, before it, and
     the kernel's verify_plan.done follows it, so the verifiers' await
     finds the groups.

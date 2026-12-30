@@ -153,7 +153,8 @@ spec = describe "Processes.Handbacks.Logic.Typing" . describe "typeHandback" $ d
             `shouldBe` Right (Typed [slicesEnd 1 BriefDone] Nothing)
 
     it "refuses a hand-back with no token off its slice's step" $
-        typed (runAt []) "implementer" "Built it." `shouldSatisfy` isLeft
+        typed (runAt []) "implementer" "Built it."
+            `shouldBe` Left (Why "fuel runs inline, not by implementer")
 
     it "tells a slice's wrong role the step's refusal first" $
         typed atFix "fixer" "READY fixed"
