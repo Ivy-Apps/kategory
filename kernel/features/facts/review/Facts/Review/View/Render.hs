@@ -161,9 +161,9 @@ import Facts.Review.Logic.Verification (
  )
 import Facts.Review.View.SafeText (
     capped,
+    codeFenced,
     codeSpan,
     linkText,
-    longestBacktickRun,
     pingless,
     reviewerText,
     truncation,
@@ -1184,7 +1184,7 @@ discarded current findings concerns =
                 <> "\n\n"
                 <> ( indented
                         . collapsed "The note"
-                        . map (fenced . pingless)
+                        . map (codeFenced . pingless)
                         . toList
                         . concernItems
                         $ concern
@@ -1222,17 +1222,6 @@ discardDetail discard =
             ": " <> codeSpan (pathText file <> ":" <> lineText line) <> " shows otherwise"
         OutsideDiff -> ""
         Disputed why -> ": " <> reviewerText why
-
-{- | Text as written, in a code fence longer than any backtick run in it, so
-nothing in it closes the fence (CommonMark 0.31.2 §4.5). A lone CR ends a
-line too (§2.1), so each becomes a line break 'indented' sees.
--}
-fenced :: Text -> Text
-fenced body =
-    Text.intercalate "\n" ([fence] <> lines' <> [fence])
-  where
-    lines' = Text.lines . Text.replace "\r" "\n" . Text.replace "\r\n" "\n" $ body
-    fence = Text.replicate (max 3 (longestBacktickRun body + 1)) "`"
 
 -- | The fate of each finding since the last round: new, still open, fixed or refuted.
 sinceLastReview :: Round -> [(Finding FindingId, Decision)] -> [Text]

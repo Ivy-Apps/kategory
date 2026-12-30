@@ -139,6 +139,7 @@ module Facts.Review.Api (
     aspectText,
     laneOf,
     originText,
+    parseReviewerId,
     reviewerIdText,
     ruleText,
     spawnable,
@@ -525,6 +526,8 @@ module Facts.Review.Api (
     viewStage,
 
     -- * SafeText
+    codeFenced,
+    codeSpan,
     decisionText,
 
     -- * Workers
@@ -751,6 +754,7 @@ import Facts.Review.Data.Stored.Reviewer (
     aspectText,
     laneOf,
     originText,
+    parseReviewerId,
     reviewerIdText,
     ruleText,
     spawnable,
@@ -1109,7 +1113,7 @@ import Facts.Review.View.Render (
     verdictOf,
     viewStage,
  )
-import Facts.Review.View.SafeText (decisionText)
+import Facts.Review.View.SafeText (codeFenced, codeSpan, decisionText)
 import Facts.Review.View.Table (
     fileReviewedInsert,
     findingInsert,

@@ -1,0 +1,235 @@
+diff --git a/docs/probe.md b/docs/probe.md
+new file mode 100644
+index 0000000..4a84589
+--- /dev/null
++++ b/docs/probe.md
+@@ -0,0 +1,5 @@
++# The probe's store
++
++The store is one file per user, `$XDG_STATE_HOME/agents/probe/probe.db`. Its
++schema is version 1. A store of any other version is refused with exit 2 and
++left as it was: a newer probe's store, or another program's file.
+diff --git a/probe-store.sh b/probe-store.sh
+new file mode 100644
+index 0000000..a08be2d
+--- /dev/null
++++ b/probe-store.sh
+@@ -0,0 +1,123 @@
++# shellcheck shell=bash
++# The probe's store: each dry run's per-check results in one SQLite file, keyed
++# by (flow, fuel, harness outPath, tree hash). Counts and verdicts are queries
++# over the stored runs, never stored. A run is immutable: the first write of a
++# run id wins. Every value enters SQL as JSON that readfile() reads from a temp
++# file; the only text spliced into SQL is that file's path, checked first.
++# Returns follow the probe's exit codes: 2 bad input, 3 no usable checks, 4
++# the store failed.
++
++# The application_id tag: the bytes PRBE.
++probe_application_id=1347568197
++
++# A side's stdout on stdin, printed as a JSON array of {check, passed}. A check
++# line is `PASS <id>` or `FAIL <id>`, cut at its first ` expected `: first's
++# lines go on with what the case expected and got. ERROR and every other line
++# are skipped. No check line, or one id twice, makes the run unusable: 3.
++probe_parse() {
++  local checks twice
++  checks=$(jq -R -n '[inputs
++    | capture("^(?<verdict>PASS|FAIL) (?<check>.+?)(?: expected .*)?$")
++    | {check, passed: (.verdict == "PASS")}]')
++  twice=$(jq -r 'group_by(.check) | map(select(length > 1)[0].check) | join(", ")' <<<"$checks")
++  if [[ $checks == "[]" ]]; then
++    echo "probe: the run printed no PASS or FAIL line" >&2
++    return 3
++  elif [[ -n $twice ]]; then
++    echo "probe: the run named these checks more than once: $twice" >&2
++    return 3
++  fi
++  echo "$checks"
++}
++
++# Stores the runs of the export document $2 in the store $1, validated in full
++# before the store is opened. Runs already stored are kept as they are.
++probe_import() {
++  local db=$1 doc
++  doc=$(jq -s "$probe_valid_doc" "$2") || {
++    echo "probe-import: $2 is not a version 1 probe export, nothing stored" >&2
++    return 2
++  }
++  probe_db_open "$db"
++  # Run ids are unique in the document, and BEGIN IMMEDIATE holds the write
++  # lock from the read of the stored ids to COMMIT.
++  probe_query "$db" "$doc" >&2 <<'SQL'
++BEGIN IMMEDIATE;
++CREATE TEMP TABLE doc_runs AS SELECT r.value ->> '$.runId' AS run_id, r.value AS run FROM temp.input, json_each(input.j, '$.runs') AS r;
++CREATE TEMP TABLE fresh AS SELECT run_id, run FROM temp.doc_runs WHERE run_id NOT IN (SELECT run_id FROM runs);
++INSERT INTO runs (run_id, flow, fuel, harness, tree, rev) SELECT f.run_id, i.j ->> '$.flow', i.j ->> '$.fuel', i.j ->> '$.harness', i.j ->> '$.tree', f.run ->> '$.rev' FROM temp.fresh AS f, temp.input AS i;
++INSERT INTO results (run_id, check_id, passed) SELECT f.run_id, c.value ->> '$.check', c.value ->> '$.passed' FROM temp.fresh AS f, json_each(f.run, '$.results') AS c;
++COMMIT;
++SELECT 'probe-import: ' || count(*) || ' run already stored, kept as stored: ' || group_concat(run_id, ', ') FROM temp.doc_runs WHERE run_id NOT IN (SELECT run_id FROM temp.fresh) HAVING count(*) > 0;
++SQL
++}
++
++# The jq program over a slurped file that prints its one document when it is a
++# version 1 export: the key's fields, at least one run, each with a run id, a
++# git rev and at least one result, ids unique and on one line. Else it fails.
++probe_valid_doc='
++def line: type == "string" and length > 0 and (test("[\n\r]") | not);
++def unique_by_field(f): map(f) | length == (unique | length);
++def run: (.runId | line)
++  and (.rev | type == "string" and test("^([0-9a-f]{40}|[0-9a-f]{64})$"))
++  and (.results | type == "array" and length > 0
++    and all(.[]; (.check | line) and (.passed | type == "boolean"))
++    and unique_by_field(.check));
++def valid: .version == 1
++  and (.flow | line) and (.fuel | line)
++  and (.harness | type == "string" and test("^/nix/store/[0-9a-z]{32}-[^/]+$"))
++  and (.tree | type == "string" and test("^[0-9a-f]{64}$"))
++  and (.runs | type == "array" and length > 0 and all(.[]; run) and unique_by_field(.runId));
++if length == 1 and (.[0] | try valid catch false) then .[0] else error("not a version 1 probe export") end
++'
++
++# Creates the schema in an empty store and uses one at version 1. Any other is
++# refused, a newer probe's store or another program's file: 2. Two first opens
++# at once both create; IF NOT EXISTS makes the second a no-op.
++probe_db_open() {
++  local tag
++  tag=$(probe_query "$1" '{}' <<<'SELECT user_version, application_id FROM pragma_user_version, pragma_application_id;')
++  case $tag in
++    "0|0")
++      probe_query "$1" '{}' <<SQL
++BEGIN IMMEDIATE;
++CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY NOT NULL, flow TEXT NOT NULL, fuel TEXT NOT NULL, harness TEXT NOT NULL, tree TEXT NOT NULL, rev TEXT NOT NULL) STRICT;
++CREATE TABLE IF NOT EXISTS results (run_id TEXT NOT NULL REFERENCES runs, check_id TEXT NOT NULL, passed INTEGER NOT NULL CHECK (passed IN (0, 1)), PRIMARY KEY (run_id, check_id)) STRICT;
++PRAGMA application_id = $probe_application_id;
++PRAGMA user_version = 1;
++COMMIT;
++SQL
++      ;;
++    "1|$probe_application_id") ;;
++    *)
++      echo "probe: $1 is not a version 1 probe store (user_version, application_id: $tag)" >&2
++      return 2
++      ;;
++  esac
++}
++
++# sqlite3 on the store $1 with the script on stdin, one statement per line, and
++# the JSON text $2 readable as temp.input(j). -bail stops at the first failed
++# line and the connection's close rolls back an open transaction; statements
++# sharing a line would run on. The settings are script lines, not -cmd: with
++# -bail, an SQL -cmd makes sqlite3 skip stdin.
++probe_query() {
++  local script tmp status=0
++  script=$(cat)
++  tmp=$(mktemp)
++  if [[ ! $tmp =~ ^[A-Za-z0-9/._-]+$ ]]; then
++    rm -f "$tmp"
++    echo "probe: the temp path $tmp holds characters SQL would need quoted: set TMPDIR" >&2
++    return 2
++  fi
++  printf '%s' "$2" >"$tmp"
++  # sqlite3 says why on stderr; its own code, 1, would read as a new failure.
++  sqlite3 -bail "$1" <<SQL || status=4
++.timeout 5000
++PRAGMA foreign_keys = ON;
++CREATE TEMP TABLE input AS SELECT CAST(readfile('$tmp') AS TEXT) AS j;
++$script
++SQL
++  rm -f "$tmp"
++  return "$status"
++}
+diff --git a/probe.sh b/probe.sh
+new file mode 100644
+index 0000000..0b9e05e
+--- /dev/null
++++ b/probe.sh
+@@ -0,0 +1,89 @@
++#!/usr/bin/env bash
++# The probe: one dry run of the harness at a commit, its checks stored for a
++# later compare. A key is (flow, fuel, harness outPath, tree hash). Exit codes:
++# 0 stored, 2 usage or bad input, 3 the run was cut short or gave no usable
++# check, 4 the store failed.
++set -o errexit -o nounset -o pipefail
++
++here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
++# shellcheck source=probe-store.sh
++source "$here/probe-store.sh"
++
++usage() {
++  echo "usage: probe.sh run <flow> <fuel> <commit>" >&2
++  exit 2
++}
++
++# `run` $1 of flow $2 at Fuel $3 on commit $4.
++main() {
++  [[ $# -eq 4 && $1 == run ]] || usage
++  local flow=$2 fuel=$3 rev db
++  probe_repo=$(git rev-parse --show-toplevel) || exit 2
++  rev=$(git -C "$probe_repo" rev-parse --verify --quiet --end-of-options "$4^{commit}") || {
++    echo "probe: $4 names no commit" >&2
++    exit 2
++  }
++  db=$(probe_store)
++  probe_tmp=$(mktemp -d)
++  trap probe_cleanup EXIT
++  probe_key "$rev" "$flow" "$fuel" >"$probe_tmp/key.json"
++  probe_side "$rev" "$probe_tmp/key.json" "$db"
++}
++
++# The store's path, its dir private to the user.
++probe_store() {
++  local dir=${XDG_STATE_HOME:-$HOME/.local/state}/agents/probe
++  (umask 077 && mkdir -p "$dir") || exit 4
++  echo "$dir/probe.db"
++}
++
++# The key of flow $2 at Fuel $3 on commit $1 as JSON.
++probe_key() {
++  local harness tree
++  harness=$(nix eval --raw "git+file://$probe_repo?rev=$1#harness.outPath") || {
++    echo "probe: no harness at $1" >&2
++    exit 2
++  }
++  tree=$(git -C "$probe_repo" ls-tree -r --full-name "$1" -- dry-run | sha256sum)
++  jq -n --arg flow "$2" --arg fuel "$3" --arg harness "$harness" --arg tree "${tree%% *}" \
++    '{flow: $flow, fuel: $fuel, harness: $harness, tree: $tree}'
++}
++
++# Runs the key file $2's flow and Fuel with the cli of commit $1, in a fresh
++# worktree, and stores its checks in the store $3. The dry run exits 0 when all
++# its checks passed and 1 when one failed. Any other status, a signal's too, or
++# a 1 with no failed check, cut it short: it stores nothing and exits 3, as a run
++# with no usable check does.
++probe_side() {
++  local wt=$probe_tmp/side flow fuel status=0 checks
++  flow=$(jq -r .flow "$2")
++  fuel=$(jq -r .fuel "$2")
++  git -C "$probe_repo" worktree add -q --detach "$wt" "$1" >&2
++  env -C "$wt" nix run "$wt#dry-run" -- "$flow" "$fuel" >"$wt.log" || status=$?
++  case $status in
++    0 | 1) ;;
++    *)
++      echo "probe: the run at $1 was cut short (exit $status), nothing stored" >&2
++      exit 3
++      ;;
++  esac
++  # set -e exits with probe_parse's 3.
++  checks=$(probe_parse <"$wt.log")
++  if [[ $status == 1 && $(jq 'all(.passed)' <<<"$checks") == true ]]; then
++    echo "probe: the run at $1 was cut short (exit 1 with no failed check), nothing stored" >&2
++    exit 3
++  fi
++  jq -n --slurpfile key "$2" --arg id "$(</proc/sys/kernel/random/uuid)" --arg rev "$1" --argjson results "$checks" \
++    '$key[0] + {version: 1, runs: [{runId: $id, rev: $rev, results: $results}]}' >"$wt.json"
++  probe_import "$3" "$wt.json"
++}
++
++# Removes the side's worktree and the temp dir. A failure is said, never the
++# exit code: the verdict stands.
++probe_cleanup() {
++  [[ ! -d $probe_tmp/side ]] || git -C "$probe_repo" worktree remove --force "$probe_tmp/side" ||
++    echo "probe: could not remove the worktree $probe_tmp/side" >&2
++  rm -rf "$probe_tmp" || echo "probe: could not remove $probe_tmp" >&2
++}
++
++main "$@"

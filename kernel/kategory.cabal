@@ -87,6 +87,7 @@ library shared
     Shared.Json
     Shared.Layout
     Shared.List
+    Shared.MarkdownTable
     Shared.Repaired
     Shared.ShellCommand
     Shared.Show
@@ -945,6 +946,7 @@ library processes-evals
     Processes.Evals.Api
     Processes.Evals.Data.Derived.Case
     Processes.Evals.Data.Derived.Outcome
+    Processes.Evals.Data.Derived.Review
     Processes.Evals.Data.Derived.Run
     Processes.Evals.Data.Derived.Transcript
     Processes.Evals.Logic.Check
@@ -953,10 +955,15 @@ library processes-evals
     Processes.Evals.Logic.Counted
     Processes.Evals.Logic.ExactTest
     Processes.Evals.Logic.Grade
+    Processes.Evals.Logic.ReviewGrade
+    Processes.Evals.Logic.ReviewRun
     Processes.Evals.View.Baseline
     Processes.Evals.View.CaseFile
     Processes.Evals.View.JsonObject
     Processes.Evals.View.Report
+    Processes.Evals.View.ReviewCase
+    Processes.Evals.View.ReviewReport
+    Processes.Evals.View.ReviewTrial
     Processes.Evals.View.RunFolder
     Processes.Evals.View.Stream
 
@@ -966,8 +973,11 @@ library processes-evals
     , containers
     , filepath
     , kategory:engine
+    , kategory:facts-review
     , kategory:shared
+    , scientific
     , text
+    , time
 
 library processes-handbacks
   import:          shared-properties
@@ -1673,17 +1683,27 @@ library processes-evals-testlib
   hs-source-dirs:  features/processes/evals/testlib
   exposed-modules:
     Processes.Evals.Testlib.Fixtures
+    Processes.Evals.Testlib.Laws
+    Processes.Evals.Testlib.PrintedReport
+    Processes.Evals.Testlib.Reviews
     Processes.Evals.Testlib.RunGen
     Processes.Evals.Testlib.Turns
 
   build-depends:
+    , aeson
+    , bytestring
     , containers
     , hedgehog
+    , hspec
+    , hspec-hedgehog
     , kategory:engine
+    , kategory:facts-review
+    , kategory:facts-review-testlib
     , kategory:processes-evals
     , kategory:shared
     , kategory:shared-testlib
     , text
+    , time
 
 library processes-handbacks-testlib
   import:          shared-properties, test-code
@@ -2528,9 +2548,14 @@ library processes-evals-tests
     Processes.Evals.Logic.CountedSpec
     Processes.Evals.Logic.ExactTestSpec
     Processes.Evals.Logic.GradeSpec
+    Processes.Evals.Logic.ReviewGradeSpec
+    Processes.Evals.Logic.ReviewRunSpec
     Processes.Evals.View.BaselineSpec
     Processes.Evals.View.CaseFileSpec
     Processes.Evals.View.ReportSpec
+    Processes.Evals.View.ReviewCaseSpec
+    Processes.Evals.View.ReviewReportSpec
+    Processes.Evals.View.ReviewTrialSpec
     Processes.Evals.View.RunFolderSpec
     Processes.Evals.View.StreamSpec
 
@@ -2542,11 +2567,14 @@ library processes-evals-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:facts-review
+    , kategory:facts-review-testlib
     , kategory:processes-evals
     , kategory:processes-evals-testlib
     , kategory:shared
     , kategory:testlib
     , text
+    , time
 
 library processes-handbacks-tests
   import:             shared-properties, test-code
@@ -3079,6 +3107,7 @@ executable harness-eval
   main-is:        Main.hs
   build-depends:
     , bytestring
+    , containers
     , directory
     , filepath
     , kategory:processes-evals
@@ -3142,6 +3171,7 @@ test-suite state-e2e
     App.E2E.Effects.SessionsSpec
     App.E2E.Effects.TempRepo
     App.E2E.Evals.HarnessEvalSpec
+    App.E2E.Evals.ReviewsSpec
     App.E2E.FlowSpec
     App.E2E.GapsReviewSpec
     App.E2E.Harness
@@ -3162,6 +3192,7 @@ test-suite state-e2e
     App.E2E.StoreSpec
     App.E2E.TakeoverSpec
     App.E2E.TenXSpec
+    App.E2E.Testlib.HarnessEval
     App.E2E.Testlib.StoreRows
     App.E2E.Upgrader.AdrCheckSpec
     App.E2E.Upgrader.E2ESpec
@@ -3186,6 +3217,7 @@ test-suite state-e2e
     , kategory:flows-upgrader-testlib
     , kategory:processes-chief
     , kategory:processes-chief-testlib
+    , kategory:processes-evals-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared

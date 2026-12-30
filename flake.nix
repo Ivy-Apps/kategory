@@ -174,10 +174,10 @@
           # `.typos.toml`, never the private global allowlist.
           typos = (import ./tools/typos { inherit pkgs; }).mkCheck self;
 
-          # That pr-review.yml lists the public caches of lib/caches.nix in its
-          # top-level env NIX_CONFIG, and nowhere else: Nix reads NIX_CONFIG
-          # last, so `cachix use` (cachix#413) cannot wipe them. Lines other
-          # than these two are the workflow's own.
+          # That pr-review.yml and reviewer-eval.yml each list the public caches
+          # of lib/caches.nix in their top-level env NIX_CONFIG, and nowhere
+          # else: Nix reads NIX_CONFIG last, so `cachix use` (cachix#413) cannot
+          # wipe them. Lines other than these two are the workflow's own.
           cache-guard-substituters =
             let
               public = builtins.attrValues (import ./lib/caches.nix).public;
@@ -191,7 +191,9 @@
                 inherit expected;
               }
               ''
-                bash -euo pipefail ${./lib/cache-guard-substituters.sh} ${./.github/workflows/pr-review.yml}
+                for workflow in ${./.github/workflows/pr-review.yml} ${./.github/workflows/reviewer-eval.yml}; do
+                  bash -euo pipefail ${./lib/cache-guard-substituters.sh} "$workflow"
+                done
                 touch "$out"
               '';
 
@@ -400,6 +402,13 @@
                   inherit inputs pkgs;
                   root = self;
                 }).checkProbeHooks;
+              # One trial of the reviewer eval, seed to grade, with no paid
+              # model: see backends/opencode/check-eval-trial.sh.
+              reviewer-eval-trial =
+                (import ./adapters/opencode.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                }).checkEvalTrial;
               inherit
                 (import ./adapters/agent-context.nix {
                   inherit inputs pkgs;
@@ -635,6 +644,18 @@
           # The `state` of `review`'s kernel, for pr-review.yml's report: the
           # same package as `state`, under the name the workflow builds.
           review-state = state;
+          # Judges the reviewer eval's runs, for reviewer-eval.yml: `harness-eval
+          # reviews --help`.
+          harness-eval = state.evalPackage;
+        }
+        # One trial of the reviewer eval: see apps/harness-dry-run/eval-trial.sh.
+        # Linux only, as it stops its agents through /proc.
+        // pkgs.lib.optionalAttrs (pkgs.stdenv.isLinux && inputs.llm-agents-opencode.packages ? ${system}) {
+          eval-trial =
+            (import ./adapters/opencode.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).evalTrial;
         }
       );
 

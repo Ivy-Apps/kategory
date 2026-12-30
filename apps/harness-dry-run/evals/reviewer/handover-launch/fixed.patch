@@ -1,0 +1,91 @@
+diff --git a/kernel/State/Hook.hs b/kernel/State/Hook.hs
+index d49f62c..f5a24a6 100644
+--- a/kernel/State/Hook.hs
++++ b/kernel/State/Hook.hs
+@@ -11,25 +11,32 @@ module State.Hook (routeDenied, spawnHeld) where
+ 
+ import Data.Text (Text)
+ import State.Relay qualified as Relay
+-import State.Route (denial)
++import State.Route (cdThen, denial)
+ import State.Run (Principal (..), Run (..))
+ 
+ -- | The route hook's denial of a @state@ call from another directory.
+ routeDenied :: Run -> FilePath -> Text -> Text
+ routeDenied run dir command = aboutRun run (denial run dir command)
+ 
+--- | The spawn hook's denial, once the lead handed its run over.
+-spawnHeld :: Run -> Text
+-spawnHeld run = aboutRun run (Relay.spawnHeldText (relayEnding run))
++-- | The spawn hook's denial, once the lead handed its run over. The launcher is the
++-- command @AGENT_RELAY@ names, none when unset or empty.
++spawnHeld :: Maybe Text -> Run -> Text
++spawnHeld launcher run = aboutRun run (Relay.spawnHeldText (relayEnding launcher run))
+ 
+-{- | How the session ends once it handed its run over: the user resumes a run
+-they started, under the skill its flow begins with; a spawned lead's caller
+-resumes it.
++{- | How the session ends once it handed its run over: the launcher starts
++the successor of a run the user started, under the skill its flow begins
++with; a spawned lead's caller resumes it, and with no launcher the user does.
+ -}
+-relayEnding :: Run -> Relay.Ending
+-relayEnding run = case run.principal of
+-    TheUser -> Relay.UserResumes (resumePrompt run)
+-    TheCaller -> Relay.EndsByHand
++relayEnding :: Maybe Text -> Run -> Relay.Ending
++relayEnding launcher run = case (launcher, run.principal) of
++    (Just command, TheUser) ->
++        Relay.Launches
++            ( cdThen
++                run.worktree
++                (Relay.launchLine command run.runId run.restarts (resumePrompt run))
++            )
++    (Nothing, TheUser) -> Relay.UserResumes (resumePrompt run)
++    (_, TheCaller) -> Relay.EndsByHand
+ 
+ resumePrompt :: Run -> Text
+ resumePrompt run = "/" <> run.leadSkill <> " resume " <> run.runId
+diff --git a/kernel/State/Relay.hs b/kernel/State/Relay.hs
+index ff10299..cb56be4 100644
+--- a/kernel/State/Relay.hs
++++ b/kernel/State/Relay.hs
+@@ -2,20 +2,35 @@
+ {-# LANGUAGE OverloadedStrings #-}
+ 
+ -- | How a run's lead hands its run on to a fresh session when its context fills.
+-module State.Relay (Ending (..), endingCommand, spawnHeldText) where
++module State.Relay (Ending (..), launchLine, endingCommand, spawnHeldText) where
+ 
+ import Data.Text (Text)
++import Data.Text qualified as Text
++import Numeric.Natural (Natural)
+ 
+-{- | How a session that handed its run over ends: the user resumes a run they
++{- | How a session that handed its run over ends: a launcher (@AGENT_RELAY@)
++starts its successor session and ends this one, the user resumes a run they
+ started with its resume prompt (@/engineer resume <run>@), or the session
+ just ends and its caller resumes it (a spawned lead).
+ -}
+-data Ending = UserResumes Text | EndsByHand
++data Ending = Launches Text | UserResumes Text | EndsByHand
+     deriving stock (Eq, Show)
+ 
++{- | The line that runs the launcher: @<launcher> <run> <restart> '<prompt>'@,
++the prompt the successor starts with (@/engineer resume <run>@). The prompt
++holds no quote.
++-}
++launchLine :: Text -> Text -> Natural -> Text -> Text
++launchLine launcher run restart prompt =
++    launcher <> " " <> run <> " " <> Text.pack (show restart) <> " '" <> prompt <> "'"
++
+ -- | The command that ends a session that handed its run over, and what running it means.
+ endingCommand :: Ending -> (Text, Text)
+ endingCommand ending = case ending of
++    Launches line ->
++        ( line
++        , "the handover is recorded: this starts the successor session, which takes the run on, then ends this one"
++        )
+     UserResumes prompt ->
+         ( "state show"
+         , "the handover is recorded: end this session and tell the user to resume the run in a fresh one with `"

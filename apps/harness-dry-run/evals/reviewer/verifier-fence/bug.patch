@@ -1,0 +1,138 @@
+diff --git a/src/Review/Brief.hs b/src/Review/Brief.hs
+index 5caf3c549a7c3da82c434a6d4217e9e3e7655122..75f4da6151b21a6d9e05e579b94eae5be3a5c143 100644
+--- a/src/Review/Brief.hs
++++ b/src/Review/Brief.hs
+@@ -7,21 +7,23 @@ module Review.Brief (verifierBrief) where
+ import Data.Text (Text)
+ import Data.Text qualified as Text
+ import Review.Fence (fenced)
+-import Review.Group (Group (..))
++import Review.Group (Group (..), unsettled)
+ import Review.Verdict
+ 
+ {- | A verifier's brief for a planted group: the @Verifier:@ line its spawn
+-and hand-back hooks read, then each finding of the group. A finding's id,
+-place and kept severity stay outside the fence; its title and why are a
+-reviewer's words, so they sit in an @untrusted-data@ fence (OWASP
+-LLM01:2025).
++and hand-back hooks read, then each finding of the group with no verdict yet:
++on a retry, the findings left and why the last hand-back was rejected. A
++finding's id, place and kept severity stay outside the fence; its title, why
++and fix are a reviewer's words, so they sit in an @untrusted-data@ fence
++(OWASP LLM01:2025).
+ -}
+ verifierBrief :: Group -> Text
+ verifierBrief group =
+     Text.unlines
+         ( ["Verifier: " <> Text.pack (show group.number)]
++            <> ["The last hand-back was rejected: " <> why | Just why <- [group.rejected]]
+             <> ["", "The findings to check:"]
+-            <> concatMap findingLines group.findings
++            <> concatMap findingLines (unsettled group)
+         )
+ 
+ findingLines :: Finding -> [Text]
+@@ -33,6 +35,8 @@ findingLines finding =
+         , severityText finding.severity
+         ]
+     ]
+-        <> Text.lines (fenced "finding" (Text.unlines [finding.title, finding.why]))
+-  where
+-    idText (FindingId text) = text
++        <> Text.lines
++            ( fenced
++                "finding"
++                (Text.unlines [finding.title, finding.why, "Fix: " <> finding.fix])
++            )
+diff --git a/src/Review/Group.hs b/src/Review/Group.hs
+index fd30d27425d8ba6e0c44462237ff4e9c47796dcf..35bbcab51d2b4b5356435270b08686111de69ed0 100644
+--- a/src/Review/Group.hs
++++ b/src/Review/Group.hs
+@@ -1,5 +1,6 @@
+ {-# LANGUAGE DuplicateRecordFields #-}
+ {-# LANGUAGE OverloadedRecordDot #-}
++{-# LANGUAGE OverloadedStrings #-}
+ 
+ -- | The findings one verifier checks, and what its hand-backs said of them.
+ module Review.Group (
+@@ -7,8 +8,12 @@ module Review.Group (
+     Checked (..),
+     planted,
+     handedBack,
++    unsettled,
+ ) where
+ 
++import Data.Maybe (isNothing)
++import Data.Text (Text)
++import Data.Text qualified as Text
+ import Numeric.Natural (Natural)
+ import Review.Verdict
+ 
+@@ -17,6 +22,10 @@ data Group = Group
+     , findings :: [Finding]
+     , verdicts :: [(FindingId, Verdict)]
+     -- ^ Those that passed, the latest first.
++    , rejected :: Maybe Text
++    {- ^ Why the kernel rejected the latest hand-back, which the retry's brief
++    gives: none once one is taken.
++    -}
+     }
+     deriving (Eq, Show)
+ 
+@@ -26,15 +35,31 @@ data Checked = Checked {finding :: FindingId, outcome :: Either Unusable Verdict
+ 
+ -- | A group as triage plants it: no verifier ran yet.
+ planted :: Natural -> [Finding] -> Group
+-planted n kept = Group {number = n, findings = kept, verdicts = []}
++planted n kept = Group {number = n, findings = kept, verdicts = [], rejected = Nothing}
+ 
+--- | A hand-back's verdicts that passed are kept. One on no finding of the group is dropped.
++{- | A hand-back's verdicts that passed are kept, however it settles. One on no
++finding of the group is dropped. It is taken once every finding of the group
++has a verdict; else rejected, its reason naming each finding still without one
++and why, which its retry reads.
++-}
+ handedBack :: [Checked] -> Group -> Group
+-handedBack checked group = group {verdicts = passed <> group.verdicts}
++handedBack checked group = settled {rejected = rejection}
+   where
++    settled = group {verdicts = passed <> group.verdicts}
+     passed =
+         [ (line.finding, verdict)
+         | line <- checked
+         , line.finding `elem` map (.id) group.findings
+         , Right verdict <- [line.outcome]
+         ]
++    rejection = case unsettled settled of
++        [] -> Nothing
++        left -> Just (Text.intercalate "; " (map (missing . (.id)) left))
++    missing fid =
++        idText fid <> ": " <> case [why | Checked by (Left why) <- checked, by == fid] of
++            why : _ -> unusableText why
++            [] -> "no verdict"
++
++-- | The findings with no verdict yet.
++unsettled :: Group -> [Finding]
++unsettled group = [f | f <- group.findings, isNothing (lookup f.id group.verdicts)]
+diff --git a/src/Review/Verdict.hs b/src/Review/Verdict.hs
+index 83d9ebdbeb7f05f24c4d91fd58106a1667c5a7f8..062009606680a25c31b36c11a59bbc4be3dfd65d 100644
+--- a/src/Review/Verdict.hs
++++ b/src/Review/Verdict.hs
+@@ -12,6 +12,7 @@ module Review.Verdict (
+     Evidence (..),
+     Unusable (..),
+     unusableText,
++    idText,
+     locationText,
+     severityText,
+ ) where
+@@ -78,6 +79,9 @@ unusableText unusable = case unusable of
+         "no file " <> evidence.location.path <> " to quote at " <> locationText evidence.location
+     Malformed text -> "its line does not fit the grammar: " <> text
+ 
++idText :: FindingId -> Text
++idText (FindingId text) = text
++
+ locationText :: Location -> Text
+ locationText place = place.path <> ":" <> Text.pack (show place.line)
+ 

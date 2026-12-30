@@ -307,6 +307,8 @@ pkgs.runCommand "state"
       adrCheck = lib.getExe' built "adr-check";
       rulesCheck = lib.getExe' built "rules-check";
       harnessEval = lib.getExe' evalBuilt "harness-eval";
+      # The same as a package, for the flake's `harness-eval`.
+      evalPackage = evalBuilt;
       # The dev shell, runners and checks (tools/haskell). Not `dev`:
       # stdenv takes a dependency's `dev` attribute as its dev output.
       tooling = haskell.mkPackage {

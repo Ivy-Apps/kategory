@@ -17,6 +17,7 @@ module Processes.Evals.Data.Derived.Run (
     Tally (..),
     asked,
     Tokens (..),
+    cacheOverInput,
 ) where
 
 import Data.Char (isSpace)
@@ -70,6 +71,17 @@ newtype CaseId = CaseId Text
 data CaseCounts = CaseCounts {pass :: Natural, fail :: Natural, error :: Natural}
     deriving stock (Eq, Show)
 
+instance Semigroup CaseCounts where
+    a <> b =
+        CaseCounts
+            { pass = a.pass + b.pass
+            , fail = a.fail + b.fail
+            , error = a.error + b.error
+            }
+
+instance Monoid CaseCounts where
+    mempty = CaseCounts {pass = 0, fail = 0, error = 0}
+
 trials :: CaseCounts -> Natural
 trials counts = counts.pass + counts.fail + counts.error
 
@@ -99,6 +111,10 @@ data Tokens = Tokens
     , output :: Natural
     }
     deriving stock (Eq, Show)
+
+-- | Whether it breaks that rule, so @input@ was counted without its cache.
+cacheOverInput :: Tokens -> Bool
+cacheOverInput tokens = tokens.cacheRead + tokens.cacheWrite > tokens.input
 
 instance Semigroup Tokens where
     a <> b =

@@ -3,8 +3,8 @@
 -}
 module Facts.Review.View.SafeText (
     decisionText,
+    codeFenced,
     codeSpan,
-    longestBacktickRun,
     reviewerText,
     unescapeReviewerText,
     linkText,
@@ -109,6 +109,17 @@ codeSpan text = fence <> pad <> markerless (pingless text) <> pad <> fence
             " "
         | otherwise = ""
     markerless = Text.replace "<!--" (Text.pack ['<', zeroWidthSpace, '!', '-', '-'])
+
+{- | Text as written, in a code fence longer than any backtick run in it, so
+nothing in it closes the fence (CommonMark 0.31.2 §4.5). A lone CR ends a
+line too (§2.1), so each becomes a line break an indenting caller sees.
+-}
+codeFenced :: Text -> Text
+codeFenced body =
+    Text.intercalate "\n" ([fence] <> lines' <> [fence])
+  where
+    lines' = Text.lines . Text.replace "\r" "\n" . Text.replace "\r\n" "\n" $ body
+    fence = Text.replicate (max 3 (longestBacktickRun body + 1)) "`"
 
 -- | The length of the longest run of backticks in the text, 0 for none.
 longestBacktickRun :: Text -> Int

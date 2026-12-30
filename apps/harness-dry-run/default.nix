@@ -163,6 +163,47 @@ rec {
     );
   };
 
+  # One trial of the reviewer eval: see eval-trial.sh. A function, as an app may
+  # not import the review and its loop: adapters/opencode.nix hands them over.
+  evalTrial =
+    {
+      # The PR review whose gh is the fake one above.
+      reviewOffline,
+      reviewLoop,
+      # That review's kernel.
+      state,
+      # The version of the OpenCode that runs that review.
+      client,
+    }:
+    let
+      model = "deepseek/deepseek-flash";
+    in
+    shellCheck.writeShellApplication {
+      name = "eval-trial";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.git
+        pkgs.gnugrep
+        pkgs.jq
+        pkgs.sqlite
+        reviewLoop
+        state
+      ];
+      # What every trial runs on, as the run's meta.json names it.
+      passthru.session = { inherit model client; };
+      text = pkgs.lib.concatStringsSep "\n" [
+        (pkgs.lib.toShellVars {
+          seed_pair = "${./evals/reviewer/seed.sh}";
+          offline_review = pkgs.lib.getExe reviewOffline;
+          inherit model;
+        })
+        (shellCheck.fragment ./eval-trial.sh)
+      ];
+    };
+
+  # The reviewer eval's pairs, for the check that grades a trial of one.
+  reviewerPairs = "${./evals/reviewer}";
+
   # The gh that the harness's PATH finds first is the fake, its lead's sleeper
   # sleeps 15 s where the real harness's sleeps 1860 s, it exports no
   # telemetry and starts no listener, and the cli builds:
@@ -179,11 +220,19 @@ rec {
   '';
 
   # The eval cases build their worlds and get the advice they expect, on the
-  # harness's runtime with no model: see evals/check.sh.
+  # harness's runtime with no model, and each reviewer pair's proof is red on its
+  # bug and green on its twin: see evals/check.sh.
   evals =
     pkgs.runCommand "harness-evals-check"
       {
-        nativeBuildInputs = [ pkgs.gitleaks ];
+        nativeBuildInputs = [
+          pkgs.gitleaks
+          # What the pairs' proofs run: see evals/reviewer/check.sh.
+          pkgs.gawk
+          pkgs.ghc
+          pkgs.python3
+          pkgs.sqlite
+        ];
         HARNESS_EVAL = harnessEval;
       }
       ''

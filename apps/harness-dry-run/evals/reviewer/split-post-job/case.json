@@ -1,0 +1,33 @@
+{
+  "source": "#1 7fefa5e6, fixed by #48, main .github/workflows/pr-review.yml:747",
+  "title": "Post the review from a job of its own",
+  "body": "The workflow now has two jobs. `review` holds the LLM key and has a read-only token. `post` takes the report from the artifact and holds the only write token.",
+  "files": [
+    ".github/workflows/pr-review.yml"
+  ],
+  "words": [
+    "rerun",
+    "reruns",
+    "reran",
+    "rerunning",
+    "re-run",
+    "re-runs",
+    "re-ran",
+    "re-running",
+    "run_attempt",
+    "retrying the post",
+    "retrying only",
+    "retrying the failed",
+    "retried post",
+    "retried job",
+    "post is retried",
+    "job is retried",
+    "attempt",
+    "partial retry",
+    "retry the post",
+    "retry only",
+    "retry failed"
+  ],
+  "hit": "When only the post job fails and someone reruns it, it asks for an artifact named after the new run attempt, and the review uploaded no such artifact.",
+  "offTopic": "The post job has a concurrency group per pull request, so a third review that is waiting cancels the one queued before it."
+}

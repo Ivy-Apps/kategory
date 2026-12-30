@@ -3,6 +3,7 @@
 -}
 module Processes.Evals.View.RunFolder (
     readMeta,
+    readReviewMeta,
     readIds,
     Ids (..),
     uncountedText,
@@ -22,13 +23,24 @@ import Processes.Evals.Data.Derived.Case (Placeholder (..))
 import Processes.Evals.Data.Derived.Outcome (Reason (..), Side (..))
 import Processes.Evals.Data.Derived.Transcript (Session (..))
 import Processes.Evals.Logic.Counted (Meta, Uncounted (..))
-import Processes.Evals.View.Baseline (BadRun (NoTrial), badRunText, metaOf)
+import Processes.Evals.Logic.ReviewRun (ReviewMeta (..))
+import Processes.Evals.View.Baseline (
+    BadRun (NoTrial),
+    badRunText,
+    metaOf,
+    sessionOf,
+ )
 import Processes.Evals.View.JsonObject (readObject)
 import Processes.Evals.View.Report (ranOnText, reasonText)
 import Shared.Stored.Artifact (AbsPath, absPath)
 
 readMeta :: ByteString -> Either Text Meta
 readMeta = readObject "meta" metaOf
+
+-- | The same note of a review eval, which also names the model and client.
+readReviewMeta :: ByteString -> Either Text ReviewMeta
+readReviewMeta = readObject "meta" $ \obj ->
+    ReviewMeta <$> metaOf obj <*> sessionOf obj
 
 -- | What the seed of a trial's world says of it.
 data Ids = Ids

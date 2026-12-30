@@ -1,0 +1,174 @@
+diff --git a/chief/chief.sh b/chief/chief.sh
+new file mode 100644
+index 0000000..2eff5da
+--- /dev/null
++++ b/chief/chief.sh
+@@ -0,0 +1,60 @@
++# shellcheck shell=bash disable=SC2154 # set by another fragment: the assembled script is checked whole
++# chief close-issue <flags>: closes one GitHub issue, whole in the kernel.
++#
++# stdout holds one line, what was done. Exit 0 done, 2 refused with nothing
++# done, 1 failed.
++
++main() {
++  case "${1-}" in
++    close-issue)
++      shift
++      close_issue "$@"
++      ;;
++    -h | --help) usage ;;
++    *)
++      usage >&2
++      exit 2
++      ;;
++  esac
++}
++
++usage() {
++  echo "usage: chief close-issue ... (chief close-issue --help lists its flags)"
++}
++
++close_issue() {
++  # The kernel parses the flags, so its help is the only list of them.
++  case "${1-}" in
++    -h | --help)
++      state chief close-issue --help
++      return
++      ;;
++    *) ;;
++  esac
++  take_lock
++  state chief close-issue "$@" 9>&-
++}
++
++# Holds fd 9 on the lock file until this script ends. A child that outlives it
++# would keep the lock, so each one that may is started with 9>&-.
++take_lock() {
++  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/chief"
++  mkdir -p "$dir"
++  exec 9>"$dir/start.lock"
++  flock -w "$lock_seconds" 9 ||
++    refuse "another chief command still runs after $lock_seconds s" "run this one again once it is done"
++}
++
++# refuse <what> <fix>
++refuse() {
++  echo "chief: $1" >&2
++  echo "fix: $2" >&2
++  exit 2
++}
++
++# failed <what> <fix>
++failed() {
++  echo "chief: $1" >&2
++  echo "fix: $2" >&2
++  exit 1
++}
+diff --git a/chief/default.nix b/chief/default.nix
+new file mode 100644
+index 0000000..ee15835
+--- /dev/null
++++ b/chief/default.nix
+@@ -0,0 +1,30 @@
++# chief: what the agent leading a fleet run steers its agents with (chief.sh).
++# `state` comes from the caller's PATH, so a chief session and the agents it
++# starts run one kernel.
++{
++  pkgs,
++  lib,
++  # claude-sessions, which tells whether a session runs.
++  sessions,
++}:
++
++pkgs.writeShellApplication {
++  name = "chief";
++  runtimeInputs = [
++    sessions
++    pkgs.jq
++    pkgs.flock
++    pkgs.coreutils
++  ];
++  text = lib.concatLines [
++    (lib.toShellVars {
++      # How long a command waits for the one before it.
++      lock_seconds = 60;
++      # session.sh's, for ending a process.
++      end_seconds = 25;
++    })
++    (builtins.readFile ../relay/session.sh)
++    (builtins.readFile ./chief.sh)
++    ''main "$@"''
++  ];
++}
+diff --git a/docs/commands.md b/docs/commands.md
+new file mode 100644
+index 0000000..63b34d6
+--- /dev/null
++++ b/docs/commands.md
+@@ -0,0 +1,18 @@
++# What `chief` calls
++
++| Command | What it does |
++|---|---|
++| `state chief close-issue <flags>` | closes one GitHub issue and prints one line |
++| `state chief archive <run>` | read only: whether the session that leads the run may end. Exit 0 prints it as JSON, exit 2 says what is open |
++| `state chief archive <run> --ended <gone\|interrupted\|terminated> --session <id>` | once that session is gone: logs its end, unlocks its worktrees and prints one line. `gone` says that the session was gone before this call, the other two which signal of this call ended it: SIGINT or SIGTERM. Refused with exit 2 when another session leads the run by then |
++| `claude-sessions alive <session>` | prints a JSON line per live process of the session and exits 0, or 1 when none is. Whatever else goes wrong exits 2, "cannot tell", the reason on stderr |
++
++The JSON of `state chief archive <run>`:
++
++- `session`: the id of the session that leads the run.
++- `refuse_if_live`: why the session may not end while it lives, or null. It
++  refuses nothing once the session is gone.
++
++A line of `claude-sessions alive` holds `sessionId`, `pid` and `activity`: its
++`kind` is `idle`, `busy`, `shell`, `starting` or `waiting`, and `for` says what
++a waiting one waits for.
+diff --git a/relay/session.sh b/relay/session.sh
+new file mode 100644
+index 0000000..c7b0938
+--- /dev/null
++++ b/relay/session.sh
+@@ -0,0 +1,42 @@
++# shellcheck shell=bash disable=SC2154 # set by the script that splices it in: the assembled script is checked whole
++# Ending a Claude Code session from outside it, so that Remote Control archives
++# it. Shared by the scripts that end sessions. Each sets
++#   end_seconds  how long a process gets to exit on each signal
++
++# end_process <pid>: ends the Claude Code process <pid> so Remote Control
++# archives its session and the phone's list drops it; 1 when it still runs.
++# SIGINT: Claude Code exits 0 on it, in a terminal and as a Remote Control
++# server's child, whose server archives it only on exit 0. SIGTERM, which
++# archives a terminal session but leaves a server's child listed, only if
++# SIGINT did not end it. Never SIGKILL: nothing is archived then. A process
++# gone before a signal is already ended: the rest is skipped, as its pid may
++# by then name another process.
++end_process() {
++  local pid=$1 signal now
++  for signal in INT TERM; do
++    if running "$pid"; then
++      now=$(date -u +%FT%TZ)
++      echo "$now ${0##*/}: SIG$signal to $pid"
++      kill "-$signal" "$pid" 2>/dev/null || true
++    fi
++    if gone "$pid"; then
++      return 0
++    fi
++  done
++  echo "${0##*/}: $pid still runs" >&2
++  return 1
++}
++
++running() {
++  kill -0 "$1" 2>/dev/null
++}
++
++# gone <pid>: whether <pid> exits within end_seconds.
++gone() {
++  local waited=0
++  while running "$1"; do
++    [ "$waited" -lt "$end_seconds" ] || return 1
++    sleep 1
++    waited=$((waited + 1))
++  done
++}

@@ -1,0 +1,96 @@
+diff --git a/probe-store.sh b/probe-store.sh
+index a08be2d..0ee0733 100644
+--- a/probe-store.sh
++++ b/probe-store.sh
+@@ -10,6 +10,9 @@
+ # The application_id tag: the bytes PRBE.
+ probe_application_id=1347568197
+ 
++# The SQL creating temp.keyed: the stored runs under the key in temp.input.
++probe_keyed_runs="CREATE TEMP VIEW keyed AS SELECT runs.* FROM runs, temp.input WHERE runs.flow = input.j ->> '\$.flow' AND runs.fuel = input.j ->> '\$.fuel' AND runs.harness = input.j ->> '\$.harness' AND runs.tree = input.j ->> '\$.tree';"
++
+ # A side's stdout on stdin, printed as a JSON array of {check, passed}. A check
+ # line is `PASS <id>` or `FAIL <id>`, cut at its first ` expected `: first's
+ # lines go on with what the case expected and got. ERROR and every other line
+@@ -71,6 +74,17 @@ def valid: .version == 1
+ if length == 1 and (.[0] | try valid catch false) then .[0] else error("not a version 1 probe export") end
+ '
+ 
++# How many runs the store $1 holds under the key file $2.
++probe_count_runs() {
++  local key
++  key=$(<"$2")
++  probe_db_open "$1"
++  probe_query "$1" "$key" <<SQL
++$probe_keyed_runs
++SELECT count(*) FROM temp.keyed;
++SQL
++}
++
+ # Creates the schema in an empty store and uses one at version 1. Any other is
+ # refused, a newer probe's store or another program's file: 2. Two first opens
+ # at once both create; IF NOT EXISTS makes the second a no-op.
+diff --git a/probe.sh b/probe.sh
+index 0b9e05e..e87289e 100644
+--- a/probe.sh
++++ b/probe.sh
+@@ -1,8 +1,8 @@
+ #!/usr/bin/env bash
+ # The probe: one dry run of the harness at a commit, its checks stored for a
+ # later compare. A key is (flow, fuel, harness outPath, tree hash). Exit codes:
+-# 0 stored, 2 usage or bad input, 3 the run was cut short or gave no usable
+-# check, 4 the store failed.
++# 0 stored, or a baseline that was there, 2 usage or bad input, 3 the run was cut
++# short or gave no usable check, 4 the store failed.
+ set -o errexit -o nounset -o pipefail
+ 
+ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+@@ -10,24 +10,43 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ source "$here/probe-store.sh"
+ 
+ usage() {
+-  echo "usage: probe.sh run <flow> <fuel> <commit>" >&2
++  echo "usage: probe.sh run|base <flow> <fuel> <commit>" >&2
+   exit 2
+ }
+ 
+-# `run` $1 of flow $2 at Fuel $3 on commit $4.
++# `run` or `base` $1 of flow $2 at Fuel $3 on commit $4. `base` runs it only
++# when its key has no run stored, so nobody reruns main by hand. Calls started
++# together may each find none and each store a run: that is accepted, as a key
++# holds any number of runs.
+ main() {
+-  [[ $# -eq 4 && $1 == run ]] || usage
+-  local flow=$2 fuel=$3 rev db
++  [[ $# -eq 4 && $1 =~ ^(run|base)$ ]] || usage
++  local command=$1 flow=$2 fuel=$3 rev db runs
+   probe_repo=$(git rev-parse --show-toplevel) || exit 2
+   rev=$(git -C "$probe_repo" rev-parse --verify --quiet --end-of-options "$4^{commit}") || {
+     echo "probe: $4 names no commit" >&2
+     exit 2
+   }
+   db=$(probe_store)
++  # Here, not only in the store calls below: errexit is off inside the command
++  # substitution probe_count_runs runs in, so its own open would not stop a
++  # store this probe cannot read before the side runs.
++  probe_db_open "$db"
+   probe_tmp=$(mktemp -d)
+   trap probe_cleanup EXIT
+   probe_key "$rev" "$flow" "$fuel" >"$probe_tmp/key.json"
+-  probe_side "$rev" "$probe_tmp/key.json" "$db"
++  case $command in
++    run) probe_side "$rev" "$probe_tmp/key.json" "$db" ;;
++    base)
++      runs=$(probe_count_runs "$db" "$probe_tmp/key.json")
++      case $runs in
++        0)
++          echo "probe: no baseline for $4: running it" >&2
++          probe_side "$rev" "$probe_tmp/key.json" "$db"
++          ;;
++        *) echo "probe: $runs stored runs for $4" >&2 ;;
++      esac
++      ;;
++  esac
+ }
+ 
+ # The store's path, its dir private to the user.

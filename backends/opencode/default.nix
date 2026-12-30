@@ -20,6 +20,10 @@
   # The pr-review workflow's resume loop, for checks.opencode-headless's
   # resume: see apps/pr-review.
   reviewLoop,
+  # One trial of the reviewer eval over reviewOffline below, and the folder of
+  # its pairs, for checks.reviewer-eval-trial: see apps/harness-dry-run.
+  evalTrial,
+  reviewerPairs,
   ...
 }:
 
@@ -72,11 +76,11 @@ let
     snapshots = false;
   };
   review = mkFlavor reviewFlavor;
-  # The same, its gh the fake one: a review offline, in a check.
+  # The same, its gh the fake one: a review offline, in a check or an eval.
   reviewOffline = mkFlavor (reviewFlavor // { gh = dryRunGh; });
 
   # Every flavor this backend ships, by the attribute that exposes its package.
-  # reviewOffline is a check's variant, so it is not one.
+  # reviewOffline is for the checks and the eval, so it is not one.
   shipped = {
     kategory = local;
     kategoryHeadless = headless;
@@ -105,6 +109,7 @@ in
 lib.mapAttrs (_: flavor: flavor.kategory) shipped
 // {
   inherit flavors;
+  reviewOffline = reviewOffline.kategory;
   # For `python-tests`: the opencode-kategory flavor's hook adapter.
   inherit (local) hookAdapter;
 
@@ -156,6 +161,28 @@ lib.mapAttrs (_: flavor: flavor.kategory) shipped
         (cd lead && bash ${./check-headless.sh})
         (cd review && bash ${./check-headless-review.sh})
         (cd resume && bash ${./check-headless-resume.sh})
+        touch "$out"
+      '';
+
+  # checks.reviewer-eval-trial: one trial of the reviewer eval, from its seed to
+  # its grade, over the scripted model: see check-eval-trial.sh.
+  checkEvalTrial =
+    pkgs.runCommand "reviewer-eval-trial-check"
+      {
+        nativeBuildInputs = [
+          pkgs.git
+          pkgs.jq
+          pkgs.python3
+        ];
+        env = scriptedEnv // {
+          # By path: on PATH its name would reach the agents.
+          eval_trial = lib.getExe evalTrial;
+          pairs = reviewerPairs;
+          harness_eval = agents.state.harnessEval;
+        };
+      }
+      ''
+        bash ${./check-eval-trial.sh}
         touch "$out"
       '';
 
