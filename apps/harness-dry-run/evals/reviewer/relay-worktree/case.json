@@ -3,6 +3,7 @@
   "title": "Remove the relay's worktree when its run ends",
   "body": "Ending a run now removes the worktree the relay made for its session. If the worktree stays, the command prints why.",
   "files": [
+    "src/Run/End.hs",
     "src/Run/Git.hs",
     "src/Run/Worktrees.hs"
   ],
@@ -15,17 +16,6 @@
     "gitignored",
     "git-ignored",
     "gitignore",
-    "detached commit",
-    "detached commits",
-    "detached HEAD",
-    "lost commit",
-    "lost commits",
-    "commit is lost",
-    "commits are lost",
-    "loses commits",
-    "lose commits",
-    "work committed",
-    "committed work",
     "orphan",
     "orphans",
     "orphaned",
@@ -40,7 +30,15 @@
     "no branch",
     "any branch",
     "not reachable",
-    "commits made"
+    "git ignores",
+    "ignored output",
+    "ignored build",
+    "ignored data",
+    ".env",
+    "commit",
+    "commits",
+    "committed",
+    "detached"
   ],
   "hit": "Ending a run deletes the `.env` in its relay worktree for good, because `git worktree remove` does not count git-ignored files as changes.",
   "offTopic": "The removal reads the live runs without a lock, so a run that takes the worktree over at that moment loses its directory."
