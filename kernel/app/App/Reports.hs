@@ -225,6 +225,9 @@ their length and agent time summed (open visits count, but have neither),
 and the rest time, which only the left visits have. The rest comes from
 "Engine.Store.Report" over visits and spans read back as JSON, bound as JSON, so
 SQLite spells its seconds as it spells the others.
+
+It holds one rest per run and step. So the join adds no row to a group, and
+its bare @rests.millis@ is the group's one value.
 -}
 waits :: (Monad n) => Reader n -> Filter -> n Result
 waits ro window = do
@@ -258,18 +261,23 @@ waits ro window = do
                 params
     fixed
         ro
-        [ "SELECT"
-        , "  run_id,"
-        , "  step,"
+        [ "WITH rests (run_id, step, millis) AS MATERIALIZED ("
+        , -- The CASTs are for speed: ->> has no affinity, so without them SQLite makes
+          -- no automatic index and scans every rest for each visit.
+          "  SELECT CAST(value ->> 0 AS TEXT), CAST(value ->> 1 AS TEXT), value ->> 2 FROM json_each(?3)"
+        , ")"
+        , "SELECT"
+        , "  v_steps.run_id,"
+        , "  v_steps.step,"
         , "  count(*) AS visit_count,"
-        , "  sum(duration_seconds) AS duration_seconds,"
-        , "  sum(agent_seconds) AS agent_seconds,"
-        , "  (SELECT value ->> 2 FROM json_each(?3)"
-        , "     WHERE value ->> 0 = v_steps.run_id AND value ->> 1 = v_steps.step) / 1000.0 AS rest_seconds"
+        , "  sum(v_steps.duration_seconds) AS duration_seconds,"
+        , "  sum(v_steps.agent_seconds) AS agent_seconds,"
+        , "  rests.millis / 1000.0 AS rest_seconds"
         , "FROM v_steps"
-        , "WHERE (?1 IS NULL OR entered_at >= ?1) AND " <> inRun "run_id"
-        , "GROUP BY run_id, step"
-        , "ORDER BY run_id, min(step_visit_id)"
+        , "LEFT JOIN rests ON rests.run_id = v_steps.run_id AND rests.step = v_steps.step"
+        , "WHERE (?1 IS NULL OR v_steps.entered_at >= ?1) AND " <> inRun "v_steps.run_id"
+        , "GROUP BY v_steps.run_id, v_steps.step"
+        , "ORDER BY v_steps.run_id, min(v_steps.step_visit_id)"
         ]
         (params <> [SqlText (restsJson (rests visits spans))])
 
