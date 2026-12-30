@@ -6,9 +6,11 @@ Available options:
   -h,--help                Show this help text
 
 Available commands:
-  add                      Add a slice at any step: it joins the plan, last
+  add                      Add a slice at any step: it joins the plan, last.
+                           Line breaks in its brief are joined
   change                   Change a slice at any step: once a worker was sent,
-                           its brief's next version
+                           its brief's next version. Line breaks in the brief
+                           are joined
   drop                     Drop a slice no worker runs on and no live slice
                            waits on
   worktree                 The slice's worktree, cut by git worktree add before

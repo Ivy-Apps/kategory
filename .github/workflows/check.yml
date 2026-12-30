@@ -130,8 +130,8 @@ jobs:
         run: |
           guards=(
             deslop kernel/deslop .hlint.yaml Justfile .github/workflows/check.yml
-            kernel/golden/CHANGELOG.md kernel/app/App/RulesCheck kernel/app/mains/rules-check
-            kernel/app/App/Cli.hs kernel/default.nix shells/default.nix flake.nix
+            kernel/golden/CHANGELOG.md kernel/app/checks kernel/app/mains/rules-check
+            kernel/default.nix shells/default.nix flake.nix
           )
           ls -d "${guards[@]}"
           base=$(git merge-base origin/main HEAD)

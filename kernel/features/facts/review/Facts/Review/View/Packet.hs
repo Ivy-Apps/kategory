@@ -93,7 +93,7 @@ causesOwned = \case
     owned ->
         [ "## Causes you own"
         , ""
-        , "The skeptics found these causes hold; the risk below holds each in full. File each that holds in the diff as a finding, or say in your coverage why not."
+        , "The skeptics found these causes hold; the risk below holds each in full. File each that holds in the diff as a finding, or say on line 1 why not."
         , ""
         , "You own "
             <> Text.intercalate ", " (map (causeIdText . (.id)) owned)

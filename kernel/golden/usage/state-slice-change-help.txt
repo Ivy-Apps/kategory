@@ -1,7 +1,8 @@
 Usage: state slice change <id> [--after <id>,...|none] [--row <label>]
                           [--unmet R<number>] [<brief>]
 
-  Change a slice at any step: once a worker was sent, its brief's next version
+  Change a slice at any step: once a worker was sent, its brief's next version.
+  Line breaks in the brief are joined
 
 Available options:
   --after <id>,...|none    the slices it waits on to merge

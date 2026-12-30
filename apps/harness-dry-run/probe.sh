@@ -42,8 +42,8 @@ probe_sides() {
       flow_settings "$flow" || usage
       ;;
   esac
-  # shellcheck disable=SC2310 # a predicate
-  known_fuel "$fuel" || usage
+  # shellcheck disable=SC2310 # its one failure is a usage error
+  fuel=$(fuel_level "$fuel") || usage
   probe_repo=$(git rev-parse --show-toplevel) || exit 2
   base=$(git -C "$probe_repo" rev-parse --verify --quiet --end-of-options "$ref^{commit}") || {
     echo "probe: $ref names no commit" >&2

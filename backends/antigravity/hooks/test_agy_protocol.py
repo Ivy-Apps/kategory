@@ -317,6 +317,12 @@ def test_only_a_new_run_of_a_child_starts_it_again(
             Tool.READ,
             {"file_path": "/a"},
         ),
+        (
+            "read_file",
+            {"Path": "/a", "offset": 9},
+            Tool.READ,
+            {"file_path": "/a"},
+        ),
         ("write_file", {"Path": "/a"}, Tool.WRITE, {"file_path": "/a"}),
         ("edit_file", {"Path": "/a"}, Tool.EDIT, {"file_path": "/a"}),
         (

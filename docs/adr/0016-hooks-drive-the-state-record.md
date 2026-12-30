@@ -47,7 +47,7 @@ flowchart LR
     `state init` that would start a user's run; a root session's
     `state init --parent` naming its own bound run, which would leave that run
     with no lead; a subagent's `chief`,
-    `state chief` or relayed `state answer` (a code, `--said` or `--quote`), its lead's
+    `state chief` (its `--help` passes) or relayed `state answer` (a code, `--said` or `--quote`), its lead's
     alone; a lead's write before its
     `state init` (an edit, a commit, a push, a PR opened or merged, a
     spawn); a spawn its run holds back while it drains for a handover

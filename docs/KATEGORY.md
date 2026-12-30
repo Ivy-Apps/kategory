@@ -662,6 +662,8 @@ also skips the project's `.agents/skills` and `.claude/rules`.
   - A stop sends no retry waits: its `waits` is always empty.
   - The lead keeps the agent its first message ran as. Switching agents
     later in the TUI does not change its `lead_role`.
+  - Same-role siblings start at once: OpenCode does not hold them for the
+    first one's prompt cache.
 - **A project's skills and rules load from where OpenCode starts.**
   - A session started in a subdirectory misses them.
   - A session started in `~` lists no skills from `~/.agents/skills`: the

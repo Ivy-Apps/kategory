@@ -28,7 +28,7 @@ pkgs.writeText "antigravity-glossary.md" ''
   | `Read`, `Edit`, `Write` | ${name "read"}, ${name "edit"}, ${name "write"} |
   | `WebSearch` | ${name "web"} |
   | `WebFetch` | none: `curl` the page with ${name "shell"} |
-  | `Bash` with `run_in_background` | ${name "shell"}: a command that outlasts its `WaitMsBeforeAsync` goes on in the background by itself. To wait for it, end your turn: a message with its output wakes you |
+  | `Bash` with `run_in_background` | ${name "shell"}: a command that outlasts its `WaitMsBeforeAsync` goes on in the background by itself. To wait for it, end your turn, even where another text here says not to: a message with its output wakes you |
   | `SubagentHandback` | none: the last text you write is your hand-back, and your caller gets it by itself. Never send it to your caller with ${name "continueAgent"}, even where another text here says so |
   | `TaskStop` | ${name "stopAgent"} with `Action` set to `kill` |
   | `PushNotification` | none: skip that step |

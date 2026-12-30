@@ -567,6 +567,127 @@ AGENT_CASES: list[Case[tuple[Who, str, bool]]] = [
         "a help read of checks read before is allowed",
         ("polled", "gh run view 12 --help", False),
     ),
+    (
+        ALLOWED,
+        "a list loop over different pull requests is allowed",
+        ("fresh", "for i in 7 8 9; do gh pr checks $i; done", False),
+    ),
+    (
+        ALLOWED,
+        "a list loop over different runs in a substitution is allowed",
+        ("fresh", 'for i in 12 13; do x="$(gh run view ${i})"; done', False),
+    ),
+    (
+        ALLOWED,
+        "a nested list loop whose read names both variables is allowed",
+        (
+            "fresh",
+            "for r in a b; do for i in 7 8; do gh pr checks -R o/$r $i; done; done",
+            False,
+        ),
+    ),
+    (
+        ALLOWED,
+        "a bash -c read naming the variable of the loop around it is allowed",
+        ("fresh", 'for i in 7 8; do bash -c "gh pr checks $i"; done', False),
+    ),
+    (
+        ALLOWED,
+        "a list loop over different pull requests in bash -c is allowed",
+        ("fresh", "bash -c 'for i in 7 8; do gh pr checks $i; done'", False),
+    ),
+    (
+        ALLOWED,
+        "a short sleep before a list loop is allowed",
+        ("fresh", "sleep 2; for i in 7 8; do gh pr checks $i; done", False),
+    ),
+    (
+        ALLOWED,
+        "command -v of a CI wait is allowed",
+        ("fresh", "command -v pr-ci-wait", False),
+    ),
+    (
+        ALLOWED,
+        "command -V of a CI wait is allowed",
+        ("fresh", "command -V pr-ci-wait", False),
+    ),
+    (
+        BLOCKED,
+        "a list loop naming another variable is blocked",
+        ("fresh", "for i in 1 2; do gh pr checks $id; done", False),
+    ),
+    (
+        BLOCKED,
+        "a list loop naming its variable only beside the read is blocked",
+        ("fresh", "for i in 1 2; do echo $i $(gh pr checks 7); done", False),
+    ),
+    (
+        BLOCKED,
+        "a nested list loop whose read names only the outer variable is blocked",
+        (
+            "fresh",
+            "for r in 7 8; do for i in 1 2; do gh run view $r; done; done",
+            False,
+        ),
+    ),
+    (
+        BLOCKED,
+        "a nested list loop whose read names only the inner variable is blocked",
+        (
+            "fresh",
+            "for r in 1 2; do for i in 7 8; do gh run view $i; done; done",
+            False,
+        ),
+    ),
+    (
+        BLOCKED,
+        "a list loop in bash -c in another loop is blocked",
+        (
+            "fresh",
+            "for n in 1 2; do bash -c 'for i in 7 8; do gh pr checks $i; done'; done",
+            False,
+        ),
+    ),
+    (
+        BLOCKED,
+        "a list loop with a sleep is blocked",
+        ("fresh", "for i in 7 8; do gh pr checks $i; sleep 5; done", False),
+    ),
+    (
+        BLOCKED,
+        "a list loop with a sleep in bash -c is blocked",
+        ("fresh", "for i in 7 8; do gh pr checks $i; bash -c 'sleep 5'; done", False),
+    ),
+    (
+        BLOCKED,
+        "a list loop that watches is blocked",
+        ("fresh", "for i in 7 8; do gh pr checks $i --watch; done", False),
+    ),
+    (
+        BLOCKED,
+        "a list loop in a while loop is blocked",
+        ("fresh", "while true; do for i in 7 8; do gh pr checks $i; done; done", False),
+    ),
+    (
+        BLOCKED,
+        "an arithmetic for loop over reads is blocked",
+        ("fresh", "for ((i = 7; i < 9; i++)); do gh pr checks $i; done", False),
+    ),
+    (
+        BLOCKED,
+        "pr-ci-wait under command is blocked",
+        ("fresh", "command pr-ci-wait x", False),
+    ),
+    (
+        BLOCKED,
+        "pr-ci-wait under command -p is blocked",
+        ("fresh", "command -p pr-ci-wait x", False),
+    ),
+    (
+        BLOCKED,
+        "pr-ci-wait after a lookup of it is blocked",
+        ("fresh", "command -v pr-ci-wait && pr-ci-wait x", False),
+    ),
 ]
 
 # CI reads a subagent may not repeat or wait on, `{help}` where a help flag goes.
@@ -945,6 +1066,27 @@ def test_a_deny_says_to_background_and_when_to_hand_back() -> None:
 
     assert "run_in_background" in told
     assert "about 60k context" in told
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "timeout 600000 on the call and `timeout 590` in the command",
+        'final response", or any headless run: it stops when your run ends',
+        "never end your turn to wait for it; hand back naming it.",
+        'completes" in an interactive session: it keeps running after your turn',
+        "never restart it while it runs.",
+    ],
+    ids=[
+        "both timeouts",
+        "a command that stops",
+        "handing back a command that stops",
+        "a command that keeps running",
+        "no second start of a command that keeps running",
+    ],
+)
+def test_a_deny_tells_a_subagent_how_to_run_a_long_command(rule: str) -> None:
+    assert rule in reason(judge([GUARD], shell_event("sleep 30")))
 
 
 def test_a_polling_loop_says_a_subagent_never_waits_on_ci() -> None:

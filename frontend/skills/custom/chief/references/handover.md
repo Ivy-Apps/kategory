@@ -28,8 +28,8 @@ Read this before you hand over, or when the hub was ended by mistake.
    each half-done launch or merge to finish, and each point with no reply.
 
    Use `context` also when the user asks or the setup changed: `--reason user`
-   starts no successor. The lead rule "never `context` before the guard's
-   warning" does not hold for chief. Its limit is the `state` notice, not the
+   starts no successor. The lead rule to keep leading before the guard's
+   warning does not hold for chief. Its limit is the `state` notice, not the
    guard's. The other two cases come at any size.
 3. The first run hands nothing over. It prints a short list of what can move.
    Move a line with `state retier <seq> --tier <t>`:

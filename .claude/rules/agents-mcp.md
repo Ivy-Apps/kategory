@@ -19,5 +19,5 @@ host-gated, and nothing needs it yet.
 ### Adding an MCP server
 
 Add a `mkLocal` or `mkRemote` entry to `mcp/default.nix`, then its name to a
-profile's `mcp`; a secret goes through `myConfig.secrets`
+profile's `mcp`; a secret goes in the `secrets` map the host passes
 (`.claude/rules/secrets.md`).
