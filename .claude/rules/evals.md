@@ -26,8 +26,8 @@ flow, `review-loop` or the OpenCode backend, and want to know that the PR
 review still finds real bugs:**
 `gh workflow run reviewer-eval.yml --ref <branch>`, on a pushed branch.
 
-- It is paid: about 4-10 USD for its 60 reviews (an estimate), double at
-  DeepSeek's peak (Mon-Fri 01-04 and 06-10 UTC), and 1-2 hours. Try the wiring
+- It is paid: about 5 USD for its 60 reviews by OpenCode's own sum, double at
+  DeepSeek's peak (Mon-Fri 01-04 and 06-10 UTC), and 2 hours. Try the wiring
   with `-f pilot=true`: 2 reviews, no verdict.
 - The control is a run on main the same day. Start it first, then give the
   branch's run its id: `-f against=<run id>`.
