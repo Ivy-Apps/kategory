@@ -6,22 +6,46 @@
 { lib, secretPaths }:
 
 let
-  # agy's `.*` spans one word, so a push to main needs one rule per number of
-  # words before the branch and after it, such as a last `--force`. The intent is
-  # that of backends/claude-code/deny.nix: `main`, `main:<dst>` and `<src>:main`,
-  # not a branch like `maintenance`. These rules are a second layer: the guard on
-  # shell commands comes with the hooks.
+  # agy matches a rule word by word, each word whole. So a push to main needs one
+  # rule per git option before `push` and per number of words before the branch
+  # and after it, such as a last `--force`. The intent is that of
+  # backends/claude-code/deny.nix: `main`, `main:<dst>` and `<src>:main`, not a
+  # branch like `maintenance`. No hook guards a push, so these rules are all
+  # there is: they stop an accident, not intent.
   pushToMain =
     lib.mapCartesianProduct
       (
-        { before, after }:
-        "command(regex:git push${words before} [+]?(.*:)?(refs/heads/)?main(:.*)?${words after})"
+        {
+          options,
+          before,
+          after,
+        }:
+        "command(regex:git${options} push${words before} ${main}${words after})"
       )
       {
+        options = [
+          ""
+          " -[cC] .*"
+          " --no-pager"
+        ];
         before = lib.range 1 8;
         after = lib.range 0 2;
       };
   words = count: lib.concatStrings (lib.replicate count " .*");
+  main = "[+]?([^[:space:]]*:)?(refs/heads/)?main(:[^[:space:]]*)?";
+
+  # The script of a `bash -c` is one word to agy, so it needs a rule of its own,
+  # with no space in the pattern. `[[:space:]]` and not `\s`: check.nix reads the
+  # rules with builtins.match. The push ends at a `;`, `&`, `|` or new line, so a
+  # later command may name main.
+  pushToMainInScript =
+    let
+      any = "(.|[[:space:]])*";
+      blank = "[[:blank:]]+";
+      options = "((-[cC]${blank}[^[:space:]]+|--no-pager)${blank})*";
+      before = "([^;&|[:space:]]+${blank})+";
+    in
+    "command(regex:(ba)?sh -[a-z]*c ${any}git${blank}${options}push${blank}${before}${main}([[:space:];&|)]${any})?)";
 
   # A read rule stops a write and an edit of the path too.
   secrets = map (path: "read_file(${path})") secretPaths;
@@ -36,7 +60,7 @@ in
         "write_file(/)"
         "command(*)"
       ];
-      deny = pushToMain ++ secrets;
+      deny = pushToMain ++ [ pushToMainInScript ] ++ secrets;
     };
   };
 
