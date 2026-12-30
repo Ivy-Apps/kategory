@@ -36,12 +36,13 @@ engineer_init="state init --child --notes $work/architect-engineer --goal build"
 architect_review_init="state init --flow review --child --base main --notes $work/architect-review --goal review"
 
 # meets <own> <other>: ends once the other reviewer runs its own, so only if both
-# are at work at the same time.
+# are at work at the same time. The limit is for when they are not.
 meets() {
-  echo "touch $work/$1; until [ -e $work/$2 ]; do sleep 0.1; done; echo met"
+  echo "touch $work/$1; timeout 30 bash -c 'until [ -e $work/$2 ]; do sleep 0.1; done' && echo both-at-work"
 }
 meet_turn() {
-  shell_turn "$1" | jq -c '.args.WaitMsBeforeAsync = 60000'
+  # The longest agy waits before it puts a command in the background.
+  shell_turn "$1" | jq -c '.args.WaitMsBeforeAsync = 10000'
 }
 
 architect_chain=(
@@ -153,8 +154,8 @@ recorded "$home" ARCHITECT-ENGINEER "$engineer_init" \
 recorded "$home" ARCHITECT-REVIEW-LEAD "$architect_review_init" \
   "$(child ARCHITECT-REVIEW-LEAD reviewer $'ARCHITECT-CODE\nFuel: low.' "READY ARCHITECT-REPORT-CODE")" \
   "$(child ARCHITECT-REVIEW-LEAD tests-reviewer $'ARCHITECT-TESTS\nFuel: low.' "READY ARCHITECT-REPORT-TESTS")"
-gives ARCHITECT-CODE "$(meets code tests)" met
-gives ARCHITECT-TESTS "$(meets tests code)" met
+gives ARCHITECT-CODE "$(meets code tests)" both-at-work
+gives ARCHITECT-TESTS "$(meets tests code)" both-at-work
 
 recorded "$home" ENGINEER-LEAD "$lead_init" \
   "$(child ENGINEER-LEAD review-lead $'ENGINEER-REVIEW-LEAD\nFuel: low.' "READY ENGINEER-REVIEW-REPORT")"
