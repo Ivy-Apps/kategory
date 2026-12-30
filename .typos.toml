@@ -13,9 +13,10 @@
 extend-exclude = ["pnpm-lock.yaml", "/kernel/golden/event-cases.tsv", "/kernel/golden/replay/*.jsonl", "/backends/claude-code/hooks/contract/fixtures/live-run.json", "/apps/harness-dry-run/evals/**/*.patch"]
 
 [default]
-# The handles of chief's inbox items, 16 hex digits, whose runs of letters read
-# as typos.
-extend-ignore-identifiers-re = ["^[0-9a-f]{16}$"]
+# A hash or an id, such as the handles of chief's inbox items: its runs of
+# letters read as typos. It must hold a digit, so a typo of the letters a-f alone
+# still fails. `just _typos-hash-fault` tests it.
+extend-ignore-identifiers-re = ["^[0-9a-f]*[0-9][0-9a-f]*$"]
 
 [default.extend-words]
 # The nvim-noice plugin. Lowercase covers `Noice` and `NoiceDismiss` too, since

@@ -16,15 +16,21 @@ setup() {
   cabal_file=state.cabal
   source_dirs=(src test)
   hlint_flags=(--hint=/hlint.yaml -XGHC2024)
+  typos_config=/typos.toml
+  components=(state:test:state-test state:lib:state state:lib:facts-gaps state:exe:state)
   test_flags=(--seed=351)
   failure_report=dist-newstyle/hspec-failures
   declare -gA bins=([STATE_BIN]=state)
   log=$BATS_TEST_TMPDIR/log
   export log
-  for tool in cabal hlint fourmolu cabal-fmt; do
+  for tool in cabal hlint fourmolu cabal-fmt typos; do
     stub "$tool" "echo \"$tool \$*\" >>\"\$log\"; [ \"\$1\" = list-bin ] && last=\${!#} && echo /built/\${last#exe:}; exit 0"
   done
   script_on_path fourmolu-fixpoint "$BATS_TEST_DIRNAME/fourmolu-fixpoint.sh"
+  stub ghc 'echo 9.10.3'
+  # As the real one, it fails on a unit the database lacks.
+  stub ghc-pkg '[ "$2 $3 $4" = "unregister --force --unit-id" ] || exit 2
+    for unit in "${@:5}"; do rm "${1#--package-db=}/$unit.conf" || exit 1; done'
   cd "$BATS_TEST_TMPDIR" || return
 }
 
@@ -112,6 +118,17 @@ write_sources() {
   grep -qx -- 'cabal-fmt --check state.cabal' "$log"
 }
 
+@test "lint fails on a typo, and still runs the other linters" {
+  write_sources
+  stub typos 'echo "error: a typo"; exit 2'
+  run run_lint --full
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"error: a typo"* ]]
+  grep -q '^hlint ' "$log"
+  grep -q '^fourmolu ' "$log"
+  grep -q '^cabal-fmt ' "$log"
+}
+
 @test "format runs the fixpoint wrapper on every .hs under the source dirs" {
   write_sources
   run run_format
@@ -128,12 +145,13 @@ write_sources() {
   grep -qx -- 'cabal-fmt --inplace state.cabal' "$log"
 }
 
-@test "full lint checks every .hs under the source dirs and the cabal file, hlint on every core" {
+@test "full lint checks every .hs under the source dirs and the cabal file, typos in both, hlint on every core" {
   write_sources
   run_lint --full
   grep -qx -- 'hlint -j --hint=/hlint.yaml -XGHC2024 src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
   grep -qx -- 'fourmolu -q --mode check -- src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
   grep -qx 'cabal-fmt --check state.cabal' "$log"
+  grep -qx -- 'typos --config /typos.toml src/A.hs src/Deep/.B.hs test/ASpec.hs state.cabal' "$log"
 }
 
 @test "outside a git checkout lint checks every file" {
@@ -199,6 +217,29 @@ write_sources() {
 @test "the repl runs GHC through the heap-capped wrapper" {
   run run_repl "$BATS_TEST_TMPDIR/stamp"
   grep -q -- '^cabal repl .*--with-repl=ghc-capped' "$log"
+}
+
+@test "the repl removes the units of libraries the package no longer lists, and only those" {
+  local db=dist-newstyle/packagedb/ghc-9.10.3
+  registered_units "$db" state-0.1-inplace state-0.1-inplace-facts-gaps state-0.1-inplace-facts state-0.1-inplace-facts-usage
+  (run_repl "$BATS_TEST_TMPDIR/stamp")
+  LC_ALL=C run ls "$db"
+  [ "$output" = $'state-0.1-inplace-facts-gaps.conf\nstate-0.1-inplace.conf' ]
+}
+
+@test "the repl with no package database removes nothing and says nothing" {
+  run run_repl "$BATS_TEST_TMPDIR/stamp"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "the repl still starts when a stale unit cannot be removed, and names it" {
+  registered_units dist-newstyle/packagedb/ghc-9.10.3 state-0.1-inplace-facts-usage
+  stub ghc-pkg 'exit 1'
+  # No `run`: it turns off the `set -e` the runner has.
+  (run_repl "$BATS_TEST_TMPDIR/stamp") 2>err
+  [ "$(<err)" = 'dist-newstyle: could not remove the stale units: state-0.1-inplace-facts-usage' ]
+  grep -q '^cabal repl ' "$log"
 }
 
 @test "a fresh worktree's build seeds dist-newstyle from the newest warm sibling" {
@@ -281,6 +322,28 @@ write_sources() {
   [[ "${lines[0]}" == "log: $BATS_TEST_TMPDIR/"* ]]
   [ "${lines[*]:1}" = 'src/B.hs:1:1: error   bad' ]
   grep -qx '\[10 of 12\] Compiling B' "${lines[0]#log: }"
+}
+
+@test "a failed run prints its error and its total without cabal's configure lines" {
+  stub failing 'cat "$BATS_TEST_TMPDIR/full"; exit 1'
+  cat >full <<'LOG'
+Resolving dependencies...
+Build profile: -w ghc-9.10.3 -O1
+In order, the following will be built (use -v for more details):
+ - state-0.1 (lib:facts-gaps) (configuration changed)
+ - state-0.1 (test:state-test) (first run)
+Configuring library 'facts-gaps' for state-0.1...
+Preprocessing library 'facts-gaps' for state-0.1...
+Building library for state-0.1...
+Building test suite 'state-test' for state-0.1...
+Building the index failed
+ - a list item of a failure
+src/A.hs:1:1: error
+3 examples, 1 failure
+LOG
+  run run_logged failing
+  [ "$status" -eq 1 ]
+  [ "${lines[*]:1}" = 'Building the index failed  - a list item of a failure src/A.hs:1:1: error 3 examples, 1 failure' ]
 }
 
 @test "a failed run cut at the cap names its full log" {
@@ -386,6 +449,15 @@ golden_pair() {
   echo actual >"$1.actual"
   touch -d "$2" "$1"
   touch -d "$3" "$1.actual"
+}
+
+# The package database $1 with an entry for each unit after it.
+registered_units() {
+  mkdir -p "$1"
+  local unit
+  for unit in "${@:2}"; do
+    touch "$1/$unit.conf"
+  done
 }
 
 # A worktree of package_repo's checkout at $BATS_TEST_TMPDIR/$1.
