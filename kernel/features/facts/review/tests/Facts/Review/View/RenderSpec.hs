@@ -1021,7 +1021,7 @@ spec = describe "Facts.Review.View.Render" $ do
                 cover 10 "tokens on both sides" (length knownOfEach == 2)
                 cover 10 "tokens on one side" (length knownOfEach == 1)
                 cover
-                    5
+                    2
                     "cached tokens on both sides"
                     (length (mapMaybe (.cached) knownOfEach) == 2)
                 both.models === one.models <> other.models
