@@ -1240,7 +1240,7 @@ Usage: state cause <id> (--owner <lane>[@<shard>] | --settled --why <why>)
 
 Available options:
   --owner <lane>[@<shard>] the lane's reviewer that files the cause as a
-                           finding, or says in its coverage why not
+                           finding, or says on line 1 why not
   --settled                no lane answers for it
   --why <why>              why no reviewer needs to
   -h,--help                Show this help text

@@ -277,7 +277,7 @@ Only in a pr-review run. `state next` lists the skeptic's causes, `C1`,
   `state reviewers` prints: never a group's `G<n>`, though `state show`
   lists groups among the reviewers, and never a lane the kernel did not
   plant. That lane's reviewer files the
-  cause as a finding, or says in its coverage why not. Pick the lane whose
+  cause as a finding, or says on line 1 why not. Pick the lane whose
   angle the cause is: a leaked secret goes to `blockers`, a stored shape to
   `data-model`, a bug to `regressions`, else `blockers`.
 - No lane answers for it: `state cause <id> --settled --why "<why>"`.

@@ -1,4 +1,4 @@
-{- | A flag's value whose meaning was clear though its text was not the one we
+{- | A typed value whose meaning was clear though its text was not the one we
 write: what it was read as, and the line that says so.
 -}
 module Shared.Repaired (
@@ -10,14 +10,16 @@ module Shared.Repaired (
 
 import Data.Text (Text)
 
--- | A value read from a flag, and its repair where the text needed one.
+-- | A value read from a flag or a named argument, and its repair where the text needed one.
 data Repaired a = Repaired {value :: a, repair :: Maybe Repair}
     deriving stock (Eq, Show)
 
--- | A text read as another. Only 'readAs' makes one, so the two always differ.
+{- | A flag's or a named argument's text read as another. Only 'readAs' makes
+one, so the two always differ.
+-}
 data Repair = Repair
     { flag :: Text
-    -- ^ With its dashes, as @--role@.
+    -- ^ With its dashes, as @--role@; a named argument in its brackets, as @\<brief\>@.
     , given :: Text
     , form :: Text
     -- ^ The canonical text of the value it was read as.
