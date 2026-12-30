@@ -23,7 +23,7 @@ index bece1f4..c47a17a 100644
      ended other
          | other.runId == run.runId = other {status = Over}
 diff --git a/src/Run/Git.hs b/src/Run/Git.hs
-index 531a2d3..7720ba2 100644
+index 531a2d3..500a412 100644
 --- a/src/Run/Git.hs
 +++ b/src/Run/Git.hs
 @@ -4,9 +4,10 @@ module Run.Git (
@@ -38,14 +38,14 @@ index 531a2d3..7720ba2 100644
  import Data.Text (Text)
  import Data.Text qualified as Text
  import System.Exit (ExitCode (..))
-@@ -24,6 +25,45 @@ worktreeAdd :: FilePath -> FilePath -> Sha -> IO (Either Text ())
+@@ -24,6 +25,50 @@ worktreeAdd :: FilePath -> FilePath -> Sha -> IO (Either Text ())
  worktreeAdd repo path (Sha sha) =
      void <$> git repo ["worktree", "add", "--detach", path, Text.unpack sha]
  
 +{- | The worktree at the path removed, even from inside it; or why git
 +refused, as for a path that is no worktree or one with changes.
 +A modified, untracked or ignored file is a change, and so is a commit only
-+its HEAD reaches: plain git counts neither of the last two.
++its HEAD or HEAD's reflog reaches: plain git counts neither of the last two.
 +-}
 +worktreeRemove :: FilePath -> IO (Either Text ())
 +worktreeRemove path =
@@ -54,11 +54,12 @@ index 531a2d3..7720ba2 100644
 +        Nothing -> void <$> git path ["worktree", "remove", path]
 +
 +{- | Why removing the worktree would lose work: a file, ignored ones too, or
-+a commit only its HEAD reaches. An edit git was told to skip (skip-worktree,
-+assume-unchanged) shows in no status, so such a file keeps it too. A git failure is a why too, so a worktree it
-+cannot read stays.
++a commit only its HEAD or HEAD's reflog reaches. An edit git was told to skip
++(skip-worktree, assume-unchanged) shows in no status, so such a file keeps it
++too. A git failure is a why too, so a worktree it cannot read stays.
 +
-+A commit HEAD moved away from is not work: whoever moved it dropped it.
++The reflog goes with the worktree, so a commit HEAD moved away from, as by an
++amend, keeps it too.
 +-}
 +lostOnRemoval :: FilePath -> IO (Maybe Text)
 +lostOnRemoval path =
@@ -75,16 +76,20 @@ index 531a2d3..7720ba2 100644
 +                        | otherwise -> unreachedCommit
 +  where
 +    unreachedCommit =
-+        git path ["rev-list", "HEAD", "--not", "--branches", "--tags", "--remotes"] <&> \case
-+            Left why -> Just why
-+            Right commits
-+                | Text.null commits -> Nothing
-+                | otherwise -> Just ("no branch, tag or remote reaches its commit " <> firstLine commits)
++        git path ["reflog", "--format=%H", "HEAD"] >>= \case
++            Left why -> pure (Just why)
++            Right moves ->
++                git path (["rev-list", "HEAD"] <> map Text.unpack (Text.lines moves) <> reached) <&> \case
++                    Left why -> Just why
++                    Right commits
++                        | Text.null commits -> Nothing
++                        | otherwise -> Just ("no branch, tag or remote reaches its commit " <> firstLine commits)
++    reached = ["--not", "--branches", "--tags", "--remotes"]
 +
  -- | The repo's record of each worktree whose directory is gone, dropped.
  worktreePrune :: FilePath -> IO (Either Text ())
  worktreePrune repo = void <$> git repo ["worktree", "prune"]
-@@ -34,4 +74,7 @@ git at args = do
+@@ -34,4 +79,7 @@ git at args = do
      (code, out, err) <- readCreateProcessWithExitCode ((proc "git" args) {cwd = Just at}) ""
      pure $ case code of
          ExitSuccess -> Right (Text.pack out)

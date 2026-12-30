@@ -18,11 +18,14 @@
     "head is null",
     "head: null",
     "head null",
+    "head empty",
+    "empty head",
+    "gather",
     "gathers",
     "gathered",
     "gathering",
     "gather --head"
   ],
   "hit": "If the first session ends before it stored a head, the report call exits 2 and the loop gives up, so the run is never resumed.",
-  "offTopic": "After the fourth session the loop exits 0 with the run still active, so the Review step is green for a review that did not end."
+  "offTopic": "After the fourth session the loop exits 1 with the run still active, so the Review step is red although its report is still uploaded."
 }

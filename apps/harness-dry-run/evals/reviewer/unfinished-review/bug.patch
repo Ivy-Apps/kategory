@@ -15,7 +15,7 @@ index 8817bc7..a927e7f 100644
        # stored run exits 0 when finished, 3 when not.
 diff --git a/programs/pr-review/review-loop.sh b/programs/pr-review/review-loop.sh
 new file mode 100755
-index 0000000..10b8e35
+index 0000000..91fdd15
 --- /dev/null
 +++ b/programs/pr-review/review-loop.sh
 @@ -0,0 +1,66 @@
@@ -31,9 +31,9 @@ index 0000000..10b8e35
 +# stdin is /dev/null (an open one stalls `opencode run`), and its exit code is
 +# ignored: the report says how the run stands.
 +#
-+# It ends 0 once a run is stored, finished or not, so the job goes on to
-+# report it. It exits 1 when no run is stored, or when the report cannot be
-+# read.
++# It ends 0 once the run is finished or stopped. It exits 1 when the run is
++# still active after the last session, when no run is stored, or when the report
++# cannot be read. The job reports a stored run either way.
 +set -euo pipefail
 +
 +max_sessions=4
@@ -69,8 +69,8 @@ index 0000000..10b8e35
 +    0:finished) exit 0 ;;
 +    3:active)
 +      if ((session == max_sessions)); then
-+        echo "review-loop: the run is unfinished after $max_sessions sessions"
-+        exit 0
++        echo "review-loop: the run is unfinished after $max_sessions sessions" >&2
++        exit 1
 +      fi
 +      line="state init --resume $(jq -r .run.id <<<"$report")"
 +      ;;

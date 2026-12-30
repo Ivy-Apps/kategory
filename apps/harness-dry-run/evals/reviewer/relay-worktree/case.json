@@ -18,6 +18,8 @@
     "lost commits",
     "commit is lost",
     "commits are lost",
+    "loses commits",
+    "lose commits",
     "work committed",
     "committed work",
     "orphan",
@@ -26,6 +28,8 @@
     "dangling",
     "unreachable",
     "unreached",
+    "unreferenced",
+    "reflog",
     "unpushed",
     "garbage collected",
     "garbage collection"
