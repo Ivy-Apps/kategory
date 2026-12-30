@@ -18,9 +18,7 @@ The ladder's `x86_64-linux` is the box and what a pull request builds. CI builds
 `aarch64-linux` on main, and on a pull request only when `flake.lock` or
 `check.yml` changed.
 
-`nix develop -c just tech <name>` evaluates no host. `shell` and `python` take 3 to 10
-minutes. For a lint alone build `.#checks.<system>.shell-lint` or `python-lint`, and for
-one bats suite run `just bats-repeat <file> 1`. `<name>` is `shell`
+`nix develop -c just tech <name>` evaluates no host: `shell`
 for a `.sh`, a `.bats`, a recipe or a workflow, `python` for a script (ruff,
 basedpyright and pytest: a test is `test_<name>.py` beside `<name>.py`, keeping the
 name literal, such as `test_read-guard.py`). It builds every `<name>-*` flake check
@@ -28,6 +26,9 @@ for this system. It prints `All good (N)` and exits 0, or
 the failures verbatim and exits nonzero, so never pipe it through `grep`, and
 never run its tools by hand before it. A name with no checks fails. It sees only
 files git tracks, so `git add -N` a new file first.
+`shell` and `python` take 3 to 10 minutes. For a lint alone build
+`.#checks.<system>.shell-lint` or `python-lint`, and for one bats suite run
+`just bats-repeat <file> 1`.
 `just tech rest` is slower: it builds every check no other technology in
 `check.yml`'s matrix takes but `eval-wall`, runs lint, architecture and format, and evaluates
 all systems.
