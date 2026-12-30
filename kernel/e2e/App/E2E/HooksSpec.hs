@@ -436,6 +436,20 @@ spec = stateSpec $ \bin hookBin -> do
                                     <> resumeTail c1
                                ]
 
+        it "list a worker the resumed session lost under lost at a restart" $ \repo -> do
+            run <- goalRun bin repo
+            _ <-
+                hooked hookBin repo "spawn" $
+                    spawnedWith repo "researcher" "a1" "Fuel: Max\nTopic: the store"
+            _ <- hooked hookBin repo "resume" (sessionFrom "resume" repo)
+
+            packet <- called bin repo ["resume"]
+
+            take 2 (dropWhile (not . Text.isPrefixOf "lost at a restart") packet)
+                `shouldBe` [ "lost at a restart (1):"
+                           , "  " <> run <> ":3 researcher - Topic: the store"
+                           ]
+
         it "records no restart at a compaction, which keeps the lead's child" $ \repo -> do
             _ <- childAtWork bin repo
             compacted <- hooked hookBin repo "resume" (sessionFrom "compact" repo)

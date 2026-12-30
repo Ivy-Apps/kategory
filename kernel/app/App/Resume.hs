@@ -39,6 +39,7 @@ import App.Render (fuelBlock)
 import App.Route qualified as Route
 import App.Show (answerLine, labelled)
 import App.ShowTarget (ShowTarget (LineOf))
+import Control.Applicative ((<|>))
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.List (find)
@@ -46,7 +47,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -56,7 +57,7 @@ import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Run.Stored.Decision (Decision (weight), decisionLine)
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (Principal (..))
-import Engine.Run.Stored.Span (Harness (..), SpanStart (..))
+import Engine.Run.Stored.Span (Harness (..), SpanOrigin (..), SpanStart (..))
 import Engine.Run.Stored.Weight (byWeight)
 import Facts.Gaps.Api (openGaps)
 import Facts.Notes.Api (
@@ -118,6 +119,7 @@ import Run.Event (
     Event (..),
     artifactsOf,
     eventType,
+    lastEnd,
     placeOf,
     spansOf,
  )
@@ -132,6 +134,7 @@ import Run.State (
     goalOf,
     isCurrentGoal,
     recordedPr,
+    spanOpen,
     standingOf,
  )
 import Run.Table (Steps)
@@ -159,6 +162,7 @@ import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (Fleet), flowText)
 import Shared.Stored.Fuel (fuelName)
 import Shared.Stored.Id (
+    AgentId (..),
     RunId,
     SessionId (..),
     SpanId (..),
@@ -499,7 +503,7 @@ kernelFacts =
     , \input -> epics input.state.epics
     , \input -> tasks input.state.run (fans input)
     , \input -> heldWakes input.state.run (fans input)
-    , openWorkers
+    , workers
     , \input -> openGaps input.state.run input.state.gaps
     , \input -> stopgaps input.state.run input.state.stopgaps
     , labels
@@ -723,30 +727,53 @@ withoutUser input =
 decisionWidth :: Int
 decisionWidth = 300
 
-{- | Each subagent the run spawned that has not ended: its span, role and
-the first line of its brief.
+{- | Each subagent at work: its span, role and topic. Then each one a restart
+lost, with its agent id where known, until a handover follows that restart:
+the old process may still run it, so it is never called dead. One that started
+again is at work under its new span.
 -}
-openWorkers :: Input -> [Section]
-openWorkers input =
-    titled
-        ("open workers (" <> tshow (length open) <> "):")
-        [ here input spanId.spanSeq
+workers :: Input -> [Section]
+workers input =
+    counted
+        "open workers"
+        [workerLine worker | worker@(spanId, _) <- spans, isOpen spanId]
+        <> counted
+            "lost at a restart"
+            [ workerLine worker <> foldMap agentText (Map.lookup spanId input.state.agents)
+            | worker@(spanId, _) <- spans
+            , isLost spanId
+            ]
+  where
+    counted title rows = titled (title <> " (" <> tshow (length rows) <> "):") rows
+    workerLine (spanId, started) =
+        here input spanId.spanSeq
             <> " "
             <> roleText started.role
             <> " - "
-            <> firstLine started.brief
-        | (spanId, started) <- open
-        ]
+            <> briefTopic started.brief
+    agentText (AgentId agent) = ", agent " <> agent
+    lines' = kept input
+    spans = spansOf lines'
+    isOpen = spanOpen input.state
+    isLost spanId =
+        not (isOpen spanId)
+            && isNothing (lastEnd lines' spanId)
+            && Continues spanId `notElem` map ((.origin) . snd) spans
+            && not (handedOverSince spanId)
+    -- A handover after the restart that lost this span: its reader was told.
+    handedOverSince spanId =
+        or
+            [ spanId.spanSeq < line.seq && line.seq < handedOver
+            | Just (handedOver, _) <- [lastHandover input]
+            , line@Envelope {event = OfEngine Restarted} <- lines'
+            ]
+
+-- | A brief's first line that says something other than its Fuel, else its Fuel line.
+briefTopic :: Text -> Text
+briefTopic brief = fromMaybe "" (find (not . isFuel) said <|> listToMaybe said)
   where
-    open =
-        [ (spanId, started)
-        | (spanId, started) <- spansOf (kept input)
-        , spanId `notElem` ended
-        ]
-    ended =
-        [spanId | line <- kept input, OfEngine (SpanEnded spanId _ _ _) <- [line.event]]
-    firstLine =
-        fromMaybe "" . find (not . Text.null . Text.strip) . Text.lines
+    said = filter (not . Text.null . Text.strip) (Text.lines brief)
+    isFuel = Text.isPrefixOf "Fuel:"
 
 -- | Each label's count of lines and its newest, by label, with the command that loads its lines.
 labels :: Input -> [Section]
