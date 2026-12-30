@@ -1,6 +1,8 @@
 # Tool config only: ruff, basedpyright and pytest for every .py in this repository.
 # No Python package lives here, and every script stays stdlib-only: pytest,
-# hypothesis and jsonschema exist only inside the checks. Enforced by `just tech python`; see
+# hypothesis and jsonschema exist only inside the checks. One exception:
+# backends/antigravity/launch/agent_names.py reads YAML with PyYAML, as a reader
+# of our own would miss a name agy accepts. Enforced by `just tech python`; see
 # docs/adr/0009-tech-checks.md.
 [tool.ruff]
 target-version = "py313"
@@ -66,6 +68,7 @@ pythonpath = [
   "backends/claude-code/hooks/adapter",
   "backends/opencode/hooks",
   "backends/antigravity/hooks",
+  "backends/antigravity/launch",
   # The hook contract probe: probe.py imports the mock beside it.
   "backends/claude-code/hooks/contract",
   # test_post.py imports post.py.
@@ -90,6 +93,10 @@ extraPaths = ["frontend/hooks", "frontend/ctx"]
 [[tool.basedpyright.executionEnvironments]]
 root = "backends/antigravity/hooks"
 extraPaths = ["frontend/hooks", "frontend/ctx"]
+
+[[tool.basedpyright.executionEnvironments]]
+root = "backends/antigravity/launch"
+extraPaths = ["backends/antigravity/hooks"]
 
 # The probe imports the mock beside it.
 [[tool.basedpyright.executionEnvironments]]
