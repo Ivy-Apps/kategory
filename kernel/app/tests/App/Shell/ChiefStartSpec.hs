@@ -17,9 +17,10 @@ import Data.Aeson (
     (.=),
  )
 import Data.Foldable (for_, traverse_)
-import Data.IORef (IORef, modifyIORef')
+import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromJust)
+import Data.Maybe (fromJust, mapMaybe)
+import Data.String (IsString)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
@@ -30,7 +31,7 @@ import Engine.Run.Stored.Child (
  )
 import Engine.Run.Stored.Event (EngineEvent (Reopened, Stopped))
 import Engine.Store.EventRow (EventRow (..))
-import Hedgehog (annotateShow, forAll, (===))
+import Hedgehog (annotateShow, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Chief.Api (
@@ -665,6 +666,7 @@ spec = describe "state chief start over the doubles" $ do
                 _ <- briefed world
                 modifyIORef' world (\w -> w {origin = Nothing})
                 run <- deadAtOther world
+                launchedFrom world "/work" run
 
                 ran <- state world (reviveOf run)
 
@@ -942,6 +944,89 @@ spec = describe "state chief start over the doubles" $ do
 
                 refusesOtherThanChief world (reviveOf run)
 
+            it "starts a 10x whose start names a repository in its own worktree" $ \world -> do
+                _ <- briefed world
+                run <- deadAt world ownRepo ["--flow", "10x"]
+                launchedFrom world "/work" run
+
+                revivesIn world run ownRepo
+
+            describe "of a run of no known repository, its worktree a repo of its own" $ do
+                it "starts a 10x in the repository it was launched in, locked" $ \world -> do
+                    addWorktree world "/launch"
+                    run <- deadLaunchedFrom world "10x" "/launch"
+
+                    revivesIn world run "/launch"
+
+                it "starts a 10x launched in a bridge in its relay worktree, added and locked" $ \world -> do
+                    addWorktree world "/work/.claude/worktrees/bridge-x"
+                    run <- deadLaunchedFrom world "10x" "/work/.claude/worktrees/bridge-x"
+
+                    revivesIn world run (Text.unpack (relayDir run))
+
+                it
+                    "starts a 10x in its own worktree when the relay's cannot be added, and says why"
+                    $ \world -> do
+                        run <- deadLaunchedFrom world "10x" ownRepo
+                        modifyIORef' world (\w -> w {origin = Nothing})
+
+                        ran <- state world (reviveOf run)
+
+                        (ran.code, printed "worktree" ran) `shouldBe` (0, Just (ownRepo :: Text))
+                        Text.unlines ran.err
+                            `shouldSatisfy` saysAll [relayDir run, "not added: "]
+
+                it "starts an architect in its own worktree" $ \world -> do
+                    run <- deadLaunchedFrom world "architect" "/work"
+
+                    revivesIn world run ownRepo
+
+                it "adds no relay worktree for a 10x moved to another worktree meanwhile" $ \world -> do
+                    run <- deadLaunchedFrom world "10x" ownRepo
+
+                    ran <- revivedAsLocked world (movedTo "/third") run
+
+                    (tops, _) <- made world
+                    (ran.code, tops) `shouldBe` (2, [ownRepo])
+
+                it "leaves no lock once the revived 10x is archived" $ \world -> do
+                    addWorktree world "/launch"
+                    run <- deadLaunchedFrom world "10x" "/launch"
+                    revivesIn world run "/launch"
+                    exported world "STATE_SESSION" "s8"
+                    cdInto world "/launch"
+                    resumed <- called world ["init", "--resume", run]
+                    boundIn world "s8" "/launch" (Text.unlines resumed)
+                    cdInto world ownRepo
+                    succeeds world ["stop", "failed", "no access"]
+                    exported world "STATE_SESSION" "s1"
+                    cdInto world "/work"
+
+                    succeeds world ["chief", "archive", run, "--ended", "gone", "--session", "s8"]
+
+                    (_, checkouts) <- made world
+                    checkouts.locks `shouldBe` Map.empty
+
+                it "starts a 10x where its relay would start its successor" $ \_ -> hedgehog $ do
+                    launch <- forAll Gen.enumBounded
+                    name <- forAll (Gen.string (Range.linear 1 8) Gen.lower)
+                    cover 5 "a root" (launch == AtRoot)
+                    cover 5 "a subfolder" (launch == InSubfolder)
+                    cover 5 "a bridge" (launch == InBridge)
+                    cover 5 "a removed worktree" (launch == InRemovedWorktree)
+
+                    revivedAt <- evalIO $ do
+                        world <- newWorld
+                        run <- deadTenXFrom world launch name
+                        printed "worktree" <$> state world (reviveOf run)
+
+                    relayedAt <- evalIO $ do
+                        world <- newWorld
+                        _ <- deadTenXFrom world launch name
+                        relayedDirs world
+                    cover 50 "another folder than the run's own" (relayedAt /= [ownRepo])
+                    map Just relayedAt === [revivedAt]
+
         describe "its help"
             $ for_
                 [ ["start", "--help"]
@@ -1133,21 +1218,99 @@ fromWork = ["--repo", "/work"]
 
 -- | A run started in a worktree of its own, @/other@, where later calls run.
 startedAtOther :: IORef World -> [Text] -> IO Text
-startedAtOther world argv = do
-    addWorktree world "/other"
-    cdInto world "/other"
+startedAtOther world = startedAt world "/other"
+
+-- | A run started in a worktree of its own at this top, where later calls run.
+startedAt :: IORef World -> FilePath -> [Text] -> IO Text
+startedAt world top argv = do
+    addWorktree world top
+    cdInto world top
     -- Past the bytes that made the id of the run 'briefed' started.
     entropySpent world 16
     startedIn world (["--notes", "/theirs"] <> argv)
 
 -- | A run session @s7@ started in @/other@; calls run at @/work@ as chief's again.
 deadAtOther :: IORef World -> IO Text
-deadAtOther world = do
+deadAtOther world = deadAt world "/other" []
+
+-- | 'deadAtOther', at this top and started with these options.
+deadAt :: IORef World -> FilePath -> [Text] -> IO Text
+deadAt world top options = do
     exported world "STATE_SESSION" "s7"
-    run <- startedAtOther world []
+    run <- startedAt world top options
     exported world "STATE_SESSION" "s1"
     cdInto world "/work"
     run <$ mintsFirstSession world
+
+{- | A run of this flow at 'ownRepo', which names no repository, its dead
+session @s7@ launched in this folder. Chief is 'briefed', and origin answers again.
+-}
+deadLaunchedFrom :: IORef World -> Text -> FilePath -> IO Text
+deadLaunchedFrom world flow folder = do
+    _ <- briefed world
+    before' <- (.origin) <$> readIORef world
+    modifyIORef' world (\w -> w {origin = Nothing})
+    run <- deadAt world ownRepo ["--flow", flow]
+    launchedFrom world folder run
+    run <$ modifyIORef' world (\w -> w {origin = before'})
+
+{- | Where a run is as in a repo of its own, as @~/.10x/<run>@ is: the doubles
+have one repo, and the relay's folder rule takes no bridge for the run's place in it.
+-}
+ownRepo :: (IsString s) => s
+ownRepo = "/work/.claude/worktrees/bridge-run_own"
+
+-- | The run bound to session @s7@, launched in this folder.
+launchedFrom :: IORef World -> FilePath -> Text -> IO ()
+launchedFrom world folder run = boundIn world "s7" folder (initPrinted run)
+
+-- | This session, launched in this folder, bound to the run its @state init@ printed.
+boundIn :: IORef World -> Text -> FilePath -> Text -> IO ()
+boundIn world session folder =
+    hookSucceeds world "bind" . asSession session . leadInitRanIn folder
+
+-- | A revive of the run starts here, says nothing beside it, and leaves this and 'ownRepo' alone locked, by chief.
+revivesIn :: IORef World -> Text -> FilePath -> IO ()
+revivesIn world run top = do
+    ran <- state world (reviveOf run)
+
+    (_, checkouts) <- made world
+    (ran.code, printed "worktree" ran, ran.err, checkouts.locks)
+        `shouldBe` ( 0
+                   , Just top
+                   , []
+                   , Map.fromList [(at, Just (LockReason "chief")) | at <- [ownRepo, top]]
+                   )
+
+-- | Where a 10x's lead was launched.
+data LaunchedIn
+    = AtRoot
+    | InSubfolder
+    | InBridge
+    | InRemovedWorktree
+    | InNoRepository
+    deriving stock (Bounded, Enum, Eq, Show)
+
+-- | A dead 10x of no known repository launched so, in a folder of this name.
+deadTenXFrom :: IORef World -> LaunchedIn -> FilePath -> IO Text
+deadTenXFrom world launch name =
+    deadLaunchedFrom world "10x" =<< case launch of
+        AtRoot -> pure "/work"
+        InSubfolder -> ("/work/" <> name) <$ putFile world ("/work/" <> name <> "/file") "text"
+        InBridge -> bridge <$ addWorktree world bridge
+        InRemovedWorktree -> pure ("/work/.claude/worktrees/" <> name)
+        InNoRepository -> pure ("/elsewhere/" <> name)
+  where
+    bridge = "/work/.claude/worktrees/bridge-" <> name
+
+-- | Every folder the relay names for the successor of the run at 'ownRepo', once handed over.
+relayedDirs :: IORef World -> IO [Text]
+relayedDirs world = do
+    exported world "STATE_SESSION" "s7"
+    cdInto world ownRepo
+    succeeds world ["record", "instructed", "goal", "build it"]
+    succeeds world userHandover
+    mapMaybe (Text.stripPrefix "successor dir: ") <$> called world relaySuccessor
 
 -- | 'deadAtOther' once chief is 'briefed'.
 briefedDead :: IORef World -> IO Text

@@ -10,6 +10,7 @@ module App.E2E.Drive (
     relayedTenX,
     relayedTenXFrom,
     handedOverTenX,
+    ownRepoRun,
     relayWorktreeOf,
     claudeWorktree,
     lawRuns,
@@ -215,19 +216,22 @@ handedOverTenX bin hookBin repo = do
 -- | 'handedOverTenX', its lead launched in this folder instead.
 handedOverTenXFrom :: FilePath -> FilePath -> Repo -> Repo -> IO (Repo, Text)
 handedOverTenXFrom bin hookBin repo launched = do
-    let tenX = repo {work = repo.root </> "tenx"}
-    createDirectory tenX.work
-    git tenX ["init", "-q"]
-    run <-
-        initBound
-            bin
-            hookBin
-            launched
-            Null
-            tenX
-            ["--notes", tenX.work, "--goal", "ship it"]
+    (tenX, run) <- ownRepoRun bin hookBin repo launched ["--goal", "ship it"]
     _ <- called bin tenX contextHandover
     pure (tenX, run)
+
+{- | A run started with these options in a repo of its own, as @~/.10x/<run>@
+is, its lead @s1@ launched in this folder: its repo and its id.
+-}
+ownRepoRun ::
+    FilePath -> FilePath -> Repo -> Repo -> [String] -> IO (Repo, Text)
+ownRepoRun bin hookBin repo launched options = do
+    let own = repo {work = repo.root </> "tenx"}
+    createDirectory own.work
+    git own ["init", "-q"]
+    run <-
+        initBound bin hookBin launched Null own (["--notes", own.work] <> options)
+    pure (own, run)
 
 -- | The relay's own worktree of the run in the repo, @<repo>/.claude/worktrees/relay-<run>@.
 relayWorktreeOf :: Repo -> Text -> FilePath

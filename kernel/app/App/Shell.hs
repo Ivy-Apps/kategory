@@ -361,7 +361,7 @@ chiefStep = \case
     StartNew agent -> saying $ chiefStartsNew agent
     StartItem asked -> chiefStartsItem asked
     StartRound asked -> saying $ chiefStartsRound asked
-    StartRevive asked -> saying $ chiefStartsRevive asked
+    StartRevive asked -> chiefStartsRevive asked
     StartAdmin asked -> saying $ chiefStartsAdmin asked
     CloseIssue closing -> saying $ chiefCloseIssue closing
     ArchiveRun run ended -> saying $ chiefArchive run ended
