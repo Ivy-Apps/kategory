@@ -3,7 +3,6 @@ run: 00010203 (engineer)
 step: re_review
 fuel: balanced
 Re-reviews: 1 of 6 used, 5 left
-fixers touched: interface - a --fixes review
 hooks:
   gather/research.spawned: the spawn hook, as the lead spawns a researcher
   gather/research.handed_back: the handback hook, at its hand-back
@@ -21,7 +20,6 @@ SPAWN review-lead background: yes
     rows - back to pick, the fix loop's next round
   fuel: balanced
   Re-reviews: 1 of 6 used, 5 left
-  fixers touched: interface - a --fixes review
 Review: one review-lead for the fix. Re-review with `--fixes <sha>`, the last review's head, on the fix against the requirements file.
 
 == state resume
@@ -56,7 +54,6 @@ Your Fuel rows at Balanced:
 | Slices per plan | up to 48 |
 | Retries per slice | up to 2 |
 | Successors per slice | up to 6 |
-| Full review of a fix to | data model, auth |
 
 useful [0.5]: none
 

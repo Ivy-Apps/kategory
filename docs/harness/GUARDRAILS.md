@@ -36,9 +36,6 @@ by `state record fuel.set <level>` at the run's first step. It decides:
 - **Review lanes and coverage**: Low seeds house-rules and blockers alone,
   and leaves a reviewer's unread files unread, listed in the review.
 - **Caps**: how far each loop may go (below).
-- **Full review**: which areas a fix gets a full review on: data model and
-  auth, plus interface at Max
-  ([`fullReview`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Fuel.hs#L101)).
 
 A cap is a **meter** on one step: what that step's outcomes spend (each
 `pick.loop` one re-review, each `adjust.done` one plan round). Its

@@ -73,7 +73,6 @@ spec = describe "App.Render" $ do
                                    , "Slices per plan"
                                    , "Retries per slice"
                                    , "Successors per slice"
-                                   , "Full review of a fix to"
                                    ]
                                )
                            ,
@@ -130,8 +129,6 @@ spec = describe "App.Render" $ do
                                    , "Requirement groups"
                                    , "Review agents"
                                    , "Unread files"
-                                   , "Full review of a fix to"
-                                   , "Large fix widens on"
                                    ]
                                )
                            ,
@@ -176,7 +173,6 @@ spec = describe "App.Render" $ do
                     , "| Slices per plan | up to 36 | up to 48 | up to 150 |"
                     , "| Retries per slice | up to 1 | up to 2 | up to 5 |"
                     , "| Successors per slice | up to 3 | up to 6 | up to 20 |"
-                    , "| Full review of a fix to | data model, auth | data model, auth | interface, data model, auth |"
                     ]
 
         it "captions a lead's table per flow when it leads several" $

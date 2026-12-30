@@ -72,7 +72,7 @@ go on.
 | `PostToolUse` | `afterTool` | `additionalContext` |
 | `PostToolUseFailure` (the `afterTool` matcher) | none: no hook runs on a failed call | `{}` |
 | `PermissionDenied` (no matcher), auto mode's block | `toolDenied`, its reviewer verdict parsed from `reason`, an unseen text a denial with no rule | `{}`, never `retry` |
-| `SubagentStart` (no matcher) | `agentStart`, `agent_type` as the role | `additionalContext` |
+| `SubagentStart` (no matcher) | `agentStart`, `agent_type` as the role; a same-role sibling waits first (the hold, below) | `additionalContext` |
 | `UserPromptExpansion` (no matcher) | `promptExpansion`, `command_name` as the skill | `additionalContext` |
 | `SubagentStop` and `Stop` (no matcher) | `agentStop`, the lead's with no agent; `running`: the `background_tasks` of type `subagent` with status `running` | nothing: any context or decision there keeps the agent going |
 | `StopFailure` (no matcher) | `agentError`: `error` mapped to a neutral `error_type` (`CLAUDE_ERRORS`, an unseen one `unknown`), `detail` the `last_assistant_message`, else `error_details`, else "" | nothing: Claude ignores it |
@@ -107,7 +107,11 @@ the final request only, is never read. A log from before `v_usage` keeps
 the totals its `span_ended` events stored, and `v_spans` falls back to them
 per span. A
 `SessionStart` appends `export STATE_SESSION=<session_id>`, shell-quoted, to
-`$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session.
+`$CLAUDE_ENV_FILE`, so the agents' own `state` calls name their session, then
+`exec </dev/null`: a command that holds a `<` otherwise gets an open socket
+nobody writes to, and `rg` with no path, `cat` or `jq` hangs. That line is no
+plain assignment, so Claude's PowerShell tool would receive none of the
+variables, `STATE_SESSION` included: never turn it on without moving the line.
 
 Every subagent event names the agent's `prompt` (`agent.prompt`): the text
 of line 0 of its own transcript, a `user` line whose `message.content` is
@@ -115,6 +119,15 @@ the spawn's prompt byte for byte. Claude's hooks never send the prompt, and
 that format is undocumented: a line 0 that does not match, or none yet,
 gives none. `probe-agents-hooks` pins that there is no line 0 yet at
 `SubagentStart`: a worker binds by its prompt at its next hook.
+
+**The hold.** At `SubagentStart`, before its hooks run, an agent waits until
+3 s after the first start of its role in its session, so it reads the prompt
+cache that first agent writes (`hold_sibling`). It works because an agent's
+first request waits for these hooks: observed on 2.1.357 with a scripted API,
+not in the hooks docs. The starts are in
+`$XDG_STATE_HOME/agents/agent-starts/starts.json`, under a lock. It costs 3 s
+a burst, and a resumed agent may wait too. A fault in it is silent and starts
+the agent, with its context. An agent with no role never waits.
 
 A stop's `final_message` is Claude's `last_assistant_message` when it sends
 one, else the last text of the agent's own transcript tail, which Claude may

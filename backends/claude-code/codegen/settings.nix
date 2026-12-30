@@ -33,6 +33,9 @@ let
     # No automatic compaction, idle (here) or full (DISABLE_AUTO_COMPACT in
     # env); manual /compact stays.
     idleCompaction = false;
+    # After a turn Claude sends one more request with the whole context, to
+    # guess the user's next prompt. It is in no transcript.
+    promptSuggestionEnabled = false;
     env = {
       # Fork mode, on in an interactive session such as a relayed one, hides a
       # subagent's run_in_background and sends its every spawn to the

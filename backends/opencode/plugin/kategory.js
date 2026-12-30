@@ -79,6 +79,7 @@
 // - No retry waits: an agentStop's waits is always empty.
 // - The lead keeps the agent its first request ran as: a TUI switch to another
 //   agent later is not seen.
+// - No hold: same-role siblings do not wait for the first one's prompt cache.
 // - A session resumed by a new OpenCode process gets its rules again.
 // - A usage row has no effort: OpenCode does not report it.
 // - Title and compaction requests store no row: a plugin sees only their sum.

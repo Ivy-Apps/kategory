@@ -172,10 +172,6 @@ V0, a pr-visualizer's, fills a missing visual. S0, a pr-simplifier's, checks
 the blocks and that a reader can follow the change from the open part. It
 never cuts the Approach and ends with `Simplified: <sha>`.
 
-**Touches**:
-A fixer's report line naming the interface, data model or auth its fix
-changed. It decides whether a full review follows.
-
 **Security topic**:
 An area a task flags as security-sensitive: CI, auth, database or secrets.
 

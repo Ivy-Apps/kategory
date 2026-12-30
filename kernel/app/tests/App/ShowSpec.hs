@@ -162,10 +162,10 @@ spec = describe "the texts that need no run" $ do
                             && Render.stopRule `Text.isSuffixOf` text
                     Left _ -> False
 
-        it "gives a fixer the stop rule, then the Touches line its hand-back takes" $
+        it "gives a fixer the stop rule" $
             for_ (stepsOf (AgentRole "fixer")) $ \name ->
                 briefSection steps (AgentRole "fixer") name
-                    `shouldSatisfy` either (const False) ((Render.stopRule <> Render.touchesRule) `Text.isSuffixOf`)
+                    `shouldSatisfy` either (const False) (Render.stopRule `Text.isSuffixOf`)
 
         it "gives a review-lead the plan-wrong line" $
             for_ (stepsOf (AgentRole "review-lead")) $ \name ->
