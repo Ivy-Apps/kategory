@@ -1684,11 +1684,14 @@ library processes-evals-testlib
   exposed-modules:
     Processes.Evals.Testlib.Fixtures
     Processes.Evals.Testlib.Laws
+    Processes.Evals.Testlib.PrintedReport
     Processes.Evals.Testlib.Reviews
     Processes.Evals.Testlib.RunGen
     Processes.Evals.Testlib.Turns
 
   build-depends:
+    , aeson
+    , bytestring
     , containers
     , hedgehog
     , hspec
@@ -3214,6 +3217,7 @@ test-suite state-e2e
     , kategory:flows-upgrader-testlib
     , kategory:processes-chief
     , kategory:processes-chief-testlib
+    , kategory:processes-evals-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
