@@ -1,6 +1,8 @@
 {- | Which variables of the old agent reach the next one. The relay sends them to
 HERDR, whose tab adds them to the environment of its own server.
 
+Both HERDR apps are meant, the terminal and the desktop one (@HC_@).
+
 A vendor exception (.claude/rules/agents-kernel.md): it names HERDR's own
 variables, as the tab's values of those must win.
 -}
@@ -29,7 +31,7 @@ import Processes.Relay.Data.Derived.Environment (
     parseName,
     utf8Text,
  )
-import Processes.Relay.Data.Derived.Host (Variables (..))
+import Processes.Relay.Data.Derived.Host (App (..), Variables (..))
 import Shared.Show (quoted)
 
 data Carried = Carried
@@ -85,9 +87,11 @@ would win over the new tab's.
 -}
 tabNames :: Set Name
 tabNames =
-    Set.fromList [tabVariables.socket, tabVariables.pane]
+    foldMap (ofApp . tabVariables) [minBound ..]
         <> names
             [ "COLORTERM"
+            , "HC_SCOPE"
+            , "HC_SESSION"
             , "HERDR_BIN_PATH"
             , "HERDR_ENV"
             , "HERDR_TAB_ID"
@@ -96,22 +100,36 @@ tabNames =
             , "TERM_PROGRAM"
             , "TERM_PROGRAM_VERSION"
             ]
+  where
+    ofApp variables = Set.fromList [variables.socket, variables.pane]
 
 -- | The two of 'tabNames' that tell the relay which tab it is in.
-tabVariables :: Variables
-tabVariables =
-    Variables
-        { socket = knownName "HERDR_SOCKET_PATH"
-        , pane = knownName "HERDR_PANE_ID"
-        }
+tabVariables :: App -> Variables
+tabVariables = \case
+    TerminalApp ->
+        Variables
+            { socket = knownName "HERDR_SOCKET_PATH"
+            , pane = knownName "HERDR_PANE_ID"
+            }
+    DesktopApp ->
+        Variables
+            { socket = knownName "HC_TERMINAL_SOCKET"
+            , pane = knownName "HC_TERMINAL_ID"
+            }
 
 {- | What else is true of the old terminal or shell only. Exact names: a prefix
 such as TERM would take the user's TERMINFO_DIRS too.
+
+Three are of the desktop app: @HC_SOCKET@ may name another core, @HC_RUNTIME@
+marks a process as never cleaned up, and with @OSC7577_TOKEN@ a program can ask
+HERDR to run it again.
 -}
 terminalNames :: Set Name
 terminalNames =
     names
         [ "COLUMNS"
+        , "HC_RUNTIME"
+        , "HC_SOCKET"
         , "HERDR_AGENT"
         , "ITERM_SESSION_ID"
         , "KITTY_WINDOW_ID"
@@ -119,6 +137,7 @@ terminalNames =
         , "LC_TERMINAL_VERSION"
         , "LINES"
         , "OLDPWD"
+        , "OSC7577_TOKEN"
         , "PWD"
         , "SHLVL"
         , "STY"

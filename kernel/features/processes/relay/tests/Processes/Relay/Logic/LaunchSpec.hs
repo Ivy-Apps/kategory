@@ -14,6 +14,7 @@ import Processes.Relay.Data.Derived.Answer
 import Processes.Relay.Data.Derived.Backend
 import Processes.Relay.Data.Derived.Environment (knownName)
 import Processes.Relay.Data.Derived.Host (
+    App (..),
     PaneId (..),
     Place (..),
     WorkspaceId (..),
@@ -340,7 +341,12 @@ old :: Process
 old = Process {pid = knownPid 7, start = StartTime "1"}
 
 place :: Place
-place = Place {socket = "/run/host.sock", pane = PaneId (knownNonBlank "w1:p1")}
+place =
+    Place
+        { app = TerminalApp
+        , socket = "/run/host.sock"
+        , pane = PaneId (knownNonBlank "w1:p1")
+        }
 
 workspace :: WorkspaceId
 workspace = WorkspaceId (knownNonBlank "w1")

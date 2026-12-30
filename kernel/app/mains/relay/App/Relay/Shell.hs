@@ -16,6 +16,7 @@ module App.Relay.Shell (runRelay) where
 
 import Control.Concurrent.Async (
     concurrently,
+    mapConcurrently,
     wait,
     waitCatch,
     waitEitherCatch,
@@ -39,7 +40,7 @@ import Data.Either (isRight)
 import Data.Foldable (traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -233,7 +234,8 @@ found call =
 -- | What the old side reads once, before it does anything.
 data Old = Old
     { environment :: RawEnvironment
-    , place :: Maybe Place
+    , places :: [Place]
+    -- ^ One for each app whose variables are there.
     , above :: [Process]
     }
 
@@ -245,7 +247,7 @@ readOld = do
     pure
         Old
             { environment
-            , place = placeOf herdr.variables environment
+            , places = mapMaybe (`placeOf` environment) [minBound ..]
             , above
             }
 
@@ -259,11 +261,12 @@ tellInside backend = do
         Outside -> pure ()
     exitNumber (insideExit answer)
 
+-- | Both apps at once: 'limitsOf' has room for one answer here.
 askInside :: Natural -> Old -> IO (Inside Place)
-askInside seconds old = inside old.above <$> traverse withRoot old.place
+askInside seconds old = nearest old.above <$> mapConcurrently withRoot old.places
   where
     withRoot place =
-        (place,) <$> askAt seconds place (herdr.rootPid place.pane)
+        (place,) <$> askAt seconds place ((hostOf place.app).rootPid place.pane)
 
 openNext :: AbsPath -> Backend -> RunId -> Natural -> Text -> IO ()
 openNext dataFile backend run restart prompt = case launchName run restart of
@@ -325,7 +328,7 @@ runLaunch side = go
             go . next $
                 oldAgent side.backend.pidVariable side.old.environment side.old.above
         AskInside next -> go . next =<< askInside (secondsOf side.backend.limits).answer side.old
-        AskWorkspace place next -> go . next =<< ask place (herdr.workspace place.pane)
+        AskWorkspace place next -> go . next =<< ask place ((hostOf place.app).workspace place.pane)
         CheckLogin next -> go . next =<< loggedIn side.backend side.environment
         RemoveTicket next -> deleteTicket side.files *> go next
         FindTicket next -> go . next =<< look side.files.ticket
@@ -334,7 +337,7 @@ runLaunch side = go
         Trust folder next -> go . next =<< trusts side.backend.trust folder (resumeText side.prompt)
         WriteTicket ticket next ->
             go . next =<< writeTicket side.files.ticket (ticketBytes ticket)
-        OpenTab place tab' next -> go . next =<< ask place (herdr.openTab tab')
+        OpenTab place tab' next -> go . next =<< ask place ((hostOf place.app).openTab tab')
         AwaitTaken next -> do
             pollUntil
                 (secondsOf side.backend.limits).open
@@ -533,8 +536,15 @@ observe pid
 
 askAt :: Natural -> Place -> Request a -> IO (Answer a)
 askAt seconds place request =
-    readReply herdr request
-        <$> exchange seconds place.socket (requestLine herdr request)
+    readReply host request
+        <$> exchange seconds place.socket (requestLine host request)
+  where
+    host = hostOf place.app
+
+hostOf :: App -> Host
+hostOf = \case
+    TerminalApp -> herdr
+    DesktopApp -> desktop
 
 -- | One connection, and one limit over all of it: bytes that trickle in end too.
 exchange :: Natural -> ByteString -> ByteString -> IO Reply
