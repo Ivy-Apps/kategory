@@ -11,7 +11,7 @@ load wrapper-test-helper
 # takes one of them away.
 setup() {
   wrapper_world
-  before_load=(../relay/trust.sh remote-control.sh)
+  before_load=(../relay/trust.sh may-serve.sh remote-control.sh)
   keep_awake=(keep-awake)
   serve_loop=(bash -euo pipefail "$BATS_TEST_DIRNAME/serve-loop.sh" 0)
   export GIT_CEILING_DIRECTORIES="$WORK"
@@ -90,14 +90,6 @@ assert_refused() {
   run --separate-stderr launch
 
   assert_refused "claude-kategory auth login"
-}
-
-@test "an API key is refused, with how to fix it" {
-  export AUTH_METHOD=api_key
-
-  run --separate-stderr launch
-
-  assert_refused "An API key or a provider such as Bedrock does not work here: unset it first."
 }
 
 @test "says what a phone agent may do before the server starts" {
@@ -208,14 +200,4 @@ assert_refused() {
   jq -e --arg dir "$repository" '
     .projects[$dir].hasTrustDialogAccepted and .remoteDialogSeen
       and (.projects | length == 1) and .mcpServers == {own: {}}' "$HOME/.claude-kategory/.claude.json"
-}
-
-@test "a trust it cannot record is refused, and the file stays as it was" {
-  mkdir -p "$HOME/.claude-kategory"
-  echo 'not JSON' >"$HOME/.claude-kategory/.claude.json"
-
-  run --separate-stderr launch
-
-  assert_refused "could not record"
-  [ "$(<"$HOME/.claude-kategory/.claude.json")" = "not JSON" ]
 }

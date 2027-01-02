@@ -352,7 +352,8 @@ pkgs.runCommand "state"
           };
           # Each folder's runner kernel-test-<name>.
           unitSuites = lib.genAttrs specFolders (folder: "${folder}-test");
-          executables = stateBins ++ upgraderBins ++ checkBins ++ rulesCheckBins ++ evalBins ++ relayBins ++ factoryBins;
+          executables =
+            stateBins ++ upgraderBins ++ checkBins ++ rulesCheckBins ++ evalBins ++ relayBins ++ factoryBins;
         };
         inherit testEnv testFlags;
       };

@@ -1,0 +1,21 @@
+#!/usr/bin/env bats
+# shellcheck disable=SC2016 # a stub's body expands when the stub runs
+# prepare.sh with the fragments default.nix puts before it, for a user who is
+# logged in. check.nix runs the built program for the rest: what it writes in
+# the homes, and its refusal when nobody is logged in.
+
+load ../../../tools/shell-check/test_helper
+
+@test "trusts each folder it is given, and no other" {
+  export HOME="$BATS_TEST_TMPDIR/home" homes="$BATS_TEST_TMPDIR/store"
+  export claude_bin=claude config_dir=.claude-kategory
+  mkdir -p "$HOME" "$homes/chief" "$homes/admin"
+  stub claude '[ "$*" = "auth status" ] && echo "{\"authMethod\": \"claude.ai\"}"'
+  cat "$BATS_TEST_DIRNAME"/{../link/replace.sh,../relay/trust.sh,../kategory/may-serve.sh,prepare.sh} \
+    >"$BATS_TEST_TMPDIR/prepare"
+
+  bash -euo pipefail "$BATS_TEST_TMPDIR/prepare" "/a b" /c
+
+  run jq -c '.projects | map_values(.hasTrustDialogAccepted)' "$HOME/.claude-kategory/.claude.json"
+  [ "$output" = '{"/a b":true,"/c":true}' ]
+}

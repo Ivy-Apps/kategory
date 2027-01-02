@@ -576,6 +576,24 @@ rec {
     remoteText = agents.remote;
   };
 
+  # Serves repositories from tabs of HERDR with `kategory`: see kategory-factory/.
+  kategoryFactory = import ./kategory-factory {
+    inherit
+      pkgs
+      lib
+      claude-code
+      kategory
+      ;
+    configDir = lib.removePrefix "~/" kategory.configDir;
+    homeTexts = agents.homes;
+    inherit (agents.state) factory;
+  };
+
+  # checks.kategory-factory: the files it writes, and what it asks Claude Code.
+  checkKategoryFactory = import ./kategory-factory/check.nix {
+    inherit pkgs kategoryFactory;
+  };
+
   # checks.claude-code: the codegen's unit tests, on synthetic input.
   checkUnit = import ./check.nix { inherit pkgs lib; };
 

@@ -3,9 +3,9 @@
 # skill and role links and CLAUDE.md. Everything else in it is the user's:
 # settings.json, .claude.json with its MCP servers, the login, plugins and
 # projects are never written here. Only claude-relay, claude-kategory-relay,
-# chief and claude-kategory-rc write .claude.json, only the keys
+# chief, claude-kategory-rc and kategory-factory write .claude.json, only the keys
 # backends/claude-code/relay/trust.sh names: a worktree's trust once its
-# repository's is given, the trust of the repository claude-kategory-rc starts
+# repository's is given, the trust of each folder a server starts
 # in, and the answers that hold for every folder (Remote Control's first run,
 # auto mode's first outside read). The harness settings
 # go in as `--settings`, a layer above the user's settings.json that Claude

@@ -297,6 +297,7 @@ let
         ];
       })
       (shellCheck.fragment ../relay/trust.sh)
+      (shellCheck.fragment ./may-serve.sh)
       (shellCheck.fragment ./remote-control.sh)
     ];
   };
@@ -311,8 +312,8 @@ mkWrapper {
     inherit (target) settingsFile;
     # For the check that a swapped-in gh is the one hooks and the kernel find.
     inherit runtimePath;
-    # For the checks that run the built relay.
-    inherit kategoryRelay;
+    # For the checks that run the built relay, and ../kategory-factory.
+    inherit kategoryRelay serveLoop;
     # For `flavors` (../default.nix): the config dir as the files' text spells
     # it, and each relocated file with what it holds.
     configDir = "~/${configDir}";

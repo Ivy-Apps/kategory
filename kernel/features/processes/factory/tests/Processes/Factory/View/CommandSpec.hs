@@ -14,6 +14,8 @@ spec = describe "the arguments of kategory-factory" $ do
             , (["restart", "a"], AskRestart SpareNobody ["a"])
             , (["restart", "--spare-admin"], AskRestart SpareAdmin [])
             , (["status"], AskStatus)
+            , (["add", "git@host:a/b"], AskAdd "git@host:a/b")
+            , (["update"], AskUpdate)
             ]
         $ \(typed, asks) -> readAsks typed `shouldBe` Just asks
 
@@ -25,6 +27,10 @@ spec = describe "the arguments of kategory-factory" $ do
             , ["stop", "-a"]
             , ["start", ""]
             , ["status", "a"]
+            , ["add"]
+            , ["add", "a", "b"]
+            , ["add", "--depth=1"]
+            , ["update", "a"]
             ]
         $ \typed ->
             readAsks typed `shouldBe` Nothing
