@@ -36,6 +36,7 @@ import Processes.Chief.Api (
     Block (..),
     Deed,
     Elsewhere (..),
+    MergeAuthority (..),
     MergeFacts (Recorded),
     MergeMode (..),
     MergeRecord (..),
@@ -240,6 +241,89 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             pushed world
             mergeOutcome world [] `shouldReturn` (1, False)
 
+    describe "a PR nobody approved, with no approver file" $ do
+        it "merges at the head GitHub shows, recorded as approved by nobody" $ \world -> do
+            unapproved world
+
+            ran <- merge world []
+
+            (ran.code, ran.out)
+                `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText newHead])
+            deeds world
+                `shouldReturn` [ mergedAt
+                                    newHead
+                                    MergeRecord
+                                        { authority = GitHubDecided
+                                        , mergedAs = OutsideRoadmap
+                                        , mode = WithUser
+                                        }
+                               ]
+
+        it "is refused when another head was judged" $ \world -> do
+            unapproved world
+            mergeOutcome world ["--judged", shaText approvedSha, "fine"]
+                `shouldReturn` (2, False)
+
+        it "notes the word given for that head, though nothing changed since" $ \world -> do
+            unapproved world
+
+            ran <- merge world ["--judged", shaText newHead, "merge 12"]
+
+            ran.code `shouldBe` 0
+            notesOf world
+                `shouldReturn` [ Text.unwords
+                                    [prUrl, "judged at " <> shaText newHead <> ":", "merge 12"]
+                               ]
+
+        it "tells what GitHub said when that refuses the merge" $ \world -> do
+            unapproved world
+            ran <- ranProgram world (idleMerge (Shell.main (mergeCall [])))
+            merged' <- isMerged world
+            (ran.code, merged') `shouldBe` (1, False)
+            ran `complainsOf` "gh said"
+
+        beforeWith (\world -> world <$ unapproved world)
+            . it
+                "merges exactly when watch prints it as ready and GitHub takes it, never as approved"
+            $ \world -> hedgehog $ do
+                unapprovedWorld <- evalIO (readIORef world)
+                (facts, open) <- forAll genApprovable
+                (_, changed) <-
+                    forAllWith (show . fst) (Gen.element (("nothing", id) : obstaclesOfPr))
+                let given =
+                        changed
+                            unapprovedWorld
+                                { github = onPull (UpForMerge open {opinions = []}) unapprovedWorld.github {facts}
+                                }
+
+                watched <- evalIO (newIORef given >>= watchedAWhile)
+                merged <- evalIO $ do
+                    there <- newIORef given
+                    merge there [] *> isMerged there
+
+                cover 15 "merged" merged
+                cover 15 "not merged" (not merged)
+                filter
+                    (\line -> any (`Text.isPrefixOf` line) ["a PR is approved", "nobody is set"])
+                    watched.out
+                    === []
+                let printed = any ("a PR is ready for review" `Text.isPrefixOf`) watched.out
+                merged === (printed && any takenByGitHub given.github.pulls)
+
+        for_
+            [ ("is blank", \world -> putFile world approverFile "\n")
+            , ("names two logins", \world -> putFile world approverFile "ana bob\n")
+            , ("is a folder", \world -> putFile world (approverFile <> "/ana") "ana\n")
+            ,
+                ( "is named by nothing"
+                , \world -> modifyIORef' world $ \w -> w {env = Map.delete "STATE_APPROVER_FILE" w.env}
+                )
+            ]
+            $ \(name, broken) -> it ("is refused once that file " <> name) $ \world -> do
+                unapproved world
+                broken world
+                mergeOutcome world [] `shouldReturn` (2, False)
+
     describe "a head pushed since the approval" $ do
         it "merges at once when it only took main in" $ \world -> do
             pushedAs world (Clean headTree)
@@ -270,6 +354,12 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 pushedAs world (Tree.Conflicted changedTree "gone.txt\n")
                 asked <- merge world []
                 asked `complainsOf` "gone.txt"
+
+        it "notes no judgement of the very head that was approved" $ \world -> do
+            approvedAsIs world
+            mergeOutcome world ["--judged", shaText approvedSha, "fine"]
+                `shouldReturn` (0, True)
+            notesOf world `shouldReturn` []
 
         it "is refused when another head was judged" $ \world -> do
             pushedAs world (Clean changedTree)
@@ -339,7 +429,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 `shouldReturn` [ mergedAt
                                     approvedSha
                                     MergeRecord
-                                        { approved = approvedSha
+                                        { authority = ApprovedAt approvedSha
                                         , mergedAs = AsItem lower
                                         , mode = WithUser
                                         }
@@ -605,7 +695,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                     deeds world
                         `shouldReturn` [ mergedAt
                                             newHead
-                                            MergeRecord {approved = approvedSha, mergedAs = AsItem upper, mode}
+                                            MergeRecord {authority = ApprovedAt approvedSha, mergedAs = AsItem upper, mode}
                                        ]
 
                 it ("one's outside the roadmap, " <> name) $ \world -> do
@@ -619,7 +709,11 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                     deeds world
                         `shouldReturn` [ mergedAt
                                             approvedSha
-                                            MergeRecord {approved = approvedSha, mergedAs = OutsideRoadmap, mode}
+                                            MergeRecord
+                                                { authority = ApprovedAt approvedSha
+                                                , mergedAs = OutsideRoadmap
+                                                , mode
+                                                }
                                        ]
 
     describe "refuses one outside the roadmap in the autonomous mode too" $ do
@@ -732,6 +826,21 @@ mergesAsWatched approvedWorld = do
     cover 5 "approved, not judged" (approved && not merged)
     cover 15 "not approved" (not approved)
     merged === (approved && (judged || not changed))
+
+-- | 'handedOver', on a machine with no approver file, and the PR with a head nobody approved.
+unapproved :: IORef World -> IO ()
+unapproved world = do
+    _ <- handedOver world
+    removeFile world approverFile
+    change world (onHead newHead . onOpen (\o -> o {opinions = []}))
+
+takenByGitHub :: PullFacts -> Bool
+takenByGitHub given = case given.stage of
+    UpForMerge open -> open.mergeability == Mergeable
+    MergedAt _ -> False
+    ClosedUnmerged -> False
+    BasedOn _ _ -> False
+    InDraft -> False
 
 -- | 'handedOver', the PR's head being the very commit approved.
 approvedAsIs :: IORef World -> IO ()
@@ -930,6 +1039,14 @@ pushedOnto tree w =
 -- | What may stand in the way of a merge, each on its own.
 obstacles :: [(Text, World -> World)]
 obstacles =
+    ( "another approver"
+    , \w -> w {env = Map.insert "STATE_APPROVER_FILE" "/etc/steps.json" w.env}
+    )
+        : obstaclesOfPr
+
+-- | The 'obstacles' that leave the approver as it is.
+obstaclesOfPr :: [(Text, World -> World)]
+obstaclesOfPr =
     [ ("draft", hub (onPull InDraft))
     , ("closed", hub (onPull ClosedUnmerged))
     , ("other base", hub (onPull (BasedOn (Branch "epic/x") OpenThere)))
@@ -947,10 +1064,6 @@ obstacles =
     , ("no approval", open (\o -> o {opinions = []}))
     , ("base changed", open (\o -> o {baseChanged = Just (at 400)}))
     , ("behind main", open (gitHubSays (Barred BehindMain)))
-    ,
-        ( "another approver"
-        , \w -> w {env = Map.insert "STATE_APPROVER_FILE" "/etc/steps.json" w.env}
-        )
     , ("busy session", session (AtWork "busy"))
     , ("unreadable session", session (CannotTell "gone"))
     ]

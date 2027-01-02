@@ -1,6 +1,7 @@
 {- | Whether @state chief merge@ may merge a pull request, decided from what
 @state chief watch@ reads: only 'Approved' may be, and a head that changed
-since the approval only once chief judged that change.
+since the approval only once chief judged that change. Where 'GitHubDecides', a
+'Ready' one may be too, on the user's word, which the kernel cannot check.
 -}
 module Processes.Chief.Logic.ChiefMerge (
     -- * May it be merged
@@ -8,6 +9,7 @@ module Processes.Chief.Logic.ChiefMerge (
     Verdict (..),
     Mergeable (..),
     Commits (..),
+    commitsOf,
     Refused (..),
     verdict,
     verdictOnceLogged,
@@ -31,8 +33,14 @@ import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (AgentLaunch (..))
+import Processes.Chief.Data.Stored.Event (MergeAuthority (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..), everyRun)
-import Processes.Chief.Logic.Pull (Approval (..), PullState (..), Said)
+import Processes.Chief.Logic.Pull (
+    Approval (..),
+    Approver (..),
+    PullState (..),
+    Said,
+ )
 import Processes.Chief.Logic.Snapshot (Found (..))
 import Run.Event (Envelope (..), launches, placeOf)
 import Run.State (RunState (..))
@@ -63,15 +71,22 @@ data Verdict
     deriving stock (Eq, Show)
 
 data Mergeable = ReadyToMerge
-    { commits :: Commits
+    { authority :: MergeAuthority
+    , head :: Sha
+    -- ^ The head there is now.
     , words :: [Said]
     -- ^ The approver's, at the approval or later.
     }
     deriving stock (Eq, Show)
 
--- | The commit approved, and the head there is now.
+-- | The commit approved, and the head there is now: one and the same where 'GitHubDecides'.
 data Commits = Commits {approved :: Sha, head :: Sha}
     deriving stock (Eq, Show)
+
+commitsOf :: Mergeable -> Commits
+commitsOf mergeable = case mergeable.authority of
+    ApprovedAt approved -> Commits {approved, head = mergeable.head}
+    GitHubDecided -> Commits {approved = mergeable.head, head = mergeable.head}
 
 data Refused
     = NotShown
@@ -82,34 +97,34 @@ data Refused
       JudgedOther Sha
     deriving stock (Eq, Show)
 
-verdict :: Maybe Judged -> Found -> Verdict
-verdict judged = \case
+verdict :: Maybe Judged -> Approver -> Found -> Verdict
+verdict judged named = \case
     NotFound -> Refuse NotShown
-    Found head' state -> case standing state of
+    Found head' state -> case standing named state of
         Done -> AlreadyMerged head'
         Lacking -> Refuse (NotApproved state)
-        Passing approval words'
+        Passing authority words'
             | any ((/= head') . (.head)) judged -> Refuse (JudgedOther head')
-            | otherwise -> MayMerge (ReadyToMerge (Commits approval.commit head') words')
+            | otherwise -> MayMerge (ReadyToMerge authority head' words')
 
 {- | The verdict on a PR a run logged as merged: only GitHub's word makes it so,
 and nobody merges what a run says is done.
 -}
-verdictOnceLogged :: Found -> Verdict
-verdictOnceLogged = \case
+verdictOnceLogged :: Approver -> Found -> Verdict
+verdictOnceLogged named = \case
     NotFound -> Refuse NotShown
-    Found head' state -> case standing state of
+    Found head' state -> case standing named state of
         Done -> AlreadyMerged head'
         Lacking -> Refuse (OnlyLogged state)
         Passing _ _ -> Refuse (OnlyLogged state)
 
--- | What a state is to a merge.
-data Standing = Done | Passing Approval [Said] | Lacking
+-- | What a state is to a merge: one that may go on has what allows it.
+data Standing = Done | Passing MergeAuthority [Said] | Lacking
 
-standing :: PullState -> Standing
-standing = \case
+standing :: Approver -> PullState -> Standing
+standing named = \case
     Merged _ -> Done
-    Approved approval words' -> Passing approval words'
+    Approved approval words' -> Passing (ApprovedAt approval.commit) words'
     Closed -> Lacking
     OtherBase _ -> Lacking
     Draft -> Lacking
@@ -119,23 +134,28 @@ standing = \case
     Commented _ -> Lacking
     ChecksRunning -> Lacking
     CheckMissing _ -> Lacking
-    Ready -> Lacking
+    Ready -> case named of
+        GitHubDecides -> Passing GitHubDecided []
+        NoApprover _ -> Lacking
+        Approver _ -> Lacking
     Blocked _ -> Lacking
     Held _ -> Lacking
 
 -- | How to go on with a PR that may be merged, by what changed since its approval.
 data Going change
     = MergeNow
-    | -- | Chief judged the change, for this reason: note it, then merge.
+    | -- | Chief judged the change, or a head nobody approved, for this reason: note it, then merge.
       NoteThenMerge NonBlank
     | -- | Nothing is merged until chief judged this change.
       AskJudged change
     deriving stock (Eq, Show)
 
-going :: Maybe Judged -> Maybe change -> Going change
-going judged = \case
-    Nothing -> MergeNow
+going :: MergeAuthority -> Maybe Judged -> Maybe change -> Going change
+going authority judged = \case
     Just change -> maybe (AskJudged change) (NoteThenMerge . (.why)) judged
+    Nothing -> case authority of
+        ApprovedAt _ -> MergeNow
+        GitHubDecided -> maybe MergeNow (NoteThenMerge . (.why)) judged
 
 {- | The tree to read the change to the head's tree from. Nothing: the head is
 what was approved, with main taken in at most.
@@ -185,30 +205,32 @@ changeFile pr commits =
             ]
             <> ".patch"
 
--- | The note that chief judged the change, logged before the merge.
-judgedNote :: PrAddress -> Commits -> NonBlank -> Text
-judgedNote pr commits why =
-    Text.unwords
-        [ urlText (prUrl pr)
-        , "approved at " <> shaText commits.approved
-        , "judged at " <> shaText commits.head <> ":"
-        , nonBlankText why
-        ]
+-- | The note of what chief said of the head with @--judged@, logged before the merge.
+judgedNote :: PrAddress -> MergeAuthority -> Sha -> NonBlank -> Text
+judgedNote pr authority head' why =
+    Text.unwords $
+        [urlText (prUrl pr)]
+            <> approval
+            <> ["judged at " <> shaText head' <> ":", nonBlankText why]
+  where
+    approval = case authority of
+        ApprovedAt approved -> ["approved at " <> shaText approved]
+        GitHubDecided -> []
 
 data Landed
     = Landed
     | LandedOther Sha
-    | -- | It stands so now, approved no more: the same call would be refused.
+    | -- | It stands so now and may not be merged: the same call would be refused.
       NotLanded PullState
-    | -- | Nothing read tells why: it is approved still, or no longer shown.
+    | -- | Nothing read tells why: it may be merged still, or no longer shown.
       Unexplained
     deriving stock (Eq, Show)
 
 -- | What a read after the merge of this head tells: gh's own word proves nothing.
-landed :: Sha -> Found -> Landed
-landed head' = \case
+landed :: Approver -> Sha -> Found -> Landed
+landed named head' = \case
     NotFound -> Unexplained
-    Found now state -> case standing state of
+    Found now state -> case standing named state of
         Done
             | now == head' -> Landed
             | otherwise -> LandedOther now

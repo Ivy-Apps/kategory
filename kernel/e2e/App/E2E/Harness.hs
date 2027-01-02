@@ -92,7 +92,9 @@ module App.E2E.Harness (
     pullRequestInto,
     Repo (..),
     exporting,
+    withoutVariables,
     writeExecutable,
+    writeScript,
     shPath,
     ranToFile,
     liveJson,
@@ -113,6 +115,7 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
 import Data.Foldable (for_)
+import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -722,8 +725,9 @@ shellLine bin repo line = do
     sh <- shPath
     let dir = repo.root </> "state-bin"
     createDirectoryIfMissing False dir
-    writeExecutable (dir </> "state") . unlines $
-        ["#!" <> sh, "exec '" <> bin <> "' --store-durability unsynced \"$@\""]
+    writeScript
+        (dir </> "state")
+        ["exec '" <> bin <> "' --store-durability unsynced \"$@\""]
     let env =
             [ (name, if name == "PATH" then dir <> ":" <> value else value)
             | (name, value) <- repo.env
@@ -843,10 +847,20 @@ exporting name value Repo {root, work, notes, prJson, env} =
         , env = (name, value) : [kv | kv@(other, _) <- env, other /= name]
         }
 
+-- | This repo with no environment variable whose name starts so.
+withoutVariables :: [String] -> Repo -> Repo
+withoutVariables prefixes Repo {root, work, notes, prJson, env} =
+    Repo
+        { root
+        , work
+        , notes
+        , prJson
+        , env = filter (\(name, _) -> not (any (`isPrefixOf` name) prefixes)) env
+        }
+
 withRepo :: (Repo -> IO ()) -> IO ()
 withRepo test = withSystemTempDirectory "state-e2e" $ \root -> do
     inherited <- getEnvironment
-    sh <- shPath
     let bin = root </> "bin"
         repo =
             Repo
@@ -857,7 +871,7 @@ withRepo test = withSystemTempDirectory "state-e2e" $ \root -> do
                 , env = pinnedOver inherited bin root
                 }
     createDirectory bin
-    writeExecutable (bin </> "gh") (scriptedGh sh repo.prJson)
+    writeScript (bin </> "gh") (scriptedGh repo.prJson)
     git repo {work = root} ["init", "-q", "--bare", "origin.git"]
     git repo {work = root} ["init", "-q", "-b", "main", "work"]
     git repo ["commit", "-q", "--allow-empty", "-m", "base"]
@@ -890,19 +904,17 @@ pinnedOver inherited bin root =
     -- one sets it with `exporting`.
     outer = ["AGENT_RELAY", "STATE_SESSION", "STATE_CONTINUER", "AGENT_CONTEXT_LIMITS"]
 
-{- | @gh pr view [<url>] --json ...@ as gh answers it, run by this @sh@: the PR
-a URL names, open for review on the branch; else the branch's PR, which this
-file holds, or none, and no branch's on a detached HEAD.
+{- | @gh pr view [<url>] --json ...@ as gh answers it: the PR a URL names, open for
+review on the branch; else the branch's PR, which this file holds, or none, and
+no branch's on a detached HEAD.
 -}
-scriptedGh :: FilePath -> FilePath -> String
-scriptedGh sh prJson =
-    unlines
-        [ "#!" <> sh
-        , "case \"$3\" in https://*) printf '{\"url\":\"%s\",\"baseRefName\":\"main\",\"baseRefOid\":\"%s\",\"headRefName\":\"feat\",\"isDraft\":false,\"state\":\"OPEN\"}' \"$3\" \"$(git rev-parse main)\"; exit 0;; esac"
-        , "if ! git symbolic-ref -q HEAD >/dev/null; then echo 'could not determine current branch: failed to run git: not on any branch' >&2; exit 1; fi"
-        , "if [ -f '" <> prJson <> "' ]; then cat '" <> prJson <> "'"
-        , "else echo 'no pull requests found for branch \"feat\"' >&2; exit 1; fi"
-        ]
+scriptedGh :: FilePath -> [String]
+scriptedGh prJson =
+    [ "case \"$3\" in https://*) printf '{\"url\":\"%s\",\"baseRefName\":\"main\",\"baseRefOid\":\"%s\",\"headRefName\":\"feat\",\"isDraft\":false,\"state\":\"OPEN\"}' \"$3\" \"$(git rev-parse main)\"; exit 0;; esac"
+    , "if ! git symbolic-ref -q HEAD >/dev/null; then echo 'could not determine current branch: failed to run git: not on any branch' >&2; exit 1; fi"
+    , "if [ -f '" <> prJson <> "' ]; then cat '" <> prJson <> "'"
+    , "else echo 'no pull requests found for branch \"feat\"' >&2; exit 1; fi"
+    ]
 
 shPath :: IO FilePath
 shPath = fromMaybe (error "no sh on PATH") <$> findExecutable "sh"
@@ -911,6 +923,12 @@ writeExecutable :: FilePath -> String -> IO ()
 writeExecutable file content = do
     writeFile file content
     setPermissions file . setOwnerExecutable True =<< getPermissions file
+
+-- | These lines as a program that the PATH's @sh@ runs.
+writeScript :: FilePath -> [String] -> IO ()
+writeScript file script = do
+    sh <- shPath
+    writeExecutable file (unlines (("#!" <> sh) : script))
 
 -- | Appends a line to one file and commits it: one changed line each time.
 commitLine :: Repo -> IO ()

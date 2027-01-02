@@ -27,7 +27,7 @@ covers the act.**
 | Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
 | Answer alone, without a permission | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
 | Decide on a permission, a plan confirm included | the question is open; the quote is on a permission line of the user in force. On the autonomous mode's line: the question waits, open, parked or not yet handed up | that the permission covers it, and what the right answer is |
-| Merge a PR | the approver approved it, GitHub allows the merge, no agent is at work on it (the lead of a run that handed it over does not count); a run handed it over (it marked it ready, or it goes on or finished and registered it), or no run holds it and it is the PR of a roadmap item that is not parked; a roadmap PR has all it needs merged and in its branch | a change made after the approval |
+| Merge a PR | the approver approved it, or [no approver is set up](#with-no-approver-github-decides) and it is ready; GitHub allows the merge, no agent is at work on it (the lead of a run that handed it over does not count); a run handed it over (it marked it ready, or it goes on or finished and registered it), or no run holds it and it is the PR of a roadmap item that is not parked; a roadmap PR has all it needs merged and in its branch | a change made after the approval |
 | End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open but one that its run, now over, marked ready and chief watches, no work is only local | that no work is left for it, and that the user asked when a PR is open |
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
 | Revive a run | its session is dead; a stopped run was closed by chief as dead | that its work is still wanted |
@@ -61,8 +61,8 @@ covers the act.**
   every agent. It ends only at `off`, not when the user writes. Where this ADR
   asks for the user's word, the mode's line is that word, with two limits. It
   starts the admin session only for a requested roadmap deploy, and it never
-  closes an issue. The user keeps two things: a PR's approval on GitHub and
-  `state stop`. Merging a PR outside the roadmap keeps its rule. The mode never
+  closes an issue. The user keeps two things: a PR's approval on GitHub, where
+  an approver is set up, and `state stop`. Merging a PR outside the roadmap keeps its rule. The mode never
   changes which roadmap items are ready. Its rules are in
   [the mode's guide](../../frontend/skills/custom/chief/references/autonomous.md).
 - **The second opinion is blind.** It never sees chief's pick. Without a
@@ -129,6 +129,27 @@ that setting and "require approval of the most recent push" are both off.
 Elsewhere GitHub wins and the user approves again. Chief never changes the
 setting and never dismisses a review. The mode changes nothing about that.
 
+### With no approver, GitHub decides
+
+GitHub lets nobody approve their own PR. Where the agents use the user's own
+account, no PR can be approved.
+
+- The approver is the GitHub login in `/etc/kategory/approver`. With no such
+  file, `chief merge` takes a PR that is ready for review. GitHub's rules for
+  the repository have the last word.
+- The user still approves every PR, by their word to chief for that PR and that
+  head. A new head needs it again. The kernel cannot check that word. In
+  autonomous mode the mode's line is that word for a roadmap PR, at the head chief
+  checked.
+- Such a PR reads as ready, never as approved. So no item tells chief to merge
+  it: `state next` says it is not approved and names the guide's steps.
+- Ready skips two checks that an approved PR gets: that no agent is at work on
+  it, and that the user left no comment. Chief looks at both itself.
+- The log says that GitHub decided, and names no approved head. What chief gives
+  with `--judged` is logged too, the user's word or why it fits.
+- A file that is blank, names more than one login or cannot be read as one
+  refuses every merge. Only its absence lets GitHub decide.
+
 ## Consequences
 
 - The user answers, approves and gets agents started in one session. An
@@ -147,6 +168,8 @@ setting and never dismisses a review. The mode changes nothing about that.
   reaches main, chief's own policy included. What is left is the approval, the
   required checks, the engineer's review and the kernel's order guard. The report
   at `off` lists changes to chief's own powers first.
+- With no approver, a mistaken chief can merge a PR nobody approved. What is left
+  is the user's logged words, GitHub's rules and the exact SHA.
 - The checks stop mistakes, not a hostile session: all sessions run as one
   machine user. The kernel cannot tell who typed the words chief logs as the
   user's.
@@ -168,6 +191,10 @@ setting and never dismisses a review. The mode changes nothing about that.
 
 ## Considered options
 
+- **With no approver, show a ready PR as approved.** Rejected: chief merges an
+  approved PR at once, so nothing would wait for the user's word.
+- **A blank approver file also lets GitHub decide.** Rejected: a broken setup
+  would then merge what it means to hold.
 - **Chief as the parent run of every agent.** Rejected: a child run cannot
   ask the user or wait for a merge, and agents the user starts stay outside.
 - **Chief only relays, and the user decides everything.** Rejected: agents

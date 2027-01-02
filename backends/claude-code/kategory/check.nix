@@ -7,8 +7,8 @@
 # silently approves nothing. The rest of ~/.claude-kategory holds secrets and
 # transcripts, so no rule opens the whole dir. The wrapper names a
 # relay only by relay-host.sh's rule for a tab of either HERDR app, and has that
-# relay on its PATH. claude-relay stays there for the opt-in
-# `AGENT_RELAY=claude-relay claude-kategory`, and so does chief.
+# relay on its PATH. chief is there too, and claude-relay, for the agents chief
+# starts and the opt-in `AGENT_RELAY=claude-relay claude-kategory`.
 #
 # It runs the built claude-kategory-relay too: the kernel's program accepts the
 # data file Nix wrote and gets claude-kategory's config dir with the caller's
@@ -19,12 +19,19 @@
 # its sessions with (remote-control.bats) and never drops it, and the built
 # claude-kategory-rc refuses to start outside HERDR.
 #
+# The text for a user on the phone reaches a session and a subagent only under
+# the variable claude-kategory-rc sets, in the form Claude Code takes.
+#
 # It also pins the context cuts and telemetry env it shares with
 # claude-factory (../context-cuts.jq), its own SessionStart hook that starts
 # the listener the telemetry goes to, and that a plugin the harness's settings enable
 # reaches `--settings`: Claude Code merges enabledPlugins per plugin id, so
 # the user's own plugins stay.
-{ pkgs, claude-kategory }:
+{
+  pkgs,
+  claude-kategory,
+  remoteText,
+}:
 
 let
   withPlugin = claude-kategory.override (old: {
@@ -87,6 +94,39 @@ pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
       == ["CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_RELAY_REMOTE_CONTROL"]
     and (.drop | index("CLAUDE_RELAY_REMOTE_CONTROL")) == null' ${relay.data} ||
     fail "claude-kategory-relay does not keep the next session under Remote Control"
+  # The hooks print the remote text by the first, an agent waits out a limit by
+  # the second: a relay's and chief's sessions keep both.
+  for kept in CLAUDE_RELAY_REMOTE_CONTROL CLAUDE_CODE_RETRY_WATCHDOG; do
+    jq -e --arg name "$kept" '.drop | index($name) == null' ${relay.data} ||
+      fail "claude-kategory-relay drops $kept"
+    env -i "$kept=1" ${pkgs.runtimeShell} -euo pipefail -c '
+      source ${../relay/session.sh}
+      cleared=()
+      session_env
+      printf "%s\n" "''${cleared[@]}"
+    ' >cleared
+    if grep -qx "$kept" cleared; then fail "session_env clears $kept"; fi
+  done
+
+  # remote_hook <event>: what claude-kategory's own hook on <event> prints.
+  remote_hook() {
+    jq -r --arg event "$1" '.hooks[$event][].hooks[].command
+      | select(contains("CLAUDE_RELAY_REMOTE_CONTROL"))' ${claude-kategory.settingsFile} >hook
+    [ "$(wc -l <hook)" = 1 ] || fail "$1 has not one hook for the remote text"
+    ${pkgs.runtimeShell} hook || fail "the $1 hook failed"
+  }
+  # Claude Code cuts an additionalContext over 10,000 characters.
+  for event in SessionStart SubagentStart; do
+    # Not in $(...), which would drop a failure of the hook.
+    remote_hook "$event" >printed
+    [ ! -s printed ] || fail "a plain session's $event gets text"
+    CLAUDE_RELAY_REMOTE_CONTROL=1 remote_hook "$event" >printed
+    jq -e --arg event "$event" --rawfile text ${remoteText} '
+      . == {hookSpecificOutput: {hookEventName: $event, additionalContext: $text}}
+        and ($text | length > 0 and length <= 10000)' printed ||
+      fail "under Remote Control $event gets: $(cat printed)"
+  done
+
   status=0
   env -i HOME="$HOME" ${getExe rc} 2>refusal || status=$?
   [ "$status" = 1 ] || fail "claude-kategory-rc exits $status, not 1, outside HERDR"
@@ -116,6 +156,11 @@ pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
       and index("Bash(git push * main)")
       and index("Bash(git push * main:**)")
       and index("Bash(git push * *:main)")' \
+    ${claude-kategory.settingsFile}
+  jq -e --argjson factory ${pkgs.lib.escapeShellArg (builtins.toJSON (import ../deny.nix))} '
+    ["Read(~/.netrc)", "Read(~/.gnupg/**)", "Read(~/.claude-kategory/.claude.json)"] as $here
+    | ($here - .permissions.deny == []) and ($here - $factory == $here)
+      and all(.permissions.deny[]; contains("gh auth token") | not)' \
     ${claude-kategory.settingsFile}
   jq -e '.permissions.allow
     | index("Read(~/.claude-kategory/skills/**)")

@@ -36,6 +36,7 @@ module Processes.RoadmapCommands.Api (
     StartSession (..),
     endedStarts,
     runEnds,
+    MergeGo (..),
     hubLines,
     listLines,
     nextStepOf,

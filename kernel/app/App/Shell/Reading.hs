@@ -74,12 +74,15 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Effectful (Eff, (:>))
+import Effectful.Exception (IOException, try)
 import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (Start (..))
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Review.Api (exampleBlock, renderBlock)
+import Processes.Chief.Api (mergeGoOf)
+import Processes.Chief.Workflows.ReadNow (approverNamed)
 import Processes.Handover.Api (
     Cursor (..),
     LogPoint (..),
@@ -89,7 +92,7 @@ import Processes.Handover.Api (
  )
 import Processes.Hooks.Workflows.Slot (slotBinding, slotFor)
 import Processes.RoadmapCommands.Api qualified as Roadmap (
-    StartSession,
+    MergeGo (ByApprover),
     hubLines,
  )
 import Run.Commands (resumeInit)
@@ -122,7 +125,6 @@ import Shared.Stored.Id (
     EventRef (..),
     Key (..),
     RunId,
-    SessionId,
     eventRefText,
     runIdText,
  )
@@ -138,7 +140,7 @@ stepHere ::
 stepHere steps shown format = do
     -- Read before the lock: GitHub may take its whole timeout.
     (facts, told) <- readFacts
-    starts <- startsHere
+    hub <- chiefsHub
     top <- either (const Nothing) Just <$> Git.toplevel
     tools <- harnessTools
     -- Next reads no registered file: what it decides comes from the fold.
@@ -151,7 +153,7 @@ stepHere steps shown format = do
                                 steps
                                 shown
                                 facts
-                                (told <> gatherTold <> chiefsHub starts after.state)
+                                (told <> gatherTold <> hub after.state)
                                 top
                                 tools
                                 stamp
@@ -173,25 +175,31 @@ stepHere steps shown format = do
                 (logged, Right (written, after)) ->
                     Bifunctor.first (eventsOnly . (logged <>)) (shownAfter stamp written after)
 
-{- | The sessions of the starts in the roadmap of chief's run here, read without
-the lock. Any other run has no hub to show them, so its log is not replayed. A
-log that does not replay has none: the locked read tells it.
+{- | Where chief's roadmap stands and what each item needs next, in chief's own
+run alone, from the run as the locked read gives it. What the log does not hold
+is read here, without the lock: the sessions of the roadmap's starts and who
+approves. Any other run has no hub, so its log is not replayed. A log that does
+not replay has no starts: the locked read tells it.
 -}
-startsHere :: (Shell es) => Eff es (Map SessionId Roadmap.StartSession)
-startsHere = runHere >>= maybe (pure mempty) startsOf
+chiefsHub :: (Shell es) => Eff es (RunState -> [Text])
+chiefsHub = runHere >>= maybe (pure noHub) hubOf
   where
-    startsOf run =
+    noHub = const []
+    hubOf run =
         isFleet run >>= \case
-            True ->
-                either (const (pure mempty)) (startSessions . (.roadmap)) =<< replayedRun run
-            False -> pure mempty
-
--- | Where chief's roadmap stands and what each item needs next, in chief's own run alone.
-chiefsHub :: Map SessionId Roadmap.StartSession -> RunState -> [Text]
-chiefsHub starts state
-    | Fold.leadsFleet state =
-        Roadmap.hubLines state.roadmap starts (State.autonomousNow state)
-    | otherwise = []
+            False -> pure noHub
+            True -> do
+                starts <-
+                    either (const (pure mempty)) (startSessions . (.roadmap)) =<< replayedRun run
+                -- An approver file that cannot be read stops no next: nobody is the strict case.
+                go <-
+                    either (\(_ :: IOException) -> Roadmap.ByApprover) mergeGoOf
+                        <$> try approverNamed
+                pure (linesOf go starts)
+    linesOf go starts state
+        | Fold.leadsFleet state =
+            Roadmap.hubLines go state.roadmap starts (State.autonomousNow state)
+        | otherwise = []
 
 {- | The longest one @state await@ blocks: under a typical agent shell's
 foreground timeout, so the call returns in the foreground and the lead

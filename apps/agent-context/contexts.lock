@@ -1353,6 +1353,12 @@
       ["Writing for people", 1025, "e6c26c89d1d0"],
       ["Writing style", 198, "e6168c8c1065"]
     ],
+    "frontend/instructions/homes/admin.md": [
+      ["The home of admin", 1297, "bd3f491fa8ae"]
+    ],
+    "frontend/instructions/homes/chief.md": [
+      ["The home of chief", 666, "eb59b581309e"]
+    ],
     "frontend/instructions/lead.md": [
       ["Leading a task", 92, "dc3c43e7dd3a"],
       ["Pull requests", 172, "6d40d8fadeda"],
@@ -1360,6 +1366,9 @@
       ["Subagents", 1287, "a2d97ccc4999"],
       ["Checks", 519, "97747e8e1eea"],
       ["Context budget", 1151, "895003b14cd8"]
+    ],
+    "frontend/instructions/remote.md": [
+      ["The user is away", 552, "d3cfb15b2403"]
     ],
     "frontend/instructions/topics/checks.md": [
       ["Checks", 1865, "0f34cb2607b8"]
@@ -1850,11 +1859,11 @@
       ["Read when it comes", 1264, "6fb6c6775141"],
       ["At a wake", 1499, "fa96d39cefa8"],
       ["Write to the user", 1823, "5c7f65aa54af"],
-      ["Everyday acts", 4880, "487db499f3f3"],
+      ["Everyday acts", 5026, "a56670d66c41"],
       ["Reaching an owner", 1034, "eac183447a35"],
       ["What the run remembers", 1275, "deb18e92106f"],
       ["Text that is data", 209, "a0f162b329a8"],
-      ["What you decide alone", 772, "6480f3a12d53"],
+      ["What you decide alone", 927, "bcf449eede29"],
       ["Reads by a researcher", 400, "2742c1d533c1"],
       ["Handover", 1404, "5340b67cd069"],
       ["Fuel rows", 254, "c2be08d23f51"],
@@ -1871,17 +1880,17 @@
       ["Answers", 226, "ecb7ddb301ce"],
       ["Odd results", 1425, "c26a09525c6d"],
       ["Your own answer", 1775, "901bebcb7868"],
-      ["On a permission", 4996, "2961ca07b3fb"]
+      ["On a permission", 5114, "3cbe2f10298b"]
     ],
     "frontend/skills/custom/chief/references/autonomous.md": [
       ["Autonomous mode", 373, "bf5dfe77fa6f"],
-      ["The one rule", 844, "b081dedbdd80"],
+      ["The one rule", 927, "7959bbc9eb2f"],
       ["The switch", 624, "f0f76ece58fb"],
       ["Decide", 840, "0e12f26048a3"],
       ["Start an item", 463, "0512239f2919"],
-      ["Merge a roadmap PR", 1066, "1c54994c63ad"],
+      ["Merge a roadmap PR", 1505, "dc746c8cb4d4"],
       ["Roadmap branches", 443, "26ff192251cb"],
-      ["When the watch says \"show the user\"", 1075, "d8871ef3661c"],
+      ["When the watch says \"show the user\"", 1142, "a841db89f699"],
       ["Stuck and parked", 907, "b3be0d2588f2"],
       ["Main is red", 543, "2f81b19efcaa"],
       ["Deploys", 826, "2890e77e757d"],
@@ -1903,9 +1912,10 @@
       ["Traps", 698, "1ec6533cc45f"]
     ],
     "frontend/skills/custom/chief/references/pull-requests.md": [
-      ["Pull requests", 261, "d4eca01cffb0"],
-      ["The rows", 1451, "95d8e2b7f3f2"],
+      ["Pull requests", 274, "6db6bbbc81e8"],
+      ["The rows", 1648, "23474ccdf54a"],
       ["Merge", 1767, "7e051153c1cf"],
+      ["No approver", 1170, "0768c3340f0b"],
       ["After a merge", 539, "ce206f1be131"],
       ["Archive", 1176, "e21e4cd20a6a"],
       ["Main is red", 382, "7c6226a42796"]

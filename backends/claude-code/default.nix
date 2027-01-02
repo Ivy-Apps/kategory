@@ -392,16 +392,25 @@ let
       };
     in
     pkgs.runCommand "chief-e2e"
-      {
-        nativeBuildInputs = [
-          agents.state
-          runId
-          claudeHookAdapter.sessions
-          pkgs.git
-          pkgs.jq
-          pkgs.tmux
-        ];
-      }
+      (
+        {
+          nativeBuildInputs = [
+            agents.state
+            runId
+            claudeHookAdapter.sessions
+            pkgs.git
+            pkgs.jq
+            pkgs.tmux
+          ];
+        }
+        # /bin/ps, the one source of a start time there, is setuid, which the macOS
+        # sandbox never runs. Nix takes a profile only with `sandbox` relaxed or off.
+        // lib.optionalAttrs pkgs.stdenv.isDarwin {
+          sandboxProfile = ''
+            (allow process-exec (literal "/bin/ps") (with no-sandbox))
+          '';
+        }
+      )
       ''
         bash ${./chief/e2e.sh} ${lib.getExe chief} ${./test-support/bind.sh} ${adminFolder}
         touch "$out"
@@ -562,7 +571,27 @@ rec {
       mkChief
       telemetryEnv
       ;
-    withListener = hookSettings.withListener (lib.getExe listener);
+    inherit (hookSettings) withEntry;
+    listener = lib.getExe listener;
+    remoteText = agents.remote;
+  };
+
+  # Serves repositories from tabs of HERDR with `kategory`: see kategory-factory/.
+  kategoryFactory = import ./kategory-factory {
+    inherit
+      pkgs
+      lib
+      claude-code
+      kategory
+      ;
+    configDir = lib.removePrefix "~/" kategory.configDir;
+    homeTexts = agents.homes;
+    inherit (agents.state) factory;
+  };
+
+  # checks.kategory-factory: the files it writes, and what it asks Claude Code.
+  checkKategoryFactory = import ./kategory-factory/check.nix {
+    inherit pkgs kategoryFactory;
   };
 
   # checks.claude-code: the codegen's unit tests, on synthetic input.
@@ -572,6 +601,7 @@ rec {
   checkKategory = import ./kategory/check.nix {
     inherit pkgs;
     claude-kategory = kategory;
+    remoteText = agents.remote;
   };
 
   # What every role, lead and skill receives from the real client (`captures`),
@@ -663,11 +693,11 @@ rec {
     (pkgs.linkFarm "claude-config" (
       {
         relay = relayE2e;
+        chief = chiefE2e;
         inherit config;
       }
-      # Linux only: chief starts nothing on Darwin, and both read /proc.
+      # Linux only: it reads /proc.
       // lib.optionalAttrs pkgs.stdenv.isLinux {
-        chief = chiefE2e;
         chief-archive = chiefArchiveE2e;
       }
     )).overrideAttrs

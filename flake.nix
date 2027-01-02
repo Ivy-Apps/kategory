@@ -11,7 +11,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
     # Intentionally NOT following nixpkgs: llm-agents tracks nixpkgs-unstable
     # so we always get the latest claude-code release. flake.lock pins the rev.
-    # Only Claude Code comes from this input.
+    # Only Claude Code and HERDR come from this input.
     llm-agents.url = "github:numtide/llm-agents.nix";
     # The same flake at its own rev, for OpenCode alone, so a Claude Code bump
     # never moves OpenCode: an OpenCode bump can break its plugin and
@@ -295,6 +295,29 @@
         # kategory/check.nix. Where `llm-agents` has a Claude Code.
         // pkgs.lib.optionalAttrs (self.packages.${pkgs.stdenv.hostPlatform.system} ? claude-kategory) {
           kategory = (self.lib.claude-code { inherit pkgs; }).checkKategory;
+          # See kategory-factory/check.nix.
+          kategory-factory = (self.lib.claude-code { inherit pkgs; }).checkKategoryFactory;
+          # One install brings these programs and no other: one more could hide
+          # a program of the user's.
+          product =
+            let
+              product = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+            in
+            pkgs.runCommand "product-check" { } ''
+              ls -A ${product}/bin | diff - ${pkgs.writeText "programs" ''
+                claude-kategory
+                claude-kategory-rc
+                gh
+                herdr
+                kategory-factory
+              ''}
+              for program in ${product}/bin/* ${pkgs.lib.getExe product}; do [ -x "$program" ]; done
+              [ ${pkgs.lib.getExe product} = ${product}/bin/claude-kategory ]
+              export HOME=$PWD
+              ${product}/bin/gh --version
+              ${product}/bin/herdr --version
+              touch "$out"
+            '';
           # harness-dry-run-harness's own PATH finds the fake gh first.
           harness-dry-run =
             (import ./adapters/harness-dry-run.nix {
@@ -619,6 +642,29 @@
           # The same as a Remote Control server, for work from the phone:
           # `nix run "github:Ivy-Apps/kategory#claude-kategory-rc"`.
           claude-kategory-rc = self.packages.${system}.claude-kategory.remoteControl;
+          # Serves repositories, chief and admin from HERDR's tabs, for the phone.
+          kategory-factory =
+            (import ./adapters/claude-code.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).kategoryFactory;
+          # All a new computer needs, in one install:
+          # `nix profile add "github:Ivy-Apps/kategory"`. Links to the programs
+          # alone: gh's package also has a hidden one.
+          default = pkgs.runCommand "kategory" { meta.mainProgram = "claude-kategory"; } ''
+            mkdir -p "$out/bin"
+            ln -s ${
+              toString (
+                map pkgs.lib.getExe [
+                  self.packages.${system}.claude-kategory
+                  self.packages.${system}.claude-kategory-rc
+                  self.packages.${system}.kategory-factory
+                  inputs.llm-agents.packages.${system}.herdr
+                  pkgs.gh
+                ]
+              )
+            } "$out/bin/"
+          '';
           # claude-kategory with a fake gh: what `harness-dry-run` builds from
           # the checkout under test.
           harness-dry-run-harness =

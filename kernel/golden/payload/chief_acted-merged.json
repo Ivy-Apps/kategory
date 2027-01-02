@@ -1,4 +1,6 @@
 [
 {"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/acme/widgets/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"with_user"},"roadmap_item":"lower"},
-{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/acme/widgets/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"autonomous","seq":12}}
+{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/acme/widgets/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"autonomous","seq":12}},
+{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/acme/widgets/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","github_decided":{"mode":{"kind":"with_user"}}},
+{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/acme/widgets/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","github_decided":{"mode":{"kind":"autonomous","seq":12},"roadmap_item":"lower"}}
 ]

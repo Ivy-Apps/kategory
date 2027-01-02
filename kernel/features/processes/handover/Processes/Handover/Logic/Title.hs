@@ -24,8 +24,10 @@ import Shared.Stored.StepArtifact (
     Repo (..),
     branchSlug,
     knownNonBlank,
+    nonBlankText,
     parseNonBlank,
  )
+import Shared.Stored.Text (OneLine, oneLineText)
 import Shared.Stored.Words (tshow)
 import System.FilePath (takeFileName)
 
@@ -48,21 +50,29 @@ titleRule = "a title is one line, not blank, with no - at its start and no ; at 
 titleText :: Title -> NonBlank
 titleText (Title text) = text
 
-{- | The title of the session that takes a run on: @<slug> · restart N@, and
-a 10x's date last. The slug is read from the notes dir's name, as the skills
+{- | The title of the session that takes a run on: @<title> · restart N@, by the
+title the run recorded. A 10x, and a run with none or a blank one, goes by its
+slug, a 10x's date last. The slug is read from the notes dir's name, as the skills
 name it: @<slug>-<yyyy-mm-dd>@ for a 10x (once @<yyyy-mm-dd>-<slug>@),
 @<flow>-<owner>-<repo>-<slug>@ for every other flow. The owner there is often
 not the repo's, so it is never matched, and a part that is absent is not
-dropped. With no slug left, the run's id stands in. A slug's leading @-@
+dropped. With no slug left, the run's id stands in. A leading @-@ of either
 goes, and the restart or the date ends it, so it is a 'Title'.
 
-Chief's (a fleet run) is @👑 Chief · restart N · Dec 24@, whatever its notes
-dir and repo, so the user spots it at once. The date is the given day, the one
+Chief's (a fleet run) is @👑 Chief · restart N · Dec 24@, whatever its title,
+notes dir and repo, so the user spots it at once. The date is the given day, the one
 the successor starts on, which every other flow's title ignores.
 -}
 sessionTitle ::
-    FlowName -> FilePath -> Maybe Text -> RunId -> Day -> Natural -> Title
-sessionTitle flow notes repo run day restart =
+    FlowName ->
+    Maybe OneLine ->
+    FilePath ->
+    Maybe Text ->
+    RunId ->
+    Day ->
+    Natural ->
+    Title
+sessionTitle flow title notes repo run day restart =
     Title . knownNonBlank $
         Text.intercalate
             " · "
@@ -70,22 +80,23 @@ sessionTitle flow notes repo run day restart =
   where
     (slug, date) = case flow of
         TenXFlow -> fmap tshow <$> datedSlug folder
-        EngineerFlow -> (undated, Nothing)
-        ArchitectFlow -> (undated, Nothing)
-        UpgraderFlow -> (undated, Nothing)
+        EngineerFlow -> (titled, Nothing)
+        ArchitectFlow -> (titled, Nothing)
+        UpgraderFlow -> (titled, Nothing)
         FleetFlow -> ("👑 Chief", Just monthDay)
-        ReviewFlow -> (undated, Nothing)
-        PrReviewFlow -> (undated, Nothing)
+        ReviewFlow -> (titled, Nothing)
+        PrReviewFlow -> (titled, Nothing)
     -- As Jan 5, with no zero before the day.
     monthDay = Text.pack (formatTime defaultTimeLocale "%b %-d" day)
     folder = Text.pack (takeFileName notes)
+    titled = fromMaybe undated (undashed . oneLineText =<< title)
     undated = case repo of
         Nothing -> afterFlow
         Just name -> afterRepo name afterFlow
     afterFlow = fromMaybe folder (Text.stripPrefix (flowText flow <> "-") folder)
-    named = case Text.dropWhile (== '-') slug of
-        "" -> runIdText run
-        kept -> kept
+    named = fromMaybe (runIdText run) (undashed slug)
+    -- What is left without the leading dashes, unless that is blank.
+    undashed = fmap nonBlankText . parseNonBlank . Text.dropWhile (== '-')
 
 {- | The notes dir of an engineer's run on this branch,
 @/tmp/engineer-<owner>-<repo>-<slug><suffix>/@: the shape 'sessionTitle' reads

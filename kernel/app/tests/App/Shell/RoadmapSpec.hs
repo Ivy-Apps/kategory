@@ -1,8 +1,8 @@
 -- | @state roadmap@ over the doubles: what an edit logs and prints, and what a refused one does not.
 module App.Shell.RoadmapSpec (spec) where
 
-import App.Testlib.ChiefWorld (switchedOn)
-import App.Testlib.ItemDrafts (itemsIn, logsHere)
+import App.Testlib.ChiefWorld (approverFile, approverSet, switchedOn)
+import App.Testlib.ItemDrafts (blockedBy, itemsIn, logsHere)
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
@@ -11,6 +11,7 @@ import Data.List (sort)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Api (
+    Obstacle (NotApproved),
     RoadmapEvent (PrSeen),
     Seen (SeenUnmerged),
     UnmergedPr (CanMerge),
@@ -312,6 +313,37 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
             fresh <- called world ["next"]
 
             for_ [printed, fresh] (`shouldContain` hub)
+
+        it
+            "sends a ready pull request to the user's word only while no approver file is there"
+            $ \world -> do
+                chiefsItem world []
+                prOfItem world
+                logsHere world (PrSeen lower onePr sha (blockedBy NotApproved))
+                approverSet world
+
+                withFile <- called world ["next"]
+                removeFile world approverFile
+                without <- called world ["next"]
+
+                withFile `shouldContain` ["    it is not approved"]
+                withFile `shouldContain` ["    leave it open"]
+                without
+                    `shouldContain` [ "    no approver is set up: merge it as references/pull-requests.md, No approver, says"
+                                    ]
+                without `shouldSatisfy` notElem "    leave it open"
+
+        it "leaves a ready pull request open while the approver file cannot be read" $ \world -> do
+            chiefsItem world []
+            prOfItem world
+            logsHere world (PrSeen lower onePr sha (blockedBy NotApproved))
+            approverSet world
+            putBytes world approverFile "\xff"
+
+            printed <- called world ["next"]
+
+            printed `shouldContain` ["    it is not approved"]
+            printed `shouldContain` ["    leave it open"]
 
         it "is not in state show" $ \world -> do
             chiefsItem world []

@@ -564,3 +564,5 @@ tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind"
 tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"denied"},"denial_reason":"no"}
 tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"no_verdict"},"denial_reason":"no"}
 tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"unavailable"},"denial_reason":"no"}
+chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","github_decided":{"mode":{"kind":"with_user"}}}
+chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","github_decided":{"mode":{"kind":"autonomous","seq":12},"roadmap_item":"ci-speed"}}

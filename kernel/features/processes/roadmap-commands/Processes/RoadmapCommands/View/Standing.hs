@@ -3,6 +3,7 @@ item, the list any run shows its user, and the one line the watch prints of an
 item. One function words them all.
 -}
 module Processes.RoadmapCommands.View.Standing (
+    MergeGo (..),
     hubLines,
     listLines,
     nextStepOf,
@@ -29,21 +30,29 @@ import Shared.Stored.Id (SessionId)
 import Shared.Stored.StepArtifact (nonBlankText, prUrl, shaText, urlText)
 import Shared.Stored.Words (tshow)
 
+-- | Who gives a ready pull request its go to merge.
+data MergeGo
+    = -- | The approver, on GitHub.
+      ByApprover
+    | -- | The user, by their word to chief: no approver is set up.
+      ByUsersWord
+    deriving stock (Bounded, Enum, Eq, Show)
+
 {- | Chief's hub: the mode, how many items stand where, and each item that is
 not done with its next step. Beside the roadmap it takes what is known of the
 sessions of its starts, and the line that switched the autonomous mode on, if it
 is on.
 -}
 hubLines ::
-    Roadmap -> Map SessionId StartSession -> Maybe Natural -> [Text]
-hubLines roadmap starts mode =
+    MergeGo -> Roadmap -> Map SessionId StartSession -> Maybe Natural -> [Text]
+hubLines go roadmap starts mode =
     foldMap (const ["mode: autonomous", "  read references/autonomous.md"]) mode
         <> [ "roadmap: " <> Text.intercalate ", " (map counted (reverse groups))
            | not (null groups)
            ]
         <> foldMap (foldMap itemLines) groups
   where
-    groups = groupAllWith ((.status) . snd) (wordedItems roadmap starts)
+    groups = groupAllWith ((.status) . snd) (wordedItems go roadmap starts)
     counted group =
         tshow (length group) <> " " <> statusText (snd (NonEmpty.head group)).status
     itemLines (item, words') = case words'.status of
@@ -67,7 +76,8 @@ hubLines roadmap starts mode =
 
 -- | The roadmap in its order, for a user to read: no command, as only chief acts on them.
 listLines :: Roadmap -> Map SessionId StartSession -> [Text]
-listLines roadmap starts = case wordedItems roadmap starts of
+-- 'ByApprover' changes nothing here: only a next step tells it, and none is shown.
+listLines roadmap starts = case wordedItems ByApprover roadmap starts of
     [] -> ["the roadmap has no items"]
     worded' -> foldMap itemLines worded'
   where
@@ -81,17 +91,19 @@ listLines roadmap starts = case wordedItems roadmap starts of
                 )
 
 -- | What the hub says of this item and what chief does next, on one line. Empty for one the roadmap does not have.
-nextStepOf :: Roadmap -> Map SessionId StartSession -> ItemId -> Text
-nextStepOf roadmap starts item =
+nextStepOf :: MergeGo -> Roadmap -> Map SessionId StartSession -> ItemId -> Text
+nextStepOf go roadmap starts item =
     Text.replace ":; " ": " . Text.intercalate "; " $
         foldMap
             (\(_, words') -> words'.facts <> words'.next)
-            (filter ((== item) . (.id) . fst) (wordedItems roadmap starts))
+            (filter ((== item) . (.id) . fst) (wordedItems go roadmap starts))
 
-wordedItems :: Roadmap -> Map SessionId StartSession -> [(Item, Words)]
-wordedItems roadmap starts =
+wordedItems ::
+    MergeGo -> Roadmap -> Map SessionId StartSession -> [(Item, Words)]
+wordedItems go roadmap starts =
     [ ( item
       , worded
+            go
             roadmap
             (unproven ended (withNoRun starts) (progressOf roadmap item.id))
             item
@@ -157,8 +169,8 @@ statusText = \case
     Finished -> "merged"
 
 -- | The sessions are those of the item that may have died unseen.
-worded :: Roadmap -> [SessionId] -> Item -> Standing -> Words
-worded roadmap sessions item = \case
+worded :: MergeGo -> Roadmap -> [SessionId] -> Item -> Standing -> Words
+worded go roadmap sessions item = \case
     Done -> Words Finished ["it is live" | item.until == UntilLive] []
     Deploying ->
         Words
@@ -180,7 +192,7 @@ worded roadmap sessions item = \case
     Held (MergeHeld why) worker ->
         let (fact, next) = heldWords roadmap item why
          in Words OnHold (fact : idle worker) [next]
-    InReview review worker -> reviewWords review worker
+    InReview review worker -> reviewWords go review worker
     MergeFirst ->
         -- Only a sighting of its pull request leads here, so it has one.
         Words ToMerge [] (foldMap (pure . chiefText . MergePr) item.pr)
@@ -329,13 +341,16 @@ waysOut roadmap item closed =
         Just (Failed _) -> pure (RetryAsChanged lower)
         Nothing -> pure (RetryAsChanged lower)
 
-reviewWords :: Review -> Worker -> Words
-reviewWords review worker = case review of
+reviewWords :: MergeGo -> Review -> Worker -> Words
+reviewWords go review worker = case review of
     Checking -> said "its checks run" nothingNow
     OpenAsLeft why ->
         said ("left open at this head: " <> onOneLine (nonBlankText why)) nothingNow
     MergeBlocked obstacle -> case obstacle of
-        NotApproved -> said "it is not approved" "leave it open"
+        NotApproved -> said "it is not approved" $ case go of
+            ByApprover -> "leave it open"
+            ByUsersWord ->
+                "no approver is set up: merge it as references/pull-requests.md, No approver, says"
         Blocked -> said "GitHub blocks its merge" "leave it open"
         ChangesRequested -> said "a review asks for changes" "its agent answers the review"
         Commented -> said "a review has comments" "its agent answers the review"

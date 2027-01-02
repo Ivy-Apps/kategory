@@ -27,15 +27,16 @@ wrapper_world() {
   export skills_dir="$files/skills" agents_dir="$files/agents"
   export instructions_file="$files/CLAUDE.md" settings_file="$files/settings.json"
   declare -gA secret_files=()
-  # Set by claude-kategory-rc only: its keep_awake and its own fragment.
-  declare -ga keep_awake=() before_load=()
+  # Set by claude-kategory-rc only: its keep_awake and no_prompt, its loop
+  # and its own fragments.
+  declare -ga keep_awake=() no_prompt=() serve_loop=() before_load=()
 }
 
 # The whole wrapper, in the order default.nix splices its fragments.
 launch() {
   local fragment
   {
-    declare -p secret_files keep_awake
+    declare -p secret_files keep_awake no_prompt serve_loop
     for fragment in permission-mode.sh relay-host.sh ../link/replace.sh link.sh \
       "${before_load[@]}" ../load/load.sh; do
       echo "source '$BATS_TEST_DIRNAME/$fragment'"

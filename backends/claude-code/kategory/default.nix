@@ -37,10 +37,15 @@
   mkChief,
   # The grep -E pattern a ~/.claude path hits: relocate.sh fails on one left.
   homePathPattern,
-  # The OTLP export env in `settings`, and settings -> settings with the
-  # SessionStart hook that starts `state listener`, which receives it.
+  # The OTLP export env in `settings`, and the program that starts `state
+  # listener`, which receives it.
   telemetryEnv,
-  withListener,
+  listener,
+  # event -> entry -> settings -> settings with the entry on that Claude event
+  # (../codegen/hooks.nix).
+  withEntry,
+  # The file with what an agent is told when its user is on the phone.
+  remoteText,
   # Off, neither: apps/harness-dry-run, whose sessions must not start a
   # listener that writes into its throwaway store and holds the port.
   telemetry ? true,
@@ -77,16 +82,77 @@ let
     "Bash(git push -f *)"
   ];
 
+  # Files that hold a key, a token or a password, for a computer that is the
+  # user's own. Not in ../deny.nix: the factory's managed settings read that.
+  secretFileDeny = lib.map (path: "Read(~/${path})") [
+    ".aws/**"
+    ".azure/**"
+    ".claude.json"
+    "${configDir}/.claude.json"
+    ".config/gcloud/**"
+    ".config/gh/hosts.yml"
+    ".config/sops/age/**"
+    "Library/Application Support/sops/age/**"
+    ".docker/config.json"
+    ".git-credentials"
+    ".gnupg/**"
+    ".kube/config"
+    ".local/share/keyrings/**"
+    "Library/Keychains/**"
+    ".netrc"
+    ".npmrc"
+    ".terraform.d/credentials.tfrc.json"
+    ".vault-token"
+  ];
+
   telemetrySettings =
     if telemetry then
-      withListener settings
+      # No matcher: every start source. Its stdout would reach the model, so it
+      # prints nothing. A start waits on its SessionStart hooks, so a hung
+      # check gets 5 s.
+      withEntry "SessionStart" {
+        hooks = [
+          {
+            type = "command";
+            command = listener;
+            timeout = 5;
+          }
+        ];
+      } settings
     else
       settings // { env = removeAttrs settings.env (lib.attrNames telemetryEnv); };
 
+  # `remoteText` for a session under claude-kategory-rc and each of its
+  # subagents, and for the sessions a relay or chief starts from it: the
+  # variable carries over to them. Any other session gets nothing printed.
+  # A resumed or forked session still holds it, a compacted one lost it.
+  withRemoteText =
+    let
+      hook = event: {
+        hooks = [
+          {
+            type = "command";
+            command = ''[ -z "$CLAUDE_RELAY_REMOTE_CONTROL" ] || ${lib.getExe' pkgs.coreutils "cat"} ${remoteContext event}'';
+          }
+        ];
+      };
+      # JSON for both: SubagentStart gives the model no plain stdout.
+      remoteContext =
+        event:
+        pkgs.runCommand "remote-${event}.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
+          jq -n --arg event ${event} --rawfile text ${remoteText} \
+            '{hookSpecificOutput: {hookEventName: $event, additionalContext: $text}}' >$out
+        '';
+    in
+    lib.flip lib.pipe [
+      (withEntry "SessionStart" (hook "SessionStart" // { matcher = "startup|clear|compact"; }))
+      (withEntry "SubagentStart" (hook "SubagentStart"))
+    ];
+
   target = mkTarget wakeSleep {
     inherit name profile;
-    settings = lib.recursiveUpdate (removeAttrs telemetrySettings userKeys) {
-      permissions.deny = settings.permissions.deny ++ deny ++ forcePushDeny ++ denyHere;
+    settings = lib.recursiveUpdate (removeAttrs (withRemoteText telemetrySettings) userKeys) {
+      permissions.deny = settings.permissions.deny ++ deny ++ forcePushDeny ++ secretFileDeny ++ denyHere;
       # The harness's own files: what link.sh writes in the config dir, and
       # the store its skills and roles link into and its instructions name.
       # Only these: the rest of the config dir holds secrets (.claude.json
@@ -122,9 +188,9 @@ let
 
   # What load.sh puts ahead of the caller's PATH. claude-kategory-relay starts
   # the session that takes a run on after a context handover, in a HERDR tab
-  # (relay-host.sh). tmux and claude-relay do it only when opted in with
-  # `AGENT_RELAY=claude-relay claude-kategory`. chief starts the agents of a
-  # fleet run.
+  # (relay-host.sh). tmux and claude-relay do it for the agents of a fleet run,
+  # which chief starts, and when opted in with
+  # `AGENT_RELAY=claude-relay claude-kategory`.
   runtimePath = lib.makeBinPath (
     target.runtime
     ++ [
@@ -189,6 +255,11 @@ let
       }
     );
 
+  serveLoop = shellCheck.writeShellApplication {
+    name = "${name}-rc-loop";
+    text = shellCheck.fragment ./serve-loop.sh;
+  };
+
   # claude-kategory-rc: a Remote Control server, for work from the phone.
   remoteControl = mkWrapper {
     name = "${name}-rc";
@@ -200,15 +271,39 @@ let
     ];
     beforeStart = [
       (lib.toShellVars {
-        # Holds an idle Mac awake while the server runs. Apple's caffeinate
-        # execs the program in the parent, so pid, terminal and exit code are
-        # the server's. -s holds on AC power only.
-        keep_awake = lib.optionals pkgs.stdenv.isDarwin [
-          "/usr/bin/caffeinate"
-          "-i"
-          "-s"
+        # Holds an idle computer awake while the loop runs, and passes its
+        # terminal and exit code on.
+        keep_awake =
+          if pkgs.stdenv.isDarwin then
+            # -s holds on AC power only.
+            [
+              "/usr/bin/caffeinate"
+              "-i"
+              "-s"
+            ]
+          else
+            # The host's own, as it talks to the host's systemd. By default it
+            # would hold off a shutdown too.
+            [
+              "systemd-inhibit"
+              "--what=idle:sleep"
+              "--why=Agents you started from your phone"
+            ];
+        # systemd knows it since v257.
+        no_prompt = lib.optional pkgs.stdenv.isLinux "--no-ask-password";
+        # Its first argument is the seconds between a stop and the next start.
+        serve_loop = [
+          (lib.getExe serveLoop)
+          "30"
         ];
+        # For the functions of session.sh that start and end sessions, which
+        # nothing here calls.
+        claude = [ ];
+        end_seconds = 0;
       })
+      (shellCheck.fragment ../relay/trust.sh)
+      (shellCheck.fragment ../relay/session.sh)
+      (shellCheck.fragment ./may-serve.sh)
       (shellCheck.fragment ./remote-control.sh)
     ];
   };
@@ -223,8 +318,8 @@ mkWrapper {
     inherit (target) settingsFile;
     # For the check that a swapped-in gh is the one hooks and the kernel find.
     inherit runtimePath;
-    # For the checks that run the built relay.
-    inherit kategoryRelay;
+    # For the checks that run the built relay, and ../kategory-factory.
+    inherit kategoryRelay serveLoop;
     # For `flavors` (../default.nix): the config dir as the files' text spells
     # it, and each relocated file with what it holds.
     configDir = "~/${configDir}";

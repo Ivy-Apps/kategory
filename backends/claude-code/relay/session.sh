@@ -24,22 +24,28 @@ main_checkout() {
 # one knows ahead, so it is trusted as it is: only the harness makes dirs
 # there. One level only: deeper dirs are a run's worktrees, the rule above.
 # This reads prior state on purpose (Keyed): a repository's approval is the
-# user's alone. Each write is read back, and tried once more if Claude Code
-# wrote the file over it meanwhile.
+# user's alone.
 trust_worktree() {
-  local dir=$1 main=$2 attempt
-  local -a write
+  local dir=$1 main=$2
   # shellcheck disable=SC2310 # predicates
   if trusted "$dir"; then
-    write=(dialogs_seen)
+    record_answers "$dir" dialogs_seen
   elif trusted "$main" || [ "${dir%/*}" -ef "$HOME/.10x" ]; then
-    write=(trust "$dir")
+    record_answers "$dir" trust "$dir"
   else
     return 1
   fi
+}
+
+# record_answers <dir> <write...>: runs the write of trust.sh that leaves a
+# session in <dir> nothing to ask. It is read back, and tried once more if
+# Claude Code wrote the file over it meanwhile.
+record_answers() {
+  local dir=$1 attempt
+  shift
   for attempt in 1 2; do
     # shellcheck disable=SC2310 # a failed write is retried, as one written over
-    "${write[@]}" && asks_nothing "$dir" && return 0
+    "$@" && asks_nothing "$dir" && return 0
     echo "${0##*/}: trust write $attempt of 2 did not hold" >&2
   done
   return 1

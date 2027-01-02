@@ -333,16 +333,30 @@ spec = describe "how the roadmap reads" $ do
         it "gives one item's facts and next step on one line" $ do
             let roadmap = roadmapOf (single <> [building "one" lower []])
                 known = Map.singleton (SessionId "one") runOver
-            nextStepOf roadmap known lower
+            nextStepOf ByApprover roadmap known lower
                 `shouldBe` ( "its agent ended, and the work is not finished; start it again, on main: "
                                 <> start "lower"
                            )
-            nextStepOf roadmap known other `shouldBe` ""
+            nextStepOf ByApprover roadmap known other `shouldBe` ""
+
+        it "sends a ready pull request to the user's word where no approver is set up" $
+            hubLines ByUsersWord (roadmapOf (blockedBy NotApproved)) Map.empty Nothing
+                `shouldBe` [ "roadmap: 1 in review"
+                           , "in review: lower"
+                           , "  it is not approved"
+                           , noAgent
+                           , "  no approver is set up: merge it as references/pull-requests.md, No approver, says"
+                           ]
+
+        it "says of any other obstacle the same whoever gives the go" $
+            for_ (filter (/= NotApproved) [minBound ..]) $ \obstacle ->
+                let under go = hubLines go (roadmapOf (blockedBy obstacle)) Map.empty Nothing
+                 in under ByUsersWord `shouldBe` under ByApprover
 
         it "names the mode and its guide only while the mode is on" $ do
-            hubLines emptyRoadmap Map.empty (Just 7)
+            hubLines ByApprover emptyRoadmap Map.empty (Just 7)
                 `shouldBe` ["mode: autonomous", "  read references/autonomous.md"]
-            hubLines emptyRoadmap Map.empty Nothing `shouldBe` []
+            hubLines ByApprover emptyRoadmap Map.empty Nothing `shouldBe` []
 
         it
             "shows each live item that is not done once, in the roadmap's order in its group"
@@ -352,7 +366,7 @@ spec = describe "how the roadmap reads" $ do
                 starts <- forAll genStarts
                 let headings =
                         [ (status, Text.drop 2 item)
-                        | line <- drop 1 (hubLines roadmap starts Nothing)
+                        | line <- drop 1 (hubLines ByApprover roadmap starts Nothing)
                         , not (" " `Text.isPrefixOf` line)
                         , let (status, item) = Text.breakOn ": " line
                         ]
@@ -433,7 +447,7 @@ spec = describe "how the roadmap reads" $ do
 
 -- | The hub of the roadmap of these events with the mode off, its sessions known so.
 hub :: [(Text, StartSession)] -> [RoadmapEvent] -> [Text]
-hub known events = hubLines (roadmapOf events) starts Nothing
+hub known events = hubLines ByApprover (roadmapOf events) starts Nothing
   where
     starts = Map.fromList [(SessionId name, start) | (name, start) <- known]
 

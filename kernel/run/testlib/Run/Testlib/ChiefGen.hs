@@ -78,7 +78,7 @@ genMergeFacts =
   where
     genMergeRecord =
         Chief.MergeRecord
-            <$> genSha
+            <$> Gen.choice [Chief.ApprovedAt <$> genSha, pure Chief.GitHubDecided]
             <*> Gen.choice [pure Chief.OutsideRoadmap, Chief.AsItem <$> genItemId]
             <*> Gen.choice [pure Chief.WithUser, Chief.Autonomous <$> genSeq]
 

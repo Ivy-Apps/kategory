@@ -19,7 +19,8 @@ import Shared.Stored.StepArtifact (
     shellPath,
     shellPathText,
  )
-import Shared.Testlib.Spelled (runId)
+import Shared.Stored.Text (OneLine)
+import Shared.Testlib.Spelled (oneLine, runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -100,6 +101,44 @@ spec = describe "Processes.Handover.Logic.Title" $ do
                 titleOf flow (Text.unpack notes) (Just repoName) christmasEve 3
                     === slug <> " · restart 3"
 
+        for_
+            [ ("drops a recorded title's leading dashes", "--fix it", "fix it · restart 2")
+            , ("keeps the slug over an empty recorded title", "", "relay-title · restart 2")
+            , ("keeps the slug over a blank recorded title", " ", "relay-title · restart 2")
+            ,
+                ( "keeps the slug over a recorded title of dashes"
+                , "-- "
+                , "relay-title · restart 2"
+                )
+            ]
+            $ \(what, recorded, title) ->
+                it what $
+                    titledOf
+                        (Just (oneLine recorded))
+                        EngineerFlow
+                        "/tmp/engineer-o-r-relay-title"
+                        (Just "r")
+                        christmasEve
+                        2
+                        `shouldBe` title
+
+        it "titles a run by its recorded title, whatever its notes dir and repo"
+            . hedgehog
+            $ do
+                flow <- forAll (Gen.filter (`notElem` [TenXFlow, FleetFlow]) Gen.enumBounded)
+                recorded <- forAll genRecorded
+                notes <- forAll genNotesPath
+                repoName <- forAll (Gen.maybe genNamePart)
+                titledOf (Just (oneLine recorded)) flow notes repoName christmasEve 3
+                    === recorded <> " · restart 3"
+
+        it "titles chief and a 10x alike whatever title is recorded" . hedgehog $ do
+            flow <- forAll (Gen.element [TenXFlow, FleetFlow])
+            recorded <- forAll genRecorded
+            notes <- forAll genNotesPath
+            titledOf (Just (oneLine recorded)) flow notes Nothing christmasEve 3
+                === titleOf flow notes Nothing christmasEve 3
+
         it "titles the dir engineerDir names by its branch and suffix" . hedgehog $ do
             owner <- forAll genWord
             repoName <- forAll genWord
@@ -125,12 +164,19 @@ spec = describe "Processes.Handover.Logic.Title" $ do
 dropTrailing :: Text -> FilePath
 dropTrailing = Text.unpack . Text.dropWhileEnd (== '/')
 
--- | The title of run @0a1b2c3d@, which it falls back to, on this day at this restart.
+-- | 'titledOf' a run with no recorded title.
 titleOf :: FlowName -> FilePath -> Maybe Text -> Day -> Natural -> Text
-titleOf flow notes repoName day =
+titleOf = titledOf Nothing
+
+{- | The title of run @0a1b2c3d@, which it falls back to, with this recorded
+title, on this day at this restart.
+-}
+titledOf ::
+    Maybe OneLine -> FlowName -> FilePath -> Maybe Text -> Day -> Natural -> Text
+titledOf recorded flow notes repoName day =
     nonBlankText
         . titleText
-        . sessionTitle flow notes repoName (runId "0a1b2c3d") day
+        . sessionTitle flow recorded notes repoName (runId "0a1b2c3d") day
 
 christmasEve :: Day
 christmasEve = fromGregorian 2026 12 24
@@ -254,6 +300,13 @@ genNotesPath =
     Gen.mapMaybe
         (fmap shellPathText . shellPath . ('/' :))
         (Gen.string (Range.linear 0 40) (Gen.element ("ab9-._/@+" :: String)))
+
+-- | A recorded title's words, with no dash before them: any marks a shell or tmux reads may follow.
+genRecorded :: Gen Text
+genRecorded =
+    Text.cons
+        <$> Gen.alphaNum
+        <*> Gen.text (Range.linear 0 40) (Gen.element ("ab9 -;·#$'\"" :: String))
 
 -- | An owner's or a repo's name.
 genNamePart :: Gen Text

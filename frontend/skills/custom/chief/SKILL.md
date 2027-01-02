@@ -168,6 +168,8 @@ Reply like: `K52 A`
 - **An approved PR:** the approval is the go: `chief merge <url>`. `with words`:
   read them first. A change they ask for goes to the agent, and nothing merges.
   On a roadmap item also run `chief roadmap leave-open <item> "<why>"`.
+- **No approver file here:** a PR only reads as ready, and the user's word is the
+  go. Before you show it, read `pull-requests.md`, No approver.
 - **A PR its agent must fix:** send the fact with the command the item prints. A
   conflict takes the Both sides line. The user's words on a PR: answer them there.
   Red or conflicting, but approved (`gh pr view <url> --json latestReviews`): say
@@ -277,6 +279,8 @@ not do it. Name it to the user.
   the user did not approve. Closing an issue, an archive, and the stop of an agent
   6 h after your first message since its last progress. An agent for a red main. The
   references say when.
+- No approver file: outside autonomous mode no merge is yours alone, whatever a
+  permission covers. Each needs the user's word for that PR and that head.
 - Unsure: ask the user. Away on a permission that covers it: get a second opinion
   as advice, then decide.
 - "Stop acting alone" is an `instructed` rule. It turns each of these into a

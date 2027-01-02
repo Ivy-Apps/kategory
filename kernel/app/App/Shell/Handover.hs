@@ -147,7 +147,7 @@ import Run.State (RunState (..))
 import Run.State qualified as State
 import Run.Strictness (strictness)
 import Run.Table (Steps)
-import Run.Title (titleCommand)
+import Run.Title (titleCommand, titleOf)
 import Run.Wake qualified as Wake
 import Shared.Console (Failure (..))
 import Shared.Effects.Clock qualified as Clock
@@ -478,6 +478,7 @@ relaySuccessor steps site = do
             Relay.titleText
                 . Relay.sessionTitle
                     (runFlowName started.flow)
+                    (titleOf (toList run.logged))
                     started.notes
                     ((.name) <$> started.repo)
                     run.state.run
