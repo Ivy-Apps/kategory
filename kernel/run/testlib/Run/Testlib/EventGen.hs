@@ -57,8 +57,14 @@ import Facts.Notes.Api (
     InstructionKind (..),
     NoteEvent (..),
  )
+import Facts.Notes.Testlib.NotesGen (genFact, genMessage, genRetier)
 import Facts.Notes.Testlib.StopgapGen (genStopgapAt)
-import Facts.Planning.Api (Correction, Outcome (..), parseCorrection)
+import Facts.Planning.Api (
+    Correction,
+    Outcome (..),
+    PlanningEvent (..),
+    parseCorrection,
+ )
 import Facts.Questions.Api (
     Above (..),
     Asker (..),
@@ -243,7 +249,10 @@ genEvent =
         , OfEngine <$> (Voided <$> genIJsonNatural <*> genText)
         , OfEngine <$> (WorktreeMoved <$> genAbsPath <*> Gen.maybe genRepo)
         , genItem
-        , OfNote <$> (Retiered <$> genIJsonNatural <*> Gen.enumBounded)
+        , OfNote <$> (Retiered <$> genIJsonNatural <*> genRetier genIJsonNatural)
+        , OfNote . UserMessage <$> genMessage
+        , OfNote . FactLogged <$> genFact
+        , OfPlanning . PlanChanged <$> genVerbatim
         , HandedOver <$> genHandover
         , OfEngine . SessionStarted <$> genSession
         , OfGap <$> (GapMoved <$> genIJsonNatural <*> genGapMove)

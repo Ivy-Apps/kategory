@@ -59,6 +59,7 @@ handoverInfo argv =
                             <$> named "handover reason" (parseByName handoverReasonText) reason
                             <*> said "--summary" summary
                             <*> traverse (said "--next") (first' :| rest)
+                            <*> pure mempty
                         )
           )
             <$> textOption "reason" (choices handoverReasonText) "why the agent hands over"

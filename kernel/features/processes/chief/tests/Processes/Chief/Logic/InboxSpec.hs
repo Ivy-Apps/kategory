@@ -1803,7 +1803,8 @@ ofFlow :: LedFlow -> [Event] -> Member
 ofFlow flow = led (runId "r1") start {Event.flow = Leads flow} . map (leadSession,)
 
 handover :: Event
-handover = HandedOver (Handover Context (verbatim "half") (pure (verbatim "rest")))
+handover =
+    HandedOver (Handover Context (verbatim "half") (pure (verbatim "rest")) mempty)
 
 chief' :: SessionId
 chief' = SessionId "chief"

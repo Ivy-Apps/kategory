@@ -1,0 +1,5 @@
+[
+{"text":"Pages are 25,000 bytes"},
+{"text":"1. No hook saves the prompt - hooks.nix:33 - verified","source":"hooks.nix:33","span":9,"piece":"line","cited":[{"path":"nix/hooks.nix","start_line":33,"end_line":34,"text":"a = 1;\nb = 2;"}]},
+{"text":"## Notes","span":9,"piece":"remainder"}
+]

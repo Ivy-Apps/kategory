@@ -202,6 +202,7 @@ import Facts.Planning.Api (
     Correction,
     Outcome (..),
     PlanStep,
+    PlanningEvent (..),
     TicketStep,
     correctedBy,
     notesDone,
@@ -709,6 +710,9 @@ runStart = \case
     OfQuestion (UserNeededDone _ _) -> Nothing
     OfNote StopgapSet {} -> Nothing
     OfNote (StopgapUnset _ _) -> Nothing
+    OfNote (UserMessage _) -> Nothing
+    OfNote (FactLogged _) -> Nothing
+    OfPlanning (PlanChanged _) -> Nothing
     OfWorkgraph (SliceAdded _) -> Nothing
     OfWorkgraph (SliceChanged _) -> Nothing
     OfWorkgraph (SliceDropped _) -> Nothing
@@ -794,6 +798,9 @@ outcomeOf = \case
     OfQuestion (UserNeededDone _ _) -> Nothing
     OfNote StopgapSet {} -> Nothing
     OfNote (StopgapUnset _ _) -> Nothing
+    OfNote (UserMessage _) -> Nothing
+    OfNote (FactLogged _) -> Nothing
+    OfPlanning (PlanChanged _) -> Nothing
     OfWorkgraph (SliceAdded _) -> Nothing
     OfWorkgraph (SliceChanged _) -> Nothing
     OfWorkgraph (SliceDropped _) -> Nothing
@@ -1022,6 +1029,9 @@ applyArm g state n = \case
     reads a stopgap, so @state next@ is the same with or without one. -}
     OfNote event@StopgapSet {} -> inNotes n event state
     OfNote event@(StopgapUnset _ _) -> inNotes n event state
+    OfNote event@(UserMessage _) -> inNotes n event state
+    OfNote event@(FactLogged _) -> inNotes n event state
+    OfPlanning (PlanChanged _) -> Right state
     -- A slice's event is taken at any step: the lead plans and edits slices as it goes.
     OfWorkgraph (SliceAdded slice) -> going (inSlices (sliceAdded (fuelOf state) n slice))
     OfWorkgraph (SliceChanged slice) -> going (inSlices (sliceChanged slice))
@@ -2637,6 +2647,9 @@ reviewerRefused state = \case
     OfQuestion (UserNeededDone _ _) -> Right ()
     OfNote StopgapSet {} -> Right ()
     OfNote (StopgapUnset _ _) -> Right ()
+    OfNote (UserMessage _) -> Right ()
+    OfNote (FactLogged _) -> Right ()
+    OfPlanning (PlanChanged _) -> Right ()
     OfWorkgraph (SliceAdded _) -> Right ()
     OfWorkgraph (SliceChanged _) -> Right ()
     OfWorkgraph (SliceDropped _) -> Right ()

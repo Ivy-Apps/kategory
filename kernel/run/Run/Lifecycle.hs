@@ -23,6 +23,7 @@ import Engine.Run.Stored.Event (EngineEvent (..))
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Notes.Api (NoteEvent (..))
+import Facts.Planning.Api (PlanningEvent (..))
 import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
@@ -68,7 +69,8 @@ data Barred
 {- | One row per event, no @_@: a new event gets its row before it builds.
 'Logs' holds what may land after a stop or the end: a refusal, feedback,
 what the harness saw, a self-resume's step, a gap and its moves, a need's
-status, a void, an answer coming down, a note and an artifact. What the
+status, a void, an answer coming down, a note, an artifact, a fact and a
+message of the user's. What the
 harness hooks record on their own is 'Logs' too, as they fire in any
 standing: a session's start and its restart, a span's start and end, an
 agent ended with no hand-back.
@@ -91,6 +93,8 @@ effectOf = \case
     OfNote Noted {} -> Logs
     OfNote ArtifactLogged {} -> Logs
     OfNote (Retiered _ _) -> Logs
+    OfNote (UserMessage _) -> Logs
+    OfNote (FactLogged _) -> Logs
     OfEngine (SessionStarted _) -> Logs
     OfEngine Restarted -> Logs
     OfEngine (SpanStarted _) -> Logs
@@ -130,6 +134,7 @@ effectOf = \case
     OfQuestion (UserNeeded _) -> Works
     OfNote StopgapSet {} -> Works
     OfNote (StopgapUnset _ _) -> Works
+    OfPlanning (PlanChanged _) -> Works
     OfWorkgraph (SliceAdded _) -> Works
     OfWorkgraph (SliceChanged _) -> Works
     OfWorkgraph (SliceDropped _) -> Works

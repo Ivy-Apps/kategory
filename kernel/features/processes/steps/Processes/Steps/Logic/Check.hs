@@ -29,6 +29,7 @@ import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Planning.Api (Outcome (ConfirmConfirmed))
+import Facts.Planning.Api qualified as Event (PlanningEvent (..))
 import Facts.Questions.Api (
     Asker (Itself),
     Asking (..),
@@ -332,6 +333,9 @@ ownersRefusal state = \case
     OfQuestion Event.UserNeededDone {} -> Nothing
     OfNote Event.StopgapSet {} -> Nothing
     OfNote Event.StopgapUnset {} -> Nothing
+    OfNote Event.UserMessage {} -> Nothing
+    OfNote Event.FactLogged {} -> Nothing
+    OfPlanning Event.PlanChanged {} -> Nothing
     OfWorkgraph Event.SliceAdded {} -> Nothing
     OfWorkgraph Event.SliceChanged {} -> Nothing
     OfWorkgraph Event.SliceDropped {} -> Nothing
@@ -471,6 +475,9 @@ outsidePlanStep absent state = \case
     OfQuestion Event.UserNeededDone {} -> Nothing
     OfNote Event.StopgapSet {} -> Nothing
     OfNote Event.StopgapUnset {} -> Nothing
+    OfNote Event.UserMessage {} -> Nothing
+    OfNote Event.FactLogged {} -> Nothing
+    OfPlanning Event.PlanChanged {} -> Nothing
     OfWorkgraph Event.SliceAdded {} -> Nothing
     OfWorkgraph Event.SliceChanged {} -> Nothing
     OfWorkgraph Event.SliceDropped {} -> Nothing

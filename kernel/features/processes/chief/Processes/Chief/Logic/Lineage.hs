@@ -61,7 +61,8 @@ import Engine.Run.Stored.Principal (ChildTask (..), principalShape)
 import Engine.Run.Stored.Span (AgentGone (..))
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
-import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Api (Fact (..), NoteEvent (..), Origin (..))
+import Facts.Planning.Api (PlanningEvent (..))
 import Facts.Questions.Api (Decider (..), QuestionEvent (..))
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
@@ -773,6 +774,11 @@ showsOf = \case
     OfQuestion (UserNeeded _) -> Moves
     OfNote StopgapSet {} -> Moves
     OfNote (StopgapUnset _ _) -> Moves
+    OfNote (UserMessage _) -> Elsewhere
+    OfNote (FactLogged fact) -> case fact.origin of
+        ByLead -> Moves
+        FromReport _ _ -> Elsewhere
+    OfPlanning (PlanChanged _) -> Moves
     OfWorkgraph (SliceAdded _) -> Moves
     OfWorkgraph (SliceChanged _) -> Moves
     OfWorkgraph (SliceDropped _) -> Moves

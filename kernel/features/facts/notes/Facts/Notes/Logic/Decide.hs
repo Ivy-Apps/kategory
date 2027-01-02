@@ -13,6 +13,7 @@ import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (..),
  )
+import Facts.Notes.Data.Stored.Retier (Retier (..))
 import Facts.Notes.Logic.Mode (besidesMode)
 import Facts.Notes.Logic.Tiers (tiersFor)
 import Numeric.Natural (Natural)
@@ -28,19 +29,25 @@ decide ::
 decide movableAt inForce = \case
     ArtifactLogged {} -> Right ()
     Noted {} -> Right ()
-    Retiered target tier -> case movableAt target of
-        Nothing -> Left (UnknownItem target (Map.keys inForce))
-        Just Free -> Right ()
-        Just movable@(Bound bound)
-            | tier `elem` tiersFor movable -> Right ()
-            | otherwise -> Left (TierRefused target bound tier)
+    Retiered target retier -> case retier of
+        Ranked tier _ -> ranks target tier
+        Fixed tier _ -> ranks target tier
+        MergedUnder _ -> Right ()
     Instructed instruction replaces ->
         for_ replaces $ \old ->
             unless (Map.member old (replaceable instruction.kind)) $
                 Left (NoActiveInstruction old instruction.kind (Map.keys others))
     StopgapSet {} -> Right ()
     StopgapUnset _ _ -> Right ()
+    UserMessage _ -> Right ()
+    FactLogged _ -> Right ()
   where
+    ranks target tier = case movableAt target of
+        Nothing -> Left (UnknownItem target (Map.keys inForce))
+        Just Free -> Right ()
+        Just movable@(Bound bound)
+            | tier `elem` tiersFor movable -> Right ()
+            | otherwise -> Left (TierRefused target bound tier)
     others = besidesMode inForce
     replaceable = \case
         AutonomousInstruction -> inForce

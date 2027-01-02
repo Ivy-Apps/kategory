@@ -17,6 +17,7 @@ import Engine.Run.Stored.Span (SpanStart (..), closingText)
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Notes.Api (Instruction (..), NoteEvent (..), aboutText)
+import Facts.Planning.Api (PlanningEvent (..))
 import Facts.Questions.Api (QuestionEvent (..), replyWords)
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
@@ -97,6 +98,9 @@ lineText line = case line.event of
     OfQuestion UserNeededDone {} -> AsRow
     OfNote StopgapSet {} -> AsRow
     OfNote StopgapUnset {} -> AsRow
+    OfNote UserMessage {} -> AsRow
+    OfNote FactLogged {} -> AsRow
+    OfPlanning PlanChanged {} -> AsRow
     OfWorkgraph SliceAdded {} -> AsRow
     OfWorkgraph SliceChanged {} -> AsRow
     OfWorkgraph SliceDropped {} -> AsRow

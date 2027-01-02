@@ -79,6 +79,7 @@ isDrop = \case
     FilesFiltered -> False
     AfterRetired -> False
     TrivialRetired -> False
+    RetierFixesOrMerges -> False
 
 genChain :: Gen Upcaster -> Gen [Upcaster]
 genChain = Gen.list (Range.linear 0 4)
@@ -95,6 +96,7 @@ genStep =
         , FilesFiltered
         , AfterRetired
         , TrivialRetired
+        , RetierFixesOrMerges
         ]
 
 genReason :: Gen DropReason
