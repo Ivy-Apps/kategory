@@ -20,6 +20,7 @@ import App.Command (
  )
 import App.Next qualified as Advice
 import App.Record (Recording (..))
+import App.Resume (planLogged)
 import App.Shell.Commit (
     Loaded (..),
     LockedRun (..),
@@ -98,6 +99,7 @@ import Facts.Gaps.Api (GapDraft (..), GapEvent (..), Scored (..), similarLines)
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapSimilar
 import Facts.Notes.Api (NoteEvent (..))
+import Facts.Planning.Api (PlanningEvent (..))
 import Facts.Questions.Api (
     Asker (..),
     Asking (..),
@@ -131,7 +133,7 @@ import Run.Fold qualified as Fold
 import Run.Job (BriefPart (..))
 import Run.Role (RoleDef (..))
 import Run.Role qualified as Role
-import Run.State (RunState (..), askedAt)
+import Run.State (Refusal (NothingToReplan), RunState (..), askedAt)
 import Run.State qualified as State
 import Run.Strictness (Strictness (..), strictness)
 import Run.Table (Steps)
@@ -208,8 +210,11 @@ recordedAs after alike recording written = case recording of
     HeadOf task sha ->
         printed
             ("task " <> taskIdText task <> " head " <> shaText sha <> "\n" <> nextLine)
-    Plain _ ->
-        requirementsEdited after written <> decisionsLogged written <> recorded written
+    Plain event ->
+        requirementsEdited after written
+            <> decisionsLogged written
+            <> factHeld event written
+            <> recorded written
     AddsRequirement _ -> requirementsEdited after written <> recorded written
     Judging _ _ -> recorded written
     JoinsFix _ -> recorded written
@@ -246,6 +251,15 @@ decisionsLogged written =
             , Observed decision@(Hook.DecisionMade _) <- [w.envelope.event]
             ]
 
+-- | That the run holds this fact's words already, so nothing was written.
+factHeld :: Event -> [Written] -> Output
+factHeld event written =
+    printed
+        ( foldMap
+            (const "fact saved already: nothing written\n")
+            [() | null written, OfNote FactLogged {} <- [event]]
+        )
+
 -- | What a command appends and prints, from what it read and the run under its lock, or why not.
 planOf ::
     Steps -> CommandReads -> LockedRun -> RunCommand -> Either Unplanned Plan
@@ -277,6 +291,12 @@ planOf steps reads' locked@(LockedRun _ run) = \case
             )
     RaiseFrom cid findings -> raisedFrom state.start.flow state.review cid findings
     Override target why -> Right (Plan [OfEngine (Overridden target why)] (const recorded))
+    -- Checked as it is typed, never on replay: a plan voided later leaves the log whole.
+    Replan words'
+        | planLogged (keptLines run) ->
+            Right (Plan [OfPlanning (PlanChanged words')] (const recorded))
+        | otherwise ->
+            Left (Refusing (StepRefused (Steps.ByFold (NothingToReplan words'))))
     Void n why -> Right (Plan [OfEngine (Voided n why)] (const recorded))
     AskOwn kind how text labels -> askOwnPlan run kind how text labels
     AskFrom kind from text labels ->
@@ -747,6 +767,7 @@ heldFor answerer command stamp run = case command of
     Brief _ _ -> Nothing
     ShowRun -> Nothing
     Override _ _ -> Nothing
+    Replan _ -> untaken stamp run
     Void _ _ -> Nothing
     AskOwn {} -> Nothing
     AskFrom {} -> Nothing

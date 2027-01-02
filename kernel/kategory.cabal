@@ -317,6 +317,7 @@ library app
     App.Shell
     App.Shell.Artifacts
     App.Shell.Autonomous
+    App.Shell.Bridge
     App.Shell.ChiefArchive
     App.Shell.ChiefGitHub
     App.Shell.ChiefInbox
@@ -487,6 +488,7 @@ library facts-notes
     Facts.Notes.Logic.Mode
     Facts.Notes.Logic.Places
     Facts.Notes.Logic.Reading
+    Facts.Notes.Logic.Report
     Facts.Notes.Logic.Tiers
     Facts.Notes.View.Command
     Facts.Notes.View.Lines
@@ -1165,6 +1167,7 @@ library processes-hooks
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-gaps
+    , kategory:facts-notes
     , kategory:facts-planning
     , kategory:facts-review
     , kategory:facts-usage
@@ -2090,6 +2093,7 @@ library app-tests
     App.Shell.CloseIssueSpec
     App.Shell.ContextSpec
     App.Shell.DeniedSpec
+    App.Shell.FactsSpec
     App.Shell.FeedbackSpec
     App.Shell.FixSpec
     App.Shell.GapSameSpec
@@ -2258,6 +2262,7 @@ library facts-notes-tests
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
     Facts.Notes.Logic.PlacesSpec
+    Facts.Notes.Logic.ReportSpec
     Facts.Notes.Logic.TiersSpec
     Facts.Notes.View.TidySpec
 
@@ -3351,6 +3356,7 @@ test-suite state-e2e
     App.E2E.ShowRunSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
+    App.E2E.TakeoverPlaceSpec
     App.E2E.TakeoverSpec
     App.E2E.TenXSpec
     App.E2E.Testlib.HarnessEval

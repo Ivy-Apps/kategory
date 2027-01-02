@@ -57,10 +57,8 @@ fileOf ending name = Text.unpack (launchNameText name <> ending)
 
 data Ticket = Ticket
     { run :: RunId
-    , runFolder :: AbsPath
-    -- ^ Where @state@ finds the run.
     , nextFolder :: AbsPath
-    -- ^ Where the next agent starts. It can be another one.
+    -- ^ Where the next agent starts.
     , command :: Command
     -- ^ The next agent's, with all its arguments.
     , sent :: Set Name

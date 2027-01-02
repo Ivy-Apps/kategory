@@ -29,6 +29,7 @@ module App.Resume (
     Missing (..),
     missingOf,
     missingFix,
+    planLogged,
     plannedScope,
 ) where
 
@@ -84,7 +85,7 @@ import Facts.Notes.Api (
     unsorted,
  )
 import Facts.Notes.Api qualified as Note
-import Facts.Planning.Api (Outcome (..))
+import Facts.Planning.Api (Outcome (..), PlanningEvent (..))
 import Facts.Questions.Api (
     Asking (..),
     Pending (..),
@@ -199,7 +200,7 @@ import Shared.Stored.StepArtifact (
     runFlowName,
     urlText,
  )
-import Shared.Stored.Text (Verbatim, oneLineText, verbatimText)
+import Shared.Stored.Text (Verbatim, flattened, oneLineText, verbatimText)
 import Shared.Stored.Tier (Tier (..), tierFlag)
 import Shared.Stored.Words (timeText, tshow)
 
@@ -367,6 +368,12 @@ plannedScope state logged = foldMap scope (latestPlan (keptOf logged))
                 ( foldMap (pure . blocked "goal:" . verbatimText . snd) (goalOf state)
                     <> decisions (const []) (const quoted) id state logged
                 )
+
+-- | Whether these lines hold a plan or design the user may change: one the plan step named, or one registered.
+planLogged :: [Envelope] -> Bool
+planLogged lines' =
+    isJust (latestPlan lines')
+        || Artifact.Plan `elem` [file.kind | (_, File file) <- artifactsOf lines']
 
 -- | The path of the latest plan these lines took: the plan step's outcome names it.
 latestPlan :: [Envelope] -> Maybe FilePath
@@ -827,7 +834,7 @@ takeOver input = case standingOf input.state of
     run = input.state.run
 
 {- | What moved the run after its latest handover, oldest first: each step
-taken, each override and each question asked since and still open, the newest
+taken, each override, each plan change and each question asked since and still open, the newest
 'sinceCap' of them. Printed at all, it marks the handover's next steps stale.
 -}
 sinceHandover :: Input -> [Section]
@@ -847,6 +854,9 @@ sinceHandover input = foldMap (since . fst) (lastHandover input)
             ( [eventType line.event | Took {} <- [line.event]]
                 <> [ "overridden to " <> stateNameText to <> ": " <> why
                    | OfEngine (Overridden to why) <- [line.event]
+                   ]
+                <> [ "plan changed: " <> oneLineText (flattened (verbatimText words'))
+                   | OfPlanning (PlanChanged words') <- [line.event]
                    ]
                 <> [ "asked "
                         <> kindName asking.question.kind

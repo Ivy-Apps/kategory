@@ -86,6 +86,7 @@ module Processes.Hooks.Api (
 
     -- * Event source
     lineSource,
+    factSource,
     unheldLines,
     spanStartedSource,
     spanContinuedSource,
@@ -332,6 +333,7 @@ import Processes.Hooks.Logic.Source (
     chiefSentSource,
     childReopenedSource,
     childSpawnedSource,
+    factSource,
     goneSource,
     handbackRefusedSource,
     handedUpSources,

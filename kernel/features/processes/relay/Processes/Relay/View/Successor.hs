@@ -1,7 +1,6 @@
 -- | Reads what @state relay successor@ printed.
-module Processes.Relay.View.Successor (readAsked, utf8Path) where
+module Processes.Relay.View.Successor (readAsked) where
 
-import Control.Monad ((>=>))
 import Data.ByteString (ByteString)
 import Data.Foldable (asum)
 import Data.List.NonEmpty (nonEmpty)
@@ -11,7 +10,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
 import Processes.Relay.Data.Derived.Environment (utf8Text)
 import Processes.Relay.Data.Derived.Successor (Asked (..), Successor (..))
-import Shared.Stored.Artifact (AbsPath, absPath)
+import Shared.Stored.Artifact (absPath)
 import Shared.Stored.StepArtifact (parseNonBlank)
 
 {- | Given its exit code, its output and its errors. Its @resume with:@ line is
@@ -31,7 +30,3 @@ successorIn printed =
         <*> (absPath . Text.unpack =<< after "successor dir: ")
   where
     after key = asum (map (Text.stripPrefix key) printed)
-
--- | JSON would name another folder for one that is not strict UTF-8.
-utf8Path :: ByteString -> Maybe AbsPath
-utf8Path = utf8Text >=> absPath . Text.unpack

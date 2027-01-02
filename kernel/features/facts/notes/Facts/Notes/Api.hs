@@ -21,6 +21,9 @@ module Facts.Notes.Api (
     noteEventData,
     noteEventReaders,
 
+    -- * Report
+    reportFacts,
+
     -- * Instruction
     About (..),
     Instruction (..),
@@ -151,6 +154,7 @@ import Facts.Notes.Logic.Places (
     unsorted,
  )
 import Facts.Notes.Logic.Reading (Reading (..), reading, standing)
+import Facts.Notes.Logic.Report (reportFacts)
 import Facts.Notes.Logic.Tiers (itemBound, movable, onReplay, tiersFor)
 import Facts.Notes.View.Command (
     Location (..),
