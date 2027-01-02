@@ -3167,12 +3167,18 @@ def read_store(store: Path) -> list[RunLog]:
                 JOIN questions AS q ON q.run_id = d.run_id AND q.id = d.question_id
             """).fetchall(),
         )
-        # No projection holds a plan change, so this counts events by type: a voided one counts too.
+        # No projection holds a plan change, so this counts its events, each voided one left out.
         plan_changes = dict(
             cast(
                 "list[tuple[str, int]]",
                 db.execute("""
-                    SELECT run_id, count(*) FROM events WHERE type = 'plan_changed' GROUP BY run_id
+                    SELECT run_id, count(*) FROM events AS e
+                    WHERE type = 'plan_changed' AND NOT EXISTS (
+                        SELECT 1 FROM events AS v
+                        WHERE v.run_id = e.run_id AND v.type = 'voided'
+                            AND v.data ->> 'seq' = e.seq
+                    )
+                    GROUP BY run_id
                 """).fetchall(),
             )
         )

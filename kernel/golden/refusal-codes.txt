@@ -9,6 +9,7 @@ not_skippable
 out_of_budget
 still_open
 nothing_to_extend
+nothing_to_replan
 no_single_state
 asked_twice
 not_pending

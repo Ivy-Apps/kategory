@@ -55,11 +55,13 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             , ("a chief", startedFleet)
             ]
             $ \(whose, started') ->
-                it ("nothing_to_replan: the words of " <> whose <> "'s user kept as an instruction") $ \world -> do
-                    _ <- started' world
-                    fixedAfter world "nothing_to_replan" ["replan", "it's read-only\nfor guests"]
-                    shown <- called world ["resume"]
-                    shown `shouldSatisfy` any ("it's read-only" `Text.isInfixOf`)
+                it
+                    ("nothing_to_replan: the words of " <> whose <> "'s user kept as an instruction")
+                    $ \world -> do
+                        _ <- started' world
+                        fixedAfter world "nothing_to_replan" ["replan", "it's read-only\nfor guests"]
+                        shown <- called world ["resume"]
+                        shown `shouldSatisfy` any ("it's read-only" `Text.isInfixOf`)
 
         it "task_needed: the task built on it moved off, then it dropped" $ \world -> do
             _ <- tenXAtFanOut world

@@ -3223,8 +3223,12 @@ proposeWalk = describe "the propose block" $ do
                             2
                             (Right (Just landing, Just "use Postgres\nkeep the rest"))
 
-        for_ [("review", reviewGraph), ("pr-review", flowGraph PrReviewFlow), ("fleet", fleetGraph)] $
-            \(flow, on) ->
+        for_
+            [ ("review", reviewGraph)
+            , ("pr-review", flowGraph PrReviewFlow)
+            , ("fleet", fleetGraph)
+            ]
+            $ \(flow, on) ->
                 it ("is refused in " <> flow <> ", which plans nothing") $
                     nameAt <$> replayRun on [changed]
                         `shouldBe` Left (NothingToReplan (verbatim "use Postgres\nkeep the rest"))

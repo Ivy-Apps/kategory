@@ -300,11 +300,23 @@ spec = describe "state over the doubles" $ do
                 $ \world -> do
                     _ <- drive world (Record ["fuel.set", "balanced"] : toImplement)
 
-                    _ <- succeeds world ["replan", "make it read-only"]
+                    succeeds world ["record", "instructed", "goal", "Ship it."]
+                    succeeds world ["replan", "make it read-only"]
                     advice <- called world ["next"]
                     asked <-
                         called world ["ask", "--kind", "Confirm", "the", "new", "plan", "holds?"]
-                    _ <- succeeds world ["handover", "--reason", "context", "--summary", "s", "--next", "plan", "--reviewed"]
+                    _ <-
+                        succeeds
+                            world
+                            [ "handover"
+                            , "--reason"
+                            , "context"
+                            , "--summary"
+                            , "s"
+                            , "--next"
+                            , "plan"
+                            , "--reviewed"
+                            ]
                     packet <- called world ["resume"]
 
                     ( filter ("Re-plan for:" `Text.isInfixOf`) advice
@@ -662,19 +674,23 @@ spec = describe "state over the doubles" $ do
                                ]
                 ruled `shouldSatisfy` (not . any ("triage: BLOCKED no access" `Text.isInfixOf`))
 
-            it "names state replan under a worker's finding that the plan is wrong, and no other stop" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                said <- for ["BLOCKED no access\n", "NEEDS_DECISION plan wrong: no such table\n"] $ \line -> do
-                    succeedsIn world line ["handback", "implementer", "--slice", "s1"]
-                    advice <- called world ["next"]
-                    succeeds world ["ask", "--kind", "Pick", "--from", "implementer", "what now?"]
-                    pure (filter ("state replan" `Text.isInfixOf`) advice)
+            for_
+                [ ("BLOCKED no access\n", [])
+                ,
+                    ( "NEEDS_DECISION plan wrong: no such table\n"
+                    ,
+                        [ "  once the user agrees that the plan is wrong: state replan <text>, in their words"
+                        ]
+                    )
+                ]
+                $ \(said, named) ->
+                    it ("names state replan only under a plan found wrong: " <> show said) $ \world -> do
+                        _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                        succeedsIn world said ["handback", "implementer", "--slice", "s1"]
 
-                said
-                    `shouldBe` [
-                               []
-                               , ["  once the user agrees that the plan is wrong: state replan <text>, in their words"]
-                               ]
+                        advice <- called world ["next"]
+
+                        filter ("state replan" `Text.isInfixOf`) advice `shouldBe` named
 
             describe "in a fleet run" $ do
                 it

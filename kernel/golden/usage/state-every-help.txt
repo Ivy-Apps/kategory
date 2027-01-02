@@ -893,6 +893,14 @@ Usage: state override <state> <why>
 Available options:
   -h,--help                Show this help text
 
+$ state replan --help
+Usage: state replan '<the user's words>'
+
+  Send the run back to plan for the user's change, in their words
+
+Available options:
+  -h,--help                Show this help text
+
 $ state void --help
 Usage: state void <seq> <why>
 
