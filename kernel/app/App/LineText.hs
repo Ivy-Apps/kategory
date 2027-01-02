@@ -152,7 +152,9 @@ factText :: Envelope -> Notes.Fact -> Text
 factText line fact =
     ended (verbatimText fact.text)
         <> foldMap (named "source: " . nonBlankText) fact.source
-        <> foldMap (named "report: " . storedLoad . EventRef line.run . (.spanSeq)) reporter
+        <> foldMap
+            (named "report: " . storedLoad . EventRef line.run . (.spanSeq))
+            reporter
         <> foldMap (named "commit: " . shaText) line.head
   where
     named label value = label <> value <> "\n"

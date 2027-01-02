@@ -278,9 +278,18 @@ data LinesLogged = LinesLogged
 
 -- | A hand-back's @Gap:@ and @Decided:@ lines logged ('workerLinesLogged'), then the facts of its report ('factsLogged').
 linesLogged ::
-    Steps -> Maybe AgentId -> Maybe SpanId -> AgentRole -> Text -> LockedRun -> LinesLogged
+    Steps ->
+    Maybe AgentId ->
+    Maybe SpanId ->
+    AgentRole ->
+    Text ->
+    LockedRun ->
+    LinesLogged
 linesLogged steps agent own role message locked =
-    LinesLogged (said.written <> facts.written) (said.told <> facts.told) facts.after
+    LinesLogged
+        (said.written <> facts.written)
+        (said.told <> facts.told)
+        facts.after
   where
     said = workerLinesLogged steps agent role message locked
     facts = factsLogged steps own role message said.after
@@ -320,10 +329,15 @@ savedFacts run written = case NonEmpty.nonEmpty saved of
             <> " from the report: save none of it again\n"
             <> foldMap unnumbered (if length facts > 1 then toList facts else [])
   where
-    saved = [(w.envelope, fact) | w <- written, OfNote (Notes.FactLogged fact) <- [w.envelope.event]]
+    saved =
+        [ (w.envelope, fact)
+        | w <- written
+        , OfNote (Notes.FactLogged fact) <- [w.envelope.event]
+        ]
     -- Nothing is logged between them, so the numbers have no gap.
     numbers seqs
-        | NonEmpty.head seqs == NonEmpty.last seqs = "fact " <> tshow (NonEmpty.head seqs)
+        | NonEmpty.head seqs == NonEmpty.last seqs =
+            "fact " <> tshow (NonEmpty.head seqs)
         | otherwise =
             "facts " <> tshow (NonEmpty.head seqs) <> "-" <> tshow (NonEmpty.last seqs)
     unnumbered (line, fact) = case fact.origin of

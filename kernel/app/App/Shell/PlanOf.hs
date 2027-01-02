@@ -252,7 +252,11 @@ decisionsLogged written =
 -- | That the run holds this fact's words already, so nothing was written.
 factHeld :: Event -> [Written] -> Output
 factHeld event written =
-    printed (foldMap (const "fact saved already: nothing written\n") [() | OfNote FactLogged {} <- [event], null written])
+    printed
+        ( foldMap
+            (const "fact saved already: nothing written\n")
+            [() | null written, OfNote FactLogged {} <- [event]]
+        )
 
 -- | What a command appends and prints, from what it read and the run under its lock, or why not.
 planOf ::

@@ -15,7 +15,15 @@ import Run.Event (Event (..))
 import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Text (verbatimText)
 import Shared.Testlib.Spelled (titled, verbatim)
-import Test.Hspec (Spec, before, describe, it, shouldBe, shouldContain, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    before,
+    describe,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = describe "a run's facts over the doubles" $ before newWorld $ do
@@ -25,9 +33,17 @@ spec = describe "a run's facts over the doubles" $ before newWorld $ do
             said <- handsBack role report world
             saved <- factsOf world
             map shape saved
-                `shouldBe` [ (Just Notes.NumberedLine, "1. Pages are 25 KB, `Page.hs:150`\n   - measured", Just "Page.hs:150")
+                `shouldBe` [
+                               ( Just Notes.NumberedLine
+                               , "1. Pages are 25 KB, `Page.hs:150`\n   - measured"
+                               , Just "Page.hs:150"
+                               )
                            , (Just Notes.NumberedLine, "2. No hook saves it", Nothing)
-                           , (Just Notes.Remainder, "READY looked\nAlso: it stops at 50\nGap: harness tool papercut slow grep", Nothing)
+                           ,
+                               ( Just Notes.Remainder
+                               , "READY looked\nAlso: it stops at 50\nGap: harness tool papercut slow grep"
+                               , Nothing
+                               )
                            ]
             -- The lead reads the line the kernel took nothing of, and no other.
             drop 1 said
@@ -44,6 +60,7 @@ spec = describe "a run's facts over the doubles" $ before newWorld $ do
     it "keeps none in a review run" $ \world -> do
         _ <- startedIn world ["--flow", "review", "--base", "main"]
         _ <- handsBack "researcher" report world
+        loggedEvents world >>= (`shouldContain` ["span_ended"])
         factsOf world >>= (`shouldBe` [])
 
     it "keeps a report once, handed back by its hook, then piped in" $ \world -> do
@@ -83,7 +100,7 @@ spec = describe "a run's facts over the doubles" $ before newWorld $ do
         run <- startedRun world
         editLog world (appendEvent (OfNote (Notes.UserMessage message)))
         shown <- called world ["show", run <> ":2"]
-        drop 1 shown `shouldBe` ["Fix it.", "", "  Keep the old API."]
+        shown `shouldBe` ["Fix it.", "", "  Keep the old API."]
 
     it "refuses a blank fact with a fix, logging nothing" $ \world -> do
         _ <- startedRun world
@@ -108,7 +125,8 @@ report =
 handsBack :: Text -> Text -> IORef World -> IO [Text]
 handsBack role text world = do
     spawnedAndBound world role "a1" "Topic: the store"
-    foldMap Text.lines . contextOf <$> hook world "handback" (handedBackBy role "a1" text)
+    foldMap Text.lines . contextOf
+        <$> hook world "handback" (handedBackBy role "a1" text)
 
 factsOf :: IORef World -> IO [Notes.Fact]
 factsOf world = do

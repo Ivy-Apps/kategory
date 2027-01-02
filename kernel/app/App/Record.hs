@@ -165,8 +165,8 @@ import Shared.Stored.StepArtifact (
     VerdictKey,
     judgementText,
     nonBlankText,
-    parseNonBlank,
     parseNamesOrNone,
+    parseNonBlank,
     parsePrUrl,
     prUrlRule,
  )
@@ -590,13 +590,19 @@ recordables =
                     . Decision Lead (if switched "important" a then Important else Routine)
                 )
                 (parseVerbatim (Text.unwords a.positional))
-    , atRoot
-        $ recordable "fact" "'<words>'" [] [Flag "source" "<where>" Optional]
-        $ \a -> do
-            text <- maybe (Left "the fact's words") Right (parseVerbatim (Text.unwords a.positional))
-            source <-
-                traverse (maybe (Left "where the fact was found") Right . parseNonBlank) (option "source" a)
-            Right (Plain (OfNote (FactLogged (Notes.Fact text source Notes.ByLead []))))
+    , atRoot $
+        recordable "fact" "'<words>'" [] [Flag "source" "<where>" Optional] $
+            \a -> do
+                text <-
+                    maybe
+                        (Left "the fact's words")
+                        Right
+                        (parseVerbatim (Text.unwords a.positional))
+                source <-
+                    traverse
+                        (maybe (Left "where the fact was found") Right . parseNonBlank)
+                        (option "source" a)
+                Right (Plain (OfNote (FactLogged (Notes.Fact text source Notes.ByLead []))))
     , atRoot
         $ recordable
             "user_needed"

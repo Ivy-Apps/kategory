@@ -20,18 +20,23 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "a report's facts" $ do
     it "hold every line with words, each piece's in the report's order" . hedgehog $ do
-        report <- forAll . fmap Text.concat . Gen.list (Range.linear 0 25) $ Gen.element shards
+        report <-
+            forAll . fmap Text.concat . Gen.list (Range.linear 0 25) $ Gen.element shards
         let numbered = texts NumberedLine report
             others = texts Remainder report
             kept = wordy (Text.unlines (numbered <> others))
         cover 20 "numbered lines and others" (not (null numbered) && not (null others))
         -- The two pieces, merged back, are the report: neither loses, adds or reorders a line.
-        interleaves (wordy (Text.unlines numbered)) (wordy (Text.unlines others)) (wordy report)
+        interleaves
+            (wordy (Text.unlines numbered))
+            (wordy (Text.unlines others))
+            (wordy report)
             === True
         length kept === length (wordy report)
 
-    it "keep a numbered line with the lines that continue it, past a blank line when indented" $
-        pieces
+    it
+        "keep a numbered line with the lines that continue it, past a blank line when indented"
+        $ pieces
             "READY done\n1. Pages are 25 KB\n   - see it\nand more\n\n   still it\n\n2) Next\nUnknown: why\n"
             `shouldBe` [ (NumberedLine, "1. Pages are 25 KB\n   - see it\nand more\n   still it")
                        , (NumberedLine, "2) Next")
@@ -49,7 +54,11 @@ spec = describe "a report's facts" $ do
     it "are none of a blank report" $ pieces " \n\n" `shouldBe` []
 
     for_
-        [ ("a file's lines", "1. Cut at `app/Page.hs:150-152,160`, sure", Just "app/Page.hs:150-152,160")
+        [
+            ( "a file's lines"
+            , "1. Cut at `app/Page.hs:150-152,160`, sure"
+            , Just "app/Page.hs:150-152,160"
+            )
         , ("a file with no line", "1. In (README.md).", Just "README.md")
         , ("a URL", "1. Per https://a.dev/x?y=1. Yes", Just "https://a.dev/x?y=1")
         , ("an issue", "1. Fixed in acme/app#430", Just "acme/app#430")
@@ -62,14 +71,30 @@ spec = describe "a report's facts" $ do
 
 shards :: [Text]
 shards =
-    ["1. ", "2) ", "- ", "\n", "\n\n", "```", "**", "Unknown:", "a b", "  ", "#", "`x.hs:1`", "\r\n"]
+    [ "1. "
+    , "2) "
+    , "- "
+    , "\n"
+    , "\n\n"
+    , "```"
+    , "**"
+    , "Unknown:"
+    , "a b"
+    , "  "
+    , "#"
+    , "`x.hs:1`"
+    , "\r\n"
+    ]
 
 facts :: Text -> [Fact]
 facts = reportFacts (FromReport (SpanId 7))
 
 pieces :: Text -> [(Piece, Text)]
 pieces report =
-    [(piece, verbatimText fact.text) | fact <- facts report, FromReport _ piece <- [fact.origin]]
+    [ (piece, verbatimText fact.text)
+    | fact <- facts report
+    , FromReport _ piece <- [fact.origin]
+    ]
 
 texts :: Piece -> Text -> [Text]
 texts wanted report = [text | (piece, text) <- pieces report, piece == wanted]

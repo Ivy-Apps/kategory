@@ -3,6 +3,7 @@ any text gives facts, and no line of it with words is lost.
 -}
 module Facts.Notes.Logic.Report (reportFacts) where
 
+import Control.Monad ((<=<))
 import Data.Bifunctor qualified as Bifunctor
 import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.List (mapAccumL)
@@ -29,11 +30,12 @@ reportFacts origin report = case numberedOf marked of
     fact piece text =
         [ Fact {text = said, source = source, origin = origin piece, cited = []}
         | Just said <- [parseVerbatim text]
-        , let source = case piece of
-                NumberedLine -> firstSource text
-                -- Many lines, so no one source is theirs.
-                Remainder -> Nothing
         ]
+      where
+        source = case piece of
+            NumberedLine -> firstSource text
+            -- Many lines, so no one source is theirs.
+            Remainder -> Nothing
 
 -- | What a line with words is to the numbered lines.
 data Mark = Starts | Continues | Aside
@@ -46,7 +48,9 @@ marks :: Text -> [(Mark, Text)]
 marks =
     mapMaybe (\(mark, line) -> (,line) <$> mark)
         . snd
-        . mapAccumL (\reading line -> Bifunctor.second (,line) (step reading line)) Outside
+        . mapAccumL
+            (\reading line -> Bifunctor.second (,line) (step reading line))
+            Outside
         . Text.lines
   where
     step reading line
@@ -82,12 +86,13 @@ isNumbered :: Text -> Bool
 isNumbered line =
     Text.length indent <= 3
         && Text.length digits `elem` [1, 2]
-        && maybe False closes (Text.uncons after)
+        && any closes (Text.uncons after)
   where
     (indent, item) = Text.span (== ' ') line
     (digits, after) = Text.span isDigit (unbold (withoutMarker ["- ", "* "] item))
     closes (mark, text) =
-        mark `elem` (".)" :: String) && maybe False (isSpace . fst) (Text.uncons (unbold text))
+        mark `elem` (".)" :: String)
+            && any (isSpace . fst) (Text.uncons (unbold text))
     unbold text = fromMaybe text (Text.stripPrefix "**" text)
 
 -- | A heading, or the label of what a report says past its facts.
@@ -96,16 +101,28 @@ opensSection line = "#" `Text.isPrefixOf` line || any opens labels
   where
     said = Text.toLower (Text.dropWhile (not . isWord) line)
     opens label = case Text.stripPrefix label said of
-        Just after -> maybe True (not . isWord . fst) (Text.uncons after)
+        Just after -> all (not . isWord . fst) (Text.uncons after)
         Nothing -> False
     isWord c = isAlphaNum c || c == '_'
     labels =
-        ["unknown", "not checked", "note", "notes", "gap", "decided", "open", "path", "paths"]
+        [ "unknown"
+        , "not checked"
+        , "note"
+        , "notes"
+        , "gap"
+        , "decided"
+        , "open"
+        , "path"
+        , "paths"
+        ]
 
 -- | The first place the text names: a URL, a file with its lines, a paper or an issue.
 firstSource :: Text -> Maybe NonBlank
 firstSource =
-    (parseNonBlank =<<) . listToMaybe . mapMaybe (sourceOf . bare) . Text.split parts
+    parseNonBlank
+        <=< listToMaybe
+            . mapMaybe (sourceOf . bare)
+            . Text.split parts
   where
     parts c = isSpace c || c `elem` ("`\"'<>()[]" :: String)
     bare = Text.dropAround (`elem` ("*.,;:" :: String))
@@ -120,7 +137,9 @@ sourceOf word
     (name, after) = Text.breakOn ":" word
     places =
         Text.dropAround (`elem` ("-," :: String)) $
-            Text.takeWhile (\c -> isDigit c || c `elem` ("-," :: String)) (Text.drop 1 after)
+            Text.takeWhile
+                (\c -> isDigit c || c `elem` ("-," :: String))
+                (Text.drop 1 after)
     isFile file =
         Text.all (\c -> isAlphaNum c || c `elem` ("_./-~@" :: String)) file
             && any (`Text.isSuffixOf` file) extensions
@@ -134,4 +153,16 @@ sourceOf word
                 && Text.length number > 1
                 && Text.all isDigit (Text.drop 1 number)
     extensions =
-        [".hs", ".py", ".md", ".nix", ".json", ".sh", ".txt", ".ts", ".toml", ".yaml", ".yml", ".jsonl"]
+        [ ".hs"
+        , ".py"
+        , ".md"
+        , ".nix"
+        , ".json"
+        , ".sh"
+        , ".txt"
+        , ".ts"
+        , ".toml"
+        , ".yaml"
+        , ".yml"
+        , ".jsonl"
+        ]

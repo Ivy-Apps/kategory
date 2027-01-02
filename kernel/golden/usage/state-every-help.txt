@@ -55,6 +55,14 @@ Usage: state record decision ['<words>'] [--important]
 Available options:
   -h,--help                Show this help text
 
+$ state record fact --help
+Usage: state record fact ['<words>'] [--source <where>]
+
+  '<words>' [--source <where>]
+
+Available options:
+  -h,--help                Show this help text
+
 $ state record user_needed --help
 Usage: state record user_needed [<text> | <run:seq>] [--blocks <task>,...]
                                 [--url <url>] [--done] [--note <text>]
