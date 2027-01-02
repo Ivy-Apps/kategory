@@ -194,7 +194,7 @@ is a path, as for `cd`.
 |---|---|
 | `kategory-factory start <folder>...` | Serves these, chief and admin. What runs already stays. It remembers the list |
 | `kategory-factory start` | Serves the remembered list again. The first time only chief and admin |
-| `kategory-factory stop <folder>...` | Ends their servers and agents at once, and takes them off the list |
+| `kategory-factory stop <folder>...` | Ends their servers and agents, and takes them off the list. Chief's agents run on |
 | `kategory-factory stop` | Ends everything, chief's agents too. The list stays |
 | `kategory-factory restart [<folder>...]` | Ends the servers and starts them again. With no folder: all of them |
 | `kategory-factory status` | Prints each server, its path, whether it runs, and the free disk space. On a Mac it warns about battery power and automatic updates |
@@ -214,8 +214,8 @@ is a path, as for `cd`.
 - **Lock the screen.** Let the display sleep. The agents work on.
 - **Turn off automatic macOS updates.** One may restart the Mac, which ends all
   servers. System Settings, General, Software Update, Automatic Updates: turn
-  off "Install macOS updates". Check it yourself: `status`
-  says nothing if this was never set.
+  off "Install macOS updates". Check it yourself: `status` says nothing
+  if this was never set.
 - **Run `kategory-factory status`.** All you need says `runs`. Open one chat from
   your phone.
 - **Optional, on a Mac:** `sudo pmset -c sleep 0` keeps it awake on the charger
