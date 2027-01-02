@@ -1,10 +1,12 @@
 # One Antigravity flavor, `name`: the profiles it folds in agy's format, as one
-# read-only config folder in the store. agy itself is no argument, so the folder
-# also builds on a system it has no package for. Its twin, which `placements`,
+# read-only config folder in the store, and the launcher that starts agy with it.
+# Only the launcher forces `agy`, so the rest also builds on a system it has no
+# package for. Its twin, which `placements`,
 # the build and the manifest follow: backends/opencode/flavor.nix.
 #
 # `projectRules`: whether its agents get the project's own CLAUDE.md and
-# AGENTS.md.
+# AGENTS.md. `interactive`: whether a person is at the terminal, see
+# launch/default.nix.
 #
 #   config/          agy's own config, which lists the two plugins
 #   kit/             the skills plugin
@@ -18,11 +20,10 @@
 #
 # agy puts a plugin's name before its skills' when a folder of the path is called
 # `plugins`, so none is.
-#
-# The profile's `runtime` comes with the launcher.
 {
   pkgs,
   lib,
+  agy,
   agents,
   # What secret-paths.nix gives.
   secretPaths,
@@ -42,6 +43,7 @@ let
       name,
       profiles,
       projectRules ? true,
+      interactive ? true,
     }:
     let
       profile = agents.fold profiles;
@@ -66,8 +68,8 @@ let
         hooksDir = "../../../hooks";
       };
       # A role that leads a flow can be started as the session's own agent, but
-      # its file lacks the rest of the lead's text (OpenCode's `roleLeadFiles`).
-      # The launcher, which starts it, is to add that.
+      # its file lacks the rest of the lead's text (OpenCode's `roleLeadFiles`):
+      # its subagents, which read the same file, would get that text too.
       roleFiles = role.roles instructions;
       leadFile = role.lead leadName instructions;
       contents = agents.holds.contents instructions;
@@ -183,6 +185,25 @@ let
           "$out"/hooks/*/hooks.json "$out"/kit/hook "$out"/${agentsDir}/*.md --subst-var out
       '';
 
+      # config folder -> the program that starts agy with it.
+      launcherFor =
+        import ./launch
+          {
+            inherit pkgs lib agy;
+            agentHook = agents.hooks.module;
+            hookModules = hooks.modules;
+          }
+          {
+            inherit
+              name
+              leadName
+              launchEnv
+              interactive
+              ;
+            inherit (profile) runtime;
+            inherit (hooks.timing) firstAnswer;
+          };
+
       # Every agent's frontmatter, by file name.
       agentFields = lib.mapAttrs (_: file: file.fields) (roleFiles // { lead = leadFile; });
 
@@ -197,9 +218,11 @@ let
         launchEnv
         settings
         agentFields
+        launcherFor
         ;
-      # The launcher, which watches for the first hook, takes `timing` too.
+      launcher = launcherFor configDir;
       inherit (hooks) hookAdapter timing promptTiming;
+      hookModules = hooks.modules;
 
       # For check.nix: every file another one names, by its path in the folder.
       targets = lib.unique (

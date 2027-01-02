@@ -42,6 +42,8 @@ let
     # test_review_report_schema.py: the kernel's report against its JSON Schema.
     ps.jsonschema
     ps.pytest
+    # agent_names.py reads the agent files of a project with it.
+    ps.pyyaml
     (mutmut ps)
   ]);
 

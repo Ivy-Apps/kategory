@@ -15,6 +15,8 @@
   # secrets -> { mkFlavor; ... } of a host that has them.
   flavorFor,
   refusals,
+  # What a check that runs agy needs in the macOS sandbox.
+  loopback,
 }:
 
 let
@@ -128,6 +130,7 @@ let
             limit,
             grace,
             margin,
+            ...
           }:
           limit > 0 && limit + grace + margin == hookTimeout
         )
@@ -304,6 +307,10 @@ let
     assert every "agy may update itself" (
       _: flavor: flavor.launchEnv.AGY_CLI_DISABLE_AUTO_UPDATE == "1"
     );
+    # Else the login is not in the file the secret paths name.
+    assert every "agy may keep its login in a keyring" (
+      _: flavor: flavor.launchEnv.AGY_CLI_FORCE_FILE_TOKEN_STORAGE == "1"
+    );
     true;
 
   flavorLaws =
@@ -388,18 +395,22 @@ in
 
   checkValidate =
     pkgs.runCommand "antigravity-validate"
-      {
-        nativeBuildInputs = [
-          agy
-          pkgs.jq
-        ];
-      }
+      (
+        loopback
+        // {
+          nativeBuildInputs = [
+            agy
+            pkgs.jq
+          ];
+        }
+      )
       ''
         ${onEachFlavor ./check-agy.sh (flavor: [
           flavor.configDir
           flavor.leadName
           (lib.count ({ path, ... }: lib.hasPrefix "kit/skills/" path) flavor.placements)
           (lib.length (lib.attrNames flavor.agentFields))
+          "${./launch/settings.jq}"
         ])}
         touch "$out"
       '';

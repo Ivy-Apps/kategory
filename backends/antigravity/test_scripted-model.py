@@ -77,7 +77,13 @@ def test_a_tool_turn_is_a_function_call(model: int) -> None:
 
 
 def test_a_later_message_does_not_change_the_agent(model: int) -> None:
-    asked = [user("brief-steps"), user("brief-review-lead has reported")]
+    asked = [user("brief-steps"), call(), user("brief-review-lead has reported")]
+
+    assert text(ask(model, asked)) == "turn 1"
+
+
+def test_a_note_before_the_brief_does_not_hide_the_agent(model: int) -> None:
+    asked = [user("a hook's note"), user("brief-steps")]
 
     assert text(ask(model, asked)) == "turn 0"
 

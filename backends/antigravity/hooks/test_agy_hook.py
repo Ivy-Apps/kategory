@@ -496,6 +496,27 @@ def test_in_a_subfolder_the_cut_file_named_is_the_one_of_the_repository(
     assert text.count("is longer") == 1
 
 
+@pytest.mark.parametrize("empty", [".git", ".jj"])
+def test_the_repository_is_the_one_agy_finds(
+    hooks: Hooks, tmp_path: Path, empty: str
+) -> None:
+    """A Jujutsu repository counts and an empty `.git` does not."""
+    project = tmp_path / "project"
+    subfolder = in_a_repository(project)
+    folder = subfolder / "deeper"
+    folder.mkdir()
+    (subfolder / empty).mkdir()
+    for each in (project, subfolder):
+        _ = (each / "CLAUDE.md").write_bytes(b"a" * (limit("ruleFileBytes") + 1))
+    config_file = hooks({})
+
+    _ = answered(config_file, session_start() | {"cwd": str(folder)})
+
+    root = {".git": project, ".jj": subfolder}[empty]
+    [text] = told(config_file)
+    assert text.startswith(f"{root / 'CLAUDE.md'} is longer")
+
+
 def in_a_repository(project: Path) -> Path:
     """A subfolder of `project`, a linked worktree: its `.git` is a file."""
     subfolder = project / "sub"

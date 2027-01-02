@@ -21,6 +21,7 @@ from agy_transcript import (
     context_size,
     last_text,
     parse_answers,
+    parse_messages,
     read_answers,
     requests,
     response_model,
@@ -29,6 +30,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 LEAD = conversation_id(LEAD_ID)
+
+USER_ROW: JsonObject = {"type": "USER_INPUT", "created_at": "2026-12-30T13:50:01Z"}
 
 counts = st.integers(min_value=0, max_value=2_000_000)
 answer_rows = st.builds(
@@ -186,6 +189,35 @@ def test_an_answer_with_a_broken_field_is_refused(broken: JsonObject) -> None:
 def test_a_whole_line_that_is_not_agys_is_refused(line: bytes) -> None:
     with pytest.raises(ValueError, match=r"."):
         _ = parse_answers(LEAD, line + b"\n")
+
+
+@given(st.lists(answer_rows | st.sampled_from([USER_ROW, result_row("done")])))
+def test_every_message_of_the_user_is_told_and_nothing_else(
+    rows: list[JsonObject],
+) -> None:
+    times = parse_messages(transcript_log(*rows))
+
+    assert times == (datetime(2026, 12, 30, 13, 50, 1, tzinfo=UTC),) * rows.count(
+        USER_ROW
+    )
+
+
+def test_a_message_still_being_written_waits_for_its_end() -> None:
+    assert parse_messages(transcript_log(USER_ROW)[:-1]) == ()
+
+
+@pytest.mark.parametrize(
+    "log",
+    [
+        b"[]\n",
+        b"\xff\n",
+        transcript_log(USER_ROW | {"created_at": "yesterday"}),
+        transcript_log(USER_ROW | {"created_at": None}),
+    ],
+)
+def test_a_message_that_is_not_agys_is_refused(log: bytes) -> None:
+    with pytest.raises(ValueError, match=r"."):
+        _ = parse_messages(log)
 
 
 def test_a_transcript_is_read_from_its_file(tmp_path: Path) -> None:

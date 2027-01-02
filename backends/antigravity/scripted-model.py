@@ -13,11 +13,11 @@ The script, a JSON file:
 
     {"agents": [{"match": <text>, "turns": [<turn>, ...]}, ...]}
 
-A request is of the first agent whose `match` is in its first user content,
-which holds the agent's brief. Every role runs on the lead's model, so the
-model says nothing. Only the first content counts: a later one can hold a
-child's report, with another agent's words. Give each brief its own word, and
-list the longer one first where one holds another.
+A request is of the first agent whose `match` is in its brief: the user texts
+before the model's first content. Every role runs on the lead's model, so the
+model says nothing. Later texts do not count: one can hold a child's report,
+with another agent's words. Give each brief its own word, and list the longer
+one first where one holds another.
 
 A turn is one of:
 
@@ -44,7 +44,7 @@ A request with no agent or no turn gets a 400 naming it.
 
 It appends each request to <requests-file>, one JSON object per line:
 
-    {"model": <id>, "brief": <text of the first user content>,
+    {"model": <id>, "brief": <the user texts before its first answer>,
      "system": <text>, "contents": [...], "tools": [...]}
 
 `contents` and `tools` (its function declarations) are as agy sent them.
@@ -203,9 +203,10 @@ def answer(script: Script, request: Payload) -> Turn:
 
 
 def brief(request: Payload) -> str:
-    """The text of the first user content. agy wraps the agent's brief in it."""
-    users = (c for c in contents(request) if c.get("role") == "user")
-    return "".join(part_texts(next(users, None)))
+    """All the user texts before the model's first content. agy wraps the agent's
+    brief in one, and a hook's note may come before it."""
+    sent = itertools.takewhile(lambda c: c.get("role") == "user", contents(request))
+    return "".join(text for content in sent for text in part_texts(content))
 
 
 def tool_calls(request: Payload) -> int:

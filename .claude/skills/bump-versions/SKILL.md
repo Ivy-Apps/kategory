@@ -130,13 +130,23 @@ A change with an effect on us gets a probe in step 4.
   .#checks.x86_64-linux.opencode-review-closure
   .#checks.x86_64-linux.probe-opencode-hooks
   .#checks.x86_64-linux.opencode-delivery`.
-- An Antigravity bump is proven by its own checks. All but the first run the new
-  `agy`:
+- An Antigravity bump is proven by its own checks. All but the first two run the
+  new `agy`:
   `nix build --no-link .#checks.x86_64-linux.antigravity-config
+  .#checks.x86_64-linux.antigravity-launch
   .#checks.x86_64-linux.antigravity-validate
   .#checks.x86_64-linux.antigravity-hooks
   .#checks.x86_64-linux.antigravity-dead-hooks
+  .#checks.x86_64-linux.antigravity-e2e
+  .#checks.x86_64-linux.antigravity-launcher
   .#checks.x86_64-linux.probe-antigravity-hooks`.
+  CI has no Mac, and a bump can change how `agy` finds its shell there. So also
+  run on an Apple silicon Mac:
+  `nix build --no-link .#checks.aarch64-darwin.antigravity-launch
+  .#checks.aarch64-darwin.antigravity-validate
+  .#checks.aarch64-darwin.antigravity-hooks
+  .#checks.aarch64-darwin.antigravity-dead-hooks`.
+  With no Mac at hand, say in the PR body that they did not run.
 - Run `nix develop -c just check` once, on the final state. Past about 60k
   tokens of context, hand it to a fresh `checker` agent instead.
 
@@ -175,6 +185,8 @@ read is not weakening one.
   - the change table from step 2, with the proof of each row,
   - each probe summary line the rule file asks for, and the live table,
   - the delivery report of each client whose text changed,
-  - the old-vs-new probe results.
+  - the old-vs-new probe results,
+  - for an Antigravity bump, the result of the four `aarch64-darwin` checks, or
+    that they did not run for lack of a Mac.
 - After the merge, close each superseded dependabot PR with a comment naming
   the merged PR.

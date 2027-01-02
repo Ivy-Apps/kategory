@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart TD
-  lead["Lead agent: Claude Code or OpenCode"]
+  lead["Lead agent: Claude Code, OpenCode or Antigravity"]
   state["state: the kernel"]
   log[("one append-only event log per run")]
   worker["Subagents: small, focused jobs"]
@@ -21,9 +21,11 @@ flowchart TD
 
 - **A harness-wrapper, not a low-level harness.** It wraps an agent
   harness and does not rebuild the agent loop. It is agent-agnostic: today
-  it wraps Claude Code (`claude-kategory`) and OpenCode
+  it wraps Claude Code (`claude-kategory`), OpenCode
   (`opencode-kategory`, `opencode-kategory-headless` for CI and
-  `opencode-kategory-review` for a PR review in CI); Codex is planned.
+  `opencode-kategory-review` for a PR review in CI) and, experimental,
+  Google Antigravity (`antigravity-kategory`, with the same two extra
+  forms); Codex is planned.
 - **Reliable through deterministic flows.** Each flow is a state machine.
   Hooks enforce it, best effort.
 - **The best tooling for the job.** Each step hands the agent the command,

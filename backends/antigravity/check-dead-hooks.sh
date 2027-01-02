@@ -12,6 +12,7 @@ source "$prelude"
 # ---- Hooks that never load ---------------------------------------------------
 
 plant_secrets
+plant_dotfiles
 
 copy_config "$work/unloaded"
 rm "$work"/unloaded/hooks/*/hooks.json
@@ -59,6 +60,7 @@ done
 
 write_script "${agents[@]}" \
   "$(agent LEAD-unloaded "$(shell_turn "touch $work/unloaded-ran")" '{"text": "DONE"}')" \
+  "$(agent LEAD-zdotdir "$(shell_turn "touch $work/zdotdir-ran")" '{"text": "DONE"}')" \
   "$(agent LEAD-key "$(read_turn "$HOME/.ssh/key")" '{"text": "DONE"}')" \
   "$(agent LEAD-login "$(read_turn "$login")" '{"text": "DONE"}')"
 start_model "$work/script.json"
@@ -66,8 +68,11 @@ start_model "$work/script.json"
 for match in unloaded key login; do
   config=$work/unloaded scripted_run "LEAD-$match"
 done
-gives LEAD-unloaded "touch $work/unloaded-ran" "exited with code 97"
-gives LEAD-unloaded "touch $work/unloaded-ran" "no hook has answered in this conversation"
+config=$work/unloaded ZDOTDIR=$zdotdir scripted_run LEAD-zdotdir
+for match in unloaded zdotdir; do
+  gives "LEAD-$match" "touch $work/$match-ran" "exited with code 97"
+  gives "LEAD-$match" "touch $work/$match-ran" "no hook has answered in this conversation"
+done
 gives LEAD-key "$HOME/.ssh/key" "Matches user-configured deny rule"
 # Google's login file has a rule of agy's own, which speaks before ours.
 gives LEAD-login "$login" "Permission denied for read_file($login)"

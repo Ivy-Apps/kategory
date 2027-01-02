@@ -16,20 +16,22 @@ flavor lists the ones it gets. `mkProfile` and `append` are in `agents-lib.md`.
   topics for the lead (`topics` in `default.nix`), `runtime` (listed in `base/profile.nix`)
   and the state hooks (`kernel/hooks.nix`).
 - `qa` - /qa's browser tooling on PATH (`qa-node`, `qa-mp4`, ~2.3 GiB) and
-  its wallet key's `secretFiles`: every flavor but the OpenCode review one.
+  its wallet key's `secretFiles`: every flavor but the OpenCode and
+  Antigravity review ones.
   The `qa` skill stays in `base`, as every flavor's prose names it.
 - `web-ui` - figma.
 - `pm` - amplitude, linear.
 - `tenx` - the `10x-engineer` and `chief` skills: every flavor that folds
-  `local` or `factory`.
+  `local` or `factory`. Antigravity's drop `chief`, which needs what `agy` does
+  not offer it yet.
 - `headless` - its `lead.md` for the lead only: no user is present, so the
   lead answers every question itself and, while no worker or child runs,
   never ends its turn while work remains. A running worker or child wakes
   it with its hand-back. One exception: after a context handover it ends the turn, and
   the workflow's `apps/pr-review/review-loop.sh` starts a fresh session
   with `state init --resume <run>`. A CI flavor adds it on top of `local`; no Claude flavor lists it.
-  The OpenCode review flavor is `base headless`, without `qa`, `tenx` or
-  `local`.
+  The OpenCode and Antigravity review flavors are `base headless`, without
+  `qa`, `tenx` or `local`.
 
 `local` and `factory` are slots, not folders: kategory ships no personal
 profile, so each is empty unless the caller passes it in `profiles = { local,

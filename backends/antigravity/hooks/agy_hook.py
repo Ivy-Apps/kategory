@@ -51,6 +51,7 @@ from agent_hook import (
     run_note_hook,
     run_verdict_hook,
 )
+from agy_project import project_root
 from agy_protocol import (
     Answered,
     Called,
@@ -487,15 +488,6 @@ def spawn_prompt(transcript: Path | None) -> str | None:
 
 
 # ---- The project's rules -----------------------------------------------------
-
-
-def project_root(cwd: Path) -> Path:
-    """The folder agy 1.6.5 reads a role's `//CLAUDE.md` in, which no payload
-    holds: the nearest one up from `cwd` with a `.git`, a worktree's file too,
-    else `cwd`. A link is not followed. agy also skips a `.git` that is no
-    repository: too rare to look into it here."""
-    folders = (cwd, *cwd.parents)
-    return next((folder for folder in folders if (folder / ".git").exists()), cwd)
 
 
 def long_files(project: Path, limit: int) -> Note:

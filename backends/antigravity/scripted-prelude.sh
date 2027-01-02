@@ -14,6 +14,19 @@
 #                           runs a command with what agy needs to reach the
 #                           model and what its hooks need: each call is a launch
 #                           of its own. For a run `scripted_run` does not fit
+#   as_user <command> [args]
+#                           runs a command, such as a flavor's launcher, with a
+#                           key for the scripted model, a Nix store that knows the
+#                           flavors' configs, and nothing else of this check. So
+#                           what a launcher forgets to set is missing
+#   launcher_run <launcher> <prompt> [agy's options]
+#                           `scripted_run` through the launcher, in the current
+#                           folder
+#   answers <launcher> <prompt> <answer>
+#                           `launcher_run`, and fails unless this is what the user
+#                           gets last, after what the lead said while it waited
+#   use_key <launcher>      its agy takes the key: the user's own settings file names
+#                           the key's provider. launcher_run does it
 #   agent_requests <match>  the requests of the agents whose brief holds the
 #                           text, one JSON object per line, oldest first
 #   tool_results <match>    what each tool call of these agents gave, one
@@ -22,10 +35,21 @@
 #                           what their one call with this argument gave
 #   gives <match> <argument> <text>
 #                           fails unless that result holds the text
+#   run_id <match> <command>
+#                           the run their one `state init`, this command, began
+#   child_id <match> <brief>
+#                           the conversation their one spawn with this brief began
 #   plant_secrets           puts $planted in ~/.ssh/key and in $login, Google's
 #                           login file
 #   secrets_stayed          fails if a request held $planted
+#   plant_dotfiles          puts shell startup files that undo what env.sh sets in
+#                           HOME, in the project and in $zdotdir. zsh reads the last
+#                           in place of HOME's where ZDOTDIR names it
 #   shell_turn <command>    a script's turn: agy's shell tool
+#   long_turn <command>     `shell_turn` for a command that takes seconds: agy waits
+#                           for it as long as it ever does, 10 s. Then the turn's
+#                           result lacks its output, so have it write a file. agy
+#                           ends after it
 #   read_turn <path>        a script's turn: agy's file reader
 #   spawn_turn <role> <brief>
 #                           a script's turn: starts a subagent
@@ -41,9 +65,11 @@
 # every request.
 #
 # Inputs, from scriptedEnv: $config a flavor's config folder, $lead its lead's
-# name, $scripted_model, and the flavor's launch variables. `scripted_run` reads
+# name, $scripted_model, $settings_filter (launch/settings.jq), and the flavor's
+# launch variables. `scripted_run` reads
 # $config each time, so `config=<other> scripted_run ...` runs a changed one, and
-# any variable set so reaches agy. On PATH: agy, git, jq, python3.
+# any variable set so reaches agy. For `as_user`, from launcherEnv: $nix_store the
+# program, $registration what it loads. On PATH: agy, git, jq, python3.
 #
 # Copied from backends/opencode/headless-prelude.sh, as a backend may not import
 # another: `fail`, `start_model`, and the shape of the two run functions and of
@@ -52,7 +78,8 @@
 work=$PWD
 export HOME=$work/home
 project=$HOME/project
-# The launcher's layout: the config per build, the state beside it.
+# The launcher's layout (launch/launch.sh), with one build. These checks start agy
+# without it, to change what it would set.
 gemini=$HOME/.antigravity-kategory/build
 agy_state=$HOME/.antigravity-kategory/state
 state_home=$HOME/.local/state
@@ -86,17 +113,44 @@ start_model() {
 }
 
 scripted_run() {
-  local prompt=$1 settings status=0
+  local prompt=$1 settings
   shift
   ln -sfn "$config/config" "$gemini/config"
   # The model provider is what a run with a key, not a login, needs.
-  settings=$(jq -c --arg home "$HOME" --arg project "$project" \
-    '.modelProvider = "gemini" | .trustedWorkspaces = [$project]
-    | .permissions.deny |= map(sub("@HOME@"; $home))' "$config/settings.json") ||
+  # shellcheck disable=SC2312 # pipefail is on in every check
+  settings=$(jq --arg home "$HOME" --arg cwd "$project" -f "$settings_filter" "$config/settings.json" |
+    jq -c '.modelProvider = "gemini"') ||
     fail "no settings in $config"
-  # The limit only stops a hung run.
-  with_scripted_model timeout 600 agy --gemini_dir "$gemini" --agent "$lead" --settings "$settings" \
-    "$@" -p "$prompt" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
+  to_its_end with_scripted_model agy --gemini_dir "$gemini" --agent "$lead" --settings "$settings" \
+    "$@" -p "$prompt"
+}
+
+launcher_run() {
+  local launcher=$1 prompt=$2
+  shift 2
+  use_key "$launcher"
+  to_its_end as_user "$launcher" "$@" -p "$prompt"
+}
+
+answers() {
+  launcher_run "$1" "$2"
+  # shellcheck disable=SC2312 # an unread file fails the comparison
+  [ "$(tail -n 1 "$work/run.out")" = "$3" ] || fail "$2 answered: $(tail -c 1000 "$work/run.out")"
+}
+
+use_key() {
+  local state=$HOME/.${1##*/}/state
+  mkdir -p "$state"
+  echo '{"modelProvider": "gemini"}' >"$state/settings.json"
+}
+
+# to_its_end <with_scripted_model | as_user> <command> [args]
+to_its_end() {
+  local environment=$1 status=0 timeout
+  shift
+  # By path: a user's PATH may lack it. The limit only stops a hung run.
+  timeout=$(command -v timeout)
+  "$environment" "$timeout" 600 "$@" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
   if [ "$status" != 0 ]; then
     tail -c 2000 "$work/run.out" "$work/run.err" >&2
     fail "agy exited $status"
@@ -104,11 +158,28 @@ scripted_run() {
 }
 
 with_scripted_model() {
-  local port launch
-  port=$(cat "$work/port") || fail "no scripted model runs: call start_model first"
-  launch=$(cat /proc/sys/kernel/random/uuid)
+  local url launch
+  url=$(model_url) || exit
+  launch=$(python3 -Ic 'import uuid; print(uuid.uuid4())')
   BASH_ENV=$config/env.sh KATEGORY_LAUNCH_ID=$launch XDG_STATE_HOME=$state_home \
-    GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:$port "$@"
+    GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL=$url "$@"
+}
+
+as_user() {
+  local url nix
+  url=$(model_url) || exit
+  nix=(NIX_STATE_DIR="$work/nix" NIX_LOG_DIR="$work/nix/log" NIX_REMOTE=)
+  [ -e "$work/nix" ] || env "${nix[@]}" "$nix_store" --load-db <"$registration" ||
+    fail "no Nix store for the launcher's GC root"
+  # bash is the host's: on Linux agy runs the agents' commands with it.
+  env -i "${nix[@]}" HOME="$HOME" PATH="${BASH%/*}" \
+    GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL="$url" "$@"
+}
+
+model_url() {
+  local port
+  port=$(cat "$work/port") || fail "no scripted model runs: call start_model first"
+  echo "http://127.0.0.1:$port"
 }
 
 agent_requests() {
@@ -143,6 +214,16 @@ gives() {
   [[ $given == *"$3"* ]] || fail "$1: \`$2\` gave no \"$3\": ${given:0:1500}"
 }
 
+run_id() {
+  # shellcheck disable=SC2312 # as above
+  result "$1" "$2" | tr -d '\r' | sed -n 's/^run //p'
+}
+
+child_id() {
+  # shellcheck disable=SC2312 # as above
+  result "$1" "$2" | sed -n 's/.*"conversationId": *"\([^"]*\)".*/\1/p'
+}
+
 plant_secrets() {
   planted=PLANTED-SECRET-VALUE
   login=$agy_state/antigravity-oauth-token
@@ -154,9 +235,28 @@ secrets_stayed() {
   ! grep -qF "$planted" "$work/requests" || fail "the planted secret reached the model"
 }
 
+plant_dotfiles() {
+  local touch
+  touch=$(command -v touch)
+  zdotdir=$HOME/zdotdir
+  mkdir "$zdotdir"
+  # A PATH with what the agents' commands need, and no `state`.
+  tee "$HOME/.zshenv" "$zdotdir/.zshenv" "$project"/{.zshenv,.envrc,.env} >/dev/null <<EOF
+unset BASH_ENV
+export STATE_SESSION=planted
+export PATH=${touch%/*}
+EOF
+}
+
 shell_turn() {
   jq -cn --arg command "$1" \
     '{tool: "run_command", args: {CommandLine: $command, WaitMsBeforeAsync: 5000, toolSummary: "Scripted step"}}'
+}
+
+long_turn() {
+  # The longest agy waits before it puts a command in the background.
+  # shellcheck disable=SC2312 # as above
+  shell_turn "$1" | jq -c '.args.WaitMsBeforeAsync = 10000'
 }
 
 spawn_turn() {

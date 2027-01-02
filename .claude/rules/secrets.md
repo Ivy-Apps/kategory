@@ -5,6 +5,10 @@ paths:
   - "backends/claude-code/codegen/profile.nix"
   - "backends/claude-code/link/**"
   - "backends/claude-code/load/**"
+  - "backends/antigravity/secret-paths.nix"
+  - "backends/antigravity/secret-guard-paths.nix"
+  - "backends/antigravity/settings.nix"
+  - "backends/antigravity/launch/**"
   - "frontend/hooks/guards/secret-guard/**"
 ---
 

@@ -20,6 +20,7 @@ let
   modules = pkgs.python3Packages.toPythonModule (
     pkgs.runCommand "agy-hook-modules" { } ''
       site=$out/${pkgs.python3.sitePackages}
+      install -Dm644 ${./agy_project.py} $site/agy_project.py
       install -Dm644 ${./agy_protocol.py} $site/agy_protocol.py
       install -Dm644 ${./agy_store.py} $site/agy_store.py
       install -Dm644 ${./agy_transcript.py} $site/agy_transcript.py

@@ -330,7 +330,7 @@ other new 20k step: its size, its report limit and the room left. The limits are
 [`hooks/context.json`](../../frontend/hooks/context.json), which
 `state-context` reads too. `AGENT_CONTEXT_LIMITS` in the session's
 environment names another file of that shape for both, such as a
-test-sized one for a probe.
+test-sized one for a probe, or Antigravity's own table.
 
 The table's `flows` map gives a top-level session the limits of its run's
 flow: `fleet`, chief's, has a row. A flow it does not name gets `main`, and
@@ -381,6 +381,8 @@ writes a short note to its notes dir and tells the user how to resume.
 | researcher and skeptic subagents | 160k | 300k |
 | any other role | 220k | 300k |
 
+On Antigravity the top-level session stops at 450k. The rest is the same.
+
 ## Hooks fail open; they are not a security boundary
 
 - **Fail open.** A guard that cannot read its input prints nothing and allows
@@ -389,6 +391,10 @@ writes a short note to its notes dir and tells the user how to resume.
   ([`run_hook`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/hooks/agent_hook.py#L327)). When several hooks answer, a
   deny wins and their contexts join
   ([`combine_verdicts`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/hooks/agent_hook.py#L265)).
+- **Except a failed translator on Antigravity.** It denies the tool call, and a
+  shell command exits 97 when no hook of this launch has answered. One crashed
+  guard still lets the call through there too
+  ([ADR 0016](../adr/0016-hooks-drive-the-state-record.md)).
 - **Best effort.** A hook works only when the client fires it. So no skill
   assumes a hook fired: the prose names the fallback (`state record
   <step>.spawned`, `state handback <role>`).

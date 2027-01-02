@@ -62,7 +62,11 @@ let
   # In seconds. agy lets the tool run when a hook takes longer than
   # `hookTimeout`. So the translator is stopped after `limit`, killed `grace`
   # later, and `margin` is left to answer for it.
-  timing = timingOf 120;
+  # `firstAnswer`: how long the first hooks of a conversation may take, which are
+  # two that agy runs one after the other. The rest is for agy itself.
+  timing = timingOf 120 // {
+    firstAnswer = 2 * timing.hookTimeout + 10;
+  };
   # agy gives a hook of the portable format 30 s, whatever it says.
   promptTiming = timingOf 30;
   timingOf =
@@ -169,4 +173,6 @@ in
     timing
     promptTiming
     ;
+  # The launcher's programs import them too.
+  inherit (adapter) modules;
 }
