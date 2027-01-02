@@ -4152,7 +4152,9 @@ userFacts = describe "the user's instructions and needs" $ do
                 let retier (before, _) seq' = do
                         movable <- evalMaybe (movableAt before n)
                         tier <- forAll (Gen.element (tiersFor movable))
-                        after <- evalEither (append g before (line seq' (OfNote (Retiered n (Ranked tier BySorting)))))
+                        after <-
+                            evalEither
+                                (append g before (line seq' (OfNote (Retiered n (Ranked tier BySorting)))))
                         case after of
                             Appended moved -> pure (moved, Just tier)
                             AlreadyLogged -> failure
@@ -4175,7 +4177,10 @@ userFacts = describe "the user's instructions and needs" $ do
             append
                 g
                 state
-                (line ((NonEmpty.last logged).seq + 1) (OfNote (Retiered n (Ranked tier BySorting))))
+                ( line
+                    ((NonEmpty.last logged).seq + 1)
+                    (OfNote (Retiered n (Ranked tier BySorting)))
+                )
                 === Left (UnknownItem state.run n (Map.keys state.instructions))
 
     it
@@ -4200,7 +4205,9 @@ userFacts = describe "the user's instructions and needs" $ do
             cover 3 "a fleet goal archived" (taken && tier == Archive)
             cover 3 "a current goal refused useful" (isCurrent && tier == Useful)
             before <- evalEither (replayedAs flow (instructed (toList told)))
-            case replayedAs flow (instructed (toList told) <> [OfNote (Retiered n (Ranked tier BySorting))]) of
+            case replayedAs
+                flow
+                (instructed (toList told) <> [OfNote (Retiered n (Ranked tier BySorting))]) of
                 Right after -> do
                     taken === True
                     after.instructions === before.instructions
@@ -4260,7 +4267,8 @@ userFacts = describe "the user's instructions and needs" $ do
                     other -> annotateShow other >> failure
                 was <- evalMaybe (Map.lookup n before.tiers)
                 once <- evalEither (replayedAs flow (events <> [move]))
-                let back = replayedAs flow (events <> [move, OfNote (Retiered n (Ranked was BySorting))])
+                let back =
+                        replayedAs flow (events <> [move, OfNote (Retiered n (Ranked was BySorting))])
                     twice = replayedAs flow (events <> [move, move])
                 cover 20 "a tier changed, then changed back" (tier /= was && isRight back)
                 for_ back $ \after -> unseen after === unseen before

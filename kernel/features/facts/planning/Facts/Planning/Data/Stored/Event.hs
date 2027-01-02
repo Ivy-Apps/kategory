@@ -7,7 +7,7 @@ module Facts.Planning.Data.Stored.Event (
 import Data.Text (Text)
 import Shared.Stored.Text (Verbatim)
 
-data PlanningEvent
+newtype PlanningEvent
     = -- | The user changed the plan, in their own words.
       PlanChanged Verbatim
     deriving stock (Eq, Show)

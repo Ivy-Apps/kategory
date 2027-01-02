@@ -329,6 +329,7 @@ import Shared.Stored.Artifact (
  )
 import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
 import Shared.Stored.Codec (repeatedKeys)
+import Shared.Stored.FilePath (lineFrom, parsePath)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (..),
@@ -336,7 +337,6 @@ import Shared.Stored.FlowName (
     flowText,
  )
 import Shared.Stored.Fuel (Fuel (..), fuelName)
-import Shared.Stored.FilePath (lineFrom, parsePath)
 import Shared.Stored.Id (
     AgentId (..),
     Digest (..),
@@ -1695,8 +1695,9 @@ spec = describe "Run.Codec" $ do
             ]
             `shouldSatisfy` all malformed
 
-    it "refuses a fact that names a span or a piece alone, or a piece it does not know" $
-        map
+    it
+        "refuses a fact that names a span or a piece alone, or a piece it does not know"
+        $ map
             (eventOf . factWith)
             [ "\"span\":9"
             , "\"piece\":\"line\""
@@ -2345,7 +2346,8 @@ eventGoldens =
             )
         )
         :| []
-    , OfNote (FactLogged (Note.Fact (verbatim "Pages are 25,000 bytes") Nothing ByLead []))
+    , OfNote
+        (FactLogged (Note.Fact (verbatim "Pages are 25,000 bytes") Nothing ByLead []))
         :| map
             (OfNote . FactLogged)
             [ Note.Fact
@@ -2354,7 +2356,11 @@ eventGoldens =
                 (FromReport (SpanId 9) NumberedLine)
                 [ Cited
                     (spelled "not a path" parsePath "nix/hooks.nix")
-                    (spelled "not a span" (\(from, to) -> join (lineSpan <$> lineFrom from <*> lineFrom to)) (33, 34))
+                    ( spelled
+                        "not a span"
+                        (\(from, to) -> join (lineSpan <$> lineFrom from <*> lineFrom to))
+                        (33, 34)
+                    )
                     (verbatim "a = 1;\nb = 2;")
                 ]
             , Note.Fact (verbatim "## Notes") Nothing (FromReport (SpanId 9) Remainder) []

@@ -26,7 +26,13 @@ import Processes.Handover.Data.Stored.SelfResume (
     relayRefusalText,
     spawnRefusalText,
  )
-import Shared.Stored.Codec (distinct, ijsonNatural, named, nonBlankAt, verbatimAt)
+import Shared.Stored.Codec (
+    distinct,
+    ijsonNatural,
+    named,
+    nonBlankAt,
+    verbatimAt,
+ )
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (parseVerbatim, verbatimText)
@@ -47,7 +53,9 @@ handoverReaders =
                 <$> (obj .: "reason" >>= named "handover reason" (parseByName handoverReasonText))
                 <*> verbatimAt "summary" obj
                 <*> (obj .: "next_steps" >>= traverse (named "verbatim words" parseVerbatim))
-                <*> (obj .:? "changed" >>= maybe (pure mempty) (traverse ijsonNatural >=> distinct "changed fact"))
+                <*> ( obj .:? "changed"
+                        >>= maybe (pure mempty) (traverse ijsonNatural >=> distinct "changed fact")
+                    )
         )
     ]
 

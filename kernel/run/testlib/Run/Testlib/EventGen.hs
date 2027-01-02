@@ -57,9 +57,14 @@ import Facts.Notes.Api (
     InstructionKind (..),
     NoteEvent (..),
  )
-import Facts.Notes.Testlib.StopgapGen (genStopgapAt)
 import Facts.Notes.Testlib.NotesGen (genFact, genMessage, genRetier)
-import Facts.Planning.Api (Correction, Outcome (..), PlanningEvent (..), parseCorrection)
+import Facts.Notes.Testlib.StopgapGen (genStopgapAt)
+import Facts.Planning.Api (
+    Correction,
+    Outcome (..),
+    PlanningEvent (..),
+    parseCorrection,
+ )
 import Facts.Questions.Api (
     Above (..),
     Asker (..),

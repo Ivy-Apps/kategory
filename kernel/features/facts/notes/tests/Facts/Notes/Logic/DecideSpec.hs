@@ -33,12 +33,18 @@ spec :: Spec
 spec = describe "a note's event" $ do
     it "archives a fleet run's current goal, and never moves it to useful" $
         map
-            (decide (const (Just (Bound CurrentFleetGoal))) Map.empty . Retiered 2 . (`Ranked` BySorting))
+            ( decide (const (Just (Bound CurrentFleetGoal))) Map.empty
+                . Retiered 2
+                . (`Ranked` BySorting)
+            )
             [Archive, Useful, Core]
             `shouldBe` [Right (), Left (TierRefused 2 CurrentFleetGoal Useful), Right ()]
 
     it "names the instructions in force when a retier names no live line" $
-        decide (const Nothing) (Map.fromList [(3, goal), (6, rule)]) (Retiered 2 (Ranked Useful BySorting))
+        decide
+            (const Nothing)
+            (Map.fromList [(3, goal), (6, rule)])
+            (Retiered 2 (Ranked Useful BySorting))
             `shouldBe` Left (UnknownItem 2 [3, 6])
 
     it "names the new instruction's kind and those in force when it replaces none" $

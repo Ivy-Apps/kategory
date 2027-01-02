@@ -87,14 +87,14 @@ import Facts.Notes.Data.Stored.Fact (
     lineSpan,
     pieceText,
  )
-import Facts.Notes.Data.Stored.Message (Message (..), MessageId (..))
-import Facts.Notes.Data.Stored.Retier (RankedBy (..), Retier (..))
 import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
     InstructionKind (..),
     instructionKindText,
  )
+import Facts.Notes.Data.Stored.Message (Message (..), MessageId (..))
+import Facts.Notes.Data.Stored.Retier (RankedBy (..), Retier (..))
 import Facts.Notes.Data.Stored.Stopgap (
     StopgapAt (..),
     parseStopgapKey,

@@ -199,10 +199,10 @@ import Facts.Notes.Api (
  )
 import Facts.Notes.Api qualified as Note
 import Facts.Planning.Api (
-    PlanningEvent (..),
     Correction,
     Outcome (..),
     PlanStep,
+    PlanningEvent (..),
     TicketStep,
     correctedBy,
     notesDone,

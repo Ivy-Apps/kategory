@@ -992,7 +992,8 @@ spec = describe "App.Command" $ do
                     , "b"
                     ]
                 )
-                `shouldBe` Right (Handover Context (verbatim "half done") (verbatim "a" :| [verbatim "b"]) mempty)
+                `shouldBe` Right
+                    (Handover Context (verbatim "half done") (verbatim "a" :| [verbatim "b"]) mempty)
 
         it
             "takes --reviewed, else names the same command with it, a multi-line word one $'...' word"

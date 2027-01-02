@@ -184,7 +184,9 @@ retierOf obj = do
         (Just to, Nothing, Nothing, Just True) -> pure (Ranked to ByRest)
         (Just to, Just fixed, Nothing, Nothing) -> pure (Fixed to fixed)
         (Nothing, Nothing, Just n, Nothing) -> pure (MergedUnder n)
-        _ -> fail "a retiered line holds a tier, with a text or rest: true or neither, or merged_into alone"
+        _ ->
+            fail
+                "a retiered line holds a tier, with a text or rest: true or neither, or merged_into alone"
 
 messageData :: Message -> Series
 messageData message =
