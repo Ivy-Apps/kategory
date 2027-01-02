@@ -11,7 +11,6 @@ import App.E2E.Harness (
     Repo (..),
     column,
     dumpOf,
-    eventually,
     exporting,
     ranToFile,
     resumedBy,
@@ -60,6 +59,7 @@ import Network.Socket (
     socket,
     socketToHandle,
  )
+import Shared.Testlib.Eventually (eventually)
 import System.Directory (
     doesDirectoryExist,
     doesFileExist,

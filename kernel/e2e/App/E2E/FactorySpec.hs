@@ -8,7 +8,6 @@ module App.E2E.FactorySpec (spec) where
 import App.E2E.Harness (
     Ran (..),
     Repo (..),
-    eventually,
     exporting,
     git,
     ranToFile,
@@ -25,6 +24,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as TextIO
 import Shared.Testlib.Concurrently (allAtOnce)
+import Shared.Testlib.Eventually (eventually)
 import System.Directory (
     createDirectoryIfMissing,
     doesFileExist,
@@ -431,7 +431,7 @@ logged at = do
     if there then Text.lines <$> TextIO.readFile file else pure []
 
 started :: At -> IO [Text]
-started at = concatMap (maybe [] pure . Text.stripPrefix "start ") <$> logged at
+started at = foldMap (maybe [] pure . Text.stripPrefix "start ") <$> logged at
 
 -- | The signal that ended each agent, and its folder's name.
 signals :: At -> IO [Text]
@@ -445,7 +445,7 @@ tabs at = filter ("tab-" `isPrefixOf`) <$> listDirectory (at.fakes </> "panes")
 marks :: At -> IO [FilePath]
 marks at = do
     panes <-
-        concatMap
+        foldMap
             (\pane -> map ((at.fakes </> "panes" </> pane) </>) ["program", "parent"])
             <$> listDirectory (at.fakes </> "panes")
     detached <- map (at.sockets </>) <$> listDirectory at.sockets

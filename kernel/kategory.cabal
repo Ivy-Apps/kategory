@@ -1365,6 +1365,7 @@ library testlib
   hs-source-dirs:  testlib
   exposed-modules:
     Shared.Testlib.Concurrently
+    Shared.Testlib.Eventually
     Shared.Testlib.Files
     Shared.Testlib.FreePort
     Shared.Testlib.Golden
