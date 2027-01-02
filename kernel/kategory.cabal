@@ -2262,6 +2262,7 @@ library facts-notes-tests
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
     Facts.Notes.Logic.PlacesSpec
+    Facts.Notes.Logic.ReadingSpec
     Facts.Notes.Logic.ReportSpec
     Facts.Notes.Logic.TiersSpec
     Facts.Notes.View.TidySpec
@@ -2723,6 +2724,7 @@ library processes-handover-tests
     Processes.Handover.Logic.MarksSpec
     Processes.Handover.Logic.PacketSpec
     Processes.Handover.Logic.RelaySpec
+    Processes.Handover.Logic.RepeatedSpec
     Processes.Handover.Logic.SpawnSpec
     Processes.Handover.Logic.TitleSpec
     Processes.Handover.View.ContextSpec

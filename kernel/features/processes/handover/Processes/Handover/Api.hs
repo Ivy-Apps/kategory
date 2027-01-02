@@ -94,6 +94,7 @@ module Processes.Handover.Api (
     index,
     fixedBy,
     Words (..),
+    Rank (..),
     standsIn,
     coreTokens,
     digestLabel,
@@ -257,7 +258,7 @@ import Processes.Handover.Logic.Relay (
     relayLogged,
     relayPoll,
  )
-import Processes.Handover.Logic.Repeated (Words (..), standsIn)
+import Processes.Handover.Logic.Repeated (Rank (..), Words (..), standsIn)
 import Processes.Handover.Logic.Spawn (
     childLeadRoom,
     childLeadTasks,

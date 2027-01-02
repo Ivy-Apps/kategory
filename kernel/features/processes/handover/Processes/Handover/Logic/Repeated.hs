@@ -1,6 +1,7 @@
 -- | Which words of a packet stand in it a second time.
 module Processes.Handover.Logic.Repeated (
     Words (..),
+    Rank (..),
     standsIn,
 ) where
 
@@ -18,14 +19,24 @@ data Words key = Words
     { key :: key
     , line :: Natural
     , text :: Text
-    , goal :: Bool
+    , rank :: Rank
     , whole :: Bool
     -- ^ Whether others may point at it: the packet prints it in full.
     }
     deriving stock (Eq, Show)
 
+-- | Which of two equal texts stands: the first here, then the oldest.
+data Rank
+    = OfGoal
+    | OfUser
+    | -- | An agent's record of what the user said gives way to the user's own words.
+      OfAnswer
+    | -- | A file prints no words of its own where they stand elsewhere.
+      OfFile
+    deriving stock (Bounded, Enum, Eq, Ord, Show)
+
 {- | Each text whose words are all in another, by the one to point at. The
-longest stands, then the goal, then the oldest. What holds a text holds all
+longest stands, then the first by rank, then the oldest. What holds a text holds all
 that stands in it, so the first that holds one is itself printed whole.
 -}
 standsIn :: (Ord key) => [Words key] -> Map key key
@@ -38,8 +49,8 @@ standsIn said =
   where
     ordered =
         sortOn
-            (\one -> (Down (Text.length one.text), not one.goal, one.line))
-            [Words one.key one.line (Text.strip one.text) one.goal one.whole | one <- said]
+            (\one -> (Down (Text.length one.text), one.rank, one.line))
+            [Words one.key one.line (Text.strip one.text) one.rank one.whole | one <- said]
 
 -- | Whether the other text holds these words, cut at no word of its own.
 isIn :: Text -> Text -> Bool

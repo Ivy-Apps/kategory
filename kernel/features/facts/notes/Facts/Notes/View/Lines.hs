@@ -2,6 +2,7 @@
 module Facts.Notes.View.Lines (
     instructions,
     instructionLine,
+    editLine,
     aboutText,
     stopgaps,
     artifactLine,
@@ -40,6 +41,10 @@ import Shared.Stored.Reply (Reply)
 import Shared.Stored.StepArtifact (nonBlankText, taskIdText)
 import Shared.Stored.Text (Verbatim, verbatimText)
 import Shared.Stored.Words (tshow)
+
+-- | The agent's larger edit of the words above it.
+editLine :: Verbatim -> Text
+editLine edit = "the agent wrote it as: " <> quoted (verbatimText edit)
 
 {- | These instructions, given newest first, each in the user's own words, by
 the bare seq @--replaces@ takes. Words chief relayed on a question name it and

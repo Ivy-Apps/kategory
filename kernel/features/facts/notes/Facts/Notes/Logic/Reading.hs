@@ -2,11 +2,13 @@
 module Facts.Notes.Logic.Reading (
     Reading (..),
     reading,
+    readText,
     standing,
 ) where
 
+import Data.Text (Text)
 import Data.Text qualified as Text
-import Shared.Stored.Text (Verbatim, verbatimText)
+import Shared.Stored.Text (Verbatim, parseVerbatim, verbatimText)
 
 data Reading
     = -- | The user's words, or the fixed text where the fix is small.
@@ -24,6 +26,15 @@ reading said = \case
         | otherwise -> Beside said fixed
   where
     wordsOf = Text.words . verbatimText
+
+{- | A decision's text as it reads with this newest fix, and the agent's larger
+edit to print beside it.
+-}
+readText :: Maybe Verbatim -> Text -> (Text, Maybe Verbatim)
+readText fix text = case (\said -> reading said fix) <$> parseVerbatim text of
+    Just (Plainly read') -> (verbatimText read', Nothing)
+    Just (Beside said edit) -> (verbatimText said, Just edit)
+    Nothing -> (maybe text verbatimText fix, Nothing)
 
 -- | The text that stands for the user's words.
 standing :: Reading -> Verbatim

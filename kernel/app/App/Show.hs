@@ -7,6 +7,7 @@ module App.Show (
     labelled,
     pendingLines,
     answerLine,
+    editUnder,
     BriefRefusal (..),
     briefPart,
     brief,
@@ -68,6 +69,7 @@ import Engine.Run.Stored.Principal (
  )
 import Engine.Run.Stored.Weight (byWeight)
 import Facts.Gaps.Api (gapShown)
+import Facts.Notes.Api (editLine)
 import Facts.Questions.Api (
     Proposal (weight),
     Question (..),
@@ -109,6 +111,7 @@ import Run.Fold qualified as Fold
 import Run.Job (BriefPart (..), Found (..), Job (..))
 import Run.Job qualified as Job
 import Run.Role (leads, ledBy, runnerRole)
+import Run.Said (answersRead, rulingsRead)
 import Run.Stall (Stall (..), Subject (..))
 import Run.State (Answer (..), RunState (..), askedAt, fanAt, fanIn)
 import Run.State qualified as State
@@ -153,6 +156,7 @@ import Shared.Stored.StepArtifact (
     taskIdText,
     urlText,
  )
+import Shared.Stored.Text (Verbatim)
 import Shared.Stored.Words (timeText, tshow)
 
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
@@ -185,8 +189,12 @@ showRun steps g state logged =
                 ]
             <> section "reviewers:" (reviewerLines state)
             <> section "pending:" (pendingLines state)
-            <> section "rulings:" (foldMap ruled (byWeight (.proposal.weight) state.rulings))
-            <> section "answered:" (foldMap answered state.answers <> map snd later.alone)
+            <> section
+                "rulings:"
+                (foldMap ruled (byWeight ((.proposal.weight) . fst) (rulingsRead state kept)))
+            <> section
+                "answered:"
+                (foldMap answered (answersRead state kept) <> map snd later.alone)
             <> section
                 "labels:"
                 [ runLabelText label
@@ -236,10 +244,11 @@ showRun steps g state logged =
         whole = observationLine seen
     later = laterWords (const quoted) state logged
     missed = missedShown (strictness state.start) (Just (missedStepHook id))
-    ruled ruling = rulingLine ruling : later.under ruling.qid
-    answered answer =
+    ruled (ruling, edit) = rulingLine ruling : editUnder edit <> later.under ruling.qid
+    answered (answer, edit) =
         answerLine answer
-            : replacedNote state.run logged answer.about.qid
+            : editUnder edit
+                <> replacedNote state.run logged answer.about.qid
                 <> later.under answer.about.qid
     linkLine = \case
         InFan (Tasked task) -> ["task: " <> taskIdText task]
@@ -270,6 +279,10 @@ labelled logged =
     Map.fromListWith
         (flip (<>))
         [(label, e.seq :| []) | e <- logged, label <- Set.toList (labelsOf e.event)]
+
+-- | The agent's larger edit of a decision, a line under it.
+editUnder :: Maybe Verbatim -> [Text]
+editUnder = foldMap (pure . ("  " <>) . editLine)
 
 -- | An answer that came down, as 'Question.answerLine' tells it.
 answerLine :: Answer -> Text

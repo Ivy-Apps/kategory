@@ -38,7 +38,7 @@ import App.Command (
  )
 import App.Render (fuelBlock)
 import App.Route qualified as Route
-import App.Show (answerLine, labelled)
+import App.Show (answerLine, editUnder, labelled)
 import App.ShowTarget (ShowTarget (LineOf))
 import Control.Applicative ((<|>))
 import Data.Containers.ListUtils (nubOrd)
@@ -76,6 +76,7 @@ import Facts.Notes.Api (
     NoteEvent (..),
     Place (..),
     Reading (..),
+    editLine,
     instructionLine,
     instructions,
     reading,
@@ -143,7 +144,7 @@ import Run.Event (
  )
 import Run.Fold (unvoided)
 import Run.Lifecycle (Standing (..))
-import Run.Said (heard, underQuestion)
+import Run.Said (answersRead, heard, rulingsRead, underQuestion)
 import Run.State (
     Answer (..),
     RunState (..),
@@ -563,13 +564,13 @@ pointerFor input spoken text = case Map.lookup spoken (Packet.standsIn (spokenIn
 -- | Each text of the user's the packet prints in core, and each core file.
 spokenIn :: Input -> [Packet.Words Spoken]
 spokenIn input =
-    [ Packet.Words TheGoal n (readAs n text) True (not (isLong text))
+    [ Packet.Words TheGoal n (readAs n text) Packet.OfGoal (not (isLong text))
     | Just (n, text) <- [currentGoal state]
     ]
-        <> [ Packet.Words (AnInstruction n) n (readAs n instruction.text) False True
+        <> [ Packet.Words (AnInstruction n) n (readAs n instruction.text) Packet.OfUser True
            | (n, instruction) <- coreInstructions state
            ]
-        <> [ Packet.Words (AMessage n) n (readAs n message.text) False True
+        <> [ Packet.Words (AMessage n) n (readAs n message.text) Packet.OfUser True
            | (n, Note.Captured (Said message)) <- Map.toList memory.items
            , n `elem` underAnswers
                 || ( Map.lookup n tiers' /= Just Useful
@@ -577,18 +578,21 @@ spokenIn input =
                         && not (isMerged memory n)
                    )
            ]
-        <> [ Packet.Words (AnAnswer qid) n (replyWords answer.given) False True
-           | answer <- state.answers
+        <> [ Packet.Words (AnAnswer qid) n (replyWords answer.given) Packet.OfAnswer True
+           | (answer, _) <- answersRead state (kept input)
            , let qid@(QId _ n) = answer.about.qid
            ]
-        <> [ Packet.Words (AFile n) n (decodeUtf8Lenient bytes) False False
+        <> [ Packet.Words (AFile n) n (decodeUtf8Lenient bytes) Packet.OfFile False
            | (n, Blob bytes) <- Map.toList input.bodies
            ]
   where
     state = input.state
     memory = memoryOf input
     tiers' = Note.tiers memory
-    underAnswers = foldMap (underQuestion state (kept input) . (.about.qid)) state.answers
+    underAnswers =
+        foldMap
+            (underQuestion state (kept input))
+            (map (.about.qid) state.answers <> map (.qid) state.rulings)
     readAs n text = verbatimText (standing (readingOf state n text))
 
 readingOf :: RunState -> Natural -> Verbatim -> Reading
@@ -738,8 +742,8 @@ instructionWords input n text = case readingOf input.state n text of
     Plainly words' -> quoteOf input n (verbatimText words') <> merged
     Beside words' edit ->
         quoteOf input n (verbatimText words')
-            <> " (the agent wrote it as: "
-            <> quoted (verbatimText edit)
+            <> " ("
+            <> editLine edit
             <> ")"
             <> merged
   where
@@ -919,11 +923,13 @@ decisions noteOn quote pointed state logged =
     lines' =
         Map.fromList
             ( [(qid, [words']) | (qid, words') <- later.alone]
-                <> [ (ruling.qid, rulingLine ruling : later.under ruling.qid)
-                   | ruling <- state.rulings
+                <> [ (ruling.qid, rulingLine ruling : editUnder edit <> later.under ruling.qid)
+                   | (ruling, edit) <- rulingsRead state (keptOf logged)
                    ]
-                <> [ (qid, answerLine (pointed answer) : noteOn qid <> later.under qid)
-                   | answer <- state.answers
+                <> [ ( qid
+                     , answerLine (pointed answer) : editUnder edit <> noteOn qid <> later.under qid
+                     )
+                   | (answer, edit) <- answersRead state (keptOf logged)
                    , let qid = answer.about.qid
                    ]
             )

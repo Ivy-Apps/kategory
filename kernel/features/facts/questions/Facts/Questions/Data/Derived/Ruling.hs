@@ -3,14 +3,16 @@ module Facts.Questions.Data.Derived.Ruling (
     Reading (..),
     Decision (..),
     Ruling (..),
+    reworded,
     Verdict (..),
     Refusal (..),
 ) where
 
 import Engine.Run.Rung (Rung)
-import Facts.Questions.Data.Stored.Question (Kind, Proposal, Question)
+import Facts.Questions.Data.Stored.Question (Kind, Proposal (..), Question)
 import GHC.Records (HasField (..))
 import Shared.Stored.QId (QId)
+import Shared.Stored.Text (OneLine)
 
 -- | What a role made of a question: the kind it reads it as, and its choice.
 data Reading = Reading {kind :: Kind, choice :: Decision}
@@ -38,6 +40,10 @@ instance HasField "kind" Ruling Kind where
 
 instance HasField "proposal" Ruling Proposal where
     getField (Accepted _ _ proposal) = proposal
+
+-- | The ruling with its answer in these words, to print: its kind and basis stay.
+reworded :: OneLine -> Ruling -> Ruling
+reworded answer (Accepted qid kind proposal) = Accepted qid kind proposal {answer}
 
 -- | A forwarded question carries the kind it was raised to.
 data Verdict = Ruled Ruling | Forward Question

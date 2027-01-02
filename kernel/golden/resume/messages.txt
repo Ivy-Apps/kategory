@@ -15,9 +15,9 @@ goal: Ship it
 instructions (1, newest first):
   14 rule words in message r7f2:16
 decisions (1, oldest first):
-  r7f2:3 Design: Which? - Use SQLite, and never a server of our own.
+  r7f2:3 Design: Which? - words in message r7f2:6
     message r7f2:5: "How long does this take?"
-    message r7f2:6: words in answer r7f2:3
+    message r7f2:6: "Use SQLite, and never a server of our own."
     message r7f2:8: "No wait, a server is fine for the tests."
 
 Your Fuel rows at Balanced:

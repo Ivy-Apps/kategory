@@ -18,6 +18,7 @@ import Facts.Notes.Api (
     Memory (..),
     Message (..),
     Reading (..),
+    editLine,
     reading,
     standing,
  )
@@ -98,7 +99,7 @@ laterWords quote state logged =
                 )
                     : case said' of
                         Plainly _ -> []
-                        Beside _ edit -> ["    the agent wrote it as: " <> quoted (verbatimText edit)]
+                        Beside _ edit -> ["    " <> editLine edit]
         _ -> []
     -- An answer newer than the words settled them: its line is no instruction.
     later =
