@@ -1132,6 +1132,11 @@ spec = describe "App.Command" $ do
                            , Left "--to self on a Stuck question"
                            ]
 
+        it "fixes a --to self its plan cannot settle with the same ask, without --to" $
+            fmap whatAndFixes (refusal ["ask", "--kind", "pick", "--to", "self", "q?"])
+                `shouldBe` Right
+                    ("--to self on a Pick question", pure "state ask --kind Pick \"<question>\"")
+
         it "refuses --to with --from, and any other --to, naming the two it takes" $
             map
                 (fmap whatAndWhy . refusal . (["ask", "--kind", "Design"] <>))

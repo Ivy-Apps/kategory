@@ -12,7 +12,7 @@ import Facts.Questions.Data.Derived.Ruling (Refusal (..))
 import Facts.Questions.Data.Derived.State (EventRefusal (..))
 import Facts.Questions.Data.Stored.Question (
     Above (ParentRun),
-    Kind (Security),
+    Kind (..),
     kindName,
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask
@@ -74,20 +74,18 @@ explainQuestion open = \case
                 (ruleCommand qid)
         NeverAskedOf _ kind ->
             refused (kindName kind) "such a question never reaches this run" goOn
-        NoBasis qid kind
-            | kind == Security ->
+        NoBasis qid kind -> case kind of
+            Security ->
                 refused
                     ("a ruling on " <> qidText qid)
                     "a Security ruling names its basis"
                     (obviousRule qid)
-            | otherwise ->
-                choose
-                    ("a ruling on " <> qidText qid)
-                    ( "a "
-                        <> kindName kind
-                        <> " ruling here names the event that settles it, never the question's own"
-                    )
-                    (eventRule qid :| [upward qid])
+            Fact -> unsettled qid kind
+            Pick -> unsettled qid kind
+            Design -> unsettled qid kind
+            Scope -> unsettled qid kind
+            Confirm -> unsettled qid kind
+            Stuck -> unsettled qid kind
         ConfirmedRules qid kind ->
             refused
                 ("a forward of " <> kindName kind <> " to the user")
@@ -108,6 +106,17 @@ explainQuestion open = \case
             ("need " <> tshow n)
             "the run logged no open need at this seq: none, or one done already"
             (needCloses open)
+
+-- | A ruling that names no event settling its question.
+unsettled :: QId -> Kind -> Failure
+unsettled qid kind =
+    choose
+        ("a ruling on " <> qidText qid)
+        ( "a "
+            <> kindName kind
+            <> " ruling here names the event that settles it, never the question's own"
+        )
+        (eventRule qid :| [upward qid])
 
 triage :: QId -> NonEmpty Text
 triage qid =

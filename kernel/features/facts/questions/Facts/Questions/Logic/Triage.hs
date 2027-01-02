@@ -10,6 +10,7 @@ a question away from 'Security' (law Ceiling).
 module Facts.Questions.Logic.Triage (
     triage,
     rule,
+    ownLine,
     pass,
     passOn,
     raise,
@@ -70,13 +71,19 @@ rule up role reading question proposal = case authority role raised.kind of
 -- | A ruling on a question the plan settles: it names the event that does, never the question's own line.
 acceptSettled :: Question -> Proposal -> Either Refusal Ruling
 acceptSettled question proposal = case proposal.basis of
-    Just (AnsweredBy event) | event /= asked question.qid -> accept question proposal
+    Just (AnsweredBy event) | event /= ownLine question.qid -> accept question proposal
     Just (AnsweredBy _) -> unsettled
     Just (Obvious _) -> unsettled
     Nothing -> unsettled
   where
-    asked (QId run n) = Numbered run n
     unsettled = Left (NoBasis question.qid question.kind)
+
+{- | The line a question's id names: the one that asked it, in the run that
+did. The line a run logs of it may have other ids, which
+"Facts.Questions.Logic.Decide" reads as this one.
+-}
+ownLine :: QId -> EventId
+ownLine (QId run n) = Numbered run n
 
 -- | A role passing a question, read as this kind, on to whoever is above: never to the user once confirmed.
 pass :: Delivery -> Rung -> Kind -> Question -> Either Refusal Question

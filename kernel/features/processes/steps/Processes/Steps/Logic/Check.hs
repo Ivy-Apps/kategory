@@ -20,7 +20,7 @@ import Data.Maybe (listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Engine.Graph.Flow (Name)
-import Engine.Graph.Graph (Edge (..), OpenGraph, atStepOf)
+import Engine.Graph.Graph (OpenGraph, atStepOf)
 import Engine.Graph.Step (EventName, SomeOutcome (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Event (Start (..))
@@ -165,7 +165,7 @@ checked g strict kept reviewing state n event = do
     byFold (Fold.skipRefused g state n event)
     byFold (Fold.reviewerRefused state event)
     traverse_ Left (confirmOpen state.pending event)
-    traverse_ Left (endsInTriage g state event)
+    traverse_ Left (endsInTriage g state n event)
     -- The fold checks a run's own requirements as it appends; a parent's, this check.
     case reviewing of
         OwnLog -> Right ()
@@ -214,16 +214,17 @@ confirmOpen pending event =
 
 {- | Why an outcome that ends the run is refused: a question, whoever asked it,
 waits for this run's triage, and no command settles one once the run is over.
-None for a stopped run, which the fold refuses.
+The run as the fold leaves it, past each await with no child left. None for an
+event the fold refuses, as any of a stopped run. A child's hand-back that
+closes the last await is not judged: no outcome of this run's ends it.
 -}
-endsInTriage :: OpenGraph -> RunState -> Event -> Maybe Refusal
-endsInTriage g state event =
+endsInTriage :: OpenGraph -> RunState -> Natural -> Event -> Maybe Refusal
+endsInTriage g state n event =
     listToMaybe
-        [ EndsInTriage name open.asking.question.qid
+        [ EndsInTriage (Event.tookEvent scope outcome) open.asking.question.qid
         | Took scope outcome <- [Fold.inScope g state event]
-        , let name = Event.tookEvent scope outcome
-        , Just (_, edge) <- [Fold.edgeHere g state name]
-        , State.standingOf state {State.at = edge.to} == RunFinished
+        , Right after <- [Fold.applyEvent g state n event]
+        , State.standingOf after == RunFinished
         , open <- state.pending
         , open.waits == ForTriage
         ]
