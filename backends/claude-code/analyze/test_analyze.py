@@ -2884,12 +2884,12 @@ class TestStateLog:
         _ = kernel.state("r2", "stop", "replan", "plan wrong: y")
         _ = kernel.start("r3")
         _ = kernel.state("r3", "stop", "blocked", "no access")
-        _ = kernel.start("r4")
+        replanned = kernel.start("r4")
         _ = kernel.state("r4", "override", "plan", "the research is in")
         _ = kernel.state("r4", "record", "plan.done", "plan.md")
         _ = kernel.state("r4", "replan", "use Postgres")
         _ = kernel.state("r4", "replan", "the wrong words")
-        newest = kernel.state("r4", "dump").splitlines()[-1]
+        newest = kernel.state("r4", "dump", replanned).splitlines()[-1]
         _ = kernel.state("r4", "void", str(json.loads(newest)["seq"]), "a typo")
         # When
         report = home.report()

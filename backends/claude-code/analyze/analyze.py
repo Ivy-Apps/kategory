@@ -3067,7 +3067,7 @@ def state_ctx_row(name: str, outcomes: list[Outcome]) -> list[str]:
 # A 10x holds a child's question too, under the child's identity, so a question
 # counts once, in the run that first asked it.
 
-REPLAN = "replan"  # the stop reason that ended a run for a new plan, before `state replan`
+REPLAN = "replan"  # how a run ended for a new plan before `state replan`
 STUCK = "stuck"  # the question kind the stuck guard asks
 
 

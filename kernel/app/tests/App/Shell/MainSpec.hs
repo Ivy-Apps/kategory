@@ -305,25 +305,44 @@ spec = describe "state over the doubles" $ do
                     advice <- called world ["next"]
                     asked <-
                         called world ["ask", "--kind", "Confirm", "the", "new", "plan", "holds?"]
-                    _ <-
-                        succeeds
-                            world
-                            [ "handover"
-                            , "--reason"
-                            , "context"
-                            , "--summary"
-                            , "s"
-                            , "--next"
-                            , "plan"
-                            , "--reviewed"
-                            ]
-                    packet <- called world ["resume"]
+                    succeeds world (reviewedHandover "s")
+                    successor <- called world ["next"]
 
                     ( filter ("Re-plan for:" `Text.isInfixOf`) advice
                         , filter ("ANSWER yourself" `Text.isInfixOf`) asked
-                        , any ("make it read-only" `Text.isInfixOf`) packet
+                        , filter ("Re-plan for:" `Text.isInfixOf`) successor
                         )
-                        `shouldBe` (["  Re-plan for: make it read-only"], [], True)
+                        `shouldBe` ( ["  Re-plan for: make it read-only"]
+                                   , []
+                                   , ["  Re-plan for: make it read-only"]
+                                   )
+
+            -- Sequence 13: the change comes with one slice merged and one not started.
+            it "builds only the new plan's slice once a plan change dropped the old one" $ \world -> do
+                _ <-
+                    drive world $
+                        Record ["fuel.set", "balanced"]
+                            : toSliceStep
+                                <> [Slicing ["add", "s2", "Build", "the", "old", "way"]]
+                                <> oneSlice
+                succeeds world ["record", "instructed", "goal", "Ship it."]
+                succeeds world ["replan", "make it read-only"]
+
+                _ <-
+                    driveOn world $
+                        throughDerisk
+                            <> [Planned]
+                            <> refinePasses
+                            <> [ Record ["confirm.confirmed"]
+                               , Slicing ["drop", "s2"]
+                               , Slicing ["add", "s3", "Build", "it", "read-only"]
+                               , Record ["slice.done"]
+                               ]
+                succeeds world (reviewedHandover "s")
+                successor <- called world ["next"]
+
+                filter ("  slice " `Text.isPrefixOf`) successor
+                    `shouldBe` ["  slice s1: merged at 0000000", "  slice s3: ready, spawn it now"]
 
             it "prints each record it advises with its arguments" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : throughDerisk)
