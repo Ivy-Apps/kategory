@@ -54,8 +54,12 @@
         extraEmbedded
         ownSuites
         ;
-      # load.bats assembles the Claude wrapper from it.
-      extraSuiteFiles = [ claude.fragments ];
+      extraSuiteFiles = [
+        # load.bats assembles the Claude wrapper from it.
+        claude.fragments
+        # ghc-capped.bats hands the wrapper its startup script.
+        (pkgs.lib.fileset.fileFilter (file: file.hasExt "ghci") root)
+      ];
     }
     // import ./ts.nix { inherit pkgs root typescript; }
     // import ./python.nix {
