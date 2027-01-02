@@ -157,7 +157,7 @@ spec = do
                 )
                 $ hedgehog
                 $ do
-                    (listTool', line, what) <- forAll . Gen.element $ listsOn client
+                    (listTool, line, what) <- forAll . Gen.element $ listsOn client
                     hasTool <- forAll Gen.bool
                     copies <- forAll (Gen.int (Range.linear 0 3))
                     let wanted = if hasTool then 1 else 0
@@ -165,7 +165,7 @@ spec = do
                         capture =
                             lead
                                 { messages = replicate copies (Message "user" ("List:\n" <> line <> "\n"))
-                                , tools = [Tool listTool' "Runs" (object []) | hasTool]
+                                , tools = [Tool listTool "Runs" (object []) | hasTool]
                                 }
                     cover 10 "lost" (hasTool && copies == 0)
                     cover 10 "with no list" (not hasTool && copies > 0)
@@ -530,8 +530,9 @@ leadOn = \case
 -- | agy's lists follow the agent's file, those of the others its tools.
 listingFlavor :: Client -> Bool -> Text
 listingFlavor client hasList = case client of
-    Antigravity | hasList -> "agy"
-    _ -> flavorOn client
+    ClaudeCode -> flavorOn client
+    OpenCode -> flavorOn client
+    Antigravity -> if hasList then "agy" else flavorOn client
 
 -- | What @lead/plain@ holds.
 leadTexts :: [Text]

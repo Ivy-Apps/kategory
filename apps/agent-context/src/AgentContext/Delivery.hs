@@ -81,7 +81,15 @@ import Data.ByteString (ByteString)
 import Data.Char (isAlphaNum)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (fold, toList)
-import Data.List (find, intercalate, intersperse, mapAccumL, sortOn, (\\))
+import Data.List (
+    find,
+    intercalate,
+    intersperse,
+    mapAccumL,
+    sortOn,
+    union,
+    (\\),
+ )
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -354,7 +362,7 @@ toolProblems client agent roles capture = case capture.name of
         map LostTool (wanted \\ arrived) <> map ForeignTool (arrived \\ wanted)
       where
         -- A file may grant a tool the client gives anyway. It is sent once.
-        wanted = granted <> (ownTools client start \\ granted)
+        wanted = granted `union` ownTools client start
     arrived = map (.name) capture.tools
 
 -- | A piece of a block. No text of ours spans two.

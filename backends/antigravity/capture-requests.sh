@@ -71,6 +71,8 @@ write_capture() {
 
 readarray -t names < <(printf %s "$names")
 
+roles_brief="Spawn every role."
+last_turn='{"text": "CAPTURED"}'
 agents=()
 spawns=()
 # The report the next turn of the roles' lead waits for.
@@ -91,19 +93,19 @@ for name in "${names[@]}"; do
       for part in "${parts[@]}"; do
         reads+=("$(read_turn "$part")")
       done
-      agents+=("$(agent "$(brief "$name")" "${reads[@]}" '{"text": "CAPTURED"}')")
+      agents+=("$(agent "$(brief "$name")" "${reads[@]}" "$last_turn")")
       ;;
     lead/plain | lead/headless)
-      agents+=("$(agent "$(brief "$name")" '{"text": "CAPTURED"}')")
+      agents+=("$(agent "$(brief "$name")" "$last_turn")")
       ;;
     *) fail "no way to capture $name" ;;
   esac
 done
-agents+=("$(agent "Spawn every role." "${spawns[@]}" "$(after_report <<<'{"text": "CAPTURED"}')")")
+agents+=("$(agent "$roles_brief" "${spawns[@]}" "$(after_report <<<"$last_turn")")")
 write_script "${agents[@]}"
 start_model "$work/script.json"
 
-scripted_run "Spawn every role."
+scripted_run "$roles_brief"
 for name in "${names[@]}"; do
   case $name in
     role/*)

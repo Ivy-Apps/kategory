@@ -34,8 +34,6 @@ let
         flavor: install: install // { client = clientOf.${flavor}; }
       ) built.installed;
     };
-  delivery =
-    client: backend: agent-context.delivery (backend.delivery // { inherit client manifest; });
 in
 {
   lock = agent-context.check {
@@ -44,5 +42,8 @@ in
   };
 }
 // lib.mapAttrs' (
-  client: backend: lib.nameValuePair "${client}-delivery" (delivery client backend)
+  client: backend:
+  lib.nameValuePair "${client}-delivery" (
+    agent-context.delivery (backend.delivery // { inherit client manifest; })
+  )
 ) clients
