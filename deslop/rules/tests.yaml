@@ -64,6 +64,10 @@ rules:
       - "apps/playwright/install-compiled.sh"
       - "tools/tech-checks/python-tests.sh"
 
+      # Glue between the real agy and the captures: a request it cannot read, or a
+      # missing one, fails their build, and the delivery check reads each capture.
+      - "backends/antigravity/capture-requests.sh"
+
       # Exercised by a suite with another name: a rule below requires that suite.
       - "backends/claude-code/budget/budget-compare.sh"
       - "apps/playwright/qa-frames.sh"
