@@ -106,7 +106,7 @@ let
   );
   # The code the harness installs: `built` compiles it, and
   # `passthru.shippedCode` is what frontend/default.nix scans. The eval code and
-  # the product's relay are left out: an edit to them would move the harness's
+  # the product's relay and factory are left out: an edit to them would move the harness's
   # store path, and so drop the stored probe runs. kategory.cabal still names
   # them, so an edit there does.
   shippedCode = lib.fileset.toSource {
@@ -115,6 +115,7 @@ let
       "features/processes/evals"
       "app/mains/harness-eval"
       "features/processes/relay"
+      "features/processes/factory"
       "app/mains/relay"
     ]);
   };

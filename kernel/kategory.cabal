@@ -1246,6 +1246,24 @@ library processes-relay
     , kategory:shared
     , text
 
+library processes-factory
+  import:          shared-properties
+  hs-source-dirs:  features/processes/factory
+  exposed-modules:
+    Processes.Factory.Api
+    Processes.Factory.Data.Derived.Found
+    Processes.Factory.Data.Derived.Request
+    Processes.Factory.Data.Derived.Served
+    Processes.Factory.Logic.End
+    Processes.Factory.Logic.Find
+    Processes.Factory.Logic.Saved
+
+  build-depends:
+    , containers
+    , kategory:processes-relay
+    , kategory:shared
+    , text
+
 library processes-steps
   import:          shared-properties
   hs-source-dirs:  features/processes/steps
@@ -1829,6 +1847,18 @@ library processes-poster-testlib
     , kategory:shared-testlib
     , text
     , time
+
+library processes-factory-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/factory/testlib
+  exposed-modules: Processes.Factory.Testlib.FactoryGen
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:processes-factory
+    , kategory:processes-relay
+    , kategory:shared
+    , kategory:shared-testlib
 
 library processes-relay-testlib
   import:          shared-properties, test-code
@@ -2812,6 +2842,27 @@ library processes-poster-tests
     , text
     , time
 
+library processes-factory-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/factory/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesFactorySpecs
+  other-modules:
+    Processes.Factory.Logic.EndSpec
+    Processes.Factory.Logic.FindSpec
+    Processes.Factory.Logic.SavedSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:processes-factory
+    , kategory:processes-factory-testlib
+    , kategory:processes-relay
+    , kategory:shared-testlib
+    , text
+
 library processes-relay-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/relay/tests
@@ -3133,6 +3184,13 @@ test-suite processes-poster-test
   main-is:        Main.hs
   build-depends:  kategory:processes-poster-tests
 
+test-suite processes-factory-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-factory-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-factory-tests
+
 test-suite processes-relay-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -3195,6 +3253,7 @@ test-suite unit-test
     , kategory:processes-autonomous-tests
     , kategory:processes-chief-tests
     , kategory:processes-evals-tests
+    , kategory:processes-factory-tests
     , kategory:processes-handbacks-tests
     , kategory:processes-handover-tests
     , kategory:processes-hooks-tests
