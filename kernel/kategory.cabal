@@ -2250,6 +2250,7 @@ library facts-notes-tests
     Facts.Notes.Data.Stored.StopgapSpec
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
+    Facts.Notes.Logic.PlacesSpec
     Facts.Notes.Logic.TiersSpec
 
   build-depends:
@@ -2261,7 +2262,9 @@ library facts-notes-tests
     , kategory:facts-notes-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , optparse-applicative
     , text
+    , time
 
 library facts-planning-tests
   import:             shared-properties, test-code

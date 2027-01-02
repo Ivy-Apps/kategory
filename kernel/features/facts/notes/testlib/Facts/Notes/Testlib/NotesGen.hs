@@ -14,7 +14,15 @@ import Control.Monad (join)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Facts.Notes.Data.Derived.State (Movable (..), Notes (..), Stopgap (..))
+import Facts.Notes.Data.Derived.State (
+    Captured (..),
+    Item (..),
+    Memory (..),
+    Movable (..),
+    Notes (..),
+    Place (..),
+    Stopgap (..),
+ )
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Fact (
     Cited (..),
@@ -47,10 +55,25 @@ At most one instruction is the autonomous mode's, as in a log.
 genNotes :: Gen Notes
 genNotes =
     Notes
-        <$> few genSeq Gen.enumBounded
+        <$> genMemory
         <*> (oneMode <$> few genSeq genInstruction)
         <*> few genAt (Stopgap <$> genSeq <*> genIJson <*> genNonBlank)
   where
+    genMemory =
+        Memory
+            <$> few genSeq genItem
+            <*> (Map.mapWithKey place <$> few genSeq (Gen.either genSeq Gen.enumBounded))
+            <*> few genSeq genVerbatim
+    -- Only under a later line: no circle, as in a log.
+    place n = either (\target -> Under (n + target)) Own
+    genItem =
+        Gen.choice
+            [ pure Plain
+            , File <$> Gen.enumBounded
+            , pure Decision
+            , Captured . Said <$> genMessage
+            , Captured . Found <$> genFact
+            ]
     oneMode instructions =
         let (modes, others) = Map.partition isMode instructions
          in others <> Map.take 1 modes
@@ -58,7 +81,7 @@ genNotes =
 
 -- | What some of the seqs of 'genNotes' are to a retier.
 genMovables :: Gen (Map Natural Movable)
-genMovables = few genSeq (Gen.element (Free : map Bound [minBound ..]))
+genMovables = few genSeq (Gen.element (Free : map (Bound . pure) [minBound ..]))
 
 few :: (Ord key) => Gen key -> Gen a -> Gen (Map key a)
 few key value = Gen.map (Range.linear 0 4) ((,) <$> key <*> value)

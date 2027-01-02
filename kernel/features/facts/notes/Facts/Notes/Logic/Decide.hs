@@ -7,7 +7,6 @@ import Control.Monad (unless)
 import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
 import Facts.Notes.Data.Derived.State (
-    Memory (..),
     Movable (..),
     NoMerge (..),
     Notes (..),
