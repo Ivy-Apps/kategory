@@ -352,17 +352,17 @@ inTmux tmux = do
     folder <- (\user -> base </> ("tmux-" <> show user)) <$> getEffectiveUserID
     there <- doesDirectoryExist folder
     sockets <- if there then filter ours <$> listDirectory folder else pure []
-    concat <$> traverse (agentsAt . (folder </>)) sockets
+    concat <$> traverse agentsAt sockets
   where
     ours file =
         any (`Text.isPrefixOf` Text.pack file) tmux.prefixes
             && Text.pack file `notElem` tmux.except
-    agentsAt socket = do
+    agentsAt name = do
         (code, out, _) <-
             called
                 (absPathText tmux.program)
-                [ "-S"
-                , Text.pack socket
+                [ "-L"
+                , Text.pack name
                 , "list-panes"
                 , "-a"
                 , "-F"

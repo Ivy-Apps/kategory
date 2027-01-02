@@ -689,8 +689,13 @@ parentMark =
     , "printf '%s\\n' \"$$\" \"$PWD\" \"$argv\" >\"$PANE/parent.new\"; mv \"$PANE/parent.new\" \"$PANE/parent\""
     ]
 
+-- | The one call the factory makes, to a server by its name.
 fakeTmux :: [String]
-fakeTmux = ["{ read -r pid; read -r cwd; } <\"$2\"; echo \"$pid $cwd\""]
+fakeTmux =
+    [ "[ \"$1 $3 $4 $5 $6\" = '-L list-panes -a -F #{pane_pid} #{pane_current_path}' ] || exit 2"
+    , "case \"$2\" in */*) exit 2 ;; esac"
+    , "{ read -r pid; read -r cwd; } <\"$TMUX_TMPDIR/tmux-$(id -u)/$2\"; echo \"$pid $cwd\""
+    ]
 
 fakeInside :: [String]
 fakeInside = ["[ -n \"${HERDR_PANE_ID:-}\" ]"]
