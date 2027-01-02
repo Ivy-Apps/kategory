@@ -27,6 +27,7 @@
 #                           gets last, after what the lead said while it waited
 #   use_key <launcher>      its agy takes the key: the user's own settings file names
 #                           the key's provider. launcher_run does it
+#   agy_runs <folder>       how many runs of a launcher's agy have a log there
 #   agent_requests <match>  the requests of the agents whose brief holds the
 #                           text, one JSON object per line, oldest first
 #   tool_results <match>    what each tool call of these agents gave, one
@@ -142,6 +143,12 @@ use_key() {
   local state=$HOME/.${1##*/}/state
   mkdir -p "$state"
   echo '{"modelProvider": "gemini"}' >"$state/settings.json"
+}
+
+agy_runs() {
+  mkdir -p "$1"
+  # shellcheck disable=SC2312 # pipefail is on in every check
+  find "$1" -name 'kategory-*.log' | wc -l
 }
 
 # to_its_end <with_scripted_model | as_user> <command> [args]

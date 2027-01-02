@@ -173,7 +173,15 @@ def main() -> None:
         case "PostToolUse", Called():
             called(config, store, role, payload)
         case "Stop", Stopped():
-            stopped(config, store, role, payload, own_launch())
+            stopped(
+                config.manifest,
+                config.step_bytes,
+                config.wake,
+                store,
+                role,
+                payload,
+                own_launch(),
+            )
         case _:
             raise ValueError(f"the payload is not of the event {event}")
 
@@ -320,10 +328,15 @@ def called(config: Config, store: Store, role: Role, payload: Called) -> None:
     answer("{}")
 
 
-def stopped(
-    config: Config, store: Store, role: Role, payload: Stopped, launch: LaunchId
+def stopped(  # noqa: PLR0913 - what main read, and nothing else
+    manifest: Manifest,
+    step_bytes: int,
+    wake: Path,
+    store: Store,
+    role: Role,
+    payload: Stopped,
+    launch: LaunchId,
 ) -> None:
-    manifest = config.manifest
     match read_transcript(payload.conversation):
         case Unreadable(reason):
             # No report is known, so it ends as an error: in silence its step
@@ -351,12 +364,12 @@ def stopped(
                     stop_agent(manifest, store, role, payload, answers, report or None)
                 case again:
                     decision = again
-    answer(encoded(stop_answer(decision, config.step_bytes)))
+    answer(encoded(stop_answer(decision, step_bytes)))
     match decision:
         case Continue():
             pass
         case StillRunning() | Ended() | Failed() | HandBack():
-            start_wake(config.wake, payload.conversation, launch)
+            start_wake(wake, payload.conversation, launch)
 
 
 # ---- What an event needs -----------------------------------------------------
