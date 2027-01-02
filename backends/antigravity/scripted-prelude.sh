@@ -27,6 +27,7 @@
 #                           gets last, after what the lead said while it waited
 #   use_key <launcher>      its agy takes the key: the user's own settings file names
 #                           the key's provider. launcher_run does it
+#   agy_runs <folder>       how many runs of a launcher's agy have a log there
 #   agent_requests <match>  the requests of the agents whose brief holds the
 #                           text, one JSON object per line, oldest first
 #   tool_results <match>    what each tool call of these agents gave, one
@@ -144,6 +145,12 @@ use_key() {
   echo '{"modelProvider": "gemini"}' >"$state/settings.json"
 }
 
+agy_runs() {
+  mkdir -p "$1"
+  # shellcheck disable=SC2312 # pipefail is on in every check
+  find "$1" -name 'kategory-*.log' | wc -l
+}
+
 # to_its_end <with_scripted_model | as_user> <command> [args]
 to_its_end() {
   local environment=$1 status=0 timeout
@@ -166,9 +173,12 @@ with_scripted_model() {
 }
 
 as_user() {
-  local url nix
+  local url nix remote=
   url=$(model_url) || exit
-  nix=(NIX_STATE_DIR="$work/nix" NIX_LOG_DIR="$work/nix/log" NIX_REMOTE=)
+  # Nix makes a folder in the store it opens, which the macOS sandbox forbids. So
+  # there it opens an empty one, as the database alone says what is in the store.
+  [[ $OSTYPE != darwin* ]] || remote="local?real=$work/nix/store"
+  nix=(NIX_STATE_DIR="$work/nix" NIX_LOG_DIR="$work/nix/log" NIX_REMOTE="$remote")
   [ -e "$work/nix" ] || env "${nix[@]}" "$nix_store" --load-db <"$registration" ||
     fail "no Nix store for the launcher's GC root"
   # bash is the host's: on Linux agy runs the agents' commands with it.

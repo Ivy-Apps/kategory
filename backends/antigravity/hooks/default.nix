@@ -7,7 +7,7 @@
 #   kit/hooks.json, kit/hook  UserPromptSubmit, which only a plugin's hooks in
 #                             the portable format get
 #   env.sh                    BASH_ENV of agy: no shell command runs unless the
-#                             hooks do
+#                             hooks do, and the first saves agy's address
 #
 # Paths into the folder are spelled @out@, for its build to fill in.
 {
@@ -22,6 +22,8 @@
   rostersFile,
   # Whether its agents get the project's own rules.
   projectRules,
+  # ../relay/wake.nix, which a lead's Stop starts.
+  wake,
 }:
 
 let
@@ -56,6 +58,7 @@ let
       stepBytes = limits.injectedStepBytes;
       inherit (limits) ruleFileBytes answerBytes;
       readLines = limits.read.lines;
+      wake = lib.getExe wake;
     };
   };
 

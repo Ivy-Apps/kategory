@@ -47,5 +47,7 @@ in
 # The user's own OpenCode, outside the harness.
 ++ [ "@HOME@/.local/share/opencode" ]
 ++ lib.concatMap (name: tokensIn "@HOME@/.${name}/state") flavorNames
+# The local address and token of each agy that runs, which hooks/env.sh saves.
+++ map (name: "@HOME@/.${name}/xdg-state/kategory-antigravity/addresses") flavorNames
 # The user's own agy, outside the harness.
 ++ tokensIn "@HOME@/.gemini/antigravity-cli"

@@ -13,7 +13,8 @@ next run, 2 for a call it does not know, and 97 when it stopped agy over its
 hooks. It then runs agy again, `--runs` times in all, unless the hooks worked
 before in that run, stdin is not a terminal, as what was piped is gone, or the
 project now replaces our agent. `agy` gets KATEGORY_LAUNCH_ID, new for each run,
-and has to see the same XDG_STATE_HOME and HOME as this.
+and has to see the same XDG_STATE_HOME and HOME as this. After each run it removes
+the address of that agy, which env.sh saved: the token in it is dead.
 
 Two files of agy 1.6.5 tell it, both undocumented. The log at `--log-file`
 names each conversation this agy sent a message in, on a resume, a `/clear` and
@@ -48,7 +49,14 @@ from agent_names import (
     places_here,
 )
 from agy_protocol import ConversationId, conversation_id
-from agy_store import LaunchId, Store, open_store, parse_launch, read_launch
+from agy_store import (
+    LaunchId,
+    Store,
+    forget_address,
+    open_store,
+    parse_launch,
+    read_launch,
+)
 from agy_transcript import parse_answers, parse_messages
 
 HOOKS_DEAD = 97
@@ -354,6 +362,7 @@ def supervise(
             signals.started(process)
             outcome = watch_run(process, watch, limits.first_answer, limits.grace)
             signals.ended()
+        forget_address(watch.store, watch.launch)
         match outcome:
             case Ended(code, unread):
                 if unread is not None:

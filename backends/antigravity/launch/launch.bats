@@ -29,6 +29,7 @@ fi
 printf "%s\0" "$@" >"$WORK/args"
 env -0 >"$WORK/env"
 umask >"$WORK/umask"
+echo "$PPID" >"$WORK/parent"
 echo answer'
   stub nix-store '[ "$1 $3" = "--realise --add-root" ] || exit 1
 [ ! -e "$WORK/no-store" ] || exit 1
@@ -46,7 +47,7 @@ launch() {
     printf 'source %q\n' "$BATS_TEST_DIRNAME/launch.sh"
   } >"$WORK/wrapper"
   # By env: bash sets no SHELLOPTS of its own.
-  env ${inherited:+"$inherited"} "$BASH" -euo pipefail "$WORK/wrapper" "$@" </dev/null
+  env ${inherited:+"$inherited"} "$BASH" -euo pipefail "${program-$WORK/wrapper}" "$@" </dev/null
 }
 
 # The arguments agy got, one per line.
@@ -152,14 +153,14 @@ files() {
 }
 
 @test "another session's variables do not reach agy, the API key does" {
-  export AGENT_RELAY=a STATE_CONTINUER=a STATE_SPAWNER=a STATE_SESSION=a AGY_ADC_AUTH=a
+  export STATE_CONTINUER=a STATE_SPAWNER=a STATE_SESSION=a AGY_ADC_AUTH=a
   export ANTIGRAVITY_CONVERSATION_ID=a ANTIGRAVITY_AGENT=a
   export GEMINI_API_KEY=key GOOGLE_GEMINI_BASE_URL=url
 
   run launch
 
   [ "$status" -eq 0 ]
-  ! tr '\0' '\n' <"$WORK/env" | grep -E '^(AGENT_RELAY|STATE_|AGY_ADC|ANTIGRAVITY_)' || fail "it got them"
+  ! tr '\0' '\n' <"$WORK/env" | grep -E '^(STATE_|AGY_ADC|ANTIGRAVITY_)' || fail "it got them"
   [ "$(got GEMINI_API_KEY) $(got GOOGLE_GEMINI_BASE_URL)" = "key url" ]
 }
 
@@ -247,6 +248,39 @@ fix  the bug" ]
   [ "$status" -eq 0 ]
   ! passes --remote-control || fail "it got --remote-control with nobody there"
   [ ! -e "$WORK/status" ]
+}
+
+@test "with nobody there the wake is off, whatever the caller says, else it is the caller's choice" {
+  KATEGORY_WAKE=on interactive=false run launch
+  [ "$status" -eq 0 ]
+  [ "$(got KATEGORY_WAKE)" = off ]
+
+  KATEGORY_WAKE=on run launch
+  [ "$status" -eq 0 ]
+  [ "$(got KATEGORY_WAKE)" = on ]
+}
+
+@test "a session names the relay, its own program and its supervisor, whatever session is around it" {
+  export AGENT_RELAY=a KATEGORY_LAUNCHER=a KATEGORY_LAUNCHER_PID=1
+  # As a profile links to it.
+  ln -s "$WORK/wrapper" launcher
+  program=./launcher
+
+  run launch
+
+  [ "$status" -eq 0 ]
+  [ "$(got AGENT_RELAY)" = antigravity-relay ]
+  [ "$(got KATEGORY_LAUNCHER)" = "$(realpath "$WORK/wrapper")" ]
+  [ "$(got KATEGORY_LAUNCHER_PID)" = "$(cat "$WORK/parent")" ]
+}
+
+@test "with nobody there it names none of them" {
+  export AGENT_RELAY=a KATEGORY_LAUNCHER=a KATEGORY_LAUNCHER_PID=1
+
+  interactive=false run launch
+
+  [ "$status" -eq 0 ]
+  [ "$(got AGENT_RELAY)$(got KATEGORY_LAUNCHER)$(got KATEGORY_LAUNCHER_PID)" = "" ]
 }
 
 @test "agy's own commands run on the same login, with no lead" {

@@ -9,6 +9,8 @@ paths:
   - "backends/antigravity/secret-guard-paths.nix"
   - "backends/antigravity/settings.nix"
   - "backends/antigravity/launch/**"
+  - "backends/antigravity/hooks/env.sh"
+  - "backends/antigravity/relay/**"
   - "frontend/hooks/guards/secret-guard/**"
 ---
 

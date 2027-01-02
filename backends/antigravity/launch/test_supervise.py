@@ -408,6 +408,20 @@ def test_an_agy_that_ignores_the_stop_is_killed(world: World) -> None:
     assert agy.got == [signal.SIGTERM, signal.SIGKILL]
 
 
+@pytest.mark.parametrize("hooks_run", [True, False])
+def test_the_address_of_an_agy_that_ended_or_was_stopped_is_removed(
+    world: World, *, hooks_run: bool
+) -> None:
+    addresses = world.store / "addresses"
+    addresses.mkdir(parents=True)
+    (addresses / OTHER).touch()
+    agy = FakeAgy(world, [0]) if hooks_run else dead(world)
+    agy.script.insert(0, (addresses / OURS).touch)
+
+    assert run(world, agy, runs=1) == (0 if hooks_run else 97)
+    assert list(addresses.iterdir()) == [addresses / OTHER]
+
+
 def test_files_it_cannot_read_are_told_once_after_the_end(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:

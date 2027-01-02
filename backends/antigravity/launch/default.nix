@@ -20,7 +20,7 @@
   # In seconds, from ../hooks: how long the first hook may take.
   firstAnswer,
   # Whether a person is at the terminal: then agy is started again when its
-  # hooks do not run, and the phone can join.
+  # hooks do not run, the phone can join, and a full lead hands over by itself.
   interactive,
 }:
 configDir:
@@ -36,23 +36,32 @@ let
     inherit firstAnswer;
     # From the TERM to the KILL.
     grace = 5;
-    # When a launch with dead hooks has ended at the latest.
+    # When a launch with dead hooks has ended at the latest. The relay waits longer.
     longest = runs * (start + firstAnswer + grace);
+  };
+
+  # A new session with dead hooks has ended before the relay gives up on it.
+  relay = import ../relay {
+    inherit pkgs lib;
+    bindSeconds = watch.longest + 60;
   };
 
   json = fileName: value: pkgs.writeText fileName (builtins.toJSON value);
 in
 shellCheck.writeShellApplication {
   inherit name;
-  runtimeInputs = runtime ++ [
-    agy
-    pkgs.gh
-    pkgs.git
-    pkgs.jq
-    pkgs.ripgrep
-    pkgs.coreutils
-    pkgs.python3
-  ];
+  runtimeInputs =
+    runtime
+    ++ [
+      agy
+      pkgs.gh
+      pkgs.git
+      pkgs.jq
+      pkgs.ripgrep
+      pkgs.coreutils
+      pkgs.python3
+    ]
+    ++ lib.optional interactive relay;
   runtimeEnv = launchEnv // {
     AGENT_CONTEXT_LIMITS = json "antigravity-context-limits.json" (import ../context-limits.nix);
   };
@@ -89,5 +98,5 @@ shellCheck.writeShellApplication {
     })
     (shellCheck.fragment ./launch.sh)
   ];
-  passthru = { inherit configDir watch; };
+  passthru = { inherit configDir watch relay; };
 }

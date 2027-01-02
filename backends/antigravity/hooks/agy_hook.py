@@ -15,12 +15,15 @@ other event waits as a note for the next one. Its answer may still be lost, so
 it removes no note: it writes the files of those it sent to <sent>, each ended by
 a NUL, and the wrapper removes them once the answer is out.
 
+A lead's Stop also starts ../relay/wake.sh, which outlives it.
+
 config.json: {toolsFile, manifest, skillsDir, projectRules, stepBytes,
-ruleFileBytes, answerBytes, readLines}, the sizes from ../budget. The env:
+ruleFileBytes, answerBytes, readLines, wake}, the sizes from ../budget. The env:
 KATEGORY_LAUNCH_ID, a UUID for each launch of agy, and XDG_STATE_HOME or HOME.
 """
 
 import os
+import subprocess
 import sys
 import time
 from collections.abc import Sequence
@@ -141,6 +144,7 @@ class Config:
     rule_file_bytes: int
     answer_bytes: int
     read_lines: int
+    wake: Path
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,7 +173,15 @@ def main() -> None:
         case "PostToolUse", Called():
             called(config, store, role, payload)
         case "Stop", Stopped():
-            stopped(config.manifest, config.step_bytes, store, role, payload)
+            stopped(
+                config.manifest,
+                config.step_bytes,
+                config.wake,
+                store,
+                role,
+                payload,
+                own_launch(),
+            )
         case _:
             raise ValueError(f"the payload is not of the event {event}")
 
@@ -185,6 +197,7 @@ def parse_config(text: str) -> Config:
             "ruleFileBytes": int(rule_file_bytes),
             "answerBytes": int(answer_bytes),
             "readLines": int(read_lines),
+            "wake": str(wake),
         }:
             return Config(
                 parse_tools(Path(tools_file).read_text()),
@@ -195,6 +208,7 @@ def parse_config(text: str) -> Config:
                 rule_file_bytes,
                 answer_bytes,
                 read_lines,
+                Path(wake),
             )
         case _:
             raise ValueError("config.json lacks a field")
@@ -314,8 +328,14 @@ def called(config: Config, store: Store, role: Role, payload: Called) -> None:
     answer("{}")
 
 
-def stopped(
-    manifest: Manifest, step_bytes: int, store: Store, role: Role, payload: Stopped
+def stopped(  # noqa: PLR0913 - what main read, and nothing else
+    manifest: Manifest,
+    step_bytes: int,
+    wake: Path,
+    store: Store,
+    role: Role,
+    payload: Stopped,
+    launch: LaunchId,
 ) -> None:
     match read_transcript(payload.conversation):
         case Unreadable(reason):
@@ -345,6 +365,11 @@ def stopped(
                 case again:
                     decision = again
     answer(encoded(stop_answer(decision, step_bytes)))
+    match decision:
+        case Continue():
+            pass
+        case StillRunning() | Ended() | Failed() | HandBack():
+            start_wake(wake, payload.conversation, launch)
 
 
 # ---- What an event needs -----------------------------------------------------
@@ -392,6 +417,20 @@ def stop_agent(  # noqa: PLR0913 - what stopped knows, and nothing else
         )
         # Nobody is left to read its note.
         _ = observe(manifest, event)
+
+
+def start_wake(wake: Path, conversation: Conversation, launch: LaunchId) -> None:
+    """In a session of its own and with none of our streams, so agy neither waits
+    for it nor ends it. A folder that is gone holds no run to wake for."""
+    if conversation.is_root and conversation.cwd.is_dir():
+        _ = subprocess.Popen(
+            [wake, launch, conversation.own],
+            cwd=conversation.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
 
 
 def started_child(event: AfterTool) -> ConversationId | None:

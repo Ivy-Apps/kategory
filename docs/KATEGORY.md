@@ -826,6 +826,64 @@ KATEGORY_LEAD_MODEL=<model> antigravity-kategory
 - **A shell command exits 97** with `kategory: command not run`. No hook had
   answered yet in that conversation. Start `agy` again with its launcher.
 
+### Antigravity: relay and wake
+
+**Relay.** A lead at its context limit hands its run over. A new session then
+starts by itself and takes the run on. Only `antigravity-kategory` has this, not
+the headless and review flavors.
+
+```text
+the old lead hands its run over
+ ↓
+a new session starts in the background, in tmux
+ ↓
+did it take the run over, and is it still open?
+ ↓ yes                    ↓ no
+the old session ends      the new one is closed,
+                          the old one stays
+```
+
+So two sessions never lead one run. To see the new session, use the command the
+old one printed. It looks like this, and needs `tmux` on your `PATH`:
+
+```sh
+tmux -L antigravity-relay-<run>-<restart> attach
+```
+
+To leave it running, press `Ctrl-b`, then `d`.
+
+- **The old session shows `program was interrupted`** when it ends. That is the
+  relay. Do not use the resume command `agy` prints there: it opens the old
+  conversation.
+- **When it fails**, the old lead tells you, with the line to run in a fresh
+  session: `/<role> resume <run>`. This can take up to about 19 minutes, as the
+  launcher may start the new session several times.
+- **The log:** `~/.antigravity-kategory/xdg-state/antigravity-relay/`, one
+  `.log` file per handover.
+- **The model:** `KATEGORY_LEAD_MODEL` is passed on. Options of your first
+  session are not, `--model` among them.
+- **macOS:** nothing to set up. A Mac that sleeps pauses the new session too.
+- **Linux:** the new session can end when you log out everywhere. To keep it,
+  run `loginctl enable-linger` once.
+
+**Wake.** About half an hour after a lead ends its turn, a small program checks
+its run. If nothing happened since, the lead gets a reminder and goes on. Text
+you typed but did not send stays as it is. A lead that waits for your answer is
+not woken, nor is one whose run is over.
+
+To turn the wake off:
+
+```sh
+KATEGORY_WAKE=off antigravity-kategory
+```
+
+Only the exact value `off` does it. The relay has no switch. The headless and
+review flavors never wake a lead.
+
+To reach the lead, the harness saves `agy`'s local address and its token in
+`xdg-state/kategory-antigravity/addresses/`. Only your user can read the file,
+and agents are denied it. It is removed when `agy` ends or a relay fails.
+
 ### Antigravity: its folder
 
 All of it is in `~/.antigravity-kategory`, which only you may read. The other
@@ -838,6 +896,7 @@ two flavors use `~/.antigravity-kategory-headless` and
   state/       agy's own: login, settings,
                conversations, logs
   xdg-state/   the harness's run store
+               and the relay's logs
 ```
 
 - Your own `~/.gemini` is not used.
@@ -861,8 +920,6 @@ Do not resume a conversation of a deleted build: its hooks are gone. Never delet
 
 Against Claude Code:
 
-- **No relay and no wake.** A full lead does not start its successor, and nothing
-  nudges a stalled one. Start a new session and run `/<role> resume <run>`.
 - **A smaller lead context.** The lead is warned at 300k tokens and stopped at
   450k, not 600k.
 - **No `/chief`.**
@@ -874,6 +931,21 @@ Against Claude Code:
   it uses `rg`.
 - **No profile with its own MCP servers or secret files.** Its build fails.
 - **`sessionEnded` never fires.** `agy` has no event for it.
+
+Limits of [relay and wake](#antigravity-relay-and-wake):
+
+- **A lead that ran no shell command since `agy` started is not woken.** Its
+  address is not known yet.
+- **A turn you stop with Esc while a command runs is not woken.** `agy` tells no
+  hook about it.
+- **Another session in a run's worktree can be woken too**, though it does not
+  lead the run. Claude Code has the same gap.
+- **After `/clear`, the old conversation can still be woken** until you send the
+  next message. You do not see it on screen.
+- **After a failed relay the old lead is not woken** until it runs a shell
+  command again. Else the reminder would send it into the next handover.
+- **A supervisor that is killed hard leaves the address file behind.** Its token
+  no longer works once `agy` has ended.
 
 Limits of the launcher and its hooks:
 
@@ -898,15 +970,18 @@ Limits of the launcher and its hooks:
   `~/.config/antigravity/credential-user-scope`, in some runs.
 - **macOS: no CI.** Nothing runs the Antigravity checks there. `antigravity-e2e`,
   `antigravity-launcher` and `probe-antigravity-hooks` exist on Linux only. Run
-  the other four that start the launcher or `agy` by hand:
+  the other five that start the launcher or `agy` by hand:
 
   ```sh
   nix build --no-link \
     .#checks.aarch64-darwin.antigravity-launch \
     .#checks.aarch64-darwin.antigravity-validate \
     .#checks.aarch64-darwin.antigravity-hooks \
-    .#checks.aarch64-darwin.antigravity-dead-hooks
+    .#checks.aarch64-darwin.antigravity-dead-hooks \
+    .#checks.aarch64-darwin.antigravity-relay
   ```
+
+  `antigravity-relay` covers the relay and the wake.
 - **macOS: your own `!command` is not guarded.** It runs even when our hooks do
   not. An agent's command does not.
 - **macOS: an agent's zsh reads no startup file of yours**, such as `~/.zshenv`.
@@ -918,6 +993,9 @@ Not proven yet, as it takes a real login:
   and no `GEMINI_API_KEY` is set. It always adds `--no-server`, and the two were
   never tried together.
 - **Signing in**, and how a real Gemini follows the harness.
+- **A relay with a real Gemini.** It may not take the run over in time. Then the
+  old session stays and shows the line to resume by hand. Phone control of the
+  new session is unproven too.
 
 ## Disclaimer
 
