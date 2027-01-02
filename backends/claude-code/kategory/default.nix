@@ -156,8 +156,7 @@ let
   target = mkTarget wakeSleep {
     inherit name profile;
     settings = lib.recursiveUpdate (removeAttrs (withRemoteText telemetrySettings) userKeys) {
-      permissions.deny = 
-        settings.permissions.deny ++ deny ++ forcePushDeny ++ secretFileDeny ++ denyHere;
+      permissions.deny = settings.permissions.deny ++ deny ++ forcePushDeny ++ secretFileDeny ++ denyHere;
       # The harness's own files: what link.sh writes in the config dir, and
       # the store its skills and roles link into and its instructions name.
       # Only these: the rest of the config dir holds secrets (.claude.json

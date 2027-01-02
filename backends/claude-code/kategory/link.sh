@@ -5,8 +5,9 @@
 # projects are never written here. Only claude-relay, claude-kategory-relay,
 # chief and claude-kategory-rc write .claude.json, only the keys
 # backends/claude-code/relay/trust.sh names: a worktree's trust once its
-# repository's is given, the trust of the repository claude-kategory-rc starts in, and the answers that hold for every folder (Remote
-# Control's first run, auto mode's first outside read). The harness settings
+# repository's is given, the trust of the repository claude-kategory-rc starts
+# in, and the answers that hold for every folder (Remote Control's first run,
+# auto mode's first outside read). The harness settings
 # go in as `--settings`, a layer above the user's settings.json that Claude
 # Code merges hooks and permission lists across, so the user's own file stays
 # theirs.
