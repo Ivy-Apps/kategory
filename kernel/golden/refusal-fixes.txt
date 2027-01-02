@@ -313,6 +313,8 @@ no_requirement
   fix: state requirement add --source plan "<text>"  # one per thing the change must do, from the PR's text and linked issue
 confirm_unanswered
   fix: state rule r7f2:2 --answer "<answer>" --why "<why>" --cost "<cost>"  # once the answer is yes, record confirm.confirmed again
+ends_in_triage
+  fix: state next
 reviewers_past_cap
   fix: state record review_plan.done "<tier>"  # with fewer requirement groups after it, and the switches it had
   fix: state shard drop "<id>"  # fewer shards, as each takes every lane; then record review_plan.done again

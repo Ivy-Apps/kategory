@@ -288,6 +288,7 @@ reachableWhenStrict = \case
     StepRefused (Steps.ReviewersPastCap {}) -> True
     StepRefused Steps.NoRequirement -> True
     StepRefused (Steps.ConfirmUnanswered {}) -> False
+    StepRefused (Steps.EndsInTriage {}) -> False
     StepRefused (Steps.UnownedCauses {}) -> True
     StepRefused Steps.ShardOutsidePlan -> True
     StepRefused Steps.OwnerOutsidePlan -> True
@@ -605,6 +606,7 @@ constructorSamples given =
            , StepRefused . Steps.ReReviewLeft $ requirementId 2 :| []
            , StepRefused Steps.NoRequirement
            , StepRefused (Steps.ConfirmUnanswered given.qid Ask.ForTriage)
+           , StepRefused (Steps.EndsInTriage ownersDone given.qid)
            , StepRefused $ Steps.ReviewersPastCap (Reviewer.PastCap 9 8) 1
            , StepRefused $
                 Steps.UnownedCauses

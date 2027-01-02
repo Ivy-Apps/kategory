@@ -56,6 +56,7 @@ module Run.Fold (
     appendTo,
     onRound,
     skipRefused,
+    edgeHere,
     reviewerRefused,
     Stuck (..),
     stuck,

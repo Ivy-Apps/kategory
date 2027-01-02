@@ -2417,6 +2417,7 @@ refusalCode =
             Steps.SliceJobFixed {} -> "slice_job_fixed"
             Steps.NoRequirement -> "no_requirement"
             Steps.ConfirmUnanswered {} -> "confirm_unanswered"
+            Steps.EndsInTriage {} -> "ends_in_triage"
             Steps.ReviewersPastCap {} -> "reviewers_past_cap"
             Steps.UnownedCauses {} -> "unowned_causes"
             Steps.ShardOutsidePlan -> "shard_outside_plan"
