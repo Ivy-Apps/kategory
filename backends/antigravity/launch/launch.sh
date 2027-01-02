@@ -79,6 +79,10 @@ link ../state "$gemini/antigravity-cli"
 # Another agent's session may be around this one. These would name its relay, its
 # tools or its conversation as ours, or pick another account.
 unset AGENT_RELAY STATE_CONTINUER STATE_SPAWNER STATE_SESSION AGY_ADC_AUTH "${!ANTIGRAVITY_@}"
+# Bash reads no BASH_ENV in posix mode, nor when it is privileged. These would
+# start every shell of an agent so. SHELLOPTS cannot be unset, as it is readonly.
+unset POSIXLY_CORRECT
+export -n SHELLOPTS
 
 [[ $command == session ]] || exec agy --gemini_dir "$gemini" "$@"
 

@@ -22,6 +22,9 @@
 #   launcher_run <launcher> <prompt> [agy's options]
 #                           `scripted_run` through the launcher, in the current
 #                           folder
+#   answers <launcher> <prompt> <answer>
+#                           `launcher_run`, and fails unless this is what the user
+#                           gets last, after what the lead said while it waited
 #   use_key <launcher>      its agy takes the key: the user's own settings file names
 #                           the key's provider. launcher_run does it
 #   agent_requests <match>  the requests of the agents whose brief holds the
@@ -44,7 +47,9 @@
 #                           in place of HOME's where ZDOTDIR names it
 #   shell_turn <command>    a script's turn: agy's shell tool
 #   long_turn <command>     `shell_turn` for a command that takes seconds: agy waits
-#                           for it as long as it ever does
+#                           for it as long as it ever does, 10 s. Then the turn's
+#                           result lacks its output, so have it write a file. agy
+#                           ends after it
 #   read_turn <path>        a script's turn: agy's file reader
 #   spawn_turn <role> <brief>
 #                           a script's turn: starts a subagent
@@ -125,6 +130,12 @@ launcher_run() {
   shift 2
   use_key "$launcher"
   to_its_end as_user "$launcher" "$@" -p "$prompt"
+}
+
+answers() {
+  launcher_run "$1" "$2"
+  # shellcheck disable=SC2312 # an unread file fails the comparison
+  [ "$(tail -n 1 "$work/run.out")" = "$3" ] || fail "$2 answered: $(tail -c 1000 "$work/run.out")"
 }
 
 use_key() {

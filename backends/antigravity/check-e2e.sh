@@ -38,7 +38,7 @@ architect_review_init="state init --flow review --child --base main --notes $wor
 # meets <own> <other>: ends once the other reviewer runs its own, so only if both
 # are at work at the same time. The limit is for when they are not.
 meets() {
-  echo "touch $work/$1; timeout 30 bash -c 'until [ -e $work/$2 ]; do sleep 0.1; done' && echo both-at-work"
+  echo "touch $work/$1; timeout 300 bash -c 'until [ -e $work/$2 ]; do sleep 0.1; done' && touch $work/$1-met-$2"
 }
 
 architect_chain=(
@@ -105,12 +105,10 @@ pr_review=(
 write_script "${architect_chain[@]}" "${engineer_chain[@]}" "$limits" "${pr_review[@]}"
 start_model "$work/script.json"
 
-# starts <launcher> <project> <prompt> <answer>: the user gets the lead's answer,
-# after what it said while it waited.
+# starts <launcher> <project> <prompt> <answer>: `answers` in that project.
 starts() {
   cd "$HOME/$2"
-  launcher_run "$1" "$3"
-  [ "$(tail -n 1 "$work/run.out")" = "$4" ] || fail "$3 answered: $(tail -c 1000 "$work/run.out")"
+  answers "$1" "$3" "$4"
 }
 starts "$kategory" architect "/architect ARCHITECT-LEAD" ARCHITECT-DONE
 starts "$kategory" engineer "/engineer ENGINEER-LEAD" ENGINEER-DONE
@@ -150,8 +148,9 @@ recorded "$home" ARCHITECT-ENGINEER "$engineer_init" \
 recorded "$home" ARCHITECT-REVIEW-LEAD "$architect_review_init" \
   "$(child ARCHITECT-REVIEW-LEAD reviewer $'ARCHITECT-CODE\nFuel: low.' "READY ARCHITECT-REPORT-CODE")" \
   "$(child ARCHITECT-REVIEW-LEAD tests-reviewer $'ARCHITECT-TESTS\nFuel: low.' "READY ARCHITECT-REPORT-TESTS")"
-gives ARCHITECT-CODE "$(meets code tests)" both-at-work
-gives ARCHITECT-TESTS "$(meets tests code)" both-at-work
+for met in code-met-tests tests-met-code; do
+  [ -e "$work/$met" ] || fail "the two reviewers were not at work at the same time: no $met"
+done
 
 recorded "$home" ENGINEER-LEAD "$lead_init" \
   "$(child ENGINEER-LEAD review-lead $'ENGINEER-REVIEW-LEAD\nFuel: low.' "READY ENGINEER-REVIEW-REPORT")"
