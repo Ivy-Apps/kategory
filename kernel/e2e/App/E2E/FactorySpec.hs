@@ -73,7 +73,7 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             started at `shouldReturnInAnyOrder` ["b", "chief --home", "admin --home"]
 
         scenario "takes a server the user opened by hand for the folder's own" $ \at -> do
-            byHand at "b" ["serve"]
+            byHand at "b" "agent" ["serve"]
 
             factory at ["start", "b"] `endsWith` 0
 
@@ -112,6 +112,17 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             filter ("did not come up" `Text.isInfixOf`) ran.err
                 `shouldSatisfy` ((== 1) . length)
             length <$> tabs at `shouldReturn` 3
+
+        scenario "tells which server ended soon after it came up" $ \at -> do
+            factory at ["start"] `endsWith` 0
+            writeFile (at.fakes </> "brief-b") ""
+
+            ran <- factory at ["start", "b"]
+
+            ran.code `shouldBe` 1
+            filter ("did not come up" `Text.isInfixOf`) ran.err
+                `shouldSatisfy` ((== 1) . length)
+            started at `shouldReturnInAnyOrder` ["b", "chief --home", "admin --home"]
 
         scenario "opens the last list again" $ \at -> do
             factory at ["start", "b"] `endsWith` 0
@@ -157,6 +168,33 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
 
             signals at `shouldReturn` ["TERM b"]
 
+        scenario "ends a server and the loop that would start it again" $ \base -> do
+            let at = looped base
+            factory at ["start", "b"] `endsWith` 0
+
+            factory at ["stop"] `endsWith` 0
+
+            signals at `shouldReturnInAnyOrder` ["INT b", "INT chief", "INT admin"]
+            tabs at `shouldReturn` []
+            started at `shouldReturnInAnyOrder` ["b", "chief --home", "admin --home"]
+
+        scenario "ends a loop that waits to start its server again" $ \base -> do
+            let at = looped base
+            writeFile (at.fakes </> "broken-b") ""
+            factory at {upSeconds = 1} ["start", "b"] `endsWith` 1
+
+            factory at ["stop", "b"] `endsWith` 0
+
+            length <$> tabs at `shouldReturn` 2
+
+        scenario "ends an agent that was relayed in the folder" $ \at -> do
+            factory at ["start", "b"] `endsWith` 0
+            byHand at "b" "agent-relay" ["tab", "file", "ticket"]
+
+            factory at ["stop", "b"] `endsWith` 0
+
+            signals at `shouldReturn` ["INT b", "INT b"]
+
         scenario "keeps the server of the folder it is called from, and says so" $ \at -> do
             factory at ["start", "it's a", "b"] `endsWith` 0
 
@@ -169,7 +207,7 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             Text.unlines ran.err `shouldSatisfy` Text.isInfixOf "left running"
 
         scenario "keeps an agent the user started by hand, and says so" $ \at -> do
-            byHand at "b" []
+            byHand at "b" "agent" []
 
             ran <- factory at ["stop"]
 
@@ -216,7 +254,7 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
         scenario "lists what runs, and what is off but on the list" $ \at -> do
             factory at ["start", "it's a", "b"] `endsWith` 0
             factory at ["stop"] `endsWith` 0
-            byHand at "b" ["serve"]
+            byHand at "b" "agent" ["serve"]
 
             ran <- factory at ["status"]
 
@@ -245,6 +283,7 @@ data At = At
     -- ^ Where it is called: the folder above the repositories.
     , fakes :: FilePath
     , sockets :: FilePath
+    , launcher :: [FilePath]
     , upSeconds, endSeconds :: Int
     }
 
@@ -268,6 +307,7 @@ inFactory factoryBin act repo = do
                 , from
                 , fakes
                 , sockets
+                , launcher = [fakes </> "agent", "serve"]
                 , upSeconds = 60
                 , endSeconds = 60
                 }
@@ -279,6 +319,8 @@ inFactory factoryBin act repo = do
     for_
         [ ("herdr", fakeHerdr)
         , ("agent", fakeAgent)
+        , ("agent-loop", fakeLoop)
+        , ("agent-relay", fakeRelay)
         , ("tmux", fakeTmux)
         , ("inside", fakeInside)
         , ("prepare", fakePrepare)
@@ -301,6 +343,10 @@ allEnd at = do
         living <- marks at
         pure (guard (null living))
 
+-- | Its servers run under the program that starts each again when it ends.
+looped :: At -> At
+looped at = at {launcher = (at.fakes </> "agent-loop") : at.launcher}
+
 factory :: At -> [String] -> IO Ran
 factory at command = withTempFile at.fakes "data.json" $ \file handle -> do
     hClose handle
@@ -321,7 +367,7 @@ writeData at file =
                     ]
             , "inside" .= [at.fakes </> "inside"]
             , "prepare" .= (at.fakes </> "prepare")
-            , "launcher" .= [at.fakes </> "agent", "serve"]
+            , "launcher" .= at.launcher
             , "homeFlags" .= ["--home" :: Text]
             , "tmux"
                 .= object
@@ -334,14 +380,14 @@ writeData at file =
             ]
 
 -- | In a tab of the user's own, whose folder is this repository.
-byHand :: At -> FilePath -> [Text] -> IO ()
-byHand at name arguments = do
+byHand :: At -> FilePath -> FilePath -> [String] -> IO ()
+byHand at name program arguments = do
     let pane = "user-" <> name
         call = ranToFile at.from at.repo.env "" (at.fakes </> "herdr")
     createDirectoryIfMissing True (at.fakes </> "panes" </> pane)
     writeFile (at.fakes </> "panes" </> pane </> "cwd") (at.from </> name)
     call
-        ["pane", "run", pane, unwords ("\"$FAKES/agent\"" : map Text.unpack arguments)]
+        ["pane", "run", pane, unwords (("\"$FAKES/" <> program <> "\"") : arguments)]
         `endsWith` 0
     appears (at.fakes </> "panes" </> pane </> "program")
 
@@ -399,7 +445,8 @@ tabs at = filter ("tab-" `isPrefixOf`) <$> listDirectory (at.fakes </> "panes")
 marks :: At -> IO [FilePath]
 marks at = do
     panes <-
-        map (\pane -> at.fakes </> "panes" </> pane </> "program")
+        concatMap
+            (\pane -> map ((at.fakes </> "panes" </> pane) </>) ["program", "parent"])
             <$> listDirectory (at.fakes </> "panes")
     detached <- map (at.sockets </>) <$> listDirectory at.sockets
     filterM doesFileExist (panes <> detached)
@@ -421,17 +468,24 @@ fakeHerdr =
     , "'pane get')"
     , "  printf '{\"result\":{\"pane\":{\"pane_id\":\"%s\",\"workspace_id\":\"w1\"}}}' \"$3\" ;;"
     , "'pane process-info')"
-    , "  pane=$panes/$4; mark=$(cat \"$pane/program\" 2>/dev/null) || mark="
-    , "  group=$(cat \"$pane/group\" 2>/dev/null) || group="
+    , "  pane=$panes/$4; cwd="
+    , "  shown() {"
+    , "    printf '%s{\"pid\":%s,\"cwd\":\"%s\",\"argv\":[%s]}' \"$sep\" \"$pid\" \"$cwd\" \"$argv\"; sep=,"
+    , "  }"
+    , "  group=$(cat \"$pane/group\" 2>/dev/null) || group=null"
+    , "  sep="
+    , "  found=$(for file in parent program; do"
+    , "    { read -r pid && read -r cwd && read -r argv; } <\"$pane/$file\" && shown"
+    , "  done 2>/dev/null) || :"
     , "  [ -d \"$pane\" ] || { echo '{\"error\":{\"code\":\"pane_not_found\",\"message\":\"gone\"}}' >&2; exit 1; }"
     , "  printf '{\"result\":{\"process_info\":{\"pane_id\":\"%s\"' \"$4\""
-    , "  if [ -n \"$mark\" ]; then"
-    , "    { read -r pid; read -r cwd; read -r argv; } <<END"
-    , "$mark"
-    , "END"
-    , "    printf ',\"foreground_process_group_id\":%s,\"foreground_processes\":[{\"pid\":%s,\"cwd\":\"%s\",\"argv\":[%s]}]' \"$group\" \"$pid\" \"$cwd\" \"$argv\""
-    , "  fi"
-    , "  printf '}}}' ;;"
+    , "  [ -z \"$found\" ] || printf ',\"foreground_process_group_id\":%s,\"foreground_processes\":[%s]' \"$group\" \"$found\""
+    , "  printf '}}}'"
+    , -- One that is brief ends between this look and the next.
+      "  cwd=$(cat \"$pane/cwd\" 2>/dev/null) || :"
+    , "  if [ -e \"$FAKES/brief-${cwd##*/}\" ] && [ -e \"$pane/program\" ]; then"
+    , "    : >\"$pane/seen\"; while [ -e \"$pane/program\" ]; do sleep 0.1; done"
+    , "  fi ;;"
     , "'tab create')"
     , "  n=1; while [ -e \"$FAKES/made-$n\" ]; do n=$((n + 1)); done"
     , "  : >\"$FAKES/made-$n\"; mkdir \"$panes/tab-$n\""
@@ -443,7 +497,7 @@ fakeHerdr =
     , "  cd \"$(cat \"$pane/cwd\")\""
     , -- Job control gives it a process group of its own, as a terminal does.
       "  set -m"
-    , "  sh -c 'trap : INT TERM; echo $$ >\"$PANE/group\"; (trap : INT TERM; eval \"$TYPED\"; exit 9); if [ $? = 9 ]; then rm -f \"$MARK\"; else mv \"$PANE\" \"$FAKES/closed-$$\"; fi' >/dev/null 2>&1 </dev/null & ;;"
+    , "  sh -c 'trap : INT TERM; echo $$ >\"$PANE/group\"; (trap : INT TERM; eval \"$TYPED\"; exit 9); if [ $? = 9 ]; then rm -f \"$MARK\" \"$PANE/parent\"; else mv \"$PANE\" \"$FAKES/closed-$$\"; fi' >/dev/null 2>&1 </dev/null & ;;"
     , "'detach ')"
     , "  set -m"
     , "  \"$FAKES/agent\" >/dev/null 2>&1 </dev/null & ;;"
@@ -451,7 +505,9 @@ fakeHerdr =
     , "esac"
     ]
 
--- | It runs until a signal. @deaf-<folder>@ makes it ignore SIGINT, @broken-<folder>@ makes it fail.
+{- | It runs until a signal. @deaf-<folder>@ makes it ignore SIGINT,
+@broken-<folder>@ makes it fail, and @brief-<folder>@ once HERDR showed it.
+-}
 fakeAgent :: [String]
 fakeAgent =
     [ "name=${PWD##*/}"
@@ -467,8 +523,30 @@ fakeAgent =
     , "fi"
     , "printf '%s\\n' \"$$\" \"$PWD\" \"$argv\" >\"$MARK.new\"; mv \"$MARK.new\" \"$MARK\""
     , -- Ten minutes at most, for a suite that was killed.
-      "n=0; while [ ! -e \"$FAKES/over\" ] && [ $((n += 1)) -lt 6000 ]; do sleep 0.1; done"
+      "n=0; while [ ! -e \"$FAKES/over\" ] && [ $((n += 1)) -lt 6000 ]; do"
+    , "  [ -z \"${PANE:-}\" ] || [ ! -e \"$PANE/seen\" ] || exit 1"
+    , "  sleep 0.1"
+    , "done"
     , "[ -n \"${PANE:-}\" ] || rm -f \"$MARK\""
+    ]
+
+-- | It starts its server again until a signal, which the whole group gets.
+fakeLoop :: [String]
+fakeLoop =
+    parentMark
+        <> [ "trap 'exit 0' INT TERM"
+           , "while [ ! -e \"$FAKES/over\" ]; do \"$@\"; rm -f \"$MARK\"; sleep 0.1; done"
+           ]
+
+-- | It has the tab while the agent it opened runs.
+fakeRelay :: [String]
+fakeRelay = parentMark <> ["\"$FAKES/agent\" --remote"]
+
+-- | A script's argv starts with its shell.
+parentMark :: [String]
+parentMark =
+    [ "argv=\"\\\"sh\\\",\\\"$0\\\"\"; for word; do argv=\"$argv,\\\"$word\\\"\"; done"
+    , "printf '%s\\n' \"$$\" \"$PWD\" \"$argv\" >\"$PANE/parent.new\"; mv \"$PANE/parent.new\" \"$PANE/parent\""
     ]
 
 fakeTmux :: [String]
