@@ -314,18 +314,18 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 `shouldBe` ["- Load a core item now when only its load command or URL is above."]
 
     it
-        "lists what can move before a context handover: a rule, a permission and a file with a digest, an archived file and its digest counted, then its own command with --reviewed"
+        "lists what can move before a context handover: a rule, a permission and a file with a digest, not the newest plan, an archived file and its digest counted, then its own command with --reviewed"
         $ \world -> do
             _ <- tieredUntilHandover world
-            plan <-
-                registered world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
+            putFile world "/work/needs.md" "the needs\n"
+            needs <- registered world (requirements Core)
             for_
                 [ ["record", "instructed", "rule", "never push \"main\"\nask first"]
                 , ["record", "instructed", "permission", "merge when green"]
                 ]
                 (succeeds world)
-            putFile world "/work/plan-digest.md" "a digest\n"
-            succeeds world (digest "plan-digest.md" plan Useful)
+            putFile world "/work/needs-digest.md" "a digest\n"
+            succeeds world (digest "needs-digest.md" needs Useful)
             putFile world "/work/old.log" "an old log\n"
             putFile world "/work/old-digest.md" "an old digest\n"
             old <-
@@ -333,7 +333,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     world
                     ["artifact", "old.log", "--kind", "research", "--tier", "archive"]
             succeeds world (digest "old-digest.md" old Useful)
-            putFile world "/work/plan.md" "the plan\nstep two, revised\n"
+            putFile world "/work/needs.md" "the needs\nand one more\n"
             ran <- called world (unreviewedHandover "it's half\ndone")
             pure (golden "handover/list.txt" (Text.unlines ran))
 
@@ -341,15 +341,14 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         "numbers a file changed on disk by the line its snapshot has, which retier takes"
         $ \world -> do
             _ <- startedIn world ["--goal", "ship the fix"]
-            putFile world "/work/plan.md" "v1\n"
-            plan <-
-                registered world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
-            putFile world "/work/plan.md" "v2\n"
+            putFile world "/work/needs.md" "v1\n"
+            needs <- registered world (requirements Core)
+            putFile world "/work/needs.md" "v2\n"
 
             listed <- called world (unreviewedHandover "s")
 
-            map (.seq) (listedRows listed) `shouldBe` [plan]
-            succeeds world ["retier", tshow plan, "--tier", "useful"]
+            map (.seq) (listedRows listed) `shouldBe` [needs]
+            succeeds world ["retier", tshow needs, "--tier", "useful"]
 
     it
         "counts the pages of the packet its core fills, not those its useful list adds"
@@ -1260,7 +1259,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             changed <- forAll Gen.bool
             (world, kept) <- evalIO (keptRun flow ops)
             rows <- evalIO (logRows world)
-            evalIO (when changed (putFile world "/work/plan.md" "changed"))
+            evalIO (when changed (putFile world "/work/needs.md" "changed"))
 
             listed <- evalIO (state world (unreviewedHandover "s"))
 
@@ -1300,7 +1299,7 @@ data Op
     | Later
     | Voided
     | File Tier
-    | -- | The plan registered at this tier, then a digest of it.
+    | -- | The requirements registered at this tier, then a digest of them.
       Digested Tier
     | Rule
     | Goal
@@ -1348,7 +1347,7 @@ data What
     = -- | It stays an item, whatever comes later.
       Lasting
     | -- | Only the newest snapshot of a file is an item: moving an older one changes nothing.
-      ThePlan
+      TheRequirements
     | TheDigest
     | TheGoal
     deriving stock (Eq)
@@ -1361,8 +1360,8 @@ movableOf flow kept =
     sortOn
         (.seq)
         ( [Listed item.seq item.tier [] | item <- of' Lasting <> goals]
-            <> [ Listed plan.seq plan.tier (map (.seq) (newest TheDigest))
-               | plan <- newest ThePlan
+            <> [ Listed needs.seq needs.tier (map (.seq) (newest TheDigest))
+               | needs <- newest TheRequirements
                ]
         )
   where
@@ -1399,21 +1398,24 @@ written world place = \case
         noted <-
             registered world ["note", "--tier", "useful", "--topic", "traps", "wrong"]
         [] <$ succeeds world ["void", tshow noted, "noted", "in", "error"]
-    File tier -> pure <$> planned tier
+    File tier -> pure <$> needed tier
     Digested tier -> do
-        plan <- planned tier
-        putFile world "/work/plan-digest.md" ("digest " <> tshow place)
-        (plan :) <$> keeping TheDigest Useful (digest "plan-digest.md" plan.seq Useful)
+        needs <- needed tier
+        putFile world "/work/needs-digest.md" ("digest " <> tshow place)
+        (needs :)
+            <$> keeping TheDigest Useful (digest "needs-digest.md" needs.seq Useful)
     Rule -> keeping Lasting Core ["record", "instructed", "rule", "ask", "first"]
     Goal -> keeping TheGoal Core ["record", "instructed", "goal", "goal", tshow place]
   where
     keeping what tier argv = pure . Kept what tier <$> registered world argv
-    planned tier = do
-        putFile world "/work/plan.md" (tshow place)
-        Kept ThePlan tier
-            <$> registered
-                world
-                ["artifact", "plan.md", "--kind", "plan", "--tier", tierText tier]
+    needed tier = do
+        putFile world "/work/needs.md" (tshow place)
+        Kept TheRequirements tier <$> registered world (requirements tier)
+
+-- | The words that register @needs.md@, a file of no bound, at this tier.
+requirements :: Tier -> [Text]
+requirements tier =
+    ["artifact", "needs.md", "--kind", "requirements", "--tier", tierText tier]
 
 {- | A fresh world whose store holds this world's runs: another clock,
 worktree, session and files, so a packet that reads any of them differs.
@@ -1428,6 +1430,7 @@ elsewhere world = do
     atWorktree other "/elsewhere"
     inSession other "s2"
     putFile other "/work/plan.md" "another plan\n"
+    putFile other "/work/needs.md" "other needs\n"
     pure other
 
 -- | @state resume@ in a copy of the world whose run's store holds these rows alone.
