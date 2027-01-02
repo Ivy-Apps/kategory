@@ -1,10 +1,11 @@
 -- | What a command ends, in which order, and with which signal.
-module Processes.Factory.Logic.End (ends, Asked, Step (..), step) where
+module Processes.Factory.Logic.End (ends, isSpared, Asked, Step (..), step) where
 
 import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Numeric.Natural (Natural)
 import Processes.Factory.Data.Derived.Found
@@ -28,15 +29,20 @@ ends chief caller request found = filter (not . null) [chiefs, agents, servers]
     (chiefs, servers) = partition (any ((== chief) . (.repository)) . (.place)) serving
     ended program =
         program.pane /= Just caller.pane
+            && not (isSpared caller.repositories program)
             && any (asked program.kind) program.place
     asked kind served = case (request, kind) of
-        (Stop Everything, Detached) -> True
         (Stop (Only _), Detached) -> False
-        (Stop scope, _) -> within scope served
-        (Restart scope, _) -> isServing kind && within scope served
-    within scope served =
-        Set.notMember served.repository caller.repositories
-            && inScope scope (Just served)
+        (Stop scope, _) -> inScope scope (Just served)
+        (Restart scope, _) -> isServing kind && inScope scope (Just served)
+
+{- | The user may reach this machine through what runs in the caller's
+repositories, but never through an agent in tmux.
+-}
+isSpared :: Set Repository -> Found (Maybe Served) -> Bool
+isSpared repositories program =
+    program.kind /= Detached
+        && any ((`Set.member` repositories) . (.repository)) program.place
 
 -- | The last signal each program got, and the second it got it.
 type Asked = Map Target (Signal, Natural)

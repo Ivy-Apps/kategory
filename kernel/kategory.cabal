@@ -2869,6 +2869,7 @@ library processes-factory-tests
     Processes.Factory.View.HerdrSpec
     Processes.Factory.View.MachineSpec
     Processes.Factory.View.NixProfileSpec
+    Processes.Factory.View.ReportSpec
     Processes.Factory.View.SetupSpec
 
   build-depends:
