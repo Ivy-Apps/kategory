@@ -114,7 +114,12 @@ import Facts.Gaps.Api (
  )
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Notes.Api (Stopgap (..), StopgapAt (..))
+import Facts.Notes.Api (
+    RankedBy (..),
+    Retier (..),
+    Stopgap (..),
+    StopgapAt (..),
+ )
 import Facts.Notes.Api qualified as Event (
     Instruction (..),
     InstructionKind (..),
@@ -843,6 +848,22 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                                ]
                            , [[Just (SqlInteger 10), Just (SqlText "useful")]]
                            )
+
+        it
+            "shows a merged note at the tier of the note it stands under, also once that one moves"
+            $ [ map (`Map.lookup` columns) ["id", "tier"]
+              | ("notes", columns) <-
+                    Set.toList . inserted . Registry.rows . numbered $
+                        started
+                            :| [ OfNote (Event.Noted "traps" "cold cache" mempty Useful)
+                               , OfNote (Event.Noted "traps" "the cache is cold at first" mempty Useful)
+                               , OfNote (Event.Retiered 2 (MergedUnder 3))
+                               , OfNote (Event.Retiered 3 (Ranked Core BySorting))
+                               ]
+              ]
+                `shouldBe` [ [Just (SqlInteger 2), Just (SqlText "core")]
+                           , [Just (SqlInteger 3), Just (SqlText "core")]
+                           ]
 
         it
             "times a span from its start and end lines, its model and provider as told, its harness's agent the latest bound"

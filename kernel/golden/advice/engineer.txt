@@ -211,12 +211,12 @@ ASK Confirm the presented plan: confirmed, or adjusted, or questions?
   at confirm: a step you run
   next: do the task below, run the option that fits its result, then state next
   outcomes:
-    state record confirm.adjusted - on to adjust
+    state replan <text> - the user's words for a change: back to gather, the plan loop's next round
     state record confirm.confirmed - on to draft
     state record confirm.questions - back to present, the questions loop's next round
   fuel: low
   Questions: 0 of 10 used, 10 left
-Propose: one message, `notes/present.md` (back from questions: `notes/answers.md`), then one Confirm question as its final text with exactly three options: "Yes, build it (Recommended)" (10x: "Yes, start (Recommended)"; architect: "Yes, adopt it (Recommended)"; upgrader: "Yes, file it (Recommended)"), "No, adjust", "Ask questions first". Record the answer: yes `state record confirm.confirmed`; adjust `state record confirm.adjusted`; questions `state record confirm.questions`, with the user's questions kept for `present`; if they did not say, ask them first. At the Questions cap, "Ask questions first" is the user's yes to go on: run `state record extend <why>` first, then `state record confirm.questions`. Confirm already answered (after extend): record its answer, ask nothing.
+Propose: one message, `notes/present.md` (back from questions: `notes/answers.md`), then one Confirm question as its final text with exactly three options: "Yes, build it (Recommended)" (10x: "Yes, start (Recommended)"; architect: "Yes, adopt it (Recommended)"; upgrader: "Yes, file it (Recommended)"), "No, adjust", "Ask questions first". Record the answer: yes `state record confirm.confirmed`; a change `state replan '<words>'` in the user's words, which sends the run back to plan for it (in a flow that filed an issue, the next round edits the registered issue, never files a second one); questions `state record confirm.questions`, with the user's questions kept for `present`; if they did not say, ask them first. At the Questions cap, "Ask questions first" is the user's yes to go on: run `state record extend <why>` first, then `state record confirm.questions`. Confirm already answered (after extend): record its answer, ask nothing.
 
 == adjust
 RUN state record adjust.done <correction>
@@ -629,12 +629,12 @@ ASK Confirm the presented plan: confirmed, or adjusted, or questions?
   at confirm: a step you run
   next: do the task below, run the option that fits its result, then state next
   outcomes:
-    state record confirm.adjusted - on to adjust
+    state replan <text> - the user's words for a change: back to gather, the plan loop's next round
     state record confirm.confirmed - on to draft
     state record confirm.questions - back to present, the questions loop's next round
   fuel: balanced
   Questions: 0 of 20 used, 20 left
-Propose: one message, `notes/present.md` (back from questions: `notes/answers.md`), then one Confirm question as its final text with exactly three options: "Yes, build it (Recommended)" (10x: "Yes, start (Recommended)"; architect: "Yes, adopt it (Recommended)"; upgrader: "Yes, file it (Recommended)"), "No, adjust", "Ask questions first". Record the answer: yes `state record confirm.confirmed`; adjust `state record confirm.adjusted`; questions `state record confirm.questions`, with the user's questions kept for `present`; if they did not say, ask them first. At the Questions cap, "Ask questions first" is the user's yes to go on: run `state record extend <why>` first, then `state record confirm.questions`. Confirm already answered (after extend): record its answer, ask nothing.
+Propose: one message, `notes/present.md` (back from questions: `notes/answers.md`), then one Confirm question as its final text with exactly three options: "Yes, build it (Recommended)" (10x: "Yes, start (Recommended)"; architect: "Yes, adopt it (Recommended)"; upgrader: "Yes, file it (Recommended)"), "No, adjust", "Ask questions first". Record the answer: yes `state record confirm.confirmed`; a change `state replan '<words>'` in the user's words, which sends the run back to plan for it (in a flow that filed an issue, the next round edits the registered issue, never files a second one); questions `state record confirm.questions`, with the user's questions kept for `present`; if they did not say, ask them first. At the Questions cap, "Ask questions first" is the user's yes to go on: run `state record extend <why>` first, then `state record confirm.questions`. Confirm already answered (after extend): record its answer, ask nothing.
 
 == adjust
 RUN state record adjust.done <correction>
@@ -1049,12 +1049,12 @@ ASK Confirm the presented plan: confirmed, or adjusted, or questions?
   at confirm: a step you run
   next: do the task below, run the option that fits its result, then state next
   outcomes:
-    state record confirm.adjusted - on to adjust
+    state replan <text> - the user's words for a change: back to gather, the plan loop's next round
     state record confirm.confirmed - on to draft
     state record confirm.questions - back to present, the questions loop's next round
   fuel: max
   Questions: 0 of 50 used, 50 left
-Propose: one message, `notes/present.md` (back from questions: `notes/answers.md`), then one Confirm question as its final text with exactly three options: "Yes, build it (Recommended)" (10x: "Yes, start (Recommended)"; architect: "Yes, adopt it (Recommended)"; upgrader: "Yes, file it (Recommended)"), "No, adjust", "Ask questions first". Record the answer: yes `state record confirm.confirmed`; adjust `state record confirm.adjusted`; questions `state record confirm.questions`, with the user's questions kept for `present`; if they did not say, ask them first. At the Questions cap, "Ask questions first" is the user's yes to go on: run `state record extend <why>` first, then `state record confirm.questions`. Confirm already answered (after extend): record its answer, ask nothing.
+Propose: one message, `notes/present.md` (back from questions: `notes/answers.md`), then one Confirm question as its final text with exactly three options: "Yes, build it (Recommended)" (10x: "Yes, start (Recommended)"; architect: "Yes, adopt it (Recommended)"; upgrader: "Yes, file it (Recommended)"), "No, adjust", "Ask questions first". Record the answer: yes `state record confirm.confirmed`; a change `state replan '<words>'` in the user's words, which sends the run back to plan for it (in a flow that filed an issue, the next round edits the registered issue, never files a second one); questions `state record confirm.questions`, with the user's questions kept for `present`; if they did not say, ask them first. At the Questions cap, "Ask questions first" is the user's yes to go on: run `state record extend <why>` first, then `state record confirm.questions`. Confirm already answered (after extend): record its answer, ask nothing.
 
 == adjust
 RUN state record adjust.done <correction>

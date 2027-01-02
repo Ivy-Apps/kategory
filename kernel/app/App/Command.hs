@@ -143,7 +143,12 @@ import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
 import Facts.Gaps.Api qualified as Gaps
-import Facts.Notes.Api (Location, NoteEvent)
+import Facts.Notes.Api (
+    InstructionKind (ScopeInstruction),
+    Location,
+    NoteEvent,
+    instructionKindText,
+ )
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Notes.Api qualified as Notes
 import Facts.Planning.Api qualified as Event (PlanningEvent (..))
@@ -366,10 +371,11 @@ import Shared.Stored.StepArtifact (
     shaRule,
     shellPath,
     shellPathRule,
+    shellWord,
     taskIdText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
-import Shared.Stored.Text (OneLine, Verbatim, parseVerbatim)
+import Shared.Stored.Text (OneLine, Verbatim, parseVerbatim, verbatimText)
 import Shared.Stored.Tier (Tier, tierChoice)
 import Shared.Stored.Words (tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
@@ -405,8 +411,8 @@ data Command
       RelaySuccessor LaunchSite
     | -- | The predecessor session of this run ended, after its successor started.
       RelayEnded RunId
-    | -- | The relay's end step waits up to these seconds for what it awaits in the worktree's run.
-      RelayAwait EndWait Natural
+    | -- | The relay's end step waits up to these seconds for what it awaits in this run, else the worktree's.
+      RelayAwait EndWait Natural (Maybe RunId)
     | -- | A sleeper the lead's turn end armed: its arming, or its check ("Run.Wake").
       Wake WakeStep
     | -- | What a program run for the user's fleet lead asks of the run its session leads ("Run.Caller").
@@ -491,6 +497,8 @@ data RunCommand
     | Brief AgentRole BriefPart
     | ShowRun
     | Override StateName Text
+    | -- | The user changed the plan, in their words: the run goes back to plan for them.
+      Replan Verbatim
     | -- | The line of this seq is void, and why.
       Void Natural Text
     | -- | The run's own question, sent as its row says or to the user at once, under these labels.
@@ -771,6 +779,13 @@ commandInfo steps scope argv =
                 (\target why -> Right (OnRun (Override (StateName target) why)))
                     <$> textArgument "<state>"
                     <*> sentence "<why>"
+            , freeText
+                "replan"
+                "Send the run back to plan for the user's change, in their words"
+                $ fmap (OnRun . Replan)
+                    . parsedOr "the change" "the user's words are blank"
+                    . parseVerbatim
+                    <$> sentence "'<the user's words>'"
             , freeText "void" "Void a line logged in error, by its seq, saying why" $
                 (\n why -> OnRun . (`Void` why) <$> seqOf n)
                     <$> textArgument "<seq>"
@@ -1350,7 +1365,7 @@ relayCommand :: Handover.RelayAsk -> Command
 relayCommand = \case
     Handover.SuccessorAt site -> RelaySuccessor site
     Handover.PredecessorGone run -> RelayEnded run
-    Handover.AwaitFor wait seconds -> RelayAwait wait seconds
+    Handover.AwaitFor wait seconds run -> RelayAwait wait seconds run
 
 handbackCommand :: Handbacks.HandedBack -> Command
 handbackCommand (Handbacks.HandedBack role child worked) = HandbackOf role child worked
@@ -1672,6 +1687,8 @@ hatchOf = \case
     OnRun command -> case command of
         Override {} -> Just Strictness.Override
         Void {} -> Just Strictness.Void
+        -- Along an arrow of the flow, on the user's words: no way round it.
+        Replan _ -> Nothing
         Record recording -> recordingHatch recording
         RecordUnknown {} -> Nothing
         Brief {} -> Nothing
@@ -2094,6 +2111,15 @@ explain g strict fuel at = \case
                                     )
                             )
             )
+    NothingToReplan words' ->
+        refused
+            "replan"
+            "no plan or design is logged that the words could change"
+            ( "state record instructed "
+                <> instructionKindText ScopeInstruction
+                <> " "
+                <> shellWord (verbatimText words')
+            )
     AskedTwice qid -> question (Ask.AskedTwice qid)
     NotPending qid -> question (Ask.NotPending qid)
     AlreadyForwarded qid -> question (Ask.AlreadyForwarded qid)
@@ -2178,7 +2204,8 @@ explain g strict fuel at = \case
                    | seq' <- inForce
                    ]
             )
-    TierRefused n bound tier -> Notes.tierRefused n bound tier
+    TierRefused n bounds tier -> Notes.tierRefused n bounds tier
+    MergeRefused n target why -> Notes.mergeRefused n target why
     RoadmapRefused refusal -> roadmapFailure (Roadmap.editRefused refusal)
     NotChiefsRun ->
         refused
@@ -2328,6 +2355,7 @@ refusalCode =
                 StillOpen {} -> "still_open"
                 NothingToExtend -> "nothing_to_extend"
                 NoSingleState {} -> "no_single_state"
+                NothingToReplan {} -> "nothing_to_replan"
                 AskedTwice {} -> "asked_twice"
                 NotPending {} -> "not_pending"
                 AlreadyForwarded {} -> "already_forwarded"
@@ -2408,6 +2436,7 @@ refusalCode =
                 NoOpenNeed {} -> "no_open_need"
                 UnknownItem {} -> "unknown_item"
                 TierRefused {} -> "tier_refused"
+                MergeRefused {} -> "merge_refused"
                 RoadmapRefused inner -> (Roadmap.editRefused inner).code
                 NotChiefsRun -> "not_chiefs_run"
                 RevivesMode {} -> "revives_mode"

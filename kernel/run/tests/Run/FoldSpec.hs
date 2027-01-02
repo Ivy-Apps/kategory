@@ -96,7 +96,7 @@ import Facts.Gaps.Api (GapEvent (..), Tracked (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Notes.Api (
-    Bound (CurrentFleetGoal),
+    Bound (CurrentFleetGoal, NewestPlan),
     Instruction (..),
     InstructionKind (..),
     NoteEvent (..),
@@ -104,7 +104,12 @@ import Facts.Notes.Api (
     Retier (..),
     tiersFor,
  )
-import Facts.Planning.Api (Outcome (..), Sing (PlanS))
+import Facts.Planning.Api (
+    Outcome (..),
+    PlanningEvent (..),
+    Sing (PlanS),
+    correctionText,
+ )
 import Facts.Questions.Api (
     Above (..),
     Asker (..),
@@ -280,6 +285,7 @@ import Run.Testlib.RunGen (
     enoughIn,
     finalized,
     fleetGraph,
+    flowGraph,
     forkGraph,
     g,
     genAccepted,
@@ -304,6 +310,7 @@ import Run.Testlib.RunGen (
  )
 import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (agentBegan, childSpawned)
+import Shared.Artifact (Snapshot (..), register)
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
@@ -3190,6 +3197,47 @@ proposeWalk = describe "the propose block" $ do
             ]
             `shouldBe` [Right (Just (StateName "adjust")), Right (Just (StateName "gather"))]
 
+    describe "a plan change" $ do
+        let changed = OfPlanning (PlanChanged (verbatim "use Postgres\nkeep the rest"))
+
+        for_
+            [ (Engineer, g, "gather")
+            , (TenX, tenXGraph, "gather")
+            , (Architect, architectGraph, "skip_derisk")
+            , (Upgrader, upgraderGraph, "skip_derisk")
+            ]
+            $ \(flow, on, landing) ->
+                it
+                    ( "takes "
+                        <> show flow
+                        <> " to "
+                        <> Text.unpack landing
+                        <> " for the user's words, before the confirm and after it"
+                    )
+                    $ map
+                        ( fmap (\s -> (nameAt s, correctionText <$> correction s))
+                            . replayFlow flow on
+                            . ([fuelSet Balanced, OfEngine (Overridden (StateName "confirm") "planned")] <>)
+                        )
+                        [[changed], [stepTook ConfirmConfirmed, changed]]
+                        `shouldBe` replicate
+                            2
+                            (Right (Just landing, Just "use Postgres\nkeep the rest"))
+
+        for_
+            [ ("review", reviewGraph)
+            , ("pr-review", flowGraph PrReviewFlow)
+            , ("fleet", fleetGraph)
+            ]
+            $ \(flow, on) ->
+                it ("is refused in " <> flow <> ", which plans nothing") $
+                    nameAt <$> replayRun on [changed]
+                        `shouldBe` Left (NothingToReplan (verbatim "use Postgres\nkeep the rest"))
+
+        it "spends no plan round: an 11th round is refused, a plan change is not" $
+            atName <$> afterTenAdjusts [changed]
+                `shouldBe` Right (Just (StateName "gather"))
+
     it "takes questions back to present, then confirm again" $
         map
             (fmap atName . engineerAt Balanced)
@@ -4121,6 +4169,16 @@ userFacts = describe "the user's instructions and needs" $ do
                 ]
             `shouldBe` Right (Map.fromList [(1, Useful), (2, Archive)])
 
+    it "takes an old log's move of its newest plan off core, and no new one" $ do
+        path <- maybe (fail "no path") pure (Registry.absPath "/p.md")
+        let plan = Registry.File (register Registry.Plan path "plan").file
+            logged = logOn ownFlow [OfNote (ArtifactLogged plan Nothing Nothing mempty Core)]
+            move = line 2 (OfNote (Retiered 1 (Ranked Archive BySorting)))
+        fmap (.tiers) (replay g (logged <> pure move))
+            `shouldBe` Right (Map.singleton 1 Archive)
+        (replay g logged >>= \state -> void (appendTo g state logged move))
+            `shouldBe` Left (TierRefused 1 (pure NewestPlan) Archive)
+
     it "refuses a retier of a seq that logged no live line to move unknown_item" $
         map
             ( either (\case UnknownItem _ n _ -> Just n; _ -> Nothing) (const Nothing)
@@ -4161,7 +4219,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 (after, latest) <-
                     foldM retier (state, Nothing) (take moves [(NonEmpty.last logged).seq + 1 ..])
                 after.tiers === maybe id (Map.insert n) latest state.tiers
-                after {tiers = state.tiers, seen = state.seen, refused = state.refused}
+                after {memory = state.memory, seen = state.seen, refused = state.refused}
                     === state
 
     it
@@ -4252,7 +4310,7 @@ userFacts = describe "the user's instructions and needs" $ do
             , OfNote (Retiered 1 (Ranked Core BySorting))
             , OfNote (Retiered 1 (Ranked Useful BySorting))
             ]
-            `shouldBe` Left (TierRefused 1 CurrentFleetGoal Useful)
+            `shouldBe` Left (TierRefused 1 (pure CurrentFleetGoal) Useful)
 
     it
         "a_retier_and_its_way_back_change_nothing: where both are accepted the run is as before, and the same tier twice equals once"
@@ -4364,6 +4422,13 @@ userFacts = describe "the user's instructions and needs" $ do
             logged <- forAll (genAccepted >>= ContextRun.asking)
             let events = map (.event) (toList logged)
                 retiered = Set.fromList [n | OfNote (Retiered n _) <- events]
+                -- Core since the kernel gives them a tier, in an old log too.
+                decisions =
+                    Set.fromList . flip foldMap logged $ \e -> case e.event of
+                        OfQuestion Answered {} -> [e.seq]
+                        OfQuestion RuledOn {} -> [e.seq]
+                        _ -> []
+                others = (`Map.withoutKeys` (retiered <> decisions))
             cover
                 5
                 "an item"
@@ -4376,8 +4441,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 evalEither . fmap (.tiers) . replay g $
                     fmap (\e -> e {event = untiered e.event}) logged
             Map.keysSet untiered' === Map.keysSet tiered
-            Map.withoutKeys untiered' retiered
-                === (Useful <$ Map.withoutKeys tiered retiered)
+            others untiered' === (Useful <$ others tiered)
   where
     -- A run of these events after its start, at seq 0.
     replayed = replayRun g

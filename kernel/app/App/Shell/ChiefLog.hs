@@ -120,6 +120,7 @@ answererHere = \case
     Brief _ _ -> pure NotKnownChief
     ShowRun -> pure NotKnownChief
     Override _ _ -> pure NotKnownChief
+    Replan _ -> pure NotKnownChief
     Void _ _ -> pure NotKnownChief
     AskOwn {} -> pure NotKnownChief
     AskFrom {} -> pure NotKnownChief

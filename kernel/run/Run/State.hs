@@ -52,9 +52,10 @@ import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
+import Data.Time (UTCTime)
 import Engine.Graph.Flow (Name (..), ScopePath)
 import Engine.Graph.Graph (
     Cap (..),
@@ -77,7 +78,9 @@ import Facts.Notes.Api (
     Bound (..),
     Instruction (..),
     InstructionKind (..),
-    Movable (..),
+    Memory,
+    Movable,
+    NoMerge,
     Stopgap (..),
     StopgapAt,
  )
@@ -115,6 +118,7 @@ import Facts.Roadmap.Api qualified as Roadmap (Refusal)
 import Facts.Workgraph.Api (Epic, SliceWork, TaskWork, fanOf)
 import Facts.Workgraph.Api qualified as Epic
 import Facts.Workgraph.Api qualified as Task
+import GHC.Records (HasField (..))
 import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role
@@ -266,12 +270,11 @@ data RunState = RunState
     Nothing the run decides reads it.
     -}
     , corrections :: Map Natural Correction
-    -- ^ Every correction @adjust@ recorded, by its line's seq: 'correction' reads the current one.
-    , tiers :: Map Natural Tier
-    {- ^ The tier of each live note and artifact and of each instruction in
-    force, by its line's seq: the latest @retiered@ naming it, else the one it
-    was logged at, 'Core' for an instruction. A voided or replaced one is absent.
-    -}
+    -- ^ Every correction an @adjust@ or a @plan_changed@ recorded, by its line's seq: 'correction' reads the current one.
+    , began :: UTCTime
+    -- ^ When its first line was logged.
+    , memory :: Memory
+    -- ^ What the run may hand a fresh agent, and where each line of it stands.
     , agreed :: Agreed
     -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
     , roadmap :: Roadmap
@@ -281,7 +284,9 @@ data RunState = RunState
 
 {- | What the user confirmed of a plan round: nothing yet, the architect's
 prompt (@brief.written@) or a design it adopted back into its
-talk (@adopt.done@), or the plan (@confirm.confirmed@).
+talk (@adopt.done@), or the plan (@confirm.confirmed@). A plan change
+(@plan_changed@) leaves 'BriefAgreed': the run talks with the user again,
+and a child spawned before stays bound.
 -}
 data Agreed = NothingAgreed | BriefAgreed | PlanAgreed
     deriving stock (Eq, Show, Enum, Bounded)
@@ -362,6 +367,10 @@ data Refusal
       NothingToExtend
     | -- | An override names a state the flow does not have, or more than one.
       NoSingleState StateName
+    | {- | A plan change in these words where there is none to change: the
+      flow has no @adjust@ step, or the run logged no plan or design yet.
+      -}
+      NothingToReplan Verbatim
     | -- | The question was asked already, whether pending or closed.
       AskedTwice QId
     | NotPending QId
@@ -444,7 +453,9 @@ data Refusal
       -}
       UnknownItem RunId Natural [Natural]
     | -- | A @retiered@ of the line at this seq to a tier 'Facts.Notes.Logic.Tiers.tiersFor' does not let it take.
-      TierRefused Natural Bound Tier
+      TierRefused Natural (NonEmpty Bound) Tier
+    | -- | A @retiered@ that puts the line at the first seq under the one at the second, where it may not stand.
+      MergeRefused Natural Natural NoMerge
     | RoadmapRefused Roadmap.Refusal
     | -- | The autonomous mode's line, or chief's own fact about a roadmap item, in a run that is not chief's.
       NotChiefsRun
@@ -497,7 +508,7 @@ planSettled state = principalPlan state.start.principal == ParentDecided
 rungOf :: RunState -> Role.Rung
 rungOf state = (Role.role (runFlowName state.start.flow)).rung
 
-{- | The correction the current plan round is for: the latest @adjust@'s, while
+{- | The correction the current plan round is for: the latest @adjust@'s or plan change's, while
 the loop round it opened is still the run's. Its line opens a round of the
 loop it goes back round, so leaving that loop, or entering it anew, leaves
 none.
@@ -630,28 +641,39 @@ archived, word for word, by its seq, if any.
 currentGoal :: RunState -> Maybe (Natural, Verbatim)
 currentGoal state = find ((/= Just Archive) . tierOf . fst) (goalsOf state)
   where
-    tierOf n = Map.lookup n state.tiers
+    tierOf = Note.tierAt state.memory
+
+{- | The tier of each live line that has one, by its seq: a voided or replaced
+one is absent, and so is an unsorted one.
+-}
+instance HasField "tiers" RunState (Map Natural Tier) where
+    getField state = Note.tiers state.memory
 
 isCurrentGoal :: RunState -> Natural -> Bool
 isCurrentGoal state n = Just n == fmap fst (currentGoal state)
 
 {- | What the line at this seq is to a retier, as the run stands before the
-move: none where it logged no live note, artifact or instruction in force.
+move: none where it logged no live item or instruction in force. What stands
+under a line moves with it, so its bounds count too.
 -}
 movableAt :: RunState -> Natural -> Maybe Movable
-movableAt state n = case Map.lookup n state.instructions of
-    Just instruction -> Just (instructionAs instruction.kind)
-    Nothing -> Free <$ Map.lookup n state.tiers
+movableAt state n
+    | Map.member n state.instructions || Map.member n state.memory.items =
+        Just (Note.movable (mapMaybe boundOf (n : Note.standingUnder state.memory n)))
+    | otherwise = Nothing
   where
-    instructionAs = \case
-        GoalInstruction -> aGoal
-        ScopeInstruction -> Bound Rule
-        RuleInstruction -> Bound Rule
-        PermissionInstruction -> Bound Rule
+    boundOf seq' = case Map.lookup seq' state.instructions of
+        Just instruction -> instructionAs seq' instruction.kind
+        Nothing -> Note.itemBound state.began state.memory seq'
+    instructionAs seq' = \case
+        GoalInstruction -> aGoal seq'
+        ScopeInstruction -> Just Rule
+        RuleInstruction -> Just Rule
+        PermissionInstruction -> Just Rule
         -- The mode stays on in either tier: 'autonomousNow' reads no tier.
-        AutonomousInstruction -> Bound Rule
-    aGoal = case (state.start.flow == Leads Fleet, isCurrentGoal state n) of
-        (True, True) -> Bound CurrentFleetGoal
-        (True, False) -> Free
-        (False, True) -> Bound CurrentGoal
-        (False, False) -> Bound Rule
+        AutonomousInstruction -> Just Rule
+    aGoal seq' = case (state.start.flow == Leads Fleet, isCurrentGoal state seq') of
+        (True, True) -> Just CurrentFleetGoal
+        (True, False) -> Nothing
+        (False, True) -> Just CurrentGoal
+        (False, False) -> Just Rule

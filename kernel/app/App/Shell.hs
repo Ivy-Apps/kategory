@@ -295,7 +295,7 @@ execute steps = \case
     HandOver handover review -> saying $ handOver steps handover review
     RelaySuccessor site -> saying $ relaySuccessor steps site
     RelayEnded run -> saying $ relayEnded run
-    RelayAwait wait seconds -> relayAwait wait seconds
+    RelayAwait wait seconds run -> relayAwait wait seconds run
     ShowStored target -> saying $ case target of
         SummaryOf run -> showSummary run
         PartOf run part cursor -> showPart run part cursor

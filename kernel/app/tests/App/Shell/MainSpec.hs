@@ -294,6 +294,56 @@ spec = describe "state over the doubles" $ do
                                        , ["ANSWER yourself"]
                                        )
 
+            -- Sequences 6 and 12: a late change, its questions, then a handover.
+            it
+                "sends a confirmed run back to plan for the user's words, its questions theirs again"
+                $ \world -> do
+                    _ <- drive world (Record ["fuel.set", "balanced"] : toImplement)
+
+                    succeeds world ["record", "instructed", "goal", "Ship it."]
+                    succeeds world ["replan", "make it read-only"]
+                    advice <- called world ["next"]
+                    asked <-
+                        called world ["ask", "--kind", "Confirm", "the", "new", "plan", "holds?"]
+                    succeeds world (reviewedHandover "s")
+                    successor <- called world ["next"]
+
+                    ( filter ("Re-plan for:" `Text.isInfixOf`) advice
+                        , filter ("ANSWER yourself" `Text.isInfixOf`) asked
+                        , filter ("Re-plan for:" `Text.isInfixOf`) successor
+                        )
+                        `shouldBe` ( ["  Re-plan for: make it read-only"]
+                                   , []
+                                   , ["  Re-plan for: make it read-only"]
+                                   )
+
+            -- Sequence 13: the change comes with one slice merged and one not started.
+            it "builds only the new plan's slice once a plan change dropped the old one" $ \world -> do
+                _ <-
+                    drive world $
+                        Record ["fuel.set", "balanced"]
+                            : toSliceStep
+                                <> [Slicing ["add", "s2", "Build", "the", "old", "way"]]
+                                <> oneSlice
+                succeeds world ["record", "instructed", "goal", "Ship it."]
+                succeeds world ["replan", "make it read-only"]
+
+                _ <-
+                    driveOn world $
+                        throughDerisk
+                            <> [Planned]
+                            <> refinePasses
+                            <> [ Record ["confirm.confirmed"]
+                               , Slicing ["drop", "s2"]
+                               , Slicing ["add", "s3", "Build", "it", "read-only"]
+                               , Record ["slice.done"]
+                               ]
+                succeeds world (reviewedHandover "s")
+                successor <- called world ["next"]
+
+                filter ("  slice " `Text.isPrefixOf`) successor
+                    `shouldBe` ["  slice s1: merged at 0000000", "  slice s3: ready, spawn it now"]
+
             it "prints each record it advises with its arguments" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : throughDerisk)
 
@@ -642,6 +692,24 @@ spec = describe "state over the doubles" $ do
                     `shouldBe` [ "RUN state ask --kind <kind> --from implementer <question> - triage: BLOCKED no access"
                                ]
                 ruled `shouldSatisfy` (not . any ("triage: BLOCKED no access" `Text.isInfixOf`))
+
+            for_
+                [ ("BLOCKED no access\n", [])
+                ,
+                    ( "NEEDS_DECISION plan wrong: no such table\n"
+                    ,
+                        [ "  once the user agrees that the plan is wrong: state replan <text>, in their words"
+                        ]
+                    )
+                ]
+                $ \(said, named) ->
+                    it ("names state replan only under a plan found wrong: " <> show said) $ \world -> do
+                        _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                        succeedsIn world said ["handback", "implementer", "--slice", "s1"]
+
+                        advice <- called world ["next"]
+
+                        filter ("state replan" `Text.isInfixOf`) advice `shouldBe` named
 
             describe "in a fleet run" $ do
                 it

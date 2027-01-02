@@ -316,6 +316,7 @@ library app
     App.Shell
     App.Shell.Artifacts
     App.Shell.Autonomous
+    App.Shell.Bridge
     App.Shell.ChiefArchive
     App.Shell.ChiefGitHub
     App.Shell.ChiefInbox
@@ -485,6 +486,7 @@ library facts-notes
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
     Facts.Notes.Logic.Mode
+    Facts.Notes.Logic.Places
     Facts.Notes.Logic.Tiers
     Facts.Notes.View.Command
     Facts.Notes.View.Lines
@@ -2256,6 +2258,7 @@ library facts-notes-tests
     Facts.Notes.Data.Stored.StopgapSpec
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
+    Facts.Notes.Logic.PlacesSpec
     Facts.Notes.Logic.TiersSpec
     Facts.Notes.View.TidySpec
 
@@ -2268,7 +2271,9 @@ library facts-notes-tests
     , kategory:facts-notes-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , optparse-applicative
     , text
+    , time
 
 library facts-planning-tests
   import:             shared-properties, test-code
@@ -3349,6 +3354,7 @@ test-suite state-e2e
     App.E2E.ShowRunSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
+    App.E2E.TakeoverPlaceSpec
     App.E2E.TakeoverSpec
     App.E2E.TenXSpec
     App.E2E.Testlib.HarnessEval

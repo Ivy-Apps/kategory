@@ -15,8 +15,8 @@
 #           `state relay ended <run>` once it is gone
 #
 # Two dirs: the run's worktree (pwd), where the `state` calls find the run,
-# and the successor's dir, which the kernel names. Only `state relay ended`
-# finds the run by its id: a Remote Control server removes the worktree it
+# and the successor's dir, which the kernel names. The end
+# step finds the run by its id: a Remote Control server removes the worktree it
 # made for the predecessor once that exits.
 #
 # The successor's tmux socket and session are both claude-relay-<run>-<restart>:
@@ -81,20 +81,21 @@ relay() {
 end_predecessor() {
   local run=$1 pid=$2
   # shellcheck disable=SC2310 # a predicate
-  running "$pid" && await_end bound "$bind_seconds"
+  running "$pid" && await_end bound "$bind_seconds" "$run"
   # shellcheck disable=SC2310 # a predicate
-  running "$pid" && await_end idle "$idle_seconds"
+  running "$pid" && await_end idle "$idle_seconds" "$run"
   # Under errexit: one that still runs fails the script here, its end unlogged.
   end_process "$pid"
   state relay ended "$run"
 }
 
-# await_end <bound|idle> <seconds>: `state relay await`. Any other exit than
+# await_end <bound|idle> <seconds> <run>: `state relay await`, by the run's id,
+# as the successor moves a run out of a worktree a server removes. Any other exit than
 # 0, a timeout or a `state` too old to know the command, is logged, and the
 # end goes on: a stopped task beats a predecessor left running.
 await_end() {
   local status=0 now
-  state relay await "$1" --seconds "$2" || status=$?
+  state relay await "$1" --seconds "$2" --run "$3" || status=$?
   if [ "$status" -ne 0 ]; then
     now=$(date -u +%FT%TZ)
     echo "$now claude-relay: state relay await $1 exited $status, so the end goes on"

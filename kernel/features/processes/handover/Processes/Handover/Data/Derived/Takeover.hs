@@ -4,6 +4,7 @@
 module Processes.Handover.Data.Derived.Takeover (
     Takeover (..),
     PageDue (..),
+    Taking (..),
 ) where
 
 import Numeric.Natural (Natural)
@@ -19,6 +20,14 @@ data Takeover
       -}
       PagesDue {taker :: Maybe SessionId, page :: PageDue}
     | NothingDue
+    deriving stock (Eq, Show)
+
+-- | What a session that resumes a run does to its takeover.
+data Taking
+    = -- | It takes the run over, and gets every page.
+      Anew
+    | -- | It took the run over last: it goes on, with the page it has due, if any.
+      Again (Maybe PageDue)
     deriving stock (Eq, Show)
 
 -- | The page of a handover its taker gets next.

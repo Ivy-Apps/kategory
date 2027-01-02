@@ -7,6 +7,7 @@ module Processes.Handover.View.Takeover (
     pageNumbered,
     handoutOf,
     initText,
+    readText,
     nextText,
 ) where
 
@@ -68,6 +69,11 @@ binds.
 initText :: Around -> Natural -> Page -> Text
 initText around restored page =
     Text.unlines (opening around restored) <> pageText (closing around) page
+
+-- | What @state init@ prints for a taker that has every page: no page, only the next step.
+readText :: Around -> Natural -> Text
+readText around restored =
+    Text.unlines (opening around restored <> ["next: " <> around.command])
 
 -- | A page as @state next@ prints it, over this command.
 nextText :: Text -> Page -> Text

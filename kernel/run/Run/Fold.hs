@@ -77,6 +77,7 @@ module Run.Fold (
     inScope,
     plantedBy,
     verifiersBy,
+    replanEdge,
     replantsBefore,
     Plants (..),
     gatheredBy,
@@ -203,8 +204,10 @@ import Facts.Planning.Api (
     Outcome (..),
     PlanStep,
     PlanningEvent (..),
+    Sing (Adjust),
     TicketStep,
     correctedBy,
+    correctedTo,
     notesDone,
     spawnOf,
     ticketOf,
@@ -348,7 +351,7 @@ import Shared.Stored.StepArtifact (
     VerdictKey (..),
  )
 import Shared.Stored.StepArtifact qualified as Event (Label (..))
-import Shared.Stored.Text (OneLine)
+import Shared.Stored.Text (OneLine, Verbatim)
 import Shared.Stored.Words (tshow)
 
 {- | The plan stage a question from this asker meets. A confirmed brief
@@ -517,6 +520,11 @@ appendTo ::
     OpenGraph -> RunState -> NonEmpty Envelope -> Envelope -> Either Refusal Append
 appendTo g state logged envelope
     | OfEngine (Voided n _) <- envelope.event = voiding n
+    -- Judged by every bound here alone: a replay lets an old log keep what it took ('Note.onReplay').
+    | OfNote event@(Retiered _ _) <- envelope.event =
+        append g state envelope >>= \case
+            AlreadyLogged -> Right AlreadyLogged
+            appended -> appended <$ noteTaken (movableAt state) event state
     | otherwise = append g state envelope
   where
     voiding n
@@ -554,6 +562,7 @@ overInstructionOrTier = \case
     NoActiveInstruction {} -> True
     UnknownItem {} -> True
     TierRefused {} -> True
+    MergeRefused {} -> True
     -- Any other refusal means a one-step fix: the void of the line that breaks says what is in its own way.
     _ -> False
 
@@ -652,7 +661,8 @@ begin g envelope = case runStart envelope.event of
                 , needs = Map.empty
                 , stopgaps = Map.empty
                 , corrections = Map.empty
-                , tiers = Map.empty
+                , began = envelope.ts
+                , memory = Note.Memory Map.empty Map.empty Map.empty
                 , agreed = NothingAgreed
                 , roadmap = Roadmap.emptyRoadmap
                 }
@@ -958,10 +968,10 @@ applyArm g state n = \case
     OfEngine (Overridden name _) -> going (overridden g n state name)
     OfQuestion (Asked asking _) -> going (handle AskHandler g state (Asks asking))
     OfQuestion (RetaggedSecurity qid) -> going (handle AskHandler g state (Retags qid))
-    OfQuestion (RuledOn qid proposal) -> going (handle AskHandler g state (RulesOn qid proposal))
+    OfQuestion (RuledOn qid proposal) -> decidedAt n <$> going (handle AskHandler g state (RulesOn qid proposal))
     OfQuestion (Forwarded qid to) -> going (handle AskHandler g state (Forwards qid to))
     OfQuestion (Answered qid reply by decider) ->
-        going (handle AskHandler g state (Answers qid reply by decider))
+        decidedAt n <$> going (handle AskHandler g state (Answers qid reply by decider))
     OfQuestion (QuestionParked qid why) -> going (handle AskHandler g state (Parks qid why))
     OfWorkgraph (Spawning ref) -> going (taskSpawning g n ref.task state)
     OfWorkgraph (Spawned child) -> going (childSpawned g n child state)
@@ -1031,7 +1041,7 @@ applyArm g state n = \case
     OfNote event@(StopgapUnset _ _) -> inNotes n event state
     OfNote event@(UserMessage _) -> inNotes n event state
     OfNote event@(FactLogged _) -> inNotes n event state
-    OfPlanning (PlanChanged _) -> Right state
+    OfPlanning (PlanChanged words') -> going (replanned g n words' state)
     -- A slice's event is taken at any step: the lead plans and edits slices as it goes.
     OfWorkgraph (SliceAdded slice) -> going (inSlices (sliceAdded (fuelOf state) n slice))
     OfWorkgraph (SliceChanged slice) -> going (inSlices (sliceChanged slice))
@@ -1340,18 +1350,32 @@ ledByChief state
 inNotes :: Natural -> NoteEvent -> RunState -> Either Refusal RunState
 inNotes n event state =
     state
-        { tiers = after.tiers
+        { memory = after.memory
         , instructions = after.instructions
         , stopgaps = after.stopgaps
         }
-        <$ Bifunctor.first refusal (Note.decide (movableAt state) state.instructions event)
+        <$ noteTaken (fmap Note.onReplay . movableAt state) event state
   where
-    notes = Note.Notes state.tiers state.instructions state.stopgaps
-    after = Note.evolve notes n event
+    after = Note.evolve (notesOf state) n event
+
+notesOf :: RunState -> Note.Notes
+notesOf state = Note.Notes state.memory state.instructions state.stopgaps
+
+-- | The run with the answer or the ruling of this seq among what it hands on.
+decidedAt :: Natural -> RunState -> RunState
+decidedAt n state = state {memory = Note.decided n state.memory}
+
+-- | Whether the run takes the note's event, each line being this to a retier.
+noteTaken ::
+    (Natural -> Maybe Note.Movable) -> NoteEvent -> RunState -> Either Refusal ()
+noteTaken movable event state =
+    Bifunctor.first refusal (Note.decide movable (notesOf state) event)
+  where
     refusal = \case
         Note.NoActiveInstruction old kind inForce -> NoActiveInstruction old kind inForce
         Note.UnknownItem target inForce -> UnknownItem state.run target inForce
-        Note.TierRefused target bound tier -> TierRefused target bound tier
+        Note.TierRefused target bounds tier -> TierRefused target bounds tier
+        Note.MergeRefused target over' why -> MergeRefused target over' why
 
 {- | The run with its gaps after the event of this seq, or why it is refused.
 A repeat ('Gap.Holds') is no line at all ('append'), so it never reaches here;
@@ -1504,6 +1528,32 @@ movedOn g n edge state =
             , rounds = enter g n edge.back state.at edge.to state.rounds
             , meters = kept g edge.to state.meters
             }
+
+{- | The run sent back to plan for the user's words, from any step: along
+'replanEdge', so each flow lands where its own corrections do. Nothing is spent, as only the user's words
+start it, and questions reach the user until the next confirm.
+-}
+replanned ::
+    OpenGraph -> Natural -> Verbatim -> RunState -> Either Refusal RunState
+replanned g n words' state =
+    case replanEdge g of
+        Just edge ->
+            Right $
+                movedOn
+                    g
+                    n
+                    edge
+                    state
+                        { corrections = Map.insert n (correctedTo words') state.corrections
+                        , agreed = BriefAgreed
+                        }
+        Nothing -> Left (NothingToReplan words')
+
+-- | Where a plan change takes a run of this flow: the arrow out of its @adjust@, if it has that step.
+replanEdge :: OpenGraph -> Maybe (Edge Node)
+replanEdge g =
+    listToMaybe
+        [edge | ((place, _), edge) <- Map.toList g.edges, place.name == stepName Adjust]
 
 {- | An old run's own first review ('Facts.Review.Data.Stored.Step.Review.Review'), logged
 where the review block's fork of a child review run now stands: it moves

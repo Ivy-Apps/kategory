@@ -25,6 +25,8 @@ still_open
   fix: state next
 nothing_to_extend
   fix: state next
+nothing_to_replan
+  fix: state record instructed scope 'it'\''s read-only'
 no_single_state
   fix: state override "<state>" "<why>"  # one of: fuel gather gather/researchers gather/notes gather/research interview skip_derisk derisk derisk/researchers derisk/notes derisk/derisk_research derisk_interview plan skip_refine simplify_plan generalize_plan standards_plan align_plan present confirm adjust draft slice implement_slice implementers implement skip_refactor refactor spawn_review review judged pick fix_slice fixers fix re_review describe skip_polish visual simplify_pr await_ci fix_pr ready gaps
 asked_twice
@@ -243,6 +245,8 @@ unknown_item
   fix: state show r7f2:6  # an instruction in force
 tier_refused
   fix: state record instructed goal "<text>" --replaces 9  # if the user gave a new goal
+merge_refused
+  fix: state retier 9 --tier core  # to keep it on its own
 not_chiefs_run
   fix: state next
 revives_mode
@@ -405,6 +409,27 @@ tier_refused
 tier_refused
   fix: state retier 9 --tier useful  # a fresh agent reads it when it helps
   fix: state retier 9 --tier core  # a fresh agent must read it
+tier_refused
+  fix: state retier 9 --tier useful  # a fresh agent reads it when it helps
+  fix: state retier 9 --tier core  # a fresh agent must read it
+tier_refused
+  fix: state retier 9 --tier core  # a fresh agent must read it
+tier_refused
+  fix: state retier 9 --tier core  # a fresh agent must read it
+tier_refused
+  fix: state retier 9 --tier core  # a fresh agent must read it
+tier_refused
+  fix: state retier 9 --tier core  # a fresh agent must read it
+merge_refused
+  fix: state retier 9 --tier core  # to keep it on its own
+merge_refused
+  fix: state retier 4 --tier core  # then merge again
+merge_refused
+  fix: state retier 9 --tier core  # to keep it on its own
+merge_refused
+  fix: state retier 4 --tier core  # then merge again
+merge_refused
+  fix: state retier 4 --tier core  # then merge again
 unsettled
   fix: state next
 plan_full

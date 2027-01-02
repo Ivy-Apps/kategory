@@ -1705,7 +1705,7 @@ spec = describe "App.Command" $ do
         it "fixes a question past the cap by extending, confirming or adjusting" $
             (explainedAt planned (OutOfBudget (capOf "Questions") 10)).fixes
                 `shouldBe` ( "state record extend \"<why>\""
-                                :| ["state record confirm.adjusted", "state record confirm.confirmed"]
+                                :| ["state replan \"<text>\"", "state record confirm.confirmed"]
                            )
 
         it "fixes a re-review past the cap by the loop's exit alone" $

@@ -544,7 +544,7 @@ spec = describe "App.Next" $ do
             next noFacts (runAt (confirmAnswered (past 14) "confirmed"))
                 `shouldBe` offering
                     [ "state record confirm.confirmed"
-                    , "state record confirm.adjusted"
+                    , "state replan <text>"
                     , "state record confirm.questions"
                     ]
 
@@ -573,7 +573,7 @@ spec = describe "App.Next" $ do
             $ next noFacts (runAt (confirmAnswered (past 14 <> questioned 20) "questions"))
                 `shouldBe` offering
                     [ "state record extend <why>"
-                    , "state record confirm.adjusted"
+                    , "state replan <text>"
                     , "state record confirm.confirmed"
                     ]
 
@@ -588,7 +588,7 @@ spec = describe "App.Next" $ do
                 )
                 `shouldBe` offering
                     [ "state record confirm.confirmed"
-                    , "state record confirm.adjusted"
+                    , "state replan <text>"
                     , "state record confirm.questions"
                     ]
 

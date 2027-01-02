@@ -239,7 +239,7 @@ predecessor_ending_on_sigint() {
   run relay end run1 "$predecessor"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
-  [[ "$output" == *"state relay await bound --seconds 7"*"state relay await idle --seconds 8"*"SIGINT to $predecessor"* ]] ||
+  [[ "$output" == *"state relay await bound --seconds 7 --run run1"*"state relay await idle --seconds 8 --run run1"*"SIGINT to $predecessor"* ]] ||
     fail "the waits did not run in order before SIGINT: $output"
   [[ "$output" != *"exited"* ]] || fail "a wait that held was logged as failed: $output"
   [ "$(sort -u "$STATE_DIRS")" = "$(pwd -P)" ] || fail "a state call ran outside the end step's dir: $(cat "$STATE_DIRS")"

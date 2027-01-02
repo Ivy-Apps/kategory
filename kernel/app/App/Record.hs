@@ -119,6 +119,7 @@ import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
 import Run.Commands (reviewPlanDone, triageDone)
 import Run.Event (Event (..), decisionEvent, tookIn)
+import Run.Fold (replanEdge)
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
@@ -319,7 +320,26 @@ commandOption command means = Option command means StartsNothing
 
 -- | The record of an event along its edge, saying where the run goes.
 recordOption :: OpenGraph -> EventName -> Edge Node -> Option
-recordOption g event edge = commandOption (recordCommand event) (goes g edge)
+recordOption = recordOptionWith recordCommand slotName
+
+{- | 'recordOption', the event's line and a slot rendered so. An adjusted
+plan is a plan change, so @state replan@ stands for its record, which old
+logs alone hold.
+-}
+recordOptionWith ::
+    (EventName -> Text) ->
+    (Slot -> Text) ->
+    OpenGraph ->
+    EventName ->
+    Edge Node ->
+    Option
+recordOptionWith render word g event edge = case replanEdge g of
+    Just back
+        | event == Catalog.outcomeEvent (Catalog.outcome ConfirmAdjusted) ->
+            commandOption
+                ("state replan " <> word TextSlot)
+                ("the user's words for a change: " <> goes g back)
+    _ -> commandOption (render event) (goes g edge)
 
 -- | Where an edge takes the run, in words: the state it rests at ('landing').
 goes :: OpenGraph -> Edge Node -> Text
@@ -420,7 +440,7 @@ capOptions named render word g place atCap = case atCap of
   where
     exits = [way event edge | (event, edge) <- leaving g place, named event]
     outs = [way event edge | (event, edge) <- outOf place g.edges, named event]
-    way event edge = commandOption (render event) (goes g edge)
+    way = recordOptionWith render word g
 
 -- | The stop of a run whose budget is used up, its slot rendered so.
 stopOption :: (Slot -> Text) -> Option

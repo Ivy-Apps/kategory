@@ -7,7 +7,11 @@ import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..))
+import Processes.Handover.Data.Derived.Takeover (
+    PageDue (..),
+    Takeover (..),
+    Taking (..),
+ )
 import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Logic.Handout
 import Processes.Handover.Testlib.RelayGen (
@@ -90,6 +94,26 @@ spec = do
                 (takeoverOf . linesOf)
                 [[], [(Just predecessor, bound), (Just predecessor, HandedOut PageOut)]]
                 `shouldBe` [NothingDue, NothingDue]
+
+    describe "taking" $ do
+        it "goes on only for the known session that took the run over last" . hedgehog $ do
+            before <- forAll genLog
+            (taker, caller) <- forAll ((,) <$> genSession <*> genSession)
+            pagesOut <- forAll (Gen.list (Range.linear 0 4) genPageLine)
+            let logged = foldl andThen (before `andThen` (taker, HandedOut TakenOver)) pagesOut
+                again = isJust caller && caller == taker
+            cover 10 "the taker again" again
+            cover 20 "another" (caller /= taker)
+            taking caller logged === if again then Again (due caller logged) else Anew
+
+        it "starts over after any handover, whoever asks" . hedgehog $ do
+            before <- forAll genLog
+            caller <- forAll genSession
+            handover <- forAll genHandover
+            taking
+                caller
+                (before `andThen` (caller, HandedOut TakenOver) `andThen` (Nothing, handover))
+                === Anew
 
     describe "due" $ do
         it "is the taker's alone" . hedgehog $ do

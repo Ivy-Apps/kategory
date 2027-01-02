@@ -3,15 +3,22 @@ module Facts.Notes.View.Refusal (
     ijsonRefusalText,
     noActiveInstruction,
     tierRefused,
+    mergeRefused,
 ) where
 
 import Data.Aeson.Key qualified as Key
 import Data.Char (ord)
+import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Notes.Data.Derived.State (Bound (..), Movable (Bound))
+import Facts.Notes.Data.Derived.State (
+    Bound (..),
+    Movable (Bound),
+    NoMerge (..),
+ )
 import Facts.Notes.Data.Stored.Instruction (
     InstructionKind (..),
     instructionKindText,
@@ -22,7 +29,7 @@ import Numeric.Natural (Natural)
 import Shared.Console (Failure, choose, refused)
 import Shared.FixLine (Slot (..), commented, goOn, slot, slotName)
 import Shared.Stored.Codec (IJsonRefusal (..), ijsonCap)
-import Shared.Stored.Tier (Tier, tierFlag, tierMeaning, tierText)
+import Shared.Stored.Tier (Tier (Core), tierFlag, tierMeaning, tierText)
 import Shared.Stored.Words (tshow)
 
 -- | Why a stopgap's value is refused, and what to do instead.
@@ -67,8 +74,8 @@ noActiveInstruction n kind inForce =
             )
 
 -- | An instruction of this seq moved to a tier it may not take while it holds this.
-tierRefused :: Natural -> Bound -> Tier -> Failure
-tierRefused n bound tier = case bound of
+tierRefused :: Natural -> NonEmpty Bound -> Tier -> Failure
+tierRefused n bounds tier = case refusing of
     CurrentGoal ->
         refused
             moved
@@ -82,16 +89,53 @@ tierRefused n bound tier = case bound of
         retiers (currentWhole <> ": it leaves only for the archive, once done")
     Rule ->
         retiers "an instruction in force is never archived: the run still follows it"
+    Decided ->
+        retiers "an answer or a ruling is never archived: the run still follows it"
+    NewestPlan ->
+        retiers
+            "it is, or holds, the run's newest plan: it stays core until a newer one"
+    NewestBrief ->
+        retiers
+            "it is, or holds, the run's newest brief: it stays core until a newer one"
+    FirstMessage ->
+        retiers
+            "it is the user's first message, which a fresh agent reads whole: it stays core"
+    MessageInCore ->
+        retiers
+            "it is, or holds, a message of the user's in core: that leaves only when merged under newer words"
   where
+    -- The bound that refuses this tier: another may allow it.
+    refusing =
+        fromMaybe
+            (NonEmpty.head bounds)
+            (find (notElem tier . tiersFor . Bound . pure) bounds)
     -- The lowest tier first: a move refused is nearly always one down.
     retiers why = choose moved why . NonEmpty.reverse $ do
-        allowed <- tiersFor (Bound bound)
-        pure
-            ( Text.unwords ["state retier", tshow n, tierFlag allowed]
-                `commented` tierMeaning allowed
-            )
+        allowed <- tiersFor (Bound bounds)
+        pure (retiered n allowed `commented` tierMeaning allowed)
     moved = "item " <> tshow n <> " to " <> tierText tier
     currentWhole = "it is the run's current goal, which a fresh agent reads whole"
+
+{- | A line that may not stand under another. The fix ranks a line core, which
+every line may be: the target where the merge is then taken, else the line.
+-}
+mergeRefused :: Natural -> Natural -> NoMerge -> Failure
+mergeRefused n target = \case
+    UnknownTarget -> keeping "the run logged no live line at the target's seq"
+    UnderItself -> keeping "a line never stands under itself"
+    StaysWhole ->
+        keeping
+            "a fresh agent reads it whole, so it stands under no other line: merge the other one under it"
+    InCircle -> lifting "the target stands under this line already"
+    TargetUnsorted -> lifting "the target has no tier yet, and this line has one"
+    TargetTooLow -> lifting "the target's tier is none this line may take"
+  where
+    keeping why = refused merge why (retiered n Core `commented` "to keep it on its own")
+    lifting why = refused merge why (retiered target Core `commented` "then merge again")
+    merge = "item " <> tshow n <> " under " <> tshow target
+
+retiered :: Natural -> Tier -> Text
+retiered n tier = Text.unwords ["state retier", tshow n, tierFlag tier]
 
 instructedAs :: InstructionKind -> Text
 instructedAs kind =

@@ -142,7 +142,9 @@ module Processes.Handover.Api (
     Handout (..),
     Takeover (..),
     PageDue (..),
+    Taking (..),
     takeoverOf,
+    taking,
     lastTaker,
     due,
     Around (..),
@@ -150,6 +152,7 @@ module Processes.Handover.Api (
     pageNumbered,
     handoutOf,
     initText,
+    readText,
     nextText,
 
     -- * A session's start
@@ -203,7 +206,11 @@ import Processes.Handover.Data.Derived.Relay (
     Relay (..),
     endWaitName,
  )
-import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..))
+import Processes.Handover.Data.Derived.Takeover (
+    PageDue (..),
+    Takeover (..),
+    Taking (..),
+ )
 import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
@@ -223,7 +230,7 @@ import Processes.Handover.Logic.Context (
     reached,
  )
 import Processes.Handover.Logic.Drain (drainPace, modeOf, paceOf, spawnMode)
-import Processes.Handover.Logic.Handout (due, lastTaker, takeoverOf)
+import Processes.Handover.Logic.Handout (due, lastTaker, takeoverOf, taking)
 import Processes.Handover.Logic.Marks (draining, restarts)
 import Processes.Handover.Logic.Packet (
     big,
@@ -332,5 +339,6 @@ import Processes.Handover.View.Takeover (
     initText,
     nextText,
     pageNumbered,
+    readText,
     takeoverPages,
  )

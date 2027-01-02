@@ -893,6 +893,14 @@ Usage: state override <state> <why>
 Available options:
   -h,--help                Show this help text
 
+$ state replan --help
+Usage: state replan '<the user's words>'
+
+  Send the run back to plan for the user's change, in their words
+
+Available options:
+  -h,--help                Show this help text
+
 $ state void --help
 Usage: state void <seq> <why>
 
@@ -1351,13 +1359,14 @@ Available options:
   -h,--help                Show this help text
 
 $ state relay await --help
-Usage: state relay await bound|idle --seconds <n>
+Usage: state relay await bound|idle --seconds <n> [--run <run>]
 
   Wait until the successor bound the run, or the predecessor's turn ended, read
   only: exit 0 once it holds; exit 1 when the seconds run out
 
 Available options:
   --seconds <n>            the longest it waits
+  --run <run>              the run, which may have moved; else the worktree's
   -h,--help                Show this help text
 
 $ state wake --help
