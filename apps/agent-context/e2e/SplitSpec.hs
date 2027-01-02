@@ -17,7 +17,7 @@ import Testlib (agentContext, captureOf, refuses, toolOf)
 
 spec :: Spec
 spec = describe "agent-context's split" $ do
-    for_ [claude, opencode] $ \client -> describe (Text.unpack client.flavor) $ do
+    for_ [claude, opencode, antigravity] $ \client -> describe (Text.unpack client.flavor) $ do
         it "exits 0 and says nothing when each text arrived once" $
             splits [asRole client id, asLead client id id]
                 `shouldReturn` (ExitSuccess, "", "")
@@ -163,12 +163,16 @@ data Client = Client
     , clientName :: Text
     , roleFront :: Text
     -- ^ The line of a role's file that grants 'tools'.
+    , leadFront :: Text
+    -- ^ The lines of the lead's file, for a client whose lists follow it.
     , tools :: [Text]
     -- ^ What a request of a role has.
+    , leadTools :: [Text]
+    -- ^ The one that spawns first.
+    , sends :: Text -> Text
+    -- ^ A text of the agent's own file, as the client sends it.
     , roleLine :: Text -> Text -> Text
     , skillLine :: Text -> Text -> Text
-    , spawner :: Text
-    , skillTool :: Text
     , listsRolesInTool :: Bool
     }
 
@@ -178,11 +182,12 @@ claude =
         { flavor = "claude"
         , clientName = "claude"
         , roleFront = "tools: Read, Bash"
+        , leadFront = ""
         , tools = ["Read", "Bash", "SubagentHandback"]
+        , leadTools = ["Agent", "Skill"]
+        , sends = id
         , roleLine = \name about -> "- " <> name <> ": " <> about <> " (Tools: Read, Bash)"
         , skillLine = \name about -> "- " <> name <> ": " <> about
-        , spawner = "Agent"
-        , skillTool = "Skill"
         , listsRolesInTool = False
         }
 
@@ -194,12 +199,33 @@ opencode =
         , roleFront =
             "permission: {\"*\":\"deny\",\"edit\":\"allow\",\"external_directory\":{\"/tmp/**\":\"allow\"},\
             \\"glob\":\"deny\",\"read\":{\"*\":\"allow\",\"*.env\":\"ask\"}}"
+        , leadFront = ""
         , tools = ["edit", "read", "write"]
+        , leadTools = ["subagent", "skill"]
+        , sends = id
         , roleLine = \name about -> "- " <> name <> ": " <> about
         , skillLine = \_ about -> "<description>" <> about <> "</description>"
-        , spawner = "subagent"
-        , skillTool = "skill"
         , listsRolesInTool = True
+        }
+
+antigravity :: Client
+antigravity =
+    Client
+        { flavor = "antigravity"
+        , clientName = "antigravity"
+        , roleFront = "tools: [\"read_file\",\"send_message\"]\nagents: []\nplugins: []"
+        , leadFront =
+            "tools: [\"invoke_subagent\"]\nagents: [\"./r.md\",\"./s.md\"]\nplugins: [\"/kit\"]"
+        , tools = ["read_file", "send_message", "manage_task"]
+        , leadTools = ["invoke_subagent", "send_message", "manage_task"]
+        , sends = \text ->
+            let (heading, body) = Text.breakOn "\n" text
+                title = Text.drop 2 heading
+             in "<" <> title <> ">" <> body <> "</" <> title <> ">\n"
+        , roleLine = \name about -> "- " <> name <> ": " <> about
+        , skillLine = \name about ->
+            "- " <> name <> " (~/.claude/skills/" <> name <> "/SKILL.md): " <> about
+        , listsRolesInTool = False
         }
 
 roleText, leadText :: Text
@@ -209,7 +235,9 @@ leadText = "# Lead\nPlan.\nSpawn.\n"
 -- | A good request of @role/r@, with its texts changed.
 asRole :: Client -> ([Text] -> [Text]) -> Value
 asRole client change =
-    capture client "role/r" (change [roleText]) (map tool client.tools)
+    capture client "role/r" (map asSent (change [roleText])) (map tool client.tools)
+  where
+    asSent = Text.replace roleText (client.sends roleText)
 
 -- | A good request of @lead/plain@, with its two lists changed.
 asLead :: Client -> ([Text] -> [Text]) -> ([Text] -> [Text]) -> Value
@@ -217,10 +245,13 @@ asLead client changeRoles changeSkills =
     capture
         client
         "lead/plain"
-        ([leadText, skills] <> [roles | not client.listsRolesInTool])
-        [ toolWith (if client.listsRolesInTool then roles else "") "" client.spawner
-        , tool client.skillTool
-        ]
+        ([client.sends leadText, skills] <> [roles | not client.listsRolesInTool])
+        ( toolWith
+            (if client.listsRolesInTool then roles else "")
+            ""
+            (firstOf client.leadTools)
+            : map tool (drop 1 client.leadTools)
+        )
   where
     roles =
         Text.unlines . ("Agents:" :) . changeRoles $
@@ -247,7 +278,7 @@ finds result problems =
     result `shouldReturn` (ExitFailure 1, Text.unpack (Text.unlines problems), "")
 
 splits :: [Value] -> IO (ExitCode, String, String)
-splits = splitsOver [claude, opencode]
+splits = splitsOver [claude, opencode, antigravity]
 
 -- | Of names that all have a capture or a reason, and no deviation.
 splitsOver :: [Client] -> [Value] -> IO (ExitCode, String, String)
@@ -293,9 +324,9 @@ installedNames = ["lead/plain", "role/r", "role/s", "skill/old", "skill/qa"]
 splitsWith :: [Client] -> Value -> [Value] -> IO (ExitCode, String, String)
 splitsWith clients expectedData captures = withSystemTempDirectory "agent-context" $ \dir -> do
     for_ files $ \(file, text) -> writeFile (dir </> file) (Text.unpack text)
-    for_ clients $ \client ->
-        writeFile (dir </> roleFile client) . Text.unpack $
-            "---\nname: r\n" <> client.roleFront <> "\n---\n\n" <> roleText
+    for_ clients $ \client -> do
+        writeAgent (dir </> roleFile client) client.roleFront roleText
+        writeAgent (dir </> leadFile client) client.leadFront leadText
     encodeFile (dir </> "manifest.json") (manifest dir clients)
     encodeFile (dir </> "expected.json") expectedData
     let paths = [dir </> show i <> ".json" | i <- [1 .. length captures]]
@@ -303,6 +334,9 @@ splitsWith clients expectedData captures = withSystemTempDirectory "agent-contex
     agentContext
         ("split" : (dir </> "manifest.json") : (dir </> "expected.json") : paths)
   where
+    writeAgent path front text =
+        writeFile path . Text.unpack $
+            "---\nname: r\n" <> front <> "\n---\n\n" <> text
     files =
         [ ("role.md", roleText)
         , ("lead.md", leadText)
@@ -314,8 +348,9 @@ splitsWith clients expectedData captures = withSystemTempDirectory "agent-contex
             )
         ]
 
-roleFile :: Client -> FilePath
+roleFile, leadFile :: Client -> FilePath
 roleFile client = Text.unpack client.flavor <> "-role.md"
+leadFile client = Text.unpack client.flavor <> "-lead.md"
 
 manifest :: FilePath -> [Client] -> Value
 manifest dir clients =
@@ -350,7 +385,7 @@ manifest dir clients =
             , "client" .= client.clientName
             , "files"
                 .= object
-                    [ at "lead.md" "lead/plain"
+                    [ at (leadFile client) "lead/plain"
                     , at (roleFile client) "role/r"
                     , -- The same file by another path: a path holds one name.
                       at ("." </> roleFile client) "role/s"

@@ -227,9 +227,11 @@ spec = do
             filter isTool <$> problemsOf (request "agy" "lead/plain" leadTexts) {tools = []}
                 `shouldBe` Right (map (LostTool . ToolName) ["read_file", "send_message", "manage_task"])
 
-        it "refuses an Antigravity agent whose lists it cannot read" $
-            problemsOf (request "agy-unlisted" "role/r" held)
-                `shouldBe` Left (NoListsIn "role/r")
+        for_ ["agents", "plugins"] $ \list ->
+            it
+                ("refuses an Antigravity agent whose " <> Text.unpack list <> " it cannot read")
+                $ problemsOf (request ("agy-no-" <> list) "role/r" held)
+                    `shouldBe` Left (NoListsIn "role/r")
 
         it "wants no description of a skill only a person starts" $
             problemsOf
@@ -643,7 +645,8 @@ manifest =
                     )
                 , (Flavor "agy", agy "agents: [\"./r.md\"]\nplugins: [\"/kit\"]\n")
                 , (Flavor "agy-alone", agy "agents: []\nplugins: []\n")
-                , (Flavor "agy-unlisted", agy "")
+                , (Flavor "agy-no-agents", agy "plugins: []\n")
+                , (Flavor "agy-no-plugins", agy "agents: []\n")
                 ]
         }
   where
