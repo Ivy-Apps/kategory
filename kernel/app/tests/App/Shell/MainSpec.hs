@@ -294,7 +294,7 @@ spec = describe "state over the doubles" $ do
                                        , ["ANSWER yourself"]
                                        )
 
-            -- Sequences 6, 12 and 13: a late change, its questions, then a handover with slices left.
+            -- Sequences 6 and 12: a late change, its questions, then a handover.
             it
                 "sends a confirmed run back to plan for the user's words, its questions theirs again"
                 $ \world -> do
@@ -312,15 +312,6 @@ spec = describe "state over the doubles" $ do
                         , any ("make it read-only" `Text.isInfixOf`) packet
                         )
                         `shouldBe` (["  Re-plan for: make it read-only"], [], True)
-
-            it "refuses a plan change before any plan, and its fix line keeps the words" $ \world -> do
-                refused <- state world ["replan", "it's read-only"]
-                _ <- succeeds world ["record", "instructed", "scope", "it's read-only"]
-
-                ( refused.code == 0
-                    , "state record instructed scope" `Text.isInfixOf` refused.err
-                    )
-                    `shouldBe` (False, True)
 
             it "prints each record it advises with its arguments" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : throughDerisk)

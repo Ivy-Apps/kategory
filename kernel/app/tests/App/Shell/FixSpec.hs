@@ -49,6 +49,18 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             succeeds world ["override", "breakdown", "the", "plan", "is", "agreed"]
             fixedAfter world "no_task_added" ["record", "breakdown.done"]
 
+        for_
+            [ ("an engineer", \world -> startedIn world [])
+            , ("a review", \world -> startedIn world ["--flow", "review", "--pr", prUrl])
+            , ("a chief", startedFleet)
+            ]
+            $ \(whose, started') ->
+                it ("nothing_to_replan: the words of " <> whose <> "'s user kept as an instruction") $ \world -> do
+                    _ <- started' world
+                    fixedAfter world "nothing_to_replan" ["replan", "it's read-only\nfor guests"]
+                    shown <- called world ["resume"]
+                    shown `shouldSatisfy` any ("it's read-only" `Text.isInfixOf`)
+
         it "task_needed: the task built on it moved off, then it dropped" $ \world -> do
             _ <- tenXAtFanOut world
             fixedAfter world "task_needed" ["task", "drop", "t1"]

@@ -285,6 +285,7 @@ import Run.Testlib.RunGen (
     enoughIn,
     finalized,
     fleetGraph,
+    flowGraph,
     forkGraph,
     g,
     genAccepted,
@@ -3198,13 +3199,35 @@ proposeWalk = describe "the propose block" $ do
     describe "a plan change" $ do
         let changed = OfPlanning (PlanChanged (verbatim "use Postgres\nkeep the rest"))
 
-        it "gathers again for the user's words, before the confirm and after it" $
-            map
-                (fmap (\s -> (atName s, correctionText <$> correction s)) . engineerAt Balanced)
-                [toConfirm <> [changed], toConfirm <> [stepTook ConfirmConfirmed, changed]]
-                `shouldBe` replicate
-                    2
-                    (Right (Just (StateName "gather"), Just "use Postgres\nkeep the rest"))
+        for_
+            [ (Engineer, g, "gather")
+            , (TenX, tenXGraph, "gather")
+            , (Architect, architectGraph, "skip_derisk")
+            , (Upgrader, upgraderGraph, "skip_derisk")
+            ]
+            $ \(flow, on, landing) ->
+                it
+                    ( "takes "
+                        <> show flow
+                        <> " to "
+                        <> Text.unpack landing
+                        <> " for the user's words, before the confirm and after it"
+                    )
+                    $ map
+                        ( fmap (\s -> (nameAt s, correctionText <$> correction s))
+                            . replayFlow flow on
+                            . ([fuelSet Balanced, OfEngine (Overridden (StateName "confirm") "planned")] <>)
+                        )
+                        [[changed], [stepTook ConfirmConfirmed, changed]]
+                        `shouldBe` replicate
+                            2
+                            (Right (Just landing, Just "use Postgres\nkeep the rest"))
+
+        for_ [("review", reviewGraph), ("pr-review", flowGraph PrReviewFlow), ("fleet", fleetGraph)] $
+            \(flow, on) ->
+                it ("is refused in " <> flow <> ", which plans nothing") $
+                    nameAt <$> replayRun on [changed]
+                        `shouldBe` Left (NothingToReplan (verbatim "use Postgres\nkeep the rest"))
 
         it "spends no plan round: an 11th round is refused, a plan change is not" $
             atName <$> afterTenAdjusts [changed]
