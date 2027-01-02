@@ -17,7 +17,8 @@
 #     the run store and the hooks' files. Among those is the addresses folder,
 #     kategory-antigravity/addresses/: hooks/env.sh saves agy's local address and
 #     token there, and the supervisor removes them when agy ends. It also names
-#     the log of each run in state/log/, agy writes it.
+#     the log of each run in state/log/, agy writes it. And antigravity-relay/,
+#     a log for each handover, which ../relay/relay.sh writes.
 # Two starts at once can lose a key agy wrote in onboarding.json at that moment.
 #
 # KATEGORY_LEAD_MODEL is the model of the lead, and so of its agents. The user's
@@ -79,8 +80,9 @@ link ../state "$gemini/antigravity-cli"
 # ---- agy ----------------------------------------------------------------------
 
 # Another agent's session may be around this one. These would name its relay, its
-# tools or its conversation as ours, or pick another account.
-unset AGENT_RELAY STATE_CONTINUER STATE_SPAWNER STATE_SESSION AGY_ADC_AUTH "${!ANTIGRAVITY_@}"
+# launcher, its tools or its conversation as ours, or pick another account.
+unset AGENT_RELAY KATEGORY_LAUNCHER KATEGORY_LAUNCHER_PID \
+  STATE_CONTINUER STATE_SPAWNER STATE_SESSION AGY_ADC_AUTH "${!ANTIGRAVITY_@}"
 # Bash reads no BASH_ENV in posix mode, nor when it is privileged. These would
 # start every shell of an agent so. SHELLOPTS cannot be unset, as it is readonly.
 unset POSIXLY_CORRECT
@@ -109,8 +111,15 @@ done
 
 settings=$(jq -c --arg home "$HOME" --arg cwd "$PWD" -f "$settings_filter" "$config/settings.json")
 export XDG_STATE_HOME=$root/xdg-state
-# With nobody there agy ends with its answer, so there is no lead to wake.
-[[ $interactive == true ]] || export KATEGORY_WAKE=off
+if [[ $interactive == true ]]; then
+  # `state next` names the relay to a lead that handed its run over. It starts this
+  # very program again, by its store path, and ends the supervisor: exec keeps the pid.
+  KATEGORY_LAUNCHER=$(realpath "$0")
+  export KATEGORY_LAUNCHER KATEGORY_LAUNCHER_PID=$$ AGENT_RELAY=antigravity-relay
+else
+  # With nobody there agy ends with its answer, so there is no lead to wake.
+  export KATEGORY_WAKE=off
+fi
 # No shell command of an agent runs unless the hooks do.
 export BASH_ENV=$config/env.sh
 
