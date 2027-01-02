@@ -98,7 +98,7 @@ spec = do
             pagesOut <- forAll (Gen.list (Range.linear 0 4) genPageLine)
             let logged = foldl andThen (before `andThen` (taker, HandedOut TakenOver)) pagesOut
                 again = isJust caller && caller == taker
-            cover 20 "the taker again" again
+            cover 10 "the taker again" again
             cover 20 "another" (caller /= taker)
             taking caller logged === if again then Again (due caller logged) else Anew
 

@@ -3,7 +3,6 @@ module App.E2E.TakeoverPlaceSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import Control.Monad (void)
 import Data.Aeson (Value (Null))
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
@@ -102,7 +101,7 @@ spec = stateSpec $ \bin hookBin -> describe "a takeover out of a bridge worktree
         _ <- resumes bin next run
         before <- logLines bin next
 
-        void $ hooked hookBin next "bind" (spawnResult next Null "implementer" "a9")
+        spawnBound hookBin next Null "researcher" "a9"
 
         logLines bin next >>= (`shouldSatisfy` (> before))
 
@@ -142,9 +141,9 @@ spec = stateSpec $ \bin hookBin -> describe "a takeover out of a bridge worktree
                     (Text.replace ", then " " && " (Text.replace "<dir>" "../fixed" (fixAfter "" page)))
 
         kept `shouldBe` "feat"
-        let fixed = repo {work = repo.root </> "fixed"}
-        headOf fixed `shouldReturn` "task"
-        runOf bin fixed `shouldReturn` run
+        let added = repo {work = repo.root </> "fixed"}
+        headOf added `shouldReturn` "task"
+        runOf bin added `shouldReturn` run
 
     it "goes through after a kill left both worktrees on the branch" $ \repo -> do
         (bridge, run) <- handedOverInBridge bin repo
@@ -160,16 +159,16 @@ spec = stateSpec $ \bin hookBin -> describe "a takeover out of a bridge worktree
 viaNewWorktree :: FilePath -> Repo -> Repo -> Text -> [Text] -> IO ()
 viaNewWorktree bin repo from run stayed = do
     let (add, resume) = Text.breakOn ", then in <dir> " (fixAfter "" stayed)
-        fixed = (asSuccessor repo) {work = repo.root </> "fixed"}
-    _ <- succeeded =<< shellLine bin from (Text.replace "<dir>" (Text.pack fixed.work) add)
-    _ <- succeeded =<< shellLine bin fixed (Text.drop (Text.length ", then in <dir> ") resume)
-    headOf fixed `shouldReturn` "task"
-    runOf bin fixed `shouldReturn` run
+        added = (asSuccessor repo) {work = repo.root </> "fixed"}
+    _ <- succeeded =<< shellLine bin from (Text.replace "<dir>" (Text.pack added.work) add)
+    _ <- succeeded =<< shellLine bin added (Text.drop (Text.length ", then in <dir> ") resume)
+    headOf added `shouldReturn` "task"
+    runOf bin added `shouldReturn` run
 
 -- | The worktree a server made for the run's lead, on branch @task@, and its run, handed over.
 handedOverInBridge :: FilePath -> Repo -> IO (Repo, Text)
 handedOverInBridge bin repo = do
-    bridge <- worktreeAt repo (claudeWorktree repo "bridge-cse_x") "task"
+    bridge <- worktreeAt repo (claudeWorktree repo.work "bridge-cse_x") "task"
     run <- startedIn bin bridge ["--notes", repo.notes, "--goal", "ship it"]
     _ <- called bin bridge contextHandover
     pure (bridge, run)
@@ -178,9 +177,10 @@ handedOverInBridge bin repo = do
 draftedInBridge :: FilePath -> Repo -> IO (Repo, Text)
 draftedInBridge bin repo = do
     git repo ["switch", "-q", "main"]
-    let bridge = repo {work = claudeWorktree repo "bridge-cse_x"}
+    let bridge = repo {work = claudeWorktree repo.work "bridge-cse_x"}
     git repo ["worktree", "add", "-q", bridge.work, "feat"]
     _ <- drive bin bridge (Record ["fuel.set", "balanced"] : atImplement)
+    _ <- called bin bridge ["record", "instructed", "goal", "ship it"]
     run <- runOf bin bridge
     _ <- called bin bridge contextHandover
     pure (bridge, run)
@@ -188,15 +188,12 @@ draftedInBridge bin repo = do
 -- | The worktree the relay makes, detached, for the next session.
 successor :: Repo -> IO Repo
 successor repo = do
-    let next = asSuccessor repo {work = claudeWorktree repo "relay-x"}
+    let next = asSuccessor repo {work = claudeWorktree repo.work "relay-x"}
     createDirectoryIfMissing True (repo.work </> ".claude" </> "worktrees")
     next <$ git repo ["worktree", "add", "-q", "--detach", next.work, "main"]
 
 asSuccessor :: Repo -> Repo
 asSuccessor = exporting "STATE_SESSION" "s1"
-
-claudeWorktree :: Repo -> FilePath -> FilePath
-claudeWorktree repo name = repo.work </> ".claude" </> "worktrees" </> name
 
 resumes :: FilePath -> Repo -> Text -> IO [Text]
 resumes bin repo run = called bin repo ["init", "--resume", Text.unpack run]
