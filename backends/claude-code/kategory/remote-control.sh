@@ -48,8 +48,15 @@ NOTICE
 
 # It also holds the machine awake between two runs of the server. A trial first:
 # without a system bus or the right to it, systemd-inhibit ends before it runs
-# the server.
-if ! "${keep_awake[@]}" true >/dev/null 2>&1; then
+# the server. One that does not know the option against a prompt is tried
+# without it, where no terminal can show one.
+can_hold() {
+  "${keep_awake[@]}" "$@" true </dev/null >/dev/null 2>&1
+}
+# shellcheck disable=SC2310 # a predicate
+if can_hold "${no_prompt[@]}"; then
+  keep_awake+=("${no_prompt[@]}")
+elif ! can_hold; then
   echo "claude-kategory-rc: this computer may go to sleep while the server runs. Your phone cannot reach it then." >&2
   keep_awake=()
 fi

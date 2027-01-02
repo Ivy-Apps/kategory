@@ -26,6 +26,9 @@ new terminal:
 curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
 ```
 
+Nix says a feature is disabled, here or later? Add
+`--extra-experimental-features "nix-command flakes"` to that command.
+
 You installed `claude-kategory` or `claude-kategory-rc` before? Remove both first,
 as Nix refuses two packages with the same program. A name you do not have does no
 harm. Servers that run stay up, on the old version until you restart them:
@@ -121,8 +124,6 @@ parts are `claude-kategory`, `claude-kategory-rc` and `kategory-factory`.
 
 - Install all or single parts, never both.
 - A single part brings no HERDR and no `gh`. Install those yourself.
-- Nix says a feature is disabled? Add
-  `--extra-experimental-features "nix-command flakes"`.
 
 </details>
 

@@ -26,10 +26,24 @@ let
     admin = [ "Bash(kategory-factory *)" ];
   };
 
+  # What only Claude Code's own names can say, before and after each home's
+  # text. Its Skill tool refuses a skill that only the user may invoke, and a
+  # skill read as a file keeps the variable for its folder as it is.
+  header = "<!-- kategory-factory writes this file again at each start. Your own text goes in CLAUDE.local.md. -->";
+  chiefSkill = "~/${configDir}/skills/chief";
+  footers = {
+    chief = ''
+      - The Skill tool refuses `chief`. Read the skill at `${chiefSkill}/SKILL.md` and follow it. Where it says `''${CLAUDE_SKILL_DIR}`, use `${chiefSkill}`.
+    '';
+    admin = "";
+  };
+
   # What the factory owns in each home, in the home's own layout.
   homes = pkgs.linkFarm "kategory-factory-homes" (
     lib.concatMapAttrs (home: allow: {
-      "${home}/CLAUDE.md" = pkgs.runCommand "${home}-CLAUDE.md" { } "cp ${homeTexts.${home}} $out";
+      "${home}/CLAUDE.md" = pkgs.writeText "${home}-CLAUDE.md" (
+        header + "\n\n" + builtins.readFile homeTexts.${home} + footers.${home}
+      );
       "${home}/.claude/settings.json" = pkgs.writeText "${home}-settings.json" (
         builtins.toJSON { permissions = { inherit allow; }; }
       );
@@ -48,9 +62,14 @@ let
         claude_bin = "${claude-code}/bin/claude";
         config_dir = configDir;
         inherit homes;
+        # For the functions of session.sh that start and end sessions, which
+        # nothing here calls.
+        claude = [ ];
+        end_seconds = 0;
       })
       (shellCheck.fragment ../link/replace.sh)
       (shellCheck.fragment ../relay/trust.sh)
+      (shellCheck.fragment ../relay/session.sh)
       (shellCheck.fragment ../kategory/may-serve.sh)
       (shellCheck.fragment ./prepare.sh)
     ];

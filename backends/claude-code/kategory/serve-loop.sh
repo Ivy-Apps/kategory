@@ -4,8 +4,9 @@
 #
 #   0                   it was asked to stop: the loop ends with 0
 #   129, 130, 143       the same, by HUP, INT or TERM
-#   1 on the first run  a person has to act, such as log in: the loop ends with 1
-#   1 later on          it worked before, so it is as likely the network: again
+#   1 on a first run shorter than <seconds>
+#                       a person has to act, such as log in: the loop ends with 1
+#   any other 1         it worked before, so it is as likely the network: again
 #   anything else       again: 4 is Claude Code's "stopped by itself", 69 its
 #                       "could not register", the rest a crash
 #
@@ -17,15 +18,16 @@
 # own would change.
 
 serve_loop() {
-  local seconds=$1 first=1 code
+  local seconds=$1 first=1 code started
   shift
   trap 'exit 0' HUP INT TERM
   while true; do
     code=0
+    started=$SECONDS
     "$@" || code=$?
     case $code in
       0 | 129 | 130 | 143) exit 0 ;;
-      1) [ "$first" = 0 ] || exit 1 ;;
+      1) [ "$first" = 0 ] || [ "$((SECONDS - started))" -ge "$seconds" ] || exit 1 ;;
       *) ;;
     esac
     first=0

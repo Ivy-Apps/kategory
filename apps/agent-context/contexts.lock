@@ -1354,12 +1354,10 @@
       ["Writing style", 198, "e6168c8c1065"]
     ],
     "frontend/instructions/homes/admin.md": [
-      ["(start)", 104, "c475cdc8e2db"],
       ["The home of admin", 1297, "bd3f491fa8ae"]
     ],
     "frontend/instructions/homes/chief.md": [
-      ["(start)", 104, "c475cdc8e2db"],
-      ["The home of chief", 587, "0c3cd588b08c"]
+      ["The home of chief", 666, "eb59b581309e"]
     ],
     "frontend/instructions/lead.md": [
       ["Leading a task", 92, "dc3c43e7dd3a"],

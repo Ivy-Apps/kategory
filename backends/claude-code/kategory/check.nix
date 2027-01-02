@@ -117,7 +117,9 @@ pkgs.runCommand "kategory-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
   }
   # Claude Code cuts an additionalContext over 10,000 characters.
   for event in SessionStart SubagentStart; do
-    [ -z "$(remote_hook "$event")" ] || fail "a plain session's $event gets text"
+    # Not in $(...), which would drop a failure of the hook.
+    remote_hook "$event" >printed
+    [ ! -s printed ] || fail "a plain session's $event gets text"
     CLAUDE_RELAY_REMOTE_CONTROL=1 remote_hook "$event" >printed
     jq -e --arg event "$event" --rawfile text ${remoteText} '
       . == {hookSpecificOutput: {hookEventName: $event, additionalContext: $text}}

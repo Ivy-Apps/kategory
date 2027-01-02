@@ -287,16 +287,22 @@ let
             [
               "systemd-inhibit"
               "--what=idle:sleep"
-              "--no-ask-password"
               "--why=Agents you started from your phone"
             ];
+        # systemd knows it since v257.
+        no_prompt = lib.optional pkgs.stdenv.isLinux "--no-ask-password";
         # Its first argument is the seconds between a stop and the next start.
         serve_loop = [
           (lib.getExe serveLoop)
           "30"
         ];
+        # For the functions of session.sh that start and end sessions, which
+        # nothing here calls.
+        claude = [ ];
+        end_seconds = 0;
       })
       (shellCheck.fragment ../relay/trust.sh)
+      (shellCheck.fragment ../relay/session.sh)
       (shellCheck.fragment ./may-serve.sh)
       (shellCheck.fragment ./remote-control.sh)
     ];

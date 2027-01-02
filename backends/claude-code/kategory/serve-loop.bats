@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016,SC2030,SC2031,SC2154,SC2312 # a stub's body expands when the stub runs, each test sets its own EXITS, bats sets stderr, and a count that fails is no number
 # serve-loop.sh around a stand-in for the server, with no wait between starts
-# but where a test stops it in one.
+# but where a test needs one.
 
 load ../../../tools/shell-check/test_helper
 
@@ -62,10 +62,22 @@ end_group() {
 @test "a first start that fails with 1 ends it, for a person to read why" {
   export EXITS=1
 
-  run serve 0 server
+  run serve 1000 server
 
   [ "$status" -eq 1 ]
   [ "$(starts)" = 1 ]
+}
+
+@test "a first start that served as long as the wait starts again after a 1" {
+  stub long-server '
+    [ -e "$WORK/starts" ] || sleep 1.1
+    exec server'
+  export EXITS=1
+
+  run serve 1 long-server
+
+  [ "$status" -eq 0 ]
+  [ "$(starts)" = 2 ]
 }
 
 @test "a later 1 starts again" {

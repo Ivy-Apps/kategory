@@ -11,7 +11,7 @@ load ../../../tools/shell-check/test_helper
   export claude_bin=claude config_dir=.claude-kategory
   mkdir -p "$HOME" "$homes/chief" "$homes/admin"
   stub claude '[ "$*" = "auth status" ] && echo "{\"authMethod\": \"claude.ai\"}"'
-  cat "$BATS_TEST_DIRNAME"/{../link/replace.sh,../relay/trust.sh,../kategory/may-serve.sh,prepare.sh} \
+  cat "$BATS_TEST_DIRNAME"/{../link/replace.sh,../relay/trust.sh,../relay/session.sh,../kategory/may-serve.sh,prepare.sh} \
     >"$BATS_TEST_TMPDIR/prepare"
 
   bash -euo pipefail "$BATS_TEST_TMPDIR/prepare" "/a b" /c
