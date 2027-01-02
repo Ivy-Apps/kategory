@@ -4,7 +4,16 @@ Reliable coding agents through state machines.
 
 `claude-kategory` is Claude Code with this repo's agent harness. Give
 `/engineer` a task and it plans, asks you the decisions, builds and opens a
-pull request. One `nix run`, nothing to clone.
+pull request. `kategory-factory` serves your repositories to your phone.
+
+One command installs both. Nothing to clone:
+
+```sh
+nix profile add "github:Ivy-Apps/kategory" \
+  --extra-experimental-features "nix-command flakes"
+```
+
+Then: [log in and start](docs/KATEGORY.md#install).
 
 > [!WARNING]
 > Experimental and use at your own risk. Agents read files, run commands and
@@ -15,7 +24,7 @@ pull request. One `nix run`, nothing to clone.
 
 | Doc | Purpose |
 |-----|---------|
-| [docs/KATEGORY.md](docs/KATEGORY.md) | Install, update, OpenCode and the disclaimer |
+| [docs/KATEGORY.md](docs/KATEGORY.md) | Install, update, the factory, OpenCode and the disclaimer |
 | [docs/harness/README.md](docs/harness/README.md) | How the harness works and why |
 | [docs/adr/](docs/adr/) | Architecture decisions |
 | [docs/ologs/](docs/ologs/) | Ologs: one picture per question about how something works |
@@ -29,7 +38,7 @@ adapters/       - bind flake inputs to the parts below
 kernel/         - the `state` kernel, in Haskell
 frontend/       - vendor-free agent config: instructions, skills, roles
 backends/
-  claude-code/  - the Claude Code build (claude-kategory)
+  claude-code/  - the Claude Code build (claude-kategory, kategory-factory)
   opencode/     - the OpenCode build (opencode-kategory)
 apps/           - products beside the harness, such as `olog` and `qa`
 tools/          - checks and build helpers for any project

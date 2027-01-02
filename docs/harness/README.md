@@ -32,7 +32,7 @@ flowchart TD
   compose, and each rule is a law with a test
   ([CATEGORY-THEORY](CATEGORY-THEORY.md)).
 
-Install and quickstart: [docs/KATEGORY.md](../KATEGORY.md).
+Install and first use: [docs/KATEGORY.md](../KATEGORY.md).
 
 ## Why it is different
 
@@ -124,7 +124,7 @@ them:
 | One task to a ready PR, or an existing PR finished. **Start here.** | `/engineer <task>` |
 | An epic: many PRs, built in parallel | `/10x-engineer` |
 | A design talk on abstraction levels, yielding designs (an issue, a doc or notes) and engineer or 10x prompts | `/architect` |
-| Many agents managed from one session: their questions answered, new ones started, approved PRs merged ([ADR 0031](../adr/0031-chief-acts-across-runs.md)) | `/chief` |
+| Many agents managed from one session: their questions answered, new ones started, PRs merged ([ADR 0031](../adr/0031-chief-acts-across-runs.md)) | `/chief` |
 | The app driven in a headless browser, the proof posted on the PR | `/qa <PR>` |
 | A branch or PR reviewed | a `review-lead` subagent on it |
 
@@ -155,7 +155,7 @@ steps, never these.
 
 | Doc | Type | Read it to learn |
 |---|---|---|
-| [KATEGORY](../KATEGORY.md) | how-to | install, quickstart, update |
+| [KATEGORY](../KATEGORY.md) | how-to | install, update, the factory |
 | [WALKTHROUGH](WALKTHROUGH.md) | tutorial | one real `/engineer` run, step by step |
 | [COMPARISON](COMPARISON.md) | explanation | what the harness does that prose and bare Claude Code do not, and what it costs |
 | [ARCHITECTURE](ARCHITECTURE.md) | explanation | where each rule lives, the kernel's layers, the agent compiler, the ADRs |
