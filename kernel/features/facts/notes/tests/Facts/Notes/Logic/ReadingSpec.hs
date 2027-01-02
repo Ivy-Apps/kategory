@@ -1,5 +1,6 @@
 module Facts.Notes.Logic.ReadingSpec (spec) where
 
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Notes.Api (Reading (..), readText, reading)
@@ -48,7 +49,7 @@ spec = describe "how a fixed text reads" $ do
         said <- forAll (Gen.list (Range.linear 1 8) genWord)
         fixed <- forAll (Gen.maybe (Gen.list (Range.linear 1 8) genWord))
         let (now, edit) = readText (words' <$> fixed) (Text.unwords said)
-        cover 10 "a large edit" (edit /= Nothing)
+        cover 10 "a large edit" (isJust edit)
         case reading (words' said) (words' <$> fixed) of
             Plainly text -> (now, edit) === (verbatimText text, Nothing)
             Beside text beside -> (now, edit) === (verbatimText text, Just beside)

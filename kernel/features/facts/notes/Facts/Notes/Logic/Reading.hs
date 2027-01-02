@@ -31,7 +31,7 @@ reading said = \case
 edit to print beside it.
 -}
 readText :: Maybe Verbatim -> Text -> (Text, Maybe Verbatim)
-readText fix text = case (\said -> reading said fix) <$> parseVerbatim text of
+readText fix text = case (`reading` fix) <$> parseVerbatim text of
     Just (Plainly read') -> (verbatimText read', Nothing)
     Just (Beside said edit) -> (verbatimText said, Just edit)
     Nothing -> (maybe text verbatimText fix, Nothing)
