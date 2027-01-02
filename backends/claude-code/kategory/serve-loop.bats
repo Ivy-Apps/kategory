@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016,SC2154 # a stub's body expands when the stub runs, and bats sets stderr
+# shellcheck disable=SC2016,SC2030,SC2031,SC2154,SC2312 # a stub's body expands when the stub runs, each test sets its own EXITS, bats sets stderr, and a count that fails is no number
 # serve-loop.sh around a stand-in for the server, with no wait between starts
 # but where a test stops it in one.
 

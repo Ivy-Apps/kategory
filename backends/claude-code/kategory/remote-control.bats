@@ -166,7 +166,8 @@ assert_refused() {
   run --separate-stderr launch --name desk
 
   [ "$status" -eq 0 ]
-  [ "$(sort "$WORK/started" | uniq -c | tr -s " ")" = " 3 remote-control --permission-mode auto --spawn worktree --settings $settings_file --name desk" ]
+  local start="remote-control --permission-mode auto --spawn worktree --settings $settings_file --name desk"
+  [ "$(<"$WORK/started")" = "$start"$'\n'"$start"$'\n'"$start" ]
 }
 
 @test "a first start that fails ends with the server's own exit code" {
@@ -203,7 +204,8 @@ assert_refused() {
   run --separate-stderr launch
 
   [ "$status" -eq 0 ]
-  jq -e --arg dir "$(git rev-parse --show-toplevel)" '
+  repository=$(git rev-parse --show-toplevel)
+  jq -e --arg dir "$repository" '
     .projects[$dir].hasTrustDialogAccepted and .remoteDialogSeen
       and (.projects | length == 1) and .mcpServers == {own: {}}' "$HOME/.claude-kategory/.claude.json"
 }

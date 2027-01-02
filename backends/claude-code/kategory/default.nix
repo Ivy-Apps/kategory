@@ -139,14 +139,10 @@ let
       # JSON for both: SubagentStart gives the model no plain stdout.
       remoteContext =
         event:
-        pkgs.writeText "remote-${event}.json" (
-          builtins.toJSON {
-            hookSpecificOutput = {
-              hookEventName = event;
-              additionalContext = builtins.readFile remoteText;
-            };
-          }
-        );
+        pkgs.runCommand "remote-${event}.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
+          jq -n --arg event ${event} --rawfile text ${remoteText} \
+            '{hookSpecificOutput: {hookEventName: $event, additionalContext: $text}}' >$out
+        '';
     in
     lib.flip lib.pipe [
       (withEntry "SessionStart" (hook "SessionStart" // { matcher = "startup|clear|compact"; }))
