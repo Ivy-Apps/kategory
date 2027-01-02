@@ -27,6 +27,7 @@ import Processes.Chief.Api (
     Lineage,
     Paces,
     PullsQuery (..),
+    mergeGoOf,
     parseItemPulls,
     parsePulls,
     seenAs,
@@ -79,7 +80,7 @@ roadmapNow ::
 roadmapNow at named runs settled known = do
     started <- startSessions runs.roadmap
     let ended = Roadmap.endedStarts started
-        next = Roadmap.nextStepOf runs.roadmap started
+        next = Roadmap.nextStepOf (mergeGoOf named) runs.roadmap started
         lastChanged item = (.ts) <$> Inbox.lastRoadmapEvent item (toList runs.chiefLog)
         (latest, before) = itemsTold named runs.roadmap known
         asked =

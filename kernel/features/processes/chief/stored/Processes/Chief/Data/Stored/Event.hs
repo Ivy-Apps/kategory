@@ -21,6 +21,7 @@ module Processes.Chief.Data.Stored.Event (
     Deed (..),
     MergeFacts (..),
     MergeRecord (..),
+    MergeAuthority (..),
     MergedAs (..),
     MergeMode (..),
     AnswerGiven (..),
@@ -130,11 +131,18 @@ data MergeFacts
     deriving stock (Eq, Show)
 
 data MergeRecord = MergeRecord
-    { approved :: Sha
-    -- ^ The head that was approved. Main may have been taken in since.
+    { authority :: MergeAuthority
     , mergedAs :: MergedAs
     , mode :: MergeMode
     }
+    deriving stock (Eq, Show)
+
+-- | What allowed the merge.
+data MergeAuthority
+    = -- | The approver approved this head. Main may have been taken in since.
+      ApprovedAt Sha
+    | -- | No approver is set up, so nobody approved it: GitHub's own rules let it in.
+      GitHubDecided
     deriving stock (Eq, Show)
 
 data MergedAs = OutsideRoadmap | AsItem ItemId

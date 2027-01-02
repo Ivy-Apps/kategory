@@ -32,6 +32,7 @@ module Processes.Chief.Logic.Pull (
     WhyNoApprover (..),
     parseApprover,
     independentOf,
+    mergeGoOf,
 
     -- * The state
     PullState (..),
@@ -63,6 +64,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Facts.Roadmap.Api qualified as Roadmap
 import Numeric.Natural (Natural)
+import Processes.RoadmapCommands.Api (MergeGo (..))
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.StepArtifact (Branch, Sha)
 
@@ -288,6 +290,13 @@ independentOf viewer = \case
     Approver login
         | login == viewer -> NoApprover IsTheAgent
         | otherwise -> Approver login
+
+-- | Who gives a ready PR of the roadmap its go, by whose approval a merge needs.
+mergeGoOf :: Approver -> MergeGo
+mergeGoOf = \case
+    GitHubDecides -> ByUsersWord
+    NoApprover _ -> ByApprover
+    Approver _ -> ByApprover
 
 -- * The state
 

@@ -1495,10 +1495,15 @@ spec = describe "Run.Codec" $ do
                         <> "}"
             approved = ",\"approved_sha\":\"89abcdef0123456789abcdef0123456789abcdef\""
             mode = ",\"mode\":{\"kind\":\"with_user\"}"
+            gitHubDecided = ",\"github_decided\":{\"mode\":{\"kind\":\"with_user\"}}"
         it "refuses a roadmap_item with no record beside it" $
             readsAsUnknown (mergedRow ",\"roadmap_item\":\"ci-speed\"")
         it "refuses an approved commit with no mode, and a mode with no approved commit" $
             traverse_ (readsAsUnknown . mergedRow) [approved, mode]
+        it "refuses an approval, or an item, beside one that GitHub decided" $
+            traverse_
+                (readsAsUnknown . mergedRow . (gitHubDecided <>))
+                [approved <> mode, ",\"roadmap_item\":\"ci-speed\""]
 
     it "reads a ruling and a READY logged before weights came as routine" $
         map
@@ -3086,10 +3091,14 @@ acts from before merges told more.
 -}
 recordedMerges :: NonEmpty Event
 recordedMerges =
-    merged (Chief.AsItem Roadmap.lower) Chief.WithUser
-        :| [merged Chief.OutsideRoadmap (Chief.Autonomous 12)]
+    merged approved (Chief.AsItem Roadmap.lower) Chief.WithUser
+        :| [ merged approved Chief.OutsideRoadmap (Chief.Autonomous 12)
+           , merged Chief.GitHubDecided Chief.OutsideRoadmap Chief.WithUser
+           , merged Chief.GitHubDecided (Chief.AsItem Roadmap.lower) (Chief.Autonomous 12)
+           ]
   where
-    merged mergedAs mode =
+    approved = Chief.ApprovedAt Roadmap.otherSha
+    merged authority mergedAs mode =
         Chief . Chief.Acted $
             Chief.Did
                 ( Chief.Merged
@@ -3097,7 +3106,7 @@ recordedMerges =
                     Roadmap.sha
                     ( Chief.Recorded
                         Chief.MergeRecord
-                            { Chief.approved = Roadmap.otherSha
+                            { Chief.authority
                             , Chief.mergedAs
                             , Chief.mode
                             }

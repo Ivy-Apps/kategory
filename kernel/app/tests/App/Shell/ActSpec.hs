@@ -31,6 +31,7 @@ import Processes.Chief.Api (
  )
 import Processes.Chief.Api qualified as ChiefEvent (
     Deed (Merged),
+    MergeAuthority (ApprovedAt),
     MergeFacts (Recorded),
     MergeMode (WithUser),
     MergeRecord (..),
@@ -442,7 +443,7 @@ spec = before newWorld . describe "chief's acts" $ do
                         ( ["merge", prUrl]
                         , ChiefEvent.Merged (Url prUrl) approvedSha . ChiefEvent.Recorded $
                             ChiefEvent.MergeRecord
-                                { approved = approvedSha
+                                { authority = ChiefEvent.ApprovedAt approvedSha
                                 , mergedAs = ChiefEvent.OutsideRoadmap
                                 , mode = ChiefEvent.WithUser
                                 }

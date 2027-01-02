@@ -128,7 +128,7 @@ chiefMerge pr judged = runErrorNoCallStack $ do
                     runs
                     handed
                     mergeable
-                    (mergeRecord mergeable.commits.approved item (State.autonomousNow chief))
+                    (mergeRecord mergeable.authority item (State.autonomousNow chief))
                     (itemsShowing handed (foundIn now'))
 
 -- | The watch's items of the PR. The roadmap's own events settle those of an item.
@@ -137,27 +137,30 @@ itemsShowing handed found = case handed.by of
     ByRun root -> Inbox.pullKeys (PullRead root handed.url found)
     ByItem -> []
 
-{- | Why the merge is right: the head approved, or merged where GitHub decides,
-the PR's item if it has one, and the mode's line if it is on.
+{- | Why the merge is right: what allowed it, the PR's item if it has one, and
+the mode's line if it is on.
 -}
 mergeRecord ::
-    Artifact.Sha -> Maybe Roadmap.ItemId -> Maybe Natural -> ChiefEvent.MergeRecord
-mergeRecord approved item mode =
+    ChiefEvent.MergeAuthority ->
+    Maybe Roadmap.ItemId ->
+    Maybe Natural ->
     ChiefEvent.MergeRecord
-        { approved
+mergeRecord authority item mode =
+    ChiefEvent.MergeRecord
+        { authority
         , mergedAs = maybe ChiefEvent.OutsideRoadmap ChiefEvent.AsItem item
         , mode = maybe ChiefEvent.WithUser ChiefEvent.Autonomous mode
         }
 
-{- | Chief's judgement of the change since the approval, noted if there is one: a
-change it did not judge ends the merge.
+{- | What chief said with @--judged@ of the change since the approval, or of a
+head nobody approved, noted: a change it did not judge ends the merge.
 -}
 changeJudged ::
     (Error Failure :> es, Shell es) =>
     PrAddress -> Maybe Judged -> Mergeable -> Maybe Change -> Eff es ()
-changeJudged pr judged mergeable change = case ChiefMerge.going judged change of
+changeJudged pr judged mergeable change = case ChiefMerge.going mergeable.authority judged change of
     ChiefMerge.MergeNow -> pure ()
-    ChiefMerge.NoteThenMerge why -> orStop =<< noteJudged pr mergeable.commits why
+    ChiefMerge.NoteThenMerge why -> orStop =<< noteJudged pr mergeable why
     ChiefMerge.AskJudged unjudged -> throwError =<< askJudged pr mergeable unjudged
 
 {- | The merge at the head that was read, then what a new read of the PR tells of
@@ -242,10 +245,10 @@ askJudged pr mergeable change =
                     )
             }
 
--- | That chief judged the change, on its run's log: once, however often it is said.
+-- | What chief said of the head, on its run's log: once, however often it is said.
 noteJudged ::
-    (Shell es) => PrAddress -> Commits -> NonBlank -> Eff es (Either Failure ())
-noteJudged pr commits why = onChiefLog $ \stamp run _ ->
+    (Shell es) => PrAddress -> Mergeable -> NonBlank -> Eff es (Either Failure ())
+noteJudged pr mergeable why = onChiefLog $ \stamp run _ ->
     if note `elem` [(topic, text) | OfNote (Noted topic text _ _) <- keptEvents run]
         then ([], Right ())
         else
@@ -254,7 +257,10 @@ noteJudged pr commits why = onChiefLog $ \stamp run _ ->
                 run
                 (OfNote (uncurry Noted note mempty Useful))
   where
-    note = ("chief-merge", ChiefMerge.judgedNote pr commits why)
+    note =
+        ( "chief-merge"
+        , ChiefMerge.judgedNote pr mergeable.authority mergeable.commits.head why
+        )
 
 {- | @state chief close-issue@: the issue closed on GitHub, then its one public
 line posted, in a repository an instruction in force names in chief's run. The

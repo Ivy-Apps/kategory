@@ -135,15 +135,19 @@ actOf obj =
 
 {- | What a merge recorded: @approved_sha@ and @mode@ both, or neither for a
 line that recorded nothing. New optional keys, so no version bump (ADR 0023).
+One nobody approved has its whole record under @github_decided@: a @state@ that
+does not know that key reads a merge that recorded nothing, never an approval.
 -}
 mergeFactsData :: Chief.MergeFacts -> Series
 mergeFactsData = \case
     Chief.NotRecorded -> mempty
-    Chief.Recorded record ->
-        "approved_sha" .= Field.encode Field.sha record.approved
-            <> pair "mode" (pairs (modeData record.mode))
-            <> mergedAsData record.mergedAs
+    Chief.Recorded record -> case record.authority of
+        Chief.ApprovedAt approved ->
+            "approved_sha" .= Field.encode Field.sha approved <> restData record
+        Chief.GitHubDecided -> pair "github_decided" (pairs (restData record))
   where
+    restData record =
+        pair "mode" (pairs (modeData record.mode)) <> mergedAsData record.mergedAs
     modeData = \case
         Chief.WithUser -> tag "with_user"
         Chief.Autonomous line -> tag "autonomous" <> "seq" .= line
@@ -154,20 +158,28 @@ mergeFactsData = \case
 -- | A @roadmap_item@ with no record beside it is refused, else the item would be lost.
 mergeFactsOf :: Object -> Parser Chief.MergeFacts
 mergeFactsOf obj = do
-    item <- obj .:? "roadmap_item" >>= traverse itemIdNamed
-    recorded <-
+    item <- itemOf obj
+    approval <-
         (,) <$> obj .:? "approved_sha" <*> obj .:? "mode"
             >>= bothOrNeither "approved_sha" "mode"
-    case (recorded, item) of
-        (Just (approved, mode), _) ->
+    unapproved <- obj .:? "github_decided"
+    case (approval, unapproved, item) of
+        (Just (approved, mode), Nothing, _) -> do
+            authority <-
+                Chief.ApprovedAt <$> named "approved sha" (Field.decode Field.sha) approved
+            Chief.Recorded . Chief.MergeRecord authority (mergedAs item) <$> modeOf mode
+        (Nothing, Just record, Nothing) ->
             fmap Chief.Recorded $
-                Chief.MergeRecord
-                    <$> named "approved sha" (Field.decode Field.sha) approved
-                    <*> pure (maybe Chief.OutsideRoadmap Chief.AsItem item)
-                    <*> modeOf mode
-        (Nothing, Nothing) -> pure Chief.NotRecorded
-        (Nothing, Just _) -> fail "roadmap_item with no approved_sha and mode"
+                Chief.MergeRecord Chief.GitHubDecided . mergedAs
+                    <$> itemOf record
+                    <*> (record .: "mode" >>= modeOf)
+        (Nothing, Nothing, Nothing) -> pure Chief.NotRecorded
+        (Nothing, Nothing, Just _) -> fail "roadmap_item with no approved_sha and mode"
+        (Just _, Just _, _) -> fail "both approved_sha and github_decided"
+        (Nothing, Just _, Just _) -> fail "roadmap_item beside github_decided, not in it"
   where
+    itemOf from = from .:? "roadmap_item" >>= traverse itemIdNamed
+    mergedAs = maybe Chief.OutsideRoadmap Chief.AsItem
     modeOf = tagged "merge mode" $ \mode -> \case
         "with_user" -> pure Chief.WithUser
         "autonomous" -> Chief.Autonomous <$> (mode .: "seq" >>= ijsonNatural)

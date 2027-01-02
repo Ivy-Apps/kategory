@@ -137,13 +137,16 @@ account, no PR can be approved.
 - The approver is the GitHub login in `/etc/kategory/approver`. With no such
   file, `chief merge` takes a PR that is ready for review. GitHub's rules for
   the repository have the last word.
-- The user still approves every PR, by their word to chief. The kernel cannot
-  check that word. In autonomous mode the mode's line is that word for a roadmap
-  PR.
-- Such a PR reads as ready, never as approved. So nothing tells chief to merge
-  it: `state next` says it is not approved and to leave it open.
-- Ready skips the check that no agent is at work on the PR: only an approved one
-  gets it. Chief looks itself.
+- The user still approves every PR, by their word to chief for that PR and that
+  head. A new head needs it again. The kernel cannot check that word. In
+  autonomous mode the mode's line is that word for a roadmap PR, at the head chief
+  checked.
+- Such a PR reads as ready, never as approved. So no item tells chief to merge
+  it: `state next` says it is not approved and names the guide's steps.
+- Ready skips two checks that an approved PR gets: that no agent is at work on
+  it, and that the user left no comment. Chief looks at both itself.
+- The log says that GitHub decided, and names no approved head. What chief gives
+  with `--judged` is logged too, the user's word or why it fits.
 - A file that is blank, names more than one login or cannot be read as one
   refuses every merge. Only its absence lets GitHub decide.
 

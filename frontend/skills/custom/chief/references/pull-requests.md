@@ -25,13 +25,14 @@ This is what it does not say:
   agent works on it. `chief tell --item` hides one for at least 15 minutes, and
   for up to 6 hours while the agent works. New words or a new head make a new
   item.
-- `red`, `conflicting`, `check_missing` or `blocked: behind main` on a PR the
-  user approved: the brief or message says it is approved, and that chief merges
-  a small fix with no new approval. Only `blocked` tells you it is approved. For
-  the others run `gh pr view <url> --json latestReviews`.
-- Approved, but the user wants a small edit first: do not merge that head. Start
-  a round (`launch.md`). Refused, since a run holds the PR: reach the run the
-  refusal names. After the push, Merge, step 4, with `--judged`.
+- With an approver file: `red`, `conflicting`, `check_missing` or `blocked: behind
+  main` on a PR the user approved: the brief or message says it is approved, and
+  that chief merges a small fix with no new approval. Only `blocked` tells you it
+  is approved. For the others run `gh pr view <url> --json latestReviews`.
+- The user wants a small edit first: do not merge that head. Start a round
+  (`launch.md`). Refused, since a run holds the PR: reach the run the refusal
+  names. After the push, with an approver file: Merge, step 4, with `--judged`.
+  With none: ask for their word on the new head.
 
 ## Merge
 
@@ -81,13 +82,18 @@ so where the agents use the user's own GitHub account, which cannot approve its
 own PR. `chief merge` then takes a PR that is ready for review, and GitHub's own
 rules decide.
 
-- Merge only on the user's word for that PR, such as "merge 12". The kernel
-  cannot check that word. In autonomous mode, `autonomous.md` says when.
+- Merge only on the user's word for that PR at that head, such as "merge 12". A
+  new head needs their word again. The kernel cannot check that word. In
+  autonomous mode, `autonomous.md` says when.
+- When you show the PR, `state note` its link and the item's `head:`. Their word
+  covers that head.
+- No item tells you of the user's comments here. Read the reviews and comments
+  before you merge: Merge, step 2.
 - The kernel does not check here that no agent is at work on the PR. Look at the
   `agent` rows of `chief open` first. One is at work on it: wait.
   The lead that handed it over and is idle does not count.
-- It merges the head that is there now. Hold it to the head the user saw:
-  `chief merge <url> --judged <that full sha> "<their word>"`. Exit 2 names
+- Hold the merge to the head you noted, which also logs their word:
+  `chief merge <url> --judged <that full sha> '<their word>'`. Exit 2 names
   another head: show the user what changed, and ask again.
 - A file that is blank or names no single login still refuses every merge.
 

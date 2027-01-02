@@ -72,9 +72,11 @@ spec = describe "Processes.Chief.View.RenderActs" $ do
               ]
                 <> map
                     (deedRow . merged)
-                    [ Recorded (MergeRecord approvedHead (AsItem (itemId "lower")) WithUser)
-                    , Recorded (MergeRecord approvedHead (AsItem (itemId "lower")) (Autonomous 7))
-                    , Recorded (MergeRecord approvedHead OutsideRoadmap WithUser)
+                    [ Recorded
+                        (MergeRecord (ApprovedAt approvedHead) (AsItem (itemId "lower")) WithUser)
+                    , Recorded
+                        (MergeRecord (ApprovedAt approvedHead) (AsItem (itemId "lower")) (Autonomous 7))
+                    , Recorded (MergeRecord (ApprovedAt approvedHead) OutsideRoadmap WithUser)
                     , NotRecorded
                     ]
                 <> map sample [ArchivedCase, RevivedCase, IssueClosedCase]
