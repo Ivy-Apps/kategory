@@ -45,7 +45,8 @@ launch() {
       keyed_json_update "$keyed_json_update" python "$python" programs "$programs"
     printf 'source %q\n' "$BATS_TEST_DIRNAME/launch.sh"
   } >"$WORK/wrapper"
-  "$BASH" -euo pipefail "$WORK/wrapper" "$@" </dev/null
+  # By env: bash sets no SHELLOPTS of its own.
+  env ${inherited:+"$inherited"} "$BASH" -euo pipefail "$WORK/wrapper" "$@" </dev/null
 }
 
 # The arguments agy got, one per line.
@@ -160,6 +161,19 @@ files() {
   [ "$status" -eq 0 ]
   ! tr '\0' '\n' <"$WORK/env" | grep -E '^(AGENT_RELAY|STATE_|AGY_ADC|ANTIGRAVITY_)' || fail "it got them"
   [ "$(got GEMINI_API_KEY) $(got GOOGLE_GEMINI_BASE_URL)" = "key url" ]
+}
+
+@test "no shell option of the caller stops bash from reading BASH_ENV in agy's shells" {
+  echo "echo env.sh was read" >"$config/env.sh"
+  for inherited in POSIXLY_CORRECT=1 SHELLOPTS=posix SHELLOPTS=privileged; do
+    run launch
+    [ "$status" -eq 0 ] || fail "$inherited: $output"
+
+    mapfile -d "" -t given <"$WORK/env"
+    run env -i "${given[@]}" "$BASH" -c :
+
+    [ "$output" = "env.sh was read" ] || fail "$inherited: $output"
+  done
 }
 
 @test "the user's arguments come last, as given" {

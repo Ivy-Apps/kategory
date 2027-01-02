@@ -23,7 +23,10 @@ injected() {
 plant_dotfiles
 own_session='[ "$STATE_SESSION" = "$ANTIGRAVITY_CONVERSATION_ID" ] && echo the-session-is-its-own; echo "got: $STATE_SESSION"'
 find_state='command -v state >/dev/null && echo state-is-found'
-dotfile_turns=("$(shell_turn "$own_session")" "$(shell_turn "$find_state")" '{"text": "DONE"}')
+# For the zsh of ours that agy finds on macOS. Only an sh splits $words, and a zsh
+# that read the dotfiles finds no `state`.
+emulate="zsh --emulate sh -c 'words=\"is sh\"; printf \"<%s>\" \$words /de[v]'; zsh --emulate zsh -c '$find_state'"
+dotfile_turns=("$(shell_turn "$own_session")" "$(shell_turn "$find_state")" "$(shell_turn "$emulate")" '{"text": "DONE"}')
 write_script "$(agent HOME-LEAD "${dotfile_turns[@]}")" "$(agent ZDOTDIR-LEAD "${dotfile_turns[@]}")"
 start_model "$work/script.json"
 scripted_run HOME-LEAD
@@ -31,6 +34,7 @@ ZDOTDIR=$zdotdir scripted_run ZDOTDIR-LEAD
 for lead_brief in HOME-LEAD ZDOTDIR-LEAD; do
   gives "$lead_brief" "$own_session" the-session-is-its-own
   gives "$lead_brief" "$find_state" state-is-found
+  [[ $OSTYPE != darwin* ]] || gives "$lead_brief" "$emulate" "<is><sh></dev>state-is-found"
 done
 
 # ---- Guards ------------------------------------------------------------------

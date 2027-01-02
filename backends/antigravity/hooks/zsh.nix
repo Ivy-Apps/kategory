@@ -13,9 +13,14 @@ let
 
   zsh = writeShellApplication {
     name = "zsh";
-    # -f: no startup file but /etc/zshenv, so none of the user's or the project's
-    # undoes what env.sh set.
-    text = ''exec ${lib.getExe pkgs.zsh} -f "$@"'';
+    # --no-rcs: no startup file but /etc/zshenv, so none of the user's or the
+    # project's undoes what env.sh set. Not -f, which an emulated sh reads as "no
+    # globs". zsh takes --emulate as its first option only.
+    text = ''
+      emulate=()
+      if [[ ''${1-} == --emulate ]]; then emulate=("''${@:1:2}"); shift "''${#emulate[@]}"; fi
+      exec ${lib.getExe pkgs.zsh} "''${emulate[@]}" --no-rcs "$@"
+    '';
   };
 in
 if pkgs.stdenv.hostPlatform.isDarwin then

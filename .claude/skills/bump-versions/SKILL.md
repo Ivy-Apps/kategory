@@ -185,6 +185,8 @@ read is not weakening one.
   - the change table from step 2, with the proof of each row,
   - each probe summary line the rule file asks for, and the live table,
   - the delivery report of each client whose text changed,
-  - the old-vs-new probe results.
+  - the old-vs-new probe results,
+  - for an Antigravity bump, the result of the four `aarch64-darwin` checks, or
+    that they did not run for lack of a Mac.
 - After the merge, close each superseded dependabot PR with a comment naming
   the merged PR.

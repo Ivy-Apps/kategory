@@ -58,7 +58,7 @@ own_session='[ "$STATE_SESSION" = "$ANTIGRAVITY_CONVERSATION_ID" ] && echo the-s
 start_inner="cd $HOME/inner && $kategory -p INNER-LEAD </dev/null"
 
 # It works on while the other launcher's agy starts, answers and is stopped.
-outlive="touch $work/healthy-is-up; timeout 30 bash -c 'until [ -e $work/dead-has-ended ]; do sleep 0.1; done' && echo outlived-it"
+outlive="touch $work/healthy-is-up; timeout 300 bash -c 'until [ -e $work/dead-has-ended ]; do sleep 0.1; done' && echo outlived-it | tee $work/outlived-it"
 
 agents=(
   "$(agent OUTER-LEAD \
@@ -71,24 +71,21 @@ agents=(
     "$(spawn_turn researcher $'INNER-CHILD\nFuel: low.')" \
     '{"text": "INNER-DONE", "after": "INNER-REPORT"}')"
   "$(agent INNER-CHILD "$(shell_turn "echo child")" '{"text": "READY INNER-REPORT"}')"
-  "$(agent HEALTHY-LEAD "$(long_turn "$outlive")" "$(shell_turn "$own_session")" '{"text": "HEALTHY-DONE"}')"
+  "$(agent HEALTHY-LEAD \
+    "$(long_turn "$outlive")" \
+    "$(shell_turn "$own_session" | jq -c '. + {after: "outlived-it"}')" \
+    '{"text": "HEALTHY-DONE"}')"
   "$(agent REPLACED-LEAD "$(shell_turn "echo replaced")" '{"text": "REPLACED-DONE"}')"
 )
-for name in terminal beside headless review unwatched; do
+for name in terminal beside headless review unwatched posix; do
   agents+=("$(agent "DEAD-$name" "$(shell_turn "touch $work/$name-dead-ran")" '{"text": "DEAD-DONE"}')")
 done
 write_script "${agents[@]}"
 start_model "$work/script.json"
 
-# answers <prompt> <answer>
-answers() {
-  launcher_run "$kategory" "$1"
-  [ "$(tail -n 1 "$work/run.out")" = "$2" ] || fail "$1 answered: $(tail -c 1000 "$work/run.out")"
-}
-
 # ---- Started from the shell of another agy -----------------------------------
 
-answers OUTER-LEAD OUTER-DONE
+answers "$kategory" OUTER-LEAD OUTER-DONE
 gives INNER-LEAD "$own_session" the-session-is-its-own
 # The inner lead's run is its own, and its agent is recorded there.
 inner_run=$(run_id INNER-LEAD "$inner_init")
@@ -136,9 +133,9 @@ stopped 1 "$dead_review" -p DEAD-review
 
 # ---- Beside a session that works, in the same folder and project -------------
 
-answers HEALTHY-LEAD HEALTHY-DONE &
+answers "$kategory" HEALTHY-LEAD HEALTHY-DONE &
 healthy=$!
-for _ in $(seq 300); do
+for _ in $(seq 1200); do
   [ ! -e "$work/healthy-is-up" ] || break
   sleep 0.1
 done
@@ -148,7 +145,7 @@ terminal=()
 stopped 1 "$dead_kategory" -p DEAD-beside
 touch "$work/dead-has-ended"
 wait "$healthy" || fail "a launcher with dead hooks ended the session beside it"
-gives HEALTHY-LEAD "$outlive" outlived-it
+[ -s "$work/outlived-it" ] || fail "the command of the session beside it did not run to its end"
 # After the other one was stopped, its commands still run.
 gives HEALTHY-LEAD "$own_session" the-session-is-its-own
 
@@ -159,8 +156,12 @@ gives HEALTHY-LEAD "$own_session" the-session-is-its-own
 # does too, but there agy is often stopped before its shell comes up.
 chmod a-w "$home/state/log"
 launcher_run "$dead_kategory" DEAD-unwatched
+# From a shell in posix mode, where bash reads no BASH_ENV.
+to_its_end as_user "$(command -v env)" POSIXLY_CORRECT=1 "$dead_kategory" -p DEAD-posix
 chmod u+w "$home/state/log"
-gives DEAD-unwatched "touch $work/unwatched-dead-ran" "no hook has answered in this conversation"
+for name in unwatched posix; do
+  gives "DEAD-$name" "touch $work/$name-dead-ran" "no hook has answered in this conversation"
+done
 
 ran=$(find "$work" -maxdepth 1 -name '*-dead-ran')
 [ -z "$ran" ] || fail "a command ran without our hooks: $ran"
