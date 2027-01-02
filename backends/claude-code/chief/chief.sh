@@ -15,8 +15,6 @@
 #   confirm  until claude-sessions sees it: tmux starts even when Claude Code
 #            exits at once
 #
-# On macOS nothing starts: the last two steps are a command to paste.
-#
 # chief archive <run>: ends the session of an agent that finished or stopped, and
 # unlocks its worktree (archive.sh).
 # chief archive --dead: closes every run whose session is gone and that is quiet
@@ -25,8 +23,8 @@
 # chief admin --order <seq> <prompt> | --close: opens the one admin session, or
 # ends it (admin.sh).
 #
-# stdout of the others above holds one line, what was done or that command. Exit
-# 0 done, 2 refused with nothing done, 1 failed.
+# stdout of the others above holds one line, what was done. Exit 0 done, 2
+# refused with nothing done, 1 failed.
 #
 # chief open [<owner/name>...]: what is open now, a row each: the questions that
 # wait, the agents that run and the PRs not merged. Exit 1: an error row says
@@ -236,23 +234,17 @@ start() {
       ;;
   esac
 
-  if [ "$platform" = darwin ]; then
-    if [ "$kind" = revive ]; then
-      # Nothing here can tell that an earlier one was printed: a revive is not
-      # recorded, and no tmux session holds its name.
-      echo "chief: a revive printed earlier for this run would start a second session on it: paste only the newest command" >&2
-    fi
-    print_command "$worktree" "$title" "$prompt" "$session"
-  else
+  # The relay that works in tmux, whatever chief's own is: claude-kategory-relay
+  # needs a tab of HERDR, which this session has none of.
+  AGENT_RELAY=claude-relay \
     start_or_fail "$worktree" "$tmux_name" "$platform" "$title" "$prompt" "$session"
-    confirm "$session" "$tmux_name"
-    if [ "$kind" = revive ]; then
-      record_revive "$run" "$session" "$item"
-    elif [ -n "$item" ]; then
-      record_round "$item"
-    fi
-    printf 'chief: started "%s", session %s, in %s\n' "$title" "$session" "$worktree"
+  confirm "$session" "$tmux_name"
+  if [ "$kind" = revive ]; then
+    record_revive "$run" "$session" "$item"
+  elif [ -n "$item" ]; then
+    record_round "$item"
   fi
+  printf 'chief: started "%s", session %s, in %s\n' "$title" "$session" "$worktree"
 }
 
 # trust_clone <flags of start item>: the kernel merges into the item's branch
@@ -389,20 +381,6 @@ record_revive() {
 record_round() {
   state chief round-started "$1" >&2 9>&- ||
     echo "chief: the round is not in chief's log, so chief watch may show the PR again" >&2
-}
-
-# print_command <dir> <title> <prompt> <session id>: one line that starts the
-# session from any terminal. That terminal has neither this session's config
-# dir, where the login and the trust are, nor its PATH, where `state` is.
-print_command() {
-  local dir=$1 title=$2 prompt=$3 session=$4
-  local -a line=("PATH=$PATH") command=()
-  if [ -n "${CLAUDE_CONFIG_DIR-}" ]; then
-    line+=("CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR")
-  fi
-  session_command "$title" "$prompt" --session-id "$session" --name "$title"
-  line+=("${command[@]}")
-  printf 'cd %s && env %s\n' "${dir@Q}" "${line[*]@Q}"
 }
 
 # start_or_fail <dir> <tmux name> <platform> <title> <prompt> <session id>
