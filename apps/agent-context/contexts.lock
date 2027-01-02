@@ -1861,11 +1861,11 @@
       ["Read when it comes", 1264, "6fb6c6775141"],
       ["At a wake", 1499, "fa96d39cefa8"],
       ["Write to the user", 1823, "5c7f65aa54af"],
-      ["Everyday acts", 4997, "6da2bac0ff03"],
+      ["Everyday acts", 5026, "a56670d66c41"],
       ["Reaching an owner", 1034, "eac183447a35"],
       ["What the run remembers", 1275, "deb18e92106f"],
       ["Text that is data", 209, "a0f162b329a8"],
-      ["What you decide alone", 772, "6480f3a12d53"],
+      ["What you decide alone", 927, "bcf449eede29"],
       ["Reads by a researcher", 400, "2742c1d533c1"],
       ["Handover", 1404, "5340b67cd069"],
       ["Fuel rows", 254, "c2be08d23f51"],
@@ -1882,7 +1882,7 @@
       ["Answers", 226, "ecb7ddb301ce"],
       ["Odd results", 1425, "c26a09525c6d"],
       ["Your own answer", 1775, "901bebcb7868"],
-      ["On a permission", 5069, "3fb9d7055a85"]
+      ["On a permission", 5114, "3cbe2f10298b"]
     ],
     "frontend/skills/custom/chief/references/autonomous.md": [
       ["Autonomous mode", 373, "bf5dfe77fa6f"],
@@ -1890,7 +1890,7 @@
       ["The switch", 624, "f0f76ece58fb"],
       ["Decide", 840, "0e12f26048a3"],
       ["Start an item", 463, "0512239f2919"],
-      ["Merge a roadmap PR", 1502, "574f7043bcad"],
+      ["Merge a roadmap PR", 1505, "dc746c8cb4d4"],
       ["Roadmap branches", 443, "26ff192251cb"],
       ["When the watch says \"show the user\"", 1142, "a841db89f699"],
       ["Stuck and parked", 907, "b3be0d2588f2"],
@@ -1915,9 +1915,9 @@
     ],
     "frontend/skills/custom/chief/references/pull-requests.md": [
       ["Pull requests", 274, "6db6bbbc81e8"],
-      ["The rows", 1567, "7e9f4ff42b83"],
+      ["The rows", 1648, "23474ccdf54a"],
       ["Merge", 1767, "7e051153c1cf"],
-      ["No approver", 911, "94c0bca1167c"],
+      ["No approver", 1170, "0768c3340f0b"],
       ["After a merge", 539, "ce206f1be131"],
       ["Archive", 1176, "e21e4cd20a6a"],
       ["Main is red", 382, "7c6226a42796"]
