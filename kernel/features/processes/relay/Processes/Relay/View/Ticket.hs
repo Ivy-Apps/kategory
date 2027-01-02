@@ -26,7 +26,6 @@ ticketBytes ticket =
     Lazy.toStrict . encode $
         object
             [ "run" .= runIdText ticket.run
-            , "runFolder" .= pathText ticket.runFolder
             , "nextFolder" .= pathText ticket.nextFolder
             , "command" .= commandWords ticket.command
             , "sent" .= Set.map nameText ticket.sent
@@ -43,7 +42,6 @@ ticketOf :: Value -> Parser Ticket
 ticketOf = withObject "ticket" $ \obj ->
     Ticket
         <$> (obj .: "run" >>= runIdOf)
-        <*> (obj .: "runFolder" >>= pathOf)
         <*> (obj .: "nextFolder" >>= pathOf)
         <*> (obj .: "command" >>= commandOf)
         <*> (Set.fromList <$> (obj .: "sent" >>= traverse nameOf))

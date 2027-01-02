@@ -75,7 +75,6 @@ import System.IO (IOMode (ReadWriteMode), hClose, openFile, stderr)
 import System.IO.Error (isDoesNotExistError)
 import System.Info (os)
 import System.Posix.Directory (changeWorkingDirectory)
-import System.Posix.Directory.ByteString (getWorkingDirectory)
 import System.Posix.Env.ByteString (getArgs, getEnvironment, setEnvironment)
 import System.Posix.Files (
     getSymbolicLinkStatus,
@@ -323,7 +322,6 @@ runLaunch side = go
   where
     go = \case
         TakeLock next -> withLock side.files.lock (go . next)
-        FindRunFolder next -> go . next . utf8Path =<< getWorkingDirectory
         FindOld next ->
             go . next $
                 oldAgent side.backend.pidVariable side.old.environment side.old.above
