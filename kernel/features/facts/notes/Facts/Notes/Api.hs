@@ -65,6 +65,15 @@ module Facts.Notes.Api (
     RegisterAt (..),
     Location (..),
     artifactInfo,
+
+    -- * Tidy
+    Choice (..),
+    BadLine (..),
+    Tidied (..),
+    parseTidy,
+    parseArguments,
+    choiceText,
+    hereDocument,
 ) where
 
 import Facts.Notes.Data.Derived.State (
@@ -73,6 +82,11 @@ import Facts.Notes.Data.Derived.State (
     Notes (..),
     Refusal (..),
     Stopgap (..),
+ )
+import Facts.Notes.Data.Derived.Tidy (
+    BadLine (..),
+    Choice (..),
+    Tidied (..),
  )
 import Facts.Notes.Data.Stored.Codec (noteEventData, noteEventReaders)
 import Facts.Notes.Data.Stored.Event (NoteEvent (..), noteEventType)
@@ -125,4 +139,10 @@ import Facts.Notes.View.Refusal (
     ijsonRefusalText,
     noActiveInstruction,
     tierRefused,
+ )
+import Facts.Notes.View.Tidy (
+    choiceText,
+    hereDocument,
+    parseArguments,
+    parseTidy,
  )
