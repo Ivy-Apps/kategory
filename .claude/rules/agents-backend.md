@@ -29,8 +29,9 @@ hooks do not run. `launch.sh`'s header names the class of each file it writes.
 Its hooks: `hooks/agy_hook.py` translates each `agy` event to the neutral
 contract, and `hook-wrapper.sh` around it makes a failed translator a deny.
 `hooks/env.sh` saves `agy`'s local address and token once per launch, a secret
-that `secret-paths.nix` lists and `supervise.py` removes. `relay/message.sh`
-sends a text to a lead with it. Its
+that `secret-paths.nix` lists and `supervise.py` removes. With it, `relay/`
+sends a text to a lead (`message.sh`), wakes a stopped one and starts the
+session that takes a run on. Its
 checks are the `antigravity-*` ones and `probe-antigravity-hooks`. The gaps:
 docs/KATEGORY.md.
 
