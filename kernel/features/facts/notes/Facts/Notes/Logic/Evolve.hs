@@ -12,6 +12,7 @@ import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (AutonomousInstruction),
  )
+import Facts.Notes.Data.Stored.Retier (Retier (..))
 import Facts.Notes.Logic.Mode (autonomousNow)
 import Numeric.Natural (Natural)
 import Shared.Stored.Tier (Tier (Core))
@@ -22,7 +23,10 @@ evolve notes n = \case
     ArtifactLogged _ _ _ _ tier -> tiered n tier
     Noted _ _ _ tier -> tiered n tier
     -- An instruction moved stays in 'instructions', which proves what the user said.
-    Retiered target tier -> tiered target tier
+    Retiered target retier -> case retier of
+        Ranked tier _ -> tiered target tier
+        Fixed tier _ -> tiered target tier
+        MergedUnder _ -> notes
     {- A line of the autonomous mode ends the mode's older one too, so at most
     one is in force and one line always turns the mode off. -}
     Instructed instruction replaces ->
@@ -42,5 +46,7 @@ evolve notes n = \case
     StopgapSet at value reason ->
         notes {stopgaps = Map.insert at (Stopgap n value reason) notes.stopgaps}
     StopgapUnset at _ -> notes {stopgaps = Map.delete at notes.stopgaps}
+    UserMessage _ -> notes
+    FactLogged _ -> notes
   where
     tiered item tier = notes {tiers = Map.insert item tier notes.tiers}

@@ -227,6 +227,7 @@ agentRows run kept =
         OfFeedback _ -> Nothing
         OfGap _ -> Nothing
         OfNote _ -> Nothing
+        OfPlanning _ -> Nothing
         OfQuestion _ -> Nothing
         OfRequirement _ -> Nothing
         OfReview _ -> Nothing

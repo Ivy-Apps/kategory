@@ -1,5 +1,8 @@
 [
 {"target":12,"tier":"core"},
 {"target":12,"tier":"useful"},
-{"target":12,"tier":"archive"}
+{"target":12,"tier":"archive"},
+{"target":12,"tier":"core","rest":true},
+{"target":12,"tier":"core","text":"make it read only, dumb models too"},
+{"target":12,"merged_into":14}
 ]

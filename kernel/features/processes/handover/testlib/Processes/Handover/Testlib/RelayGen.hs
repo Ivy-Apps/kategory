@@ -48,6 +48,7 @@ genHandover =
                 <$> Gen.enumBounded
                 <*> genVerbatim
                 <*> Gen.nonEmpty (Range.linear 1 2) genVerbatim
+                <*> pure mempty
             )
 
 -- | The size of a context, up to a million tokens.

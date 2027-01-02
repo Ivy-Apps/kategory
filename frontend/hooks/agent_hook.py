@@ -9,7 +9,7 @@ as JSON on stdout, or nothing, which allows:
              request_model, provider_name, origin, history, context,
              skill, running, response_model, final_message, error_type,
              detail, reason, context_peak_tokens, waits, requests, denied,
-             denier}
+             denier, messages}
     stdout: beforeTool: {decision: allow | deny, reason, context, updatedInput}
             sessionStart, afterTool, agentStart, promptExpansion: {context}
             agentStop, agentError, sessionEnded, toolDenied: dropped
@@ -81,6 +81,16 @@ own: `input_tokens` leaves out what the cache read and wrote,
 and Claude Code's `output_tokens` holds the reasoning while OpenCode's leaves
 it out. `cache_write_input_tokens` is all the cache wrote, the 5m and 1h ones
 its split by lifetime. A key marked `?` is `null` when unknown.
+
+A beforeTool, agentStop and sessionEnded of the lead carry what the person
+said in the session (`messages`), oldest first, [] when there is none, for a
+subagent and when the backend cannot tell; a wire that leaves it out reads
+as []. It is every message so far, so a reader takes each `id` once:
+
+    messages: [{id, text, sent}]
+
+`id` is the harness's own id of the message, `sent` its time as in `waits`.
+`text` is as typed, a skill as `/<skill> <args>`, an image as `[image]`.
 
 `agentStart` is a subagent starting, its `agent` never null; `promptExpansion`
 is a typed `/skill` expanding into the prompt, `skill` its name. `agentStop`
@@ -165,6 +175,7 @@ SkillName = NewType("SkillName", str)
 ModelId = NewType("ModelId", str)
 ProviderName = NewType("ProviderName", str)
 RequestId = NewType("RequestId", str)
+MessageId = NewType("MessageId", str)
 Effort = NewType("Effort", str)
 # The harness's own name of a tool, such as WebFetch.
 ToolName = NewType("ToolName", str)
@@ -342,6 +353,15 @@ def watchdog_wait(
 
 
 @dataclass(frozen=True, slots=True)
+class HumanMessage:
+    """What the person said to the lead, as typed."""
+
+    id: MessageId
+    text: str
+    sent: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class Model:
     """A model a request names: `name` is its provider's own id of it, never
     `provider/model`; `provider` is None when the harness does not tell it."""
@@ -393,6 +413,7 @@ class BeforeTool:
     provider: ProviderName | None = field(default=None, kw_only=True)
     origin: Origin = field(default=Origin.AGENT, kw_only=True)
     denied: bool = field(default=False, kw_only=True)
+    messages: tuple[HumanMessage, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -463,6 +484,7 @@ class AgentStop:
     final_message: str | None = field(default=None, kw_only=True)
     waits: tuple[WatchdogWait, ...] = field(default=(), kw_only=True)
     requests: tuple[Request, ...] = field(default=(), kw_only=True)
+    messages: tuple[HumanMessage, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,6 +516,7 @@ class SessionEnded:
     transcript: Path | None = field(default=None, kw_only=True)
     launch_dir: Path | None = field(default=None, kw_only=True)
     context_peak: int | None = field(default=None, kw_only=True)
+    messages: tuple[HumanMessage, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -982,6 +1005,7 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                 ),
                 origin=parse_origin(wire.get("origin")),
                 denied=parse_denied(wire.get("denied")),
+                messages=parse_messages(wire.get("messages")),
             )
         case {
             "event": "afterTool",
@@ -1076,6 +1100,7 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                 final_message=final_message,
                 waits=tuple(parse_wait(wait) for wait in waits),
                 requests=parse_requests(wire.get("requests")),
+                messages=parse_messages(wire.get("messages")),
             )
         case {
             "event": "agentError",
@@ -1110,7 +1135,7 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
             "lead_role": None,
             "reason": str(reason),
             "context_peak_tokens": peak,
-        }:
+        } as wire:
             return SessionEnded(
                 SessionId(session),
                 Path(cwd),
@@ -1119,6 +1144,7 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                 transcript=parse_transcript(transcript),
                 launch_dir=parse_launch_dir(launch_dir),
                 context_peak=parse_count(peak),
+                messages=parse_messages(wire.get("messages")),
             )
         case {
             "event": "toolDenied",
@@ -1329,6 +1355,26 @@ def parse_wait(wait: Json) -> WatchdogWait:
             raise ValueError(f"not a watchdog wait: {wait!r}")
 
 
+def parse_messages(messages: Json) -> tuple[HumanMessage, ...]:
+    match messages:
+        case None:
+            return ()
+        case list():
+            return tuple(parse_message(message) for message in messages)
+        case _:
+            raise ValueError(f"not a list of messages: {messages!r}")
+
+
+def parse_message(message: Json) -> HumanMessage:
+    match message:
+        case {"id": str(message_id), "text": str(text), "sent": str(sent)} if (
+            message_id
+        ):
+            return HumanMessage(MessageId(message_id), text, parse_time(sent))
+        case _:
+            raise ValueError(f"not a message: {message!r}")
+
+
 def parse_requests(requests: Json) -> tuple[Request, ...]:
     """An agentStop's requests: none for a wire that leaves them out. An item
     that is no request is left out, as the kernel does, so one bad item never
@@ -1450,9 +1496,14 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             return json.dumps(common)
         case AgentError(kind=kind, detail=detail):
             return json.dumps(common | {"error_type": kind.value, "detail": detail})
-        case SessionEnded(reason=reason, context_peak=peak):
+        case SessionEnded(reason=reason, context_peak=peak, messages=messages):
             return json.dumps(
-                common | {"reason": reason.value, "context_peak_tokens": peak}
+                common
+                | {
+                    "reason": reason.value,
+                    "context_peak_tokens": peak,
+                    "messages": [emit_message(message) for message in messages],
+                }
             )
         case ToolDenied(call=call, denied=blocked, denier=denier, reason=text):
             return json.dumps(
@@ -1472,6 +1523,7 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             final_message=final_message,
             waits=waits,
             requests=requests,
+            messages=messages,
         ):
             return json.dumps(
                 common
@@ -1481,6 +1533,7 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
                     "final_message": final_message,
                     "waits": [emit_wait(wait) for wait in waits],
                     "requests": [emit_request(request) for request in requests],
+                    "messages": [emit_message(message) for message in messages],
                 }
             )
         case SessionStart(source=source, model=model):
@@ -1494,6 +1547,7 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             provider=provider,
             origin=origin,
             denied=denied,
+            messages=messages,
         ):
             return json.dumps(
                 common
@@ -1506,6 +1560,7 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
                     "provider_name": provider,
                     "origin": origin.value,
                     "denied": denied,
+                    "messages": [emit_message(message) for message in messages],
                 }
             )
         case AfterTool(
@@ -1570,6 +1625,14 @@ def emit_wait(wait: WatchdogWait) -> Json:
         "end_time": emit_time(wait.end),
         "attempts": wait.attempts,
         "http_response_status_code": wait.status,
+    }
+
+
+def emit_message(message: HumanMessage) -> Json:
+    return {
+        "id": message.id,
+        "text": message.text,
+        "sent": emit_time(message.sent),
     }
 
 

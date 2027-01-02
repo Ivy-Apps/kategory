@@ -66,6 +66,8 @@ import Facts.Notes.Api (
     InstructionKind (..),
     Location (..),
     NoteEvent (..),
+    RankedBy (..),
+    Retier (..),
     StopgapAt (..),
     stopgapKeyRule,
  )
@@ -990,7 +992,8 @@ spec = describe "App.Command" $ do
                     , "b"
                     ]
                 )
-                `shouldBe` Right (Handover Context (verbatim "half done") (verbatim "a" :| [verbatim "b"]))
+                `shouldBe` Right
+                    (Handover Context (verbatim "half done") (verbatim "a" :| [verbatim "b"]) mempty)
 
         it
             "takes --reviewed, else names the same command with it, a multi-line word one $'...' word"
@@ -2164,7 +2167,7 @@ spec = describe "App.Command" $ do
     tieredText = \case
         OnRun (NoteOn _ text _ tier) -> (Just tier, Just text)
         Register _ _ _ _ tier -> (Just tier, Nothing)
-        OnRun (Record (Plain (OfNote (Retiered 7 tier)))) -> (Just tier, Nothing)
+        OnRun (Record (Plain (OfNote (Retiered 7 (Ranked tier BySorting))))) -> (Just tier, Nothing)
         _ -> (Nothing, Nothing)
     -- A fix line's argv: its words past @state@, its comment cut. Holds for
     -- words printed bare, as these tests' are.

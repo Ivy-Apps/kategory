@@ -475,7 +475,10 @@ library facts-notes
     Facts.Notes.Data.Derived.State
     Facts.Notes.Data.Stored.Codec
     Facts.Notes.Data.Stored.Event
+    Facts.Notes.Data.Stored.Fact
     Facts.Notes.Data.Stored.Instruction
+    Facts.Notes.Data.Stored.Message
+    Facts.Notes.Data.Stored.Retier
     Facts.Notes.Data.Stored.Stopgap
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
@@ -492,12 +495,15 @@ library facts-notes
     , kategory:shared
     , optparse-applicative
     , text
+    , time
 
 library facts-planning
   import:          shared-properties
   hs-source-dirs:  features/facts/planning
   exposed-modules:
     Facts.Planning.Api
+    Facts.Planning.Data.Stored.Codec
+    Facts.Planning.Data.Stored.Event
     Facts.Planning.Data.Stored.Step.Gather
     Facts.Planning.Data.Stored.Step.Plan
     Facts.Planning.Data.Stored.Step.Ticket
@@ -1105,6 +1111,7 @@ library processes-handover-stored
 
   build-depends:
     , aeson
+    , containers
     , kategory:engine
     , kategory:shared
     , text
@@ -1548,6 +1555,7 @@ library facts-notes-testlib
     , containers
     , hedgehog
     , kategory:facts-notes
+    , kategory:shared
     , kategory:shared-testlib
     , text
 

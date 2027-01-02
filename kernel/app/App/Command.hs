@@ -146,6 +146,7 @@ import Facts.Gaps.Api qualified as Gaps
 import Facts.Notes.Api (Location, NoteEvent)
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Notes.Api qualified as Notes
+import Facts.Planning.Api qualified as Event (PlanningEvent (..))
 import Facts.Questions.Api (
     Above (..),
     Asker (..),
@@ -255,6 +256,7 @@ import Run.Event (
         OfFeedback,
         OfGap,
         OfNote,
+        OfPlanning,
         OfQuestion,
         OfRequirement,
         OfReview,
@@ -1814,6 +1816,9 @@ eventHatch = \case
     OfQuestion Event.UserNeededDone {} -> Nothing
     OfNote Event.StopgapSet {} -> Nothing
     OfNote Event.StopgapUnset {} -> Nothing
+    OfNote Event.UserMessage {} -> Nothing
+    OfNote Event.FactLogged {} -> Nothing
+    OfPlanning Event.PlanChanged {} -> Nothing
     OfWorkgraph Event.SliceAdded {} -> Nothing
     OfWorkgraph Event.SliceChanged {} -> Nothing
     OfWorkgraph Event.SliceDropped {} -> Nothing

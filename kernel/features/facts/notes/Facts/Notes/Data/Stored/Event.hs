@@ -6,7 +6,10 @@ module Facts.Notes.Data.Stored.Event (
 
 import Data.Set (Set)
 import Data.Text (Text)
+import Facts.Notes.Data.Stored.Fact (Fact)
 import Facts.Notes.Data.Stored.Instruction (Instruction)
+import Facts.Notes.Data.Stored.Message (Message)
+import Facts.Notes.Data.Stored.Retier (Retier)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt)
 import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (Artifact)
@@ -26,10 +29,11 @@ data NoteEvent
       fresh agent reads.
       -}
       Noted Text Text (Set RunLabel) Tier
-    | {- | The note, artifact or instruction logged at this seq of the run has
-      this tier from here on (@Facts.Notes.Logic.Tiers.tiersFor@ says which). Taken whatever state the run is in, a finished one too.
+    | {- | The line logged at this seq of the run is ranked, fixed or merged from
+      here on (@Facts.Notes.Logic.Tiers.tiersFor@ says which tiers it may take).
+      Taken whatever state the run is in, a finished one too.
       -}
-      Retiered Natural Tier
+      Retiered Natural Retier
     | {- | The user's instruction, word for word: it retires the active one
       logged at this seq, if one is named (@dcterms:replaces@).
       -}
@@ -40,6 +44,10 @@ data NoteEvent
       StopgapSet StopgapAt IJson NonBlank
     | -- | A stopgap is in force no more, and why: unsetting one not set changes nothing.
       StopgapUnset StopgapAt NonBlank
+    | -- | The user's message, word for word, as a hook copies it from the harness.
+      UserMessage Message
+    | -- | A finding of a report or of the lead's own.
+      FactLogged Fact
     deriving stock (Eq, Show)
 
 -- | An event's type, as the log names it.
@@ -51,3 +59,5 @@ noteEventType = \case
     Instructed _ _ -> "instructed"
     StopgapSet {} -> "stopgap_set"
     StopgapUnset _ _ -> "stopgap_unset"
+    UserMessage _ -> "user_message"
+    FactLogged _ -> "fact"
