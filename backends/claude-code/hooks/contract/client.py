@@ -23,6 +23,11 @@ AUTO_MODE_RUN = ("-p", "--output-format", "json", "--permission-mode", "auto")
 PINNED_CLOCK = ("faketime", "-f", "@2026-12-28 12:00:00")
 
 
+# Where the recording hook appends each payload: the settings name no path,
+# as Nix writes them before any run has a directory.
+HOOK_LOG = "PROBE_HOOK_LOG"
+
+
 class ClaudeFailedError(Exception):
     def __init__(self, argv: list[str], code: int, stdout: str, stderr: str) -> None:
         # Behind a pinned clock, still the client and its first argument.

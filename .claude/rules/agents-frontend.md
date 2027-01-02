@@ -87,7 +87,8 @@ spawned with, the kernel's bind key), `response_model` (the
 model that answered, `gen_ai.response.model`; null when only the requested
 one is known), a stop's `final_message`
 (its closing text, no hand-back), its `waits` (the harness's retry waits
-in its last turn) and its `requests` (each model request once, in the
+in its last turn), what the person said so far (`messages`, the lead's alone,
+on `beforeTool` and `sessionEnded` too) and its `requests` (each model request once, in the
 harness's own token kinds, `source` `hook` or `plugin`; no session or agent,
 the stop's own) from what the agent did, so a hook keeps no
 state and reads no vendor file. A backend sends no git state: the kernel

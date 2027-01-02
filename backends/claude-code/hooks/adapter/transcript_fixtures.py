@@ -123,6 +123,41 @@ def meta(at: str) -> JsonObject:
     return prompt(at, "<system-reminder>go on</system-reminder>") | {"isMeta": True}
 
 
+# ---- What the person said, as Claude Code 2.1.357 logs it in an interactive session ----
+
+
+def human(message_id: str, at: str, content: Json, origin: str = "human") -> JsonObject:
+    """A message the person, or another `origin`, sent while the lead was idle."""
+    return {
+        "type": "user",
+        "message": {"role": "user", "content": content},
+        "uuid": message_id,
+        "timestamp": at,
+        "isSidechain": False,
+        "origin": {"kind": origin},
+        "promptSource": "typed",
+    }
+
+
+def queued(
+    message_id: str, at: str, content: Json, origin: str = "human"
+) -> JsonObject:
+    """One sent while the lead worked, logged when the lead got it."""
+    return {
+        "type": "attachment",
+        "attachment": {
+            "type": "queued_command",
+            "prompt": content,
+            "source_uuid": message_id,
+            "origin": {"kind": origin},
+            "humanTurn": origin == "human",
+        },
+        "uuid": "attachment-" + message_id,
+        "timestamp": at,
+        "isSidechain": False,
+    }
+
+
 # An older turn that waited too, then the lead's last one: a skill's text, a
 # wait of three 429s and a 401 that a reply ended, a tool's result, and a
 # wait of two 529s the turn ended in. Attachments and noise in between.

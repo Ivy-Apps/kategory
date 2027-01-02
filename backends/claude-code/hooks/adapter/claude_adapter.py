@@ -18,7 +18,9 @@ agent's whole transcript, each by its last line, as Claude counted them: the
 kernel sums them, so no event carries a summed usage. A stop's `final_message`
 is Claude's `last_assistant_message`, else the last text in that tail. The
 lead's stop carries the watchdog's `waits` in its last turn, read back from
-the end of its transcript to the turn's prompt. Every subagent event names
+the end of its transcript to the turn's prompt. The lead's tool call, stop
+and session end carry what the person said (`messages`), from its whole
+transcript. Every subagent event names
 the agent's `prompt`, the text of line 0 of its own transcript. A transcript
 it cannot read gives none: they are facts a hook may use, never a reason to
 fail the call.
@@ -97,10 +99,12 @@ from agent_hook import (
     ExitCode,
     Failed,
     Harness,
+    HumanMessage,
     Interrupted,
     Json,
     JsonObject,
     Manifest,
+    MessageId,
     Model,
     ModelId,
     Note,
@@ -167,13 +171,14 @@ type ReadBackwards = Callable[[Path], Iterable[bytes]]
 class Reads:
     """The ways the adapter reads a transcript: its tail, enough for the
     recent facts; the whole file, for the tokens of every request; back
-    from its end, as far as the last turn goes; or its first line alone, the
-    prompt."""
+    from its end, as far as the last turn goes; its first line alone, the
+    prompt; or the lines that may hold a person's words."""
 
     tail: ReadLines
     whole: ReadLines
     backwards: ReadBackwards
     head: ReadLines
+    human: ReadLines
 
 
 # Enough for two model calls unless a single result is larger, which only
@@ -194,7 +199,7 @@ def main() -> None:
         event = parse_hook(
             payload,
             tools,
-            Reads(tail_lines, whole_lines, lines_backwards, head_lines),
+            Reads(tail_lines, whole_lines, lines_backwards, head_lines, human_lines),
             os.environ.get("CLAUDE_PROJECT_DIR"),
         )
         ended = tool_call_ended(payload, tools, end)
@@ -612,6 +617,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                 transcript=session_transcript,
                 call=parse_call(payload.get("tool_use_id")),
                 response_model=answering_model(handed_back),
+                messages=said(payload.get("transcript_path"), caller, read.human),
             )
         case {
             "hook_event_name": "PostToolUse",
@@ -707,6 +713,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                     payload.get("transcript_path"), caller, read.backwards
                 ),
                 requests=logged_requests(own),
+                messages=said(payload.get("transcript_path"), caller, read.human),
             )
         case {
             "hook_event_name": "StopFailure",
@@ -733,6 +740,7 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                 end_reason(payload.get("reason")),
                 harness=HARNESS,
                 transcript=session_transcript,
+                messages=said(payload.get("transcript_path"), Root(None), read.human),
                 context_peak=context_peak(
                     # The main agent's: its role picks no transcript.
                     transcript(payload.get("transcript_path"), Root(None), read.whole)
@@ -1377,6 +1385,100 @@ def text_of(block: Json) -> Iterator[str]:
             yield text
         case _:
             pass
+
+
+# ---- The person's messages ---------------------------------------------------------
+#
+# `origin.kind` `human` marks them, on a `user` line or, for one typed while
+# the agent worked, on a `queued_command` attachment. That format is
+# undocumented (Claude Code 2.1.357): a line that does not match is skipped.
+
+# JSON escapes a quote inside a string, so no text holds these bytes.
+HUMAN_MARK = b'"human"'
+TYPED_SKILL = re.compile(
+    r"<command-name>/?([^<]+)</command-name>(?:.*?<command-args>(.*)</command-args>)?",
+    re.DOTALL,
+)
+
+
+def human_lines(path: Path) -> list[bytes]:
+    """The lines holding HUMAN_MARK, oldest first; none when the file cannot
+    be read. It runs on every tool call, so it splits no other line: about
+    30 ms on 50 MB."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return []
+    lines: list[bytes] = []
+    at = data.find(HUMAN_MARK)
+    while at >= 0:
+        end = data.find(b"\n", at)
+        end = len(data) if end < 0 else end
+        lines.append(data[data.rfind(b"\n", 0, at) + 1 : end])
+        at = data.find(HUMAN_MARK, end)
+    return lines
+
+
+def said(path: Json, caller: Caller, read: ReadLines) -> tuple[HumanMessage, ...]:
+    """The person's messages to the lead; a subagent's event carries none."""
+    match path, caller:
+        case str(main), Root():
+            found = (human_message(raw) for raw in read(Path(main)))
+            return tuple(message for message in found if message is not None)
+        case _:
+            return ()
+
+
+def human_message(raw: bytes) -> HumanMessage | None:
+    try:
+        line = parse_json(raw.decode())
+    except ValueError:
+        return None
+    match line:
+        case {
+            "type": "user",
+            "uuid": str(message_id),
+            "timestamp": str(at),
+            "origin": {"kind": "human"},
+            "message": {"content": content},
+        }:
+            pass
+        case {
+            "type": "attachment",
+            "timestamp": str(at),
+            "attachment": {
+                "type": "queued_command",
+                "source_uuid": str(message_id),
+                "origin": {"kind": "human"},
+                "prompt": content,
+            },
+        }:
+            pass
+        case _:
+            return None
+    text, sent = typed_text(content), zoned_time(at)
+    if not message_id or not text.strip() or sent is None:
+        return None
+    return HumanMessage(MessageId(message_id), text, sent)
+
+
+def typed_text(content: Json) -> str:
+    """The words as typed: Claude logs a typed `/skill args` as tags."""
+    match content:
+        case str():
+            text = content
+        case _:
+            text = "\n".join(
+                "[image]" if as_object(block).get("type") == "image" else words
+                for block in as_blocks(content)
+                for words in (list(text_of(block)) or [""])
+                if words or as_object(block).get("type") == "image"
+            )
+    match TYPED_SKILL.search(text) if text.startswith("<command-") else None:
+        case None:
+            return text
+        case skill:
+            return f"/{skill[1]} {skill[2] or ''}".rstrip()
 
 
 # ---- Watchdog waits ----------------------------------------------------------------
