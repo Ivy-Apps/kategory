@@ -24,6 +24,7 @@ ignore = [
 "frontend/hooks/guards/read-guard/read-guard.py" = ["S603", "S607"]
 "frontend/hooks/guards/shared/bash_commands.py" = ["S603"]
 "frontend/hooks/guards/shared/guard_harness.py" = ["S603"]
+"backends/claude-code/hooks/contract/interactive.py" = ["S603"]
 "backends/claude-code/statusline/statusline.py" = ["S603", "S607"]
 "backends/claude-code/hooks/adapter/claude_sessions.py" = ["S603"]
 "tools/mutation/mutation_diff.py" = ["S603", "S607"]

@@ -14,7 +14,8 @@ ends in a StopFailure. At each SubagentStart the hook records line 0 of the
 starting agent's transcript. Claude has written none yet, so a worker binds
 by its prompt at its next hook, not its start. The settings' telemetry goes to a `state listener` of
 the run's own, and each request the transcripts name must have its one usage
-row there, under the same session and agent.
+row there, under the same session and agent. A second, typed session in tmux
+pins how its transcript marks the person's words: see interactive.py.
 
     probe.py record <settings.json> <out.json>  one offline run, as snapshot.json holds it
     probe.py compare <snapshot.json> <observed.json>  print the diff and the summary line
@@ -41,9 +42,11 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit, urlunsplit
 
+import interactive
 import live
 from client import (
     AUTO_MODE_RUN,
+    HOOK_LOG,
     PINNED_CLOCK,
     ClaudeFailedError,
     claude,
@@ -85,9 +88,6 @@ RESUMING = {SUBLEAD_TYPE: Speaker.SUBLEAD.value, RESUMED_TYPE: Speaker.RESUMED.v
 UNORDERED = ("StopFailure",)
 # Each `claude -p` call takes about a second against the mock.
 TIMEOUT_SECONDS = 120
-# Where the recording hook appends each payload: the settings name no path,
-# as Nix writes them before any run has a directory.
-HOOK_LOG = "PROBE_HOOK_LOG"
 # A project command, so the typed prompt fires UserPromptExpansion. No `!`
 # line: Claude Code 2.1.346 `-p` exits 1 on one.
 COMMAND = "probecmd"
@@ -187,8 +187,16 @@ def record_offline(settings: Path, out: Path) -> int:
     """Writes one offline run's record to `out`, or says FAIL with why."""
     with tempfile.TemporaryDirectory(prefix="probe-agents-hooks-") as work:
         try:
-            observed = record(run(Path(work), settings))
-        except (ClaudeFailedError, UnscriptedCallError, ListenerFailedError) as error:
+            observed: Json = {
+                **record(run(Path(work, "headless"), settings)),
+                "interactive": interactive.observe(Path(work, "typed"), settings),
+            }
+        except (
+            ClaudeFailedError,
+            UnscriptedCallError,
+            ListenerFailedError,
+            interactive.InteractiveFailedError,
+        ) as error:
             print(error, file=sys.stderr)
             print(f"probe-agents-hooks: claude-code {claude_version()} FAIL")
             return 1
@@ -479,7 +487,7 @@ def rewrite(payload: Payload) -> Json:
     }
 
 
-def record(logs: Logs) -> Json:
+def record(logs: Logs) -> Payload:
     """The run with its ids, paths, timings and counts taken out: what two
     runs of one Claude Code share, and a newer one may break."""
     return {

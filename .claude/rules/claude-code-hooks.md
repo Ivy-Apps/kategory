@@ -153,6 +153,15 @@ its status the last one's. That format is undocumented: a line that does not
 match is skipped. The kernel records each as `watchdog_wait` in every run the
 session is bound to. A subagent's waits are on no disk: its stop sends none.
 
+The lead's `PreToolUse`, `Stop` and `SessionEnd` carry `messages`: what the
+person said, read from the whole main transcript. `origin.kind` `human` marks
+it, on a `user` line (id `uuid`) or, for one typed while the lead worked, on a
+`queued_command` attachment (id `source_uuid`). That format is undocumented: a
+line that does not match is skipped. `claude -p` marks none, so its events
+carry none. A subagent's event names the lead's transcript too and carries
+none. `probe-agents-hooks` pins the marks in a typed session
+(`contract/interactive.py`, in tmux).
+
 A `StopFailure` fires for a subagent too, and no `SubagentStop` follows
 it; on the lead it replaces `Stop`. The kernel ends a failed subagent's
 span as a stop with no hand-back, and records the error, and a session's

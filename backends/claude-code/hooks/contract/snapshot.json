@@ -1687,5 +1687,44 @@
     "subagent": {
       "one row": 12
     }
+  },
+  "interactive": {
+    "said": [
+      {
+        "type": "user",
+        "content": "Run the typed probe.",
+        "origin": {
+          "kind": "human"
+        },
+        "has_id": true,
+        "has_time": true
+      },
+      {
+        "type": "attachment",
+        "content": "Queued while it ran.",
+        "origin": {
+          "kind": "human"
+        },
+        "has_id": true,
+        "has_time": true
+      }
+    ],
+    "calls": [
+      {
+        "tool": "Bash",
+        "names_an_agent": false,
+        "names_the_leads_transcript": true
+      },
+      {
+        "tool": "Agent",
+        "names_an_agent": false,
+        "names_the_leads_transcript": true
+      },
+      {
+        "tool": "Bash",
+        "names_an_agent": true,
+        "names_the_leads_transcript": true
+      }
+    ]
   }
 }
