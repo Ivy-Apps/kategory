@@ -136,7 +136,7 @@ pkgs.runCommand "claude-config-check"
       { echo "chief skill: not hidden, so every session lists it" >&2; exit 1; }
 
     # The base profile's hooks reach every flavor: one adapter entry per event,
-    # matched on the hooks' tools, every tool after one (the context guard),
+    # every tool before one (state-messages) and after one (the context guard),
     # all running one manifest, and no hook beside them but the lead's
     # sleeper. The secret guard runs where a secret file is exported, which
     # its Read deny rules mark.
@@ -150,7 +150,7 @@ pkgs.runCommand "claude-config-check"
         '[{"event":"Stop","matcher":null,"hooks":[{"type":"command","wake":true,"asyncRewake":true,"outlives":true}]},{"event":"StopFailure","matcher":null,"hooks":[{"type":"command","wake":true,"asyncRewake":true,"outlives":true}]}]' ] ||
         { echo "$1 settings: the sleeper's entries differ" >&2; exit 1; }
       [ "$(jq -c "[$entries | {event: \$event, matcher}]" "$2")" = \
-        '[{"event":"PermissionDenied","matcher":null},{"event":"PostToolUse","matcher":null},{"event":"PostToolUseFailure","matcher":null},{"event":"PreToolUse","matcher":"Agent|Bash|Edit|Read|Skill|SubagentHandback|Write"},{"event":"SessionEnd","matcher":null},{"event":"SessionStart","matcher":"startup|resume|compact|clear"},{"event":"Stop","matcher":null},{"event":"StopFailure","matcher":null},{"event":"SubagentStart","matcher":null},{"event":"SubagentStop","matcher":null},{"event":"UserPromptExpansion","matcher":null}]' ] ||
+        '[{"event":"PermissionDenied","matcher":null},{"event":"PostToolUse","matcher":null},{"event":"PostToolUseFailure","matcher":null},{"event":"PreToolUse","matcher":null},{"event":"SessionEnd","matcher":null},{"event":"SessionStart","matcher":"startup|resume|compact|clear"},{"event":"Stop","matcher":null},{"event":"StopFailure","matcher":null},{"event":"SubagentStart","matcher":null},{"event":"SubagentStop","matcher":null},{"event":"UserPromptExpansion","matcher":null}]' ] ||
         { echo "$1 settings: the hook entries differ" >&2; exit 1; }
       commands=$(jq -r "[$entries | .hooks[].command] | unique | .[]" "$2")
       case "$commands" in
