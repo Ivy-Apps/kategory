@@ -8,7 +8,7 @@ Exit codes: 0 done or nothing to do, 1 refused or not all done, 2 wrong usage.
 -}
 module App.Factory.Shell (runFactory) where
 
-import Control.Monad (unless, void, when)
+import Control.Monad (unless, void)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isControl)
@@ -16,6 +16,7 @@ import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.Foldable (find, for_, traverse_)
 import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -28,6 +29,7 @@ import Processes.Relay.Api (
     Pid,
     Signal (..),
     WorkspaceId,
+    commandWords,
     parsePid,
     pidNumber,
  )
@@ -36,7 +38,7 @@ import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Effects.Impl.Console (useUtf8)
 import Shared.Effects.Impl.Lock (withLock)
 import Shared.Effects.Impl.PrivateDirectory (createPrivateDirectory)
-import Shared.Stored.Artifact (AbsPath, absPath, absPathText, pathText)
+import Shared.Stored.Artifact (absPath, absPathText, pathText)
 import Shared.Stored.Words (tshow)
 import System.Directory (
     canonicalizePath,
@@ -88,7 +90,7 @@ data World = World
 
 enter :: Setup -> IO World
 enter setup = do
-    inside <- exitOf setup.inside.program setup.inside.arguments
+    inside <- exitOf (absPathText setup.inside.program) setup.inside.arguments
     case inside of
         0 -> pure ()
         1 -> refuse "start HERDR first, then run this in one of its tabs."
@@ -148,19 +150,25 @@ start world named = do
                 <> Text.pack (savedFile world)
                 <> " if it is gone for good."
             )
-    opened <- open world opening
-    when opened (writeSaved world wanted missing)
-    ready <- if opened then allUp world opening else pure False
-    pure (ready && null missing)
+    -- Also with nothing to open: the homes get this version's files.
+    ready <- prepared world opening
+    up <-
+        if ready
+            then do
+                traverse_ (open world) opening
+                writeSaved world wanted missing
+                allUp world opening
+            else pure False
+    pure (up && null missing)
 
 stop :: World -> Scope -> IO Bool
 stop world scope = do
-    (_, now) <- look world
+    (before, now) <- look world
     (missing, placed) <- partitionEithers <$> (traverse place =<< readSaved world)
     writeSaved world (afterStop now scope placed) missing
     ended <- end world now.caller (Stop scope)
     (seen', _) <- look world
-    tellCaller now scope
+    tellSpared before now.caller scope
     for_
         [place' | Users place' <- map snd seen', inScope scope place']
         (say . usersText)
@@ -168,7 +176,7 @@ stop world scope = do
 
 {- | One after the other, so a command that is cut leaves most of them running.
 The new server starts only once the old one is gone: two in one folder refuse
-each other.
+each other. What could stop a new one is checked before any old one ends.
 -}
 restart :: World -> Spare -> Scope -> IO Bool
 restart world spare scope = do
@@ -182,11 +190,11 @@ restart world spare scope = do
             nubOrdOn (.repository)
                 . mapMaybe (\program -> (.place) =<< findTarget program.target ours)
                 $ planned
-    tellCaller now {caller = spared} scope
-    done <- for servers $ \server -> do
+    tellSpared seen' spared scope
+    ready <- prepared world servers
+    done <- for (if ready then servers else []) $ \server -> do
         ended <- end world spared (Restart (Only (Set.singleton server.repository)))
-        opened <- if ended then open world [server] else pure False
-        if opened then allUp world [server] else pure False
+        if ended then open world server *> allUp world [server] else pure False
     for_
         [ program
         | program <- ours
@@ -194,7 +202,7 @@ restart world spare scope = do
         , inScope scope program.place
         ]
         $ say . (<> ", on the old version") . leftText
-    pure (and done)
+    pure (ready && and done)
   where
     findTarget target = find ((== target) . (.target))
 
@@ -213,15 +221,21 @@ status world = do
         TextIO.putStrLn (statusText (kindsIn served) served)
     for_ (fst saved) $ \gone -> TextIO.putStrLn ("no git repository     " <> gone)
 
-tellCaller :: Now -> Scope -> IO ()
-tellCaller now scope =
-    for_ (now.running `Set.intersection` now.caller) $ \(Repository common) ->
-        when (named (Repository common)) . say $
-            "left running, as this command must not cut you off: " <> pathText common
+tellSpared :: [Sight] -> Set Repository -> Scope -> IO ()
+tellSpared sights spared scope =
+    for_ (nubOrdOn (.repository) servers) $ \served ->
+        say
+            ( "left running, as you may reach this machine through it: "
+                <> pathText served.folder
+            )
   where
-    named repository = case scope of
-        Everything -> True
-        Only chosen -> Set.member repository chosen
+    servers =
+        [ served
+        | (_, Ours Found {kind, place = Just served}) <- sights
+        , kind `elem` [Server, Waiting]
+        , Set.member served.repository spared
+        , inScope scope (Just served)
+        ]
 
 inScope :: Scope -> Maybe Served -> Bool
 inScope scope served = case scope of
@@ -334,34 +348,34 @@ placeMaybe = fmap (either (const Nothing) Just =<<) . traverse place
 
 -- Opening and ending.
 
--- | False, with nothing opened, when the backend says that none may start.
-open :: World -> [Served] -> IO Bool
-open _ [] = pure True
-open world servers = do
-    for_ (filter (`elem` homesOf world) servers) $ \home -> do
+-- | False when the backend says that a server may not start in one of these.
+prepared :: World -> [Served] -> IO Bool
+prepared world servers = do
+    for_ (homesOf world) $ \home -> do
         createPrivateDirectory (absPathText home.folder)
-        code <-
-            numberOf
-                <$> (runs =<< apart (proc "git" ["init", "-q", absPathText home.folder]))
+        code <- exitOf "git" ["init", "-q", pathText home.folder]
         unless (code == 0) . refuse $ "git could not set up " <> pathText home.folder
-    allowed <- exitOf world.setup.prepare (map (pathText . (.folder)) servers)
-    when (allowed == 0) (traverse_ openOne servers)
-    pure (allowed == 0)
+    (== 0)
+        <$> exitOf
+            (absPathText world.setup.prepare)
+            (map (pathText . (.folder)) servers)
+
+open :: World -> Served -> IO ()
+open world server = do
+    root <-
+        answerOf readRoot
+            =<< called world.herdr (createTab world.workspace server.folder name)
+    void . answerOf (const (Just ()))
+        =<< called
+            world.herdr
+            ( runIn
+                root
+                launcher {arguments = launcher.arguments <> ["--name", name] <> flags}
+            )
   where
-    openOne server = do
-        let name = nameOfFolder server.folder
-            launcher = world.setup.launcher
-            flags = if server `elem` homesOf world then world.setup.homeFlags else []
-        root <-
-            answerOf readRoot
-                =<< called world.herdr (createTab world.workspace server.folder name)
-        void . answerOf (const (Just ()))
-            =<< called
-                world.herdr
-                ( runIn
-                    root
-                    launcher {arguments = launcher.arguments <> ["--name", name] <> flags}
-                )
+    name = nameOfFolder server.folder
+    launcher = world.setup.launcher
+    flags = if server `elem` homesOf world then world.setup.homeFlags else []
 
 -- | Seen, and still there some seconds later. Tells which are not.
 allUp :: World -> [Served] -> IO Bool
@@ -374,7 +388,8 @@ allUp world servers = do
         say
             ( "did not come up: "
                 <> statusText kinds server
-                <> ". Its tab may say why, or run claude-kategory-rc there."
+                <> ". Its tab may say why. Or run there: "
+                <> Text.unwords (commandWords world.setup.launcher)
             )
     pure (null left)
   where
@@ -393,7 +408,7 @@ allUp world servers = do
 
 plan ::
     World ->
-    Set.Set Repository ->
+    Set Repository ->
     Request ->
     [Found (Maybe Served)] ->
     [[Found (Maybe Repository)]]
@@ -405,7 +420,7 @@ plan world protected request =
         . map (fmap (fmap (.repository)))
 
 -- | Looks again after each signal: a handover can open a tab meanwhile.
-end :: World -> Set.Set Repository -> Request -> IO Bool
+end :: World -> Set Repository -> Request -> IO Bool
 end world protected request = go (0 :: Int) mempty
   where
     go ticks asked = do
@@ -476,9 +491,9 @@ answerOf parse (code, out, errors)
             )
 
 -- | Its errors reach the user.
-exitOf :: AbsPath -> [Text] -> IO Int
+exitOf :: FilePath -> [Text] -> IO Int
 exitOf program arguments = do
-    process <- apart (proc (absPathText program) (map Text.unpack arguments))
+    process <- apart (proc program (map Text.unpack arguments))
     numberOf <$> runs process {std_err = Inherit}
 
 refuse :: Text -> IO a

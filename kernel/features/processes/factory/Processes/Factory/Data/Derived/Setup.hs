@@ -12,8 +12,9 @@ data Setup = Setup
     , inside :: Command
     -- ^ Exit 0 in a pane of the terminal app, 1 outside one.
     , prepare :: AbsPath
-    {- ^ Run with the folders before any tab opens: exit 0 when a server may start
-    in each. Its errors tell the user why not.
+    {- ^ Run with the folders to open, before any tab opens: exit 0 when a server
+    may start in each. Its errors tell the user why not. Each @start@ runs it,
+    with no folder too, as it also writes the files of the factory's own homes.
     -}
     , launcher :: Command
     -- ^ Starts a server in the folder it runs in. @--name@ and a name go after it.
