@@ -166,6 +166,10 @@ data RunState = RunState
     -- ^ Oldest first.
     , everAsked :: Set QId
     -- ^ Every question asked, open or closed: a retried ask is refused, so it is never ruled twice.
+    , askedOn :: Map QId (Set EventId)
+    {- ^ Every id of the line here that asked each question: a hook's line goes
+    by its digest and by its seq. 'Run.Fold.append' alone writes it.
+    -}
     , meters :: Map Metered Natural
     {- ^ What the run spent of each capped step's budget since it entered the
     innermost loop around the step's state, or extended it: none spent is absent.

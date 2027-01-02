@@ -58,6 +58,9 @@ the full check on the final state of every change. Ours fill the gaps.
   turn. A call that needs an earlier result waits for it.
 - Search with `rg`: `grep` may be ugrep, which rejects bounded repeats
   (`.{0,250}`).
+- Other agents share `/tmp`. Put scratch files in your own `mktemp -d`. Delete
+  there only paths you made, by full name, never by a pattern. Stop only
+  processes you started.
 
 ## Writing for people
 

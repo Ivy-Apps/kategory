@@ -7,6 +7,7 @@ module Processes.Steps.Logic.Check (
     checked,
     reviewRequirements,
     jobChanged,
+    endsInTriage,
     triageRefused,
     outsidePlanStep,
 ) where
@@ -20,13 +21,22 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Engine.Graph.Flow (Name)
 import Engine.Graph.Graph (OpenGraph, atStepOf)
-import Engine.Graph.Step (EventName)
+import Engine.Graph.Step (EventName, SomeOutcome (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
+import Facts.Planning.Api (Outcome (ConfirmConfirmed))
+import Facts.Questions.Api (
+    Asker (Itself),
+    Asking (..),
+    Kind (Confirm),
+    Pending (..),
+    Question (..),
+    Waits (ForTriage),
+ )
 import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Requirements.Api (Requirements)
 import Facts.Requirements.Api qualified as Event (RequirementEvent (..))
@@ -42,17 +52,20 @@ import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Slice
 import Numeric.Natural (Natural)
 import Processes.Steps.Logic.Pick qualified as Pick
+import Run.Catalog (AnyOutcome (..), Layer (PlanLayer))
 import Run.Commands (ownersDone, reviewPlanDone)
 import Run.Edits qualified as Edits
 import Run.Event (Envelope, Event (..))
 import Run.Event qualified as Event
 import Run.Fold (RequirementsAt (..))
 import Run.Fold qualified as Fold
+import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..))
 import Run.State qualified as State
 import Run.Strictness (Strictness (..))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Id (ShardId)
+import Shared.Stored.QId (QId)
 import Shared.Stored.RequirementId qualified as Requirement (RequirementId)
 
 -- | Why a command's event is refused before the run takes it.
@@ -118,6 +131,16 @@ data Refusal
       replays.
       -}
       TriageRefused ReviewLog.TriageRefusal
+    | {- | A @confirm.confirmed@ while the run's own Confirm question is
+      pending ('confirmOpen'), and what that waits on. The fold takes it, so
+      a log that holds one still replays.
+      -}
+      ConfirmUnanswered QId Waits
+    | {- | The outcome that ends the run while this question waits for its
+      triage ('endsInTriage'). The fold takes it, so a log that holds one
+      still replays.
+      -}
+      EndsInTriage EventName QId
     deriving stock (Eq, Show)
 
 {- | What the event at seq @n@ plants, once the run takes it by the checks a
@@ -141,6 +164,8 @@ checked g strict kept reviewing state n event = do
     traverse_ (Left . ResearchSpent) (Fold.spentResearch kept event)
     byFold (Fold.skipRefused g state n event)
     byFold (Fold.reviewerRefused state event)
+    traverse_ Left (confirmOpen state.pending event)
+    traverse_ Left (endsInTriage g state n event)
     -- The fold checks a run's own requirements as it appends; a parent's, this check.
     case reviewing of
         OwnLog -> Right ()
@@ -172,6 +197,37 @@ reviewRequirements :: RequirementsAt Requirements -> RunState -> Requirements
 reviewRequirements at state = case at of
     OwnLog -> state.requirements
     ParentLog parent -> parent
+
+{- | Why a @confirm.confirmed@ is refused: the run's own Confirm question is
+pending. Not a child's, which confirms the child's plan, and none when no
+Confirm was asked: the user may have confirmed in chat.
+-}
+confirmOpen :: [Pending] -> Event -> Maybe Refusal
+confirmOpen pending event =
+    listToMaybe
+        [ ConfirmUnanswered open.asking.question.qid open.waits
+        | Took _ (AnyOutcome PlanLayer (SomeOutcome _ _ ConfirmConfirmed)) <- [event]
+        , open <- pending
+        , open.asking.question.kind == Confirm
+        , open.asking.from == Itself
+        ]
+
+{- | Why an outcome that ends the run is refused: a question, whoever asked it,
+waits for this run's triage, and no command settles one once the run is over.
+The run as the fold leaves it, past each await with no child left. None for an
+event the fold refuses, as any of a stopped run. A child's hand-back that
+closes the last await is not judged: no outcome of this run's ends it.
+-}
+endsInTriage :: OpenGraph -> RunState -> Natural -> Event -> Maybe Refusal
+endsInTriage g state n event =
+    listToMaybe
+        [ EndsInTriage (Event.tookEvent scope outcome) open.asking.question.qid
+        | Took scope outcome <- [Fold.inScope g state event]
+        , Right after <- [Fold.applyEvent g state n event]
+        , State.standingOf after == RunFinished
+        , open <- state.pending
+        , open.waits == ForTriage
+        ]
 
 {- | The slice as a change would leave it, when that gives it another
 worker's role once a worker was sent to it: its job names that role

@@ -3,12 +3,14 @@ question or forwards it, and handlers compose (laws Forward is identity and
 Chain).
 
 'triage' refuses a ruling where the row of 'authority' forwards, a forward
-where the row answers, a 'Security' ruling with no 'Basis', and never re-tags
+where the row answers, a 'Security' ruling with no 'Basis', one under
+'PlanSettles' that names no event settling it where a forward goes up, and never re-tags
 a question away from 'Security' (law Ceiling).
 -}
 module Facts.Questions.Logic.Triage (
     triage,
     rule,
+    ownLine,
     pass,
     passOn,
     raise,
@@ -18,7 +20,11 @@ module Facts.Questions.Logic.Triage (
 ) where
 
 import Engine.Run.Rung (Rung (..))
-import Facts.Questions.Data.Derived.Routing (Delivery (..), Rule (..))
+import Facts.Questions.Data.Derived.Routing (
+    Cond (PlanSettles),
+    Delivery (..),
+    Rule (..),
+ )
 import Facts.Questions.Data.Derived.Ruling (
     Decision (..),
     Reading (..),
@@ -27,11 +33,14 @@ import Facts.Questions.Data.Derived.Ruling (
     Verdict (..),
  )
 import Facts.Questions.Data.Stored.Question (
+    Basis (..),
     Kind (..),
     Proposal (..),
     Question (..),
  )
 import Facts.Questions.Logic.Authority (authority)
+import Shared.Stored.Id (EventId (Numbered))
+import Shared.Stored.QId (QId (..))
 
 {- | A role's handling of a question, on the kind it is raised to, where a
 question its row sends up goes ('Facts.Questions.Logic.Route.sendUp').
@@ -52,9 +61,29 @@ rule up role reading question proposal = case authority role raised.kind of
         AnswerSelf -> accept raised proposal
         Up _ -> Left (MayNotRule question.qid role raised.kind)
     Answers -> accept raised proposal
+    AnswersIf PlanSettles -> case up of
+        AnswerSelf -> accept raised proposal
+        Up _ -> acceptSettled raised proposal
     AnswersIf _ -> accept raised proposal
   where
     raised = raiseTo reading question
+
+-- | A ruling on a question the plan settles: it names the event that does, never the question's own line.
+acceptSettled :: Question -> Proposal -> Either Refusal Ruling
+acceptSettled question proposal = case proposal.basis of
+    Just (AnsweredBy event) | event /= ownLine question.qid -> accept question proposal
+    Just (AnsweredBy _) -> unsettled
+    Just (Obvious _) -> unsettled
+    Nothing -> unsettled
+  where
+    unsettled = Left (NoBasis question.qid question.kind)
+
+{- | The line a question's id names: the one that asked it, in the run that
+did. The line a run logs of it may have other ids, which
+"Facts.Questions.Logic.Decide" reads as this one.
+-}
+ownLine :: QId -> EventId
+ownLine (QId run n) = Numbered run n
 
 -- | A role passing a question, read as this kind, on to whoever is above: never to the user once confirmed.
 pass :: Delivery -> Rung -> Kind -> Question -> Either Refusal Question
@@ -118,7 +147,7 @@ accept :: Question -> Proposal -> Either Refusal Ruling
 accept question proposal
     | Security <- question.kind
     , Nothing <- proposal.basis =
-        Left (NoBasis question.qid)
+        Left (NoBasis question.qid question.kind)
     | otherwise = Right (Accepted question.qid question.kind proposal)
 
 {- | One rung's handling of a question: a Kleisli arrow, so rungs compose

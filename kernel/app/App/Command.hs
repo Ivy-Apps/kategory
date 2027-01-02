@@ -493,7 +493,7 @@ data RunCommand
       Void Natural Text
     | -- | The run's own question, sent as its row says or to the user at once, under these labels.
       AskOwn Kind Route OneLine (Set RunLabel)
-    | -- | A question a worker or a child run put to the run, under these labels.
+    | -- | A question put to the run for its triage, a worker's, a child run's or its own, under these labels.
       AskFrom Kind Asker OneLine (Set RunLabel)
     | -- | A question's id as typed, checked against the run's open ones ('openQid').
       RuleOn Text Raise Proposal
@@ -2416,6 +2416,8 @@ refusalCode =
                 Steps.FixSlicesLive {} -> "fix_slice_live"
             Steps.SliceJobFixed {} -> "slice_job_fixed"
             Steps.NoRequirement -> "no_requirement"
+            Steps.ConfirmUnanswered {} -> "confirm_unanswered"
+            Steps.EndsInTriage {} -> "ends_in_triage"
             Steps.ReviewersPastCap {} -> "reviewers_past_cap"
             Steps.UnownedCauses {} -> "unowned_causes"
             Steps.ShardOutsidePlan -> "shard_outside_plan"

@@ -42,6 +42,7 @@ module Facts.Questions.Api (
     answerCommand,
     answerLine,
     authority,
+    basisSlots,
     deliver,
     forwardCommand,
     handback,
@@ -57,6 +58,7 @@ module Facts.Questions.Api (
     replyWords,
     route,
     rule,
+    ruleCommand,
     rulingLine,
     sendUp,
 
@@ -191,6 +193,7 @@ import Facts.Questions.View.Command (
  )
 import Facts.Questions.View.Lines (
     answerCommand,
+    basisSlots,
     forwardCommand,
     handback,
     otherNote,
@@ -198,6 +201,7 @@ import Facts.Questions.View.Lines (
     replyNote,
     replyText,
     replyWords,
+    ruleCommand,
     rulingLine,
  )
 import Facts.Questions.View.Proof (proofSourceText)

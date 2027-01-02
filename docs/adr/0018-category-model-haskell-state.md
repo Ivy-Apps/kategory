@@ -31,7 +31,9 @@ time, not in a user's run. Every rule should be a law with a test. ADR
   (researcher, implementer, fixer) leads no flow.
 - **Delegation is a handler, not a mode.** A flow never branches on who
   runs it (law Principal-blind). A question goes to the parent run, which
-  rules or forwards it; with no parent it reaches the user. A role may
+  rules or forwards it; with no parent it reaches the user. A child run's
+  lead rules a `Design` or `Scope` question that its confirmed plan or
+  brief settles, and names the event that settles it. A role may
   raise a question to `Security`, never lower it (law Ceiling).
 - **One Fuel knob.** `Low`, `Balanced` or `Max`, recorded once per run as
   `fuel.set`: the user's, or a 10x picks each child's. Fuel picks which

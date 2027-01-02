@@ -4,8 +4,9 @@ module Facts.Workgraph.View.TasksSpec (spec) where
 import Engine.Graph.Stored.Waiting (Waiting (Ci, Merge))
 import Engine.Plan.Work (Stamp (..))
 import Engine.Run.Stored.Child (Said (..), Stop (..), StopReason (..))
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (Kept, Round))
-import Facts.Workgraph.Logic.Task (handedBack, moved, spawned)
+import Engine.Run.Stored.Span (AgentGone (Released))
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (Kept, Merged, Round))
+import Facts.Workgraph.Logic.Task (gone, handedBack, moved, spawned)
 import Facts.Workgraph.Testlib.TaskWorks (childFor, oneTask, t1)
 import Facts.Workgraph.View.Tasks (taskLine)
 import Shared.Stored.StepArtifact (Url (..))
@@ -30,6 +31,14 @@ spec = describe "Facts.Workgraph.View.Tasks" $ do
                        , "task t1: child c1 awaits the merge of https://pr/1 https://pr/2, tries 1"
                        , "task t1: child c1 stopped blocked: no access, tries 1"
                        ]
+
+    it "says why a merged task's child was released" $
+        lineOf
+            ( spawned (Stamp 2) [] (childFor "c1" t1) oneTask
+                >>= moved (Stamp 3) t1 (Merged (Url "https://pr/1"))
+                >>= gone (runId "c1") (Released (oneLine "its work is merged"))
+            )
+            `shouldBe` "task t1: child c1 released: its work is merged, PR merged https://pr/1, tries 1"
 
     it "says a round's PR is kept" $
         lineOf

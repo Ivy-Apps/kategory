@@ -86,8 +86,9 @@ SQL
 
 # One line per check, sorted by check id in byte order: its verdict, a tab, the
 # check, a tab and `base <passes>/<runs>` over the runs under the base key file
-# $2, the branch's run $3 left out. The last line counts the new failures:
-# returns 1 when there is one.
+# $2, the branch's run $3 left out. The last line counts the new failures, a
+# failing check the base never ran (`no baseline`) among them: returns 1 when
+# there is one.
 probe_diff() {
   local input out
   input=$(jq --arg branch "$3" '. + {branch: $branch}' "$2")
@@ -99,7 +100,7 @@ CREATE TEMP VIEW base AS SELECT r.check_id, sum(r.passed) AS passes, count(*) AS
 CREATE TEMP VIEW branch AS SELECT check_id, passed FROM results, temp.input WHERE run_id = input.j ->> '\$.branch';
 CREATE TEMP VIEW verdicts AS SELECT c.check_id, CASE WHEN b.passed IS NULL THEN 'not run' WHEN b.passed = 1 THEN 'pass' WHEN s.runs IS NULL THEN 'no baseline' WHEN s.passes = s.runs THEN 'new failure' WHEN s.passes = 0 THEN 'known failure' ELSE 'known flaky' END AS verdict, coalesce(s.passes, 0) AS passes, coalesce(s.runs, 0) AS runs FROM (SELECT check_id FROM temp.branch UNION SELECT check_id FROM temp.base) AS c LEFT JOIN temp.branch AS b USING (check_id) LEFT JOIN temp.base AS s USING (check_id);
 SELECT verdict || char(9) || check_id || char(9) || 'base ' || passes || '/' || runs FROM temp.verdicts ORDER BY check_id;
-SELECT 'probe: ' || count(*) || ' new failures' FROM temp.verdicts WHERE verdict = 'new failure';
+SELECT 'probe: ' || count(*) || ' new failures' FROM temp.verdicts WHERE verdict IN ('new failure', 'no baseline');
 SQL
   )
   echo "$out"

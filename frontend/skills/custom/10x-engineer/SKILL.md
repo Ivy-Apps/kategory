@@ -276,8 +276,8 @@ or pipe it in. Every open question is in `state pending`: `state rule` or
 |---|---|---|---|---|---|
 | Fact | forwards | answers | answers | answers | never asked |
 | Pick | forwards | answers | answers | answers | answers |
-| Design | forwards | forwards | answers | answers if it passes the rule test | answers |
-| Scope | forwards | forwards | answers | answers if it passes the rule test | answers |
+| Design | forwards | answers if its plan or brief settles it, in a child run | answers | answers if it passes the rule test | answers |
+| Scope | forwards | answers if its plan or brief settles it, in a child run | answers | answers if it passes the rule test | answers |
 | Confirm | forwards | forwards | answers | answers if the task plan fits the confirmed breakdown | answers |
 | Security | forwards | forwards | answers | answers if the user already answered it, or it is obvious | answers |
 | Stuck | forwards | forwards | answers | answers if no retry was spent on it yet | answers |

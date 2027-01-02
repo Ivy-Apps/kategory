@@ -23,7 +23,8 @@ data Decision = RuleOn Proposal | PassOn
 'Proposal', never this. Two places build one: @accept@ in
 "Facts.Questions.Logic.Triage", and the feature's @evolve@, which relies on
 @decide@ having taken the line. So a 'Facts.Questions.Data.Stored.Question.Security'
-ruling always names its basis. "Facts.Questions.Api" keeps the constructor
+ruling always names its basis, and one under
+'Facts.Questions.Data.Derived.Routing.PlanSettles' its event. "Facts.Questions.Api" keeps the constructor
 in: others read it through the fields @qid@, @kind@ and @proposal@.
 -}
 data Ruling = Accepted QId Kind Proposal
@@ -52,8 +53,10 @@ data Refusal
       MustAnswer QId Rung Kind
     | -- | The row says this kind never reaches the role.
       NeverAskedOf Rung Kind
-    | -- | A ruling on a 'Security' question names no basis.
-      NoBasis QId
+    | {- | A ruling on a 'Security' question names no basis, or one its plan
+      settles names no event that settles it.
+      -}
+      NoBasis QId Kind
     | -- | A forward to the user once the run's plan is confirmed: the run rules on it.
       ConfirmedRules QId Kind
     deriving stock (Eq, Show)

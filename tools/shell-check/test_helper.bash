@@ -47,11 +47,18 @@ in_background() {
   "$@" >/dev/null 2>&1 3>&- &
   background+=("$!")
 }
+# TERM first, as timeout -k does: a program may clean up in a TERM trap, and a
+# KILL at once would orphan what it started. KILL is for one still alive after
+# the wait. Without /proc `dead` is true at once, so nothing is killed.
 stop_background() {
+  local pid
   [ "${#background[@]}" -eq 0 ] || {
-    kill "${background[@]}" 2>/dev/null || true
-    wait "${background[@]}" 2>/dev/null || true
-  }
+    kill "${background[@]}" || true
+    for pid in "${background[@]}"; do
+      wait_until_seconds=5 wait_until dead "$pid" || kill -KILL "$pid" || true
+    done
+    wait "${background[@]}" || true
+  } 2>/dev/null
 }
 # A process that was killed stays a zombie until reaped, so check its state.
 # shellcheck disable=SC2312 # a process gone mid-read fails the comparison, as it should

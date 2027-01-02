@@ -256,7 +256,7 @@ EOF
   done
 }
 
-@test "B6: one verdict per check from the base's runs, and only a new failure exits 1" {
+@test "B6: one verdict per check from the base's runs, and a new failure exits 1" {
   store "$db" "$key" base1 pass always-passes pass flaky fail always-fails pass not-run
   store "$db" "$key" base2 pass always-passes fail flaky fail always-fails
   store "$db" "$branch_key" branch fail always-passes fail flaky fail always-fails fail new-check pass passes
@@ -270,7 +270,17 @@ EOF
     'known flaky' flaky 'base 1/2' \
     'no baseline' new-check 'base 0/0' \
     'not run' not-run 'base 1/1' \
-    'pass' passes 'base 0/0')"$'\n'"probe: 1 new failures" ]
+    'pass' passes 'base 0/0')"$'\n'"probe: 2 new failures" ]
+}
+
+@test "a failing check the base never ran is a new failure" {
+  store "$db" "$key" base1 pass a
+  store "$db" "$branch_key" branch pass a fail new-check
+
+  run --separate-stderr probe_diff "$db" "$key" branch
+
+  [ "$status" -eq 1 ]
+  [ "$output" = $'pass\ta\tbase 1/1\nno baseline\tnew-check\tbase 0/0\nprobe: 1 new failures' ]
 }
 
 @test "B6: a branch with no new failure exits 0" {

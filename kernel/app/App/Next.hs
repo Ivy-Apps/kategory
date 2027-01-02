@@ -199,6 +199,7 @@ import Facts.Questions.Api (
     QuestionEvent (Asked, Forwarded),
     Route,
     Waits (..),
+    basisSlots,
     forwardCommand,
     kindName,
     otherNote,
@@ -456,6 +457,8 @@ known facts state = \case
     IdSlot -> Nothing
     ShaSlot -> Nothing
     SeqSlot -> Nothing
+    -- Which event settles a question is for the agent to judge.
+    EventIdSlot -> Nothing
     OwnerSlot -> Nothing
     RepoSlot -> Nothing
     SlugSlot -> Nothing
@@ -925,9 +928,10 @@ nextAction :: Steps -> OpenGraph -> Facts -> RunState -> (Action, Text)
 nextAction steps g facts state = case (state.stopped, waitedOn state) of
     (Just stop, _) -> (Stopped stop, "")
     -- At a fan-out, a question waits beside the children's work: 'atFan' orders it.
-    (Nothing, oldest : _) ->
+    -- One in triage goes before an older one sent up or parked: this run alone moves it.
+    (Nothing, waiting@(oldest : _)) ->
         ( maybe
-            (atQuestion oldest)
+            (atQuestion (fromMaybe oldest (firstInTriage waiting)))
             (\fan -> atFan fan facts.ended state)
             (awaitedFan state.at)
         , ""
@@ -944,6 +948,10 @@ nextAction steps g facts state = case (state.stopped, waitedOn state) of
         ForTriage -> Triage pending.asking.question (triaging state pending.asking)
         ForAnswer -> AwaitAnswer pending.asking.question
         ForLater why -> OnHold pending.asking.question why
+
+-- | The oldest question this run has yet to rule on or forward.
+firstInTriage :: [Pending] -> Maybe Pending
+firstInTriage = find ((== ForTriage) . (.waits))
 
 -- | 'nextAction' at a state with no question or hand-back left to triage. The first guard that holds wins.
 atPlaceNext ::
@@ -1291,11 +1299,8 @@ atFan at ended state =
     first = fmap snd . listToMaybe
     here = fanIn state.fans at
     question =
-        listToMaybe
-            [ Triage p.asking.question (triaging state p.asking)
-            | p <- state.pending
-            , p.waits == ForTriage
-            ]
+        (\p -> Triage p.asking.question (triaging state p.asking))
+            <$> firstInTriage state.pending
     awaitAnswer =
         listToMaybe
             [AwaitAnswer p.asking.question | p <- state.pending, p.waits == ForAnswer]
@@ -2401,11 +2406,12 @@ triageLine :: Question -> Triaging -> Text
 triageLine question how = "RUN " <> commands <> " - " <> questionLine question
   where
     commands = case how of
-        RulesOrForwards -> rule <> " | " <> forward
-        RulesOnly -> rule
+        RulesOrForwards -> rule basis <> " | " <> forward
+        RulesSettledOrForwards -> rule (" --basis " <> slotName EventIdSlot) <> " | " <> forward
+        RulesOnly -> rule basis
         ForwardsOnly -> forward
     forward = forwardCommand question.qid
-    rule =
+    rule based =
         "state rule "
             <> qidText question.qid
             <> " --answer "
@@ -2414,11 +2420,11 @@ triageLine question how = "RUN " <> commands <> " - " <> questionLine question
             <> slotName WhySlot
             <> " --cost "
             <> slotName CostSlot
-            <> basis
-    -- 'Ask.rule' refuses a Security ruling with no basis.
+            <> based
+    -- 'Ask.rule' refuses a Security ruling with no basis, and one its plan settles with no event.
     basis =
         if question.kind == Ask.Security
-            then " --basis <event-id>|obvious:<why>"
+            then " --basis " <> basisSlots
             else ""
 
 {- | The line of a wait on CI or a merge. A run that cannot be woken hands the
@@ -2547,9 +2553,10 @@ deliverPrompt start advice
 
 {- | The run's own question, under these labels: the events to record,
 oldest first, and the line saying where it goes. Its @asked@ line comes first, so its qid is that
-line's id. A question the run's row forwards, or one sent to the user at
-once, is forwarded at once, before any answer can come down; one sent to the
-user that the row answers itself is refused.
+line's id. A question the run's row forwards or answers only where its plan
+settles it, or one sent to the user at once, is forwarded at once, before any
+answer can come down; one sent to the user that the row answers itself is
+refused.
 -}
 ownAsk ::
     RunState ->

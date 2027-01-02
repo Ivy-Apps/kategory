@@ -143,7 +143,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   A vendor limit is the context window, which our context guard watches, or a 5-hour or weekly usage limit.
   The goal: at the guard the lead starts nothing new, lets in-flight work finish and records a handover; a successor then resumes from it in fresh context.
   The goal: a usage limit waits for its reset, then the run resumes the same way.
-  A Fuel cap is not a vendor limit: it still ends the run or asks the user (Every loop is bounded).
+  A Fuel cap is not a vendor limit: it still ends the run or asks the user (Every loop is bounded, but a talk the user drives).
 - **Sufficient, then necessary, context** *(guide)*: an agent gets all the high-value context that applies to its task, and nothing of zero value.
   In doubt, give a role more.
   Only a rarely needed piece is a reference to load on demand, because a weak model may never load it.
@@ -199,7 +199,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   It never blocks a merge.
   The goal: the end report lists all decisions, IMPORTANT first.
   The user may check in and correct a decision; nobody has to watch.
-  A Fuel cap still applies (Every loop is bounded).
+  A Fuel cap still applies (Every loop is bounded, but a talk the user drives).
 - **House rules first** *(guide)*: in a foreign repo, its written rules win over ours on each point they cover, and security and data safety never yield.
   Where the repo is silent, unclear or unset, our engineering rules apply, and the harness suggests the missing setup.
   A consistent, well-thought unwritten pattern fills only the gaps ours leave and never overrides ours; on such a clash an agent that can ask asks, else it follows ours and logs it.
@@ -227,7 +227,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
 - **A run is observable** *(law)*: every run logs enough events to tell roughly what happened and where the bottlenecks were.
   An observation-only event is part of the log and folds to a no-op: it never changes what the run knows.
   Example: an agent's error, a session's end, a watchdog wait and a wake decision are observations. (`Processes/Hooks/Data/Stored/Observation.hs`)
-- **Every loop is bounded** *(law)*: every loop is bounded between overrides: it has a budget or a cap, and past it the run ends or asks the user.
+- **Every loop is bounded, but a talk the user drives** *(law)*: between overrides, every other loop has a budget or a cap, and past it the run ends or asks the user. Such a talk, as the architect's, can go round by explaining or delivering, which no cap counts.
   An override out of a loop, or the user's yes to more, grants a fresh budget.
   Example: "Researchers: 5 of 30 used". (`Engine/Graph/Meter.hs`)
 - **Fuel is the only dial** *(law)*: each Fuel level's steps and caps are kernel data, and a Fuel level is an intentional choice, respected as is.
@@ -262,7 +262,7 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
 | Replayable | `fold s (a ++ b) = fold (fold s a) b` | a run is its log | `Run/Fold.hs` |
 | Resumable | the next action is a function of the log and the facts read at that moment | a run is its log | `App/Resume.hs`, `state handover` |
 | Observable | an observation folds to a no-op in any run state: `fold s [Observed o] = s` | a run is observable | `Run/Fold.hs`, `kernel/run/tests/Run/FoldSpec.hs` |
-| Bounded | every loop is bounded between overrides: every cap the kernel counts refuses the spend past it; a higher Fuel never allows less | every loop is bounded | `Engine/Graph/Meter.hs`, `kernel/shared/tests/Shared/Stored/FuelSpec.hs` |
+| Bounded | every loop but a talk the user drives is bounded between overrides: every cap the kernel counts refuses the spend past it; a higher Fuel never allows less | every loop is bounded, but a talk the user drives | `Engine/Graph/Meter.hs`, `kernel/shared/tests/Shared/Stored/FuelSpec.hs` |
 | Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself; no agent picks | Fuel is the only dial | `kernel/app/tests/App/NextSpec.hs` `fuel_is_the_only_dial`, `kernel/app/tests/App/Shell/MainSpec.hs` "leaves no skip to the agent" |
 | Lawful composition | `Id :> f = f = f :> Id`; `Loop n f = Catch (f :> Loop n f)` | flows compose lawfully | `kernel/app/tests/App/CategoryLawsSpec.hs` |
 | Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `Facts/Questions/Logic/Authority.hs` |

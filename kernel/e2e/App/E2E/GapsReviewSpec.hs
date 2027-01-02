@@ -525,6 +525,87 @@ spec = stateSpec $ \bin hookBin -> do
                 `shouldBe` ["stopped", "HANDBACK FAILED no access", "Run: " <> child, ruling]
 
         it
+            "keeps a question asked --to self for a ruling of a child run, taken only on the event that settles it"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                w1 <- worktree repo "w1"
+                _ <- childRun bin w1 parent "child" "t1"
+                settling <- askedQid bin w1 "Pick" ["which", "lib?"]
+                _ <- called bin w1 (ruleOn settling [] "zod" "already used" "none")
+
+                qid <- askedQid bin w1 "Design" ["--to", "self", "which", "store?"]
+                advice <- called bin w1 ["next"]
+                refused <- state bin w1 (ruleOn qid [] "sqlite" "as planned" "none")
+                logged <- dumped bin w1
+                _ <-
+                    called
+                        bin
+                        w1
+                        (ruleOn qid ["--basis", Text.unpack settling] "sqlite" "as planned" "none")
+                stopped <- called bin w1 ["stop", "failed", "no", "access"]
+
+                take 1 advice
+                    `shouldBe` [ "RUN state rule "
+                                    <> qid
+                                    <> " --answer <answer> --why <why> --cost <cost> --basis <event-id> | state forward "
+                                    <> qid
+                                    <> " - Design "
+                                    <> qid
+                                    <> ": which store?"
+                               ]
+                (refused.code, mentions "no_basis" logged) `shouldBe` (2, True)
+                stopped
+                    `shouldContain` [ "Ruling " <> qid <> " Design: sqlite - as planned - none - basis: " <> settling
+                                    ]
+
+        it
+            "refuses a child's last step while its question waits for triage, and hands back once the line next prints ruled it"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                w1 <- worktree repo "w1"
+                child <- childRun bin w1 parent "child" "t1"
+                _ <- called bin w1 (startAt "gaps")
+                qid <- askedQid bin w1 "Design" ["--to", "self", "which", "store?"]
+
+                refused <- state bin w1 ["record", "gaps.done"]
+                advice <- called bin w1 ["next"]
+                let ruling = ruleLineOf (child <> ":1") advice
+                _ <- succeeded =<< shellLine bin w1 ruling
+                _ <- called bin w1 ["record", "gaps.done"]
+                done <- called bin w1 ["next"]
+
+                refused.err
+                    `shouldBe` [ "state record: gaps.done - it ends the run, and question "
+                                    <> qid
+                                    <> " still waits for this run's triage"
+                               , "fix: state next"
+                               ]
+                take 3 done
+                    `shouldBe` [ "HANDBACK READY"
+                               , "Run: " <> child
+                               , "Ruling "
+                                    <> qid
+                                    <> " Design: sqlite - as planned - none - basis: "
+                                    <> child
+                                    <> ":1"
+                               ]
+
+        it
+            "stops a child at its last step with a question in triage, still listed as pending"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                w1 <- worktree repo "w1"
+                _ <- childRun bin w1 parent "child" "t1"
+                _ <- called bin w1 (startAt "gaps")
+                qid <- askedQid bin w1 "Design" ["--to", "self", "which", "store?"]
+
+                stopped <- called bin w1 ["stop", "failed", "no", "access"]
+                pending <- called bin w1 ["pending"]
+
+                take 1 stopped `shouldBe` ["stopped"]
+                pending `shouldSatisfy` mentions qid
+
+        it
             "lists a child's IMPORTANT ruling first, and merges its task like any other"
             $ \repo -> do
                 parent <- tenXAtFanOut bin repo
@@ -690,6 +771,19 @@ spec = stateSpec $ \bin hookBin -> do
                                    , "Once init succeeds, record the Fuel line in a new call: state record fuel.set <level>."
                                    ]
                                )
+
+-- | The @state rule@ line @next@ prints first, filled in, resting on this event.
+ruleLineOf :: Text -> [Text] -> Text
+ruleLineOf basis advice =
+    foldr
+        (uncurry Text.replace)
+        (Text.takeWhile (/= '|') (Text.unwords (take 1 advice)))
+        [ ("RUN ", "")
+        , ("<answer>", "sqlite")
+        , ("<why>", "'as planned'")
+        , ("<cost>", "none")
+        , ("<event-id>", basis)
+        ]
 
 {- | A run in the repo and one in its worktree @w1@, each with one gap at
 seq 2: the two runs' ids and that worktree.

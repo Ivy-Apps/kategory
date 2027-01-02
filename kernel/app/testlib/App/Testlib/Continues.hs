@@ -13,7 +13,8 @@ their own fix.
 A gap or need to close gets it only when the run has none open; an event
 refused, only at a state that records none; a void, only of the run's started
 line or of one that ended the autonomous mode; a replaced instruction, only
-for the mode's own line, which no @state record@ logs.
+for the mode's own line, which no @state record@ logs; the outcome that ends the
+run, only while a question waits for triage, and @next@ prints how to settle it.
 -}
 continues :: [Text]
 continues =
@@ -42,6 +43,7 @@ continues =
     , "out_of_retries"
     , "out_of_successors"
     , "out_of_attempts"
+    , "ends_in_triage"
     , "ended_already"
     , "reviewer_locked"
     , "unknown_reviewer"

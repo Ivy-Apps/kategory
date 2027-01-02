@@ -132,11 +132,7 @@ spec_patterns() {
     paths=$(find "$dir" -type f -name "${token##*/}")
     while IFS= read -r path; do
       if [[ "/$path" == *"/$token" || "/$token" == *"/$path" ]]; then
-        # From its first capitalized folder: those above it are the package's.
-        [[ "$path" =~ (^|/)([[:upper:]].*)$ ]] || continue
-        module=${BASH_REMATCH[2]}
-        module=${module%.hs}
-        module=${module//\//.}
+        module_of "$path"
         found+=("${module%Spec}")
       fi
     done <<<"$paths"
@@ -208,6 +204,7 @@ session_paths() {
 }
 
 typecheck() {
+  refuse_unlisted "${cabal_files[0]}"
   ensure_daemon
   local status=0
   # shellcheck disable=SC2310 # the status is the verdict
@@ -226,9 +223,7 @@ typecheck() {
         stale_inputs >&2
         exit 1
       fi
-      printf '%s\n' \
-        "$name: ghcid is not watching these, so they cannot be checked. A new" \
-        "module needs registering in ${cabal_files[0]}; a scratch file needs deleting." >&2
+      printf '%s: ghcid is not watching these, so they cannot be checked:\n' "$name" >&2
       stale_inputs >&2
       exit 2
       ;;
