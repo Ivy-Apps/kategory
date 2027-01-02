@@ -72,7 +72,7 @@ messageLog =
         TheUser
     , message "No wait, a server is fine for the tests."
     , OfNote (Retiered 8 (MergedUnder 7))
-    , message "Keep the olt flow as it is."
+    , message "Keep the cold flow as it is."
     , OfNote (Retiered 10 (Fixed Core (verbatim "Keep the old flow as it is.")))
     , message "The list is hard to read on my phone in the morning."
     , OfNote (Retiered 12 (Fixed Core (verbatim "Print lists under 45 characters.")))
