@@ -17,6 +17,7 @@ module Facts.Planning.Api (
     Correction,
     PlanStep (..),
     correctionText,
+    correctedTo,
     parseCorrection,
 
     -- * Ticket
@@ -44,6 +45,7 @@ import Facts.Planning.Data.Stored.Step.Plan (
     Outcome (..),
     PlanStep (..),
     Sing (..),
+    correctedTo,
     correctionText,
     parseCorrection,
  )

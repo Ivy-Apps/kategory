@@ -137,6 +137,7 @@ import Shared.Testlib.Spelled (
     sliceId,
     titled,
     uri,
+    verbatim,
  )
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -322,6 +323,7 @@ foldReachableWhenStrict = \case
     OutOfBudget {} -> True
     StillOpen {} -> True
     NothingToExtend -> True
+    NothingToReplan {} -> True
     AskedTwice {} -> True
     NotPending {} -> True
     AlreadyForwarded {} -> True
@@ -713,6 +715,7 @@ constructorSamples given =
         , OutOfBudget cap 3
         , StillOpen 2
         , NothingToExtend
+        , NothingToReplan (verbatim "it's read-only")
         , NoSingleState (StateName "nowhere")
         , AskedTwice qid
         , NotPending qid

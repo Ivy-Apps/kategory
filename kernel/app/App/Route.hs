@@ -150,6 +150,7 @@ stateCalls steps cwd command =
         RecordUnknown _ -> True
         Brief _ _ -> True
         Override _ _ -> True
+        Replan _ -> True
         Void _ _ -> True
         AskOwn {} -> True
         AskFrom {} -> True

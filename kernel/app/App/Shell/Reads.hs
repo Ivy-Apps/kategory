@@ -139,6 +139,7 @@ readBefore = \case
     Brief _ _ -> ReadsNothing
     ShowRun -> ReadsNothing
     Override _ _ -> ReadsNothing
+    Replan _ -> ReadsNothing
     Void _ _ -> ReadsNothing
     AskOwn {} -> ReadsNothing
     AskFrom {} -> ReadsNothing
