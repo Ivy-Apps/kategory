@@ -41,8 +41,9 @@ spec = do
         it "leaves $0 and $1, which Claude Code fills by accident" $
             toList (expand ClaudeCode called (skill "{s=$0} $1")) `shouldBe` ["{s=$0} $1"]
 
-        it "fills nothing in a skill on OpenCode" $
-            toList (expand OpenCode called (skill variables)) `shouldBe` [variables]
+        for_ [OpenCode, Antigravity] $ \client ->
+            it ("fills nothing in a skill on " <> show client) $
+                toList (expand client called (skill variables)) `shouldBe` [variables]
 
         for_ clients $ \client -> do
             it ("fills nothing in another text on " <> show client) $
@@ -69,6 +70,7 @@ spec = do
                     `shouldBe` case client of
                         ClaudeCode -> "- qa: a <b> & c (Tools: Read, Bash)"
                         OpenCode -> "- qa: a <b> & c"
+                        Antigravity -> "- qa: a <b> & c"
 
         it "escapes a skill's angle brackets, and no more, on Claude Code" $
             listing ClaudeCode (ListedSkill (Testlib.skill "x")) "D <b> & \"q\" > x"
@@ -77,6 +79,53 @@ spec = do
         it "tags a skill's description on OpenCode" $
             listing OpenCode (ListedSkill (Testlib.skill "x")) "Idea > Plan"
                 `shouldBe` "<description>Idea > Plan</description>"
+
+        it "gives a skill's path, and escapes >, on Antigravity" $
+            listing Antigravity (ListedSkill (Testlib.skill "x")) "Idea > \"Plan\""
+                `shouldBe` "- x (~/.claude/skills/x/SKILL.md): Idea &gt; \"Plan\""
+
+    describe "asBuilt" $ do
+        it "gives back each section, a closing # in its title and a fence too" $
+            asBuilt
+                Antigravity
+                (skill "Words.\n\n# A #\n\na\n## B\n\n```\n# no\n```\n\n# C\nc")
+                "<System Prompt>\nWords.\n</System Prompt>\n<A #>\na\n## B\n\n```\n# no\n```\n</A #>\n<C>\nc\n</C>\n<user>\n"
+                `shouldBe` "\nWords.\n\n# A #\n\na\n## B\n\n```\n# no\n```\n\n# C\nc\n<user>\n"
+
+        it "restores exactly the whole sections: a cut one stays, each copy counts" $ hedgehog $ do
+            bodies <-
+                forAll (Gen.list (Range.linear 1 5) (Gen.text (Range.linear 1 6) Gen.alpha))
+            copies <-
+                forAll (Gen.list (Range.singleton (length bodies)) (Gen.int (Range.linear 0 2)))
+            let titled = zip3 (map Text.show [1 :: Int ..]) bodies copies
+                built (title, body, _) = "# " <> title <> "\n\n" <> body <> "\n\n"
+                sent (title, body, _) = "<" <> title <> ">\n" <> body <> "\n</" <> title <> ">\n"
+                cut (title, _, _) = "<" <> title <> ">\n</" <> title <> ">\n"
+                arrived whole section@(_, _, count) = case count of
+                    0 -> cut section
+                    _ -> Text.replicate count (whole section)
+                file = "---\nname: x\n---\n" <> foldMap built titled
+            cover 10 "one cut" (0 `elem` copies)
+            cover 10 "one doubled" (2 `elem` copies)
+            asBuilt Antigravity file (foldMap (arrived sent) titled)
+                === foldMap (arrived built) titled
+
+    describe "fileRead" $ do
+        it "gives back the file, numbers of its own too" $ hedgehog $ do
+            lines' <-
+                forAll . Gen.list (Range.linear 1 12) $
+                    Gen.element ["", "a", "7: b", "1: ", "# C"]
+            let size = Text.show (length lines')
+                numbered = zipWith (\n line -> Text.show n <> ": " <> line) [1 :: Int ..] lines'
+                header = "Showing lines 1-" <> size <> " of " <> size
+            fileRead Antigravity (Text.intercalate "\n" (header : numbered))
+                === Just (Text.unlines lines')
+
+        for_
+            ["Showing lines 1-1 of 2\n1: a", "Showing lines 1-1 of 1\n2: a", "1: a", ""]
+            $ \text ->
+                it ("takes no other message: " <> show text) $
+                    fileRead Antigravity text `shouldBe` Nothing
 
     describe "description" $ do
         it "reads one plain line" $
@@ -132,6 +181,10 @@ spec = do
                 )
                 `shouldBe` Just (map ToolName ["edit", "write", "read", "shell"])
 
+        it "reads the JSON list of an Antigravity agent" $
+            grantedTools Antigravity (described ["tools: [\"read_file\",\"run_command\"]"])
+                `shouldBe` Just (map ToolName ["read_file", "run_command"])
+
         for_
             [ (ClaudeCode, [])
             , (ClaudeCode, ["tools:", "  - Read"])
@@ -139,6 +192,8 @@ spec = do
             , (OpenCode, [])
             , (OpenCode, ["permission: allow"])
             , (OpenCode, ["permission:", "  read: allow"])
+            , (Antigravity, [])
+            , (Antigravity, ["tools: a, b"])
             ]
             $ \(client, front) ->
                 it ("reads none on " <> show client <> " from " <> show front) $
@@ -188,7 +243,9 @@ spec = do
         for_ clients $ \client ->
             it ("masks line by line, and twice equals once, on " <> show client) $
                 hedgehog $ do
-                    let known = [line | (_, line, _) <- varying] <> map snd fixed
+                    let known =
+                            [line | (on, line, _) <- varying, on == client]
+                                <> [line | (on, line) <- fixed, on == client]
                     lines' <- forAll (Gen.list (Range.linear 0 8) (Gen.element ("" : known)))
                     let text = Text.intercalate "\n" lines'
                         once = clientMasks client text
@@ -272,6 +329,56 @@ varying =
         , "The current year is 2026. Use this year when searching for recent information or current events."
         , "The current year is <year>. Use this year when searching for recent information or current events."
         )
+    ,
+        ( Antigravity
+        , "The USER's OS version is mac."
+        , "The USER's OS version is <os>."
+        )
+    ,
+        ( Antigravity
+        , "- /build/home/project"
+        , "- <dir>/home/project"
+        )
+    ,
+        ( Antigravity
+        , "Command Working Directory: /build/home/project"
+        , "Command Working Directory: <dir>/home/project"
+        )
+    ,
+        ( Antigravity
+        , "App Data Directory: /build/home/.antigravity-kategory/build/antigravity-cli"
+        , "App Data Directory: <dir>/home/.antigravity-kategory/build/antigravity-cli"
+        )
+    ,
+        ( Antigravity
+        , "Conversation ID: 06b96cbf-135b-4c12-8439-123458ffca0f"
+        , "Conversation ID: <id>"
+        )
+    ,
+        ( Antigravity
+        , "Artifact Directory Path: /build/home/.antigravity-kategory/build/antigravity-cli/brain/06b96cbf-135b-4c12-8439-123458ffca0f"
+        , "Artifact Directory Path: <dir>/home/.antigravity-kategory/build/antigravity-cli/brain/<id>"
+        )
+    ,
+        ( Antigravity
+        , "The current local time is: 2027-01-02T16:42:59Z."
+        , "The current local time is: <time>."
+        )
+    ,
+        ( Antigravity
+        , "[Message] timestamp=2027-01-02T16:42:16Z sender=06b96cbf-135b-4c12-8439-123458ffca0f priority=MESSAGE_PRIORITY_HIGH content=<brief>"
+        , "[Message] timestamp=<time> sender=<id> priority=MESSAGE_PRIORITY_HIGH content=<brief>"
+        )
+    ,
+        ( Antigravity
+        , "You are running as a subagent, invoked by a caller agent (name: \"parent\", id: \"06b96cbf-135b-4c12-8439-123458ffca0f\"). You MUST report."
+        , "You are running as a subagent, invoked by a caller agent (name: \"parent\", id: \"<id>\"). You MUST report."
+        )
+    ,
+        ( Antigravity
+        , "Execute a command in the workspace. Operating System: linux. Shell: /bin/bash. Each command runs."
+        , "Execute a command in the workspace. Operating System: <os>. Shell: <shell>. Each command runs."
+        )
     ]
 
 -- | Lines that must show a change, or are no line of the client.
@@ -299,4 +406,13 @@ fixed =
     , (OpenCode, "Today's date: see `Mon Dec 28 2026`")
     , (OpenCode, "Prefer /tmp/run/opencode over other tools.")
     , (OpenCode, "The current year is 2026. Use it.")
+    , (Antigravity, "- /etc/hosts")
+    , (Antigravity, "- Use `read_file`.")
+    , (Antigravity, "Conversation ID: none")
+    , (Antigravity, "The current local time is: noon.")
+    ,
+        ( Antigravity
+        , "Artifact Directory Path: /build/home/.antigravity-kategory/build/antigravity-cli/other/06b96cbf-135b-4c12-8439-123458ffca0f"
+        )
+    , (Antigravity, "The USER's OS version is mac os.")
     ]

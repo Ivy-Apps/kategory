@@ -92,6 +92,24 @@ spec = do
                     parsed (replaced from to manifestJson) `shouldBe` Left why
 
     describe "build" $ do
+        for_
+            [ ("passes a skill in parts, and the texts of every agent in its file", id, [])
+            ,
+                ( "finds a cut part"
+                , Map.insert "s/references/FULL-02.md" ""
+                , ["s/references/FULL-01.md", "s/references/FULL-02.md"]
+                )
+            ,
+                ( "finds a lead without them"
+                , Map.insert "lead.md" "---\n---\n\n# Lead\n"
+                , ["lead.md"]
+                )
+            ]
+            $ \(what, change, wrong) ->
+                it (what <> ", on Antigravity") $
+                    fmap (\(_, found) -> [path | NotItsTexts _ path _ <- found]) (inParts change)
+                        `shouldBe` Right wrong
+
         it "finds nothing wrong with what each client installs" $
             findings files `shouldBe` Right []
 
@@ -419,3 +437,29 @@ files =
     -- A skill's file, with its dir as it is spelled there.
     skillIn dir =
         "---\nname: qa\ndescription: Runs QA\n---\n\n# QA\nrun " <> dir <> "/run.sh\n"
+
+-- | What is found in an Antigravity flavor with a skill in two parts.
+inParts ::
+    (Map FilePath Text -> Map FilePath Text) -> Either Refusal (Lock, [Finding])
+inParts change = do
+    paths <-
+        parse
+            "{\"texts\": {\"all.md\": {\"kind\": \"markdown\", \"file\": \"all\"},\
+            \ \"lead\": {\"kind\": \"markdown\", \"file\": \"lead\"},\
+            \ \"s/SKILL.md\": {\"kind\": \"skill\", \"file\": \"skill\"}},\
+            \ \"contexts\": {\"lead/plain\": [\"lead\"], \"skill/s\": [\"s/SKILL.md\"]},\
+            \ \"installed\": {\"agy\": {\"configDir\": \"/kit\", \"everyAgent\": [\"all.md\"],\
+            \ \"client\": \"antigravity\", \"files\": {\"lead.md\": {\"context\": \"lead/plain\"},\
+            \ \"s/references/FULL-01.md\": {\"context\": \"skill/s\"},\
+            \ \"s/references/FULL-02.md\": {\"context\": \"skill/s\"}}}}}"
+    build ((contents Map.!) <$> paths) mempty
+  where
+    contents =
+        change . Map.fromList $
+            [ ("all", "All\n")
+            , ("lead", "# Lead\n")
+            , ("skill", "---\nname: s\n---\n\nOne\nTwo\n")
+            , ("lead.md", "---\n---\n\nAll\n\n# Lead\n")
+            , ("s/references/FULL-01.md", "\nOne\n")
+            , ("s/references/FULL-02.md", "Two\n")
+            ]

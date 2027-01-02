@@ -1,11 +1,13 @@
 {- | What each client does to our texts on their way into a request, and what
 varies in the lines it writes itself. Seen in captured requests of Claude Code
-2.1.357 and OpenCode.
+2.1.357, OpenCode and Antigravity's `agy`.
 -}
 module AgentContext.Client (
     Client (..),
     Source (..),
     expand,
+    asBuilt,
+    fileRead,
     withoutFrontmatter,
     skillDirIn,
     Listed (..),
@@ -14,7 +16,7 @@ module AgentContext.Client (
     DescriptionRefusal (..),
     isManualOnly,
     ToolName (..),
-    listTool,
+    isListedFor,
     Start (..),
     grantedTools,
     ownTools,
@@ -23,12 +25,15 @@ module AgentContext.Client (
 ) where
 
 import AgentContext.Lock (RoleId (..), SkillId (..))
+import AgentContext.Section (Section (..))
+import AgentContext.Section qualified as Section
 import Control.Applicative (asum)
-import Control.Monad (guard)
+import Control.Monad (guard, zipWithM)
 import Data.Aeson (FromJSON, Value (..), decodeStrictText)
+import Data.Bifunctor (first)
 import Data.Char (isHexDigit, isLower, isSpace, isUpper)
 import Data.Char qualified as Char
-import Data.List (find, tails)
+import Data.List (find, tails, uncons)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -38,7 +43,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 
-data Client = ClaudeCode | OpenCode
+data Client = ClaudeCode | OpenCode | Antigravity
     deriving stock (Bounded, Enum, Eq, Show)
 
 -- | What a text is, with what a client may fill into it.
@@ -65,6 +70,7 @@ expand client source text = case source of
     OtherText -> NonEmpty.singleton (Text.strip text)
     SkillFile {dir, briefs} -> case client of
         OpenCode -> NonEmpty.singleton (Text.strip body)
+        Antigravity -> NonEmpty.singleton (Text.strip body)
         ClaudeCode ->
             NonEmpty.nub $ Text.strip . withArguments <$> noArguments :| briefs
           where
@@ -74,6 +80,61 @@ expand client source text = case source of
   where
     body = withoutFrontmatter text
     noArguments = ""
+
+{- | A raw system text with the sections of the agent's file as the file has them.
+
+agy sends each level 1 section as @\<Title\>@, its text and @\</Title\>@, and what
+stands before the first one under the title @System Prompt@. Only a section that
+arrived exactly as built is undone, each copy of it: a cut one stays as it is, so
+it counts as lost. agy drops a section with no text, so its heading is lost too.
+-}
+asBuilt :: Client -> Text -> Text -> Text
+asBuilt client file system = case client of
+    ClaudeCode -> system
+    OpenCode -> system
+    Antigravity -> foldl' undo system (sectionsOf file)
+  where
+    undo text (sent, built) = Text.replace sent built text
+    sectionsOf =
+        mapMaybe (tagged . Section.join . NonEmpty.toList)
+            . NonEmpty.groupBy (\_ section -> not (startsTitle section.text))
+            . Section.split
+            . withoutFrontmatter
+
+-- | A level 1 section as agy sends it, and as it is. None for one with no text.
+tagged :: Text -> Maybe (Text, Text)
+tagged section = (sent, section) <$ guard (not (Text.null body))
+  where
+    -- From the line: 'Section.SectionName' has no closing @#@, and agy keeps it.
+    (title, text) = case Text.stripPrefix titleMark section of
+        Just rest -> first Text.stripEnd (Text.breakOn "\n" rest)
+        Nothing -> ("System Prompt", section)
+    body =
+        Text.stripEnd . Text.intercalate "\n" . dropWhile isBlank . Text.splitOn "\n" $
+            text
+    sent = "<" <> title <> ">\n" <> body <> "\n</" <> title <> ">\n"
+    isBlank = Text.null . Text.strip
+
+startsTitle :: Text -> Bool
+startsTitle = Text.isPrefixOf titleMark
+
+titleMark :: Text
+titleMark = "# "
+
+{- | The file a message holds as the result of agy's @read_file@: a line that says
+which lines follow, then each with its number. None for a file read in part.
+-}
+fileRead :: Client -> Text -> Maybe Text
+fileRead client message = case client of
+    ClaudeCode -> Nothing
+    OpenCode -> Nothing
+    Antigravity -> do
+        (header, numbered) <- uncons (Text.splitOn "\n" message)
+        let size = Text.show (length numbered)
+        guard (header == "Showing lines 1-" <> size <> " of " <> size)
+        Text.unlines <$> zipWithM unnumbered [1 :: Int ..] numbered
+  where
+    unnumbered number = Text.stripPrefix (Text.show number <> ": ")
 
 -- | Where the blocks of a raw request say a skill is.
 skillDirIn :: SkillId -> [Text] -> Maybe Text
@@ -105,20 +166,34 @@ listing client listed about = case (client, listed) of
             <> Text.intercalate ", " (map (.text) tools)
             <> ")"
     (OpenCode, ListedRole role _) -> item role.text about
+    (Antigravity, ListedRole role _) -> item role.text about
     -- It escapes no @&@.
     (ClaudeCode, ListedSkill skill) ->
         item skill.text . Text.replace "<" "&lt;" . Text.replace ">" "&gt;" $ about
     (OpenCode, ListedSkill _) -> "<description>" <> about <> "</description>"
+    -- With its path as 'AgentContext.Canonical.canonical' spells it.
+    (Antigravity, ListedSkill skill) ->
+        item (skill.text <> " (~/.claude/skills/" <> skill.text <> "/SKILL.md)") $
+            Text.replace ">" "&gt;" about
   where
     item name shown = "- " <> name <> ": " <> shown
 
--- | The tool a list is for. A client sends the list to who has the tool.
-listTool :: Client -> Listed -> ToolName
-listTool client listed = ToolName $ case (client, listed) of
-    (ClaudeCode, ListedRole _ _) -> "Agent"
-    (ClaudeCode, ListedSkill _) -> "Skill"
-    (OpenCode, ListedRole _ _) -> "subagent"
-    (OpenCode, ListedSkill _) -> "skill"
+{- | Whether an agent gets the line of a list, from its file and the tools it was
+sent. Nothing when its file does not say.
+
+Claude Code and OpenCode send a list to who has its tool. agy lists the roles the
+agent's file names, and every skill if the file names a plugin.
+-}
+isListedFor :: Client -> Text -> [ToolName] -> Listed -> Maybe Bool
+isListedFor client file tools listed = case (client, listed) of
+    (ClaudeCode, ListedRole _ _) -> has "Agent"
+    (ClaudeCode, ListedSkill _) -> has "Skill"
+    (OpenCode, ListedRole _ _) -> has "subagent"
+    (OpenCode, ListedSkill _) -> has "skill"
+    (Antigravity, ListedRole role _) -> elem ("./" <> role.text <> ".md") <$> listIn "agents: " file
+    (Antigravity, ListedSkill _) -> not . null <$> listIn "plugins: " file
+  where
+    has tool = Just (ToolName tool `elem` tools)
 
 -- | Why a skill's description is refused.
 data DescriptionRefusal = NoDescription | NotOnePlainLine
@@ -149,7 +224,8 @@ data Start = Spawned | AsRoot
     deriving stock (Eq, Show)
 
 {- | The tools a role's installed file grants. Only the one line our backend
-writes is read: @tools:@ on Claude Code, @permission:@ on OpenCode.
+writes is read: @tools:@ on Claude Code, @permission:@ on
+OpenCode, a JSON list in @tools:@ on Antigravity.
 
 OpenCode gives a GPT model @patch@ instead of @edit@ and @write@. The captures
 run on no such model.
@@ -158,11 +234,9 @@ grantedTools :: Client -> Text -> Maybe [ToolName]
 grantedTools client file = case client of
     ClaudeCode -> map ToolName . Text.splitOn ", " <$> valueOf "tools: "
     OpenCode -> foldMap toolsOf . allowed <$> (decodeStrictText =<< valueOf "permission: ")
+    Antigravity -> map ToolName <$> listIn "tools: " file
   where
-    valueOf key =
-        case mapMaybe (Text.stripPrefix key) (frontmatterLines file) of
-            [value] | not (Text.null value) -> Just value
-            _ -> Nothing
+    valueOf = (`fieldIn` file)
     allowed :: Map Text Value -> [Text]
     allowed = Map.keys . Map.filter (/= String "deny") . (`Map.withoutKeys` noTools)
     noTools = Set.fromList ["*", "external_directory"]
@@ -170,13 +244,28 @@ grantedTools client file = case client of
         "edit" -> [ToolName "edit", ToolName "write"]
         tool -> [ToolName tool]
 
--- | The tools a client gives a role on top of those its file grants.
+-- | A JSON list in the frontmatter, by its key with the @: @ after it.
+listIn :: Text -> Text -> Maybe [Text]
+listIn key file = decodeStrictText =<< fieldIn key file
+
+-- | The value on the one line of the frontmatter that starts so.
+fieldIn :: Text -> Text -> Maybe Text
+fieldIn key file =
+    case mapMaybe (Text.stripPrefix key) (frontmatterLines file) of
+        [value] | not (Text.null value) -> Just value
+        _ -> Nothing
+
+-- | The tools a client gives an agent, whether its file grants them or not.
 ownTools :: Client -> Start -> [ToolName]
 ownTools client start = case (client, start) of
     (ClaudeCode, Spawned) -> [ToolName "SubagentHandback"]
     (ClaudeCode, AsRoot) -> [ToolName "DeferredToolPlaceholder"]
     (OpenCode, Spawned) -> []
     (OpenCode, AsRoot) -> []
+    (Antigravity, Spawned) -> messaging
+    (Antigravity, AsRoot) -> messaging
+  where
+    messaging = map ToolName ["send_message", "manage_task"]
 
 -- | Whether YAML reads the line's value as it is written.
 isPlain :: Text -> Bool
@@ -274,10 +363,73 @@ masks = \case
             (named "<year>" (shaped "0000"))
             ". Use this year when searching for recent information or current events."
         ]
+    Antigravity ->
+        [ Mask "The USER's OS version is " (named "<os>" isWord) "."
+        , Mask "- " projectDir ""
+        , Mask "Command Working Directory: " projectDir ""
+        , Mask "App Data Directory: " inHome ""
+        , Mask "Conversation ID: " (named "<id>" isUuid) ""
+        , Mask "Artifact Directory Path: " brainDir ""
+        , Mask "The current local time is: " (named "<time>" isTime) "."
+        , Mask
+            "[Message] timestamp="
+            (upTo " sender=" (named "<time>" isTime) (upTo " " (named "<id>" isUuid) Just))
+            ""
+        , Mask
+            "You are running as a subagent, invoked by a caller agent (name: \"parent\", id: \""
+            (upTo "\"" (named "<id>" isUuid) Just)
+            ""
+        , -- In the description of @run_command@.
+          Mask
+            "Execute a command in the workspace. Operating System: "
+            (upTo ". Shell: " (named "<os>" isWord) (upTo ". " (named "<shell>" isWord) Just))
+            ""
+        ]
   where
     reminderId = named "<id>" (isHex 16)
     anyDir = named "<dir>" (not . Text.null)
     isWord value = not (Text.null value || Text.any isSpace value)
+
+-- | The project folder a capture runs in.
+projectDir :: Text -> Maybe Text
+projectDir = named "<dir>/home/project" $ \path ->
+    "/" `Text.isPrefixOf` path && "/home/project" `Text.isSuffixOf` path
+
+-- | A folder in a capture's home. What follows the home stays.
+inHome :: Text -> Maybe Text
+inHome path =
+    "<dir>" <> inDir <$ guard ("/" `Text.isPrefixOf` dir && not (Text.null inDir))
+  where
+    (dir, inDir) = Text.breakOn "/home/." path
+
+-- | A conversation's own folder in a capture's home.
+brainDir :: Text -> Maybe Text
+brainDir path = do
+    let (dir, conversation) = Text.breakOnEnd "/" path
+    guard ("/brain/" `Text.isSuffixOf` dir)
+    (<>) <$> inHome dir <*> named "<id>" isUuid conversation
+
+{- | Masks the value before a mark, and what follows the mark. The mark must be
+there.
+-}
+upTo ::
+    Text -> (Text -> Maybe Text) -> (Text -> Maybe Text) -> Text -> Maybe Text
+upTo end value after text = do
+    let (before, found) = Text.breakOn end text
+    rest <- Text.stripPrefix end found
+    shown <- value before
+    ((shown <> end) <>) <$> after rest
+
+-- | RFC 3339 in UTC, the time zone of a capture.
+isTime :: Text -> Bool
+isTime = shaped "0000-00-00A00:00:00A"
+
+-- | RFC 9562, section 4.
+isUuid :: Text -> Bool
+isUuid text =
+    map Text.length groups == [8, 4, 4, 4, 12] && all (Text.all isHexDigit) groups
+  where
+    groups = Text.splitOn "-" text
 
 -- | The placeholder, for a value that passes the test.
 named :: Text -> (Text -> Bool) -> Text -> Maybe Text

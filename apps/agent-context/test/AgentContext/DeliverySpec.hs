@@ -152,21 +152,23 @@ spec = do
 
         for_ [minBound .. maxBound] $ \client -> do
             it
-                ("wants a list's line once from who has its tool, else never, on " <> show client)
+                ( "wants a list's line once from who gets the list, else never, on "
+                    <> show client
+                )
                 $ hedgehog
                 $ do
                     (listTool', line, what) <- forAll . Gen.element $ listsOn client
                     hasTool <- forAll Gen.bool
                     copies <- forAll (Gen.int (Range.linear 0 3))
                     let wanted = if hasTool then 1 else 0
-                        lead = request (flavorOn client) (leadOn client) []
+                        lead = request (listingFlavor client hasTool) (leadOn client) []
                         capture =
                             lead
                                 { messages = replicate copies (Message "user" ("List:\n" <> line <> "\n"))
                                 , tools = [Tool listTool' "Runs" (object []) | hasTool]
                                 }
                     cover 10 "lost" (hasTool && copies == 0)
-                    cover 10 "with no tool" (not hasTool && copies > 0)
+                    cover 10 "with no list" (not hasTool && copies > 0)
                     problems <- evalEither (problemsOf capture)
                     filter (isAbout what) problems
                         === [ if copies == 0 then Lost what else ArrivedTimes copies wanted what
@@ -188,6 +190,48 @@ spec = do
                     problems <- evalEither (problemsOf whole {tools})
                     sortOn show problems
                         === sortOn show (map LostTool dropped <> map ForeignTool added)
+
+        for_
+            [ ("passes sections under agy's tags", agySystem, [])
+            , ("finds a cut one", Text.replace "r\n</Role>" "</Role>" agySystem, [Lost role])
+            ,
+                ( "finds a doubled one"
+                , agySystem <> agySystem
+                , [TwiceInBlock agent, TwiceInBlock role]
+                )
+            ]
+            $ \(what, system, expected) ->
+                it (what <> " on Antigravity") $
+                    problemsOf (request "agy-alone" "role/r" [system]) `shouldBe` Right expected
+
+        it "joins the parts of a skill that Antigravity reads" $
+            let parted = Map.insert (Key "qa/SKILL.md") twoLines manifest.texts
+                twoLines =
+                    SourceText
+                        (SkillFile (skill "qa"))
+                        "---\ndescription: Runs QA\n---\n\nPart one\npart two\n"
+             in (fmap (.problems) . split manifest {texts = parted} mempty)
+                    ( (request "agy" "skill/qa" leadTexts)
+                        { messages =
+                            [ Message
+                                "user"
+                                ("- r: Does r\n- qa (" <> config <> "/skills/qa/SKILL.md): Runs QA")
+                            , Message "model" "Showing lines 1-2 of 2\n1: \n2: Part one"
+                            , Message "model" "Showing lines 1-1 of 1\n1: part two"
+                            ]
+                        }
+                    )
+                    `shouldBe` Right []
+
+        it "checks the tools of Antigravity's lead" $
+            filter isTool <$> problemsOf (request "agy" "lead/plain" leadTexts) {tools = []}
+                `shouldBe` Right (map (LostTool . ToolName) ["read_file", "send_message", "manage_task"])
+
+        for_ ["agents", "plugins"] $ \list ->
+            it
+                ("refuses an Antigravity agent whose " <> Text.unpack list <> " it cannot read")
+                $ problemsOf (request ("agy-no-" <> list) "role/r" held)
+                    `shouldBe` Left (NoListsIn "role/r")
 
         it "wants no description of a skill only a person starts" $
             problemsOf
@@ -429,6 +473,11 @@ spec = do
                 manifest
                 (Map.singleton capture.name Deviation {receives, lacks = Set.fromList lacks})
                 capture
+    isTool = \case
+        LostTool _ -> True
+        ForeignTool _ -> True
+        _ -> False
+    agySystem = "<Agent>\na\n</Agent>\n<Role>\nr\n</Role>\n<user_information>\n"
     agent = Whole (Key "agent.md")
     role = Whole (Key "role.md")
     other = Whole (Key "other.md")
@@ -443,6 +492,15 @@ listsOn = \case
     OpenCode ->
         [ (ToolName "subagent", "- r: Does r", roleLine)
         , (ToolName "skill", "<description>Runs QA</description>", skillLine)
+        ]
+    -- No tool is for a list: see 'listingFlavor'.
+    Antigravity ->
+        [ (ToolName "read_file", "- r: Does r", roleLine)
+        ,
+            ( ToolName "read_file"
+            , "- qa (" <> config <> "/skills/qa/SKILL.md): Runs QA"
+            , skillLine
+            )
         ]
   where
     roleLine = Entry (Key "roles.nix") "r"
@@ -463,9 +521,17 @@ flavorOn, leadOn :: Client -> Text
 flavorOn = \case
     ClaudeCode -> "claude"
     OpenCode -> "oc"
+    Antigravity -> "agy-alone"
 leadOn = \case
     ClaudeCode -> "lead/plain"
     OpenCode -> "lead/headless"
+    Antigravity -> "lead/plain"
+
+-- | agy's lists follow the agent's file, those of the others its tools.
+listingFlavor :: Client -> Bool -> Text
+listingFlavor client hasList = case client of
+    Antigravity | hasList -> "agy"
+    _ -> flavorOn client
 
 -- | What @lead/plain@ holds.
 leadTexts :: [Text]
@@ -498,6 +564,9 @@ request flavor who system =
         ("claude", "role/r") -> ["Read", "SubagentHandback"]
         ("claude", "lead/r") -> ["Read", "DeferredToolPlaceholder"]
         ("oc", "role/r") -> ["edit", "write"]
+        (agy, _)
+            | "agy" `Text.isPrefixOf` agy ->
+                ["read_file", "send_message", "manage_task"]
         _ -> [] :: [Text]
 
 -- | Blocks of whole texts, bits of them and what an install rewrites.
@@ -574,9 +643,28 @@ manifest =
                     ( Flavor "oc"
                     , install (dirAt config) OpenCode ["lead/headless", "role/r", "skill/qa"]
                     )
+                , (Flavor "agy", agy "agents: [\"./r.md\"]\nplugins: [\"/kit\"]\n")
+                , (Flavor "agy-alone", agy "agents: []\nplugins: []\n")
+                , (Flavor "agy-no-agents", agy "plugins: []\n")
+                , (Flavor "agy-no-plugins", agy "agents: []\n")
                 ]
         }
   where
+    agy lists =
+        Install
+            { configDir = dirAt config
+            , everyAgent = []
+            , client = Antigravity
+            , files =
+                [ Installed {path = Text.unpack who, holds = InContext (name who), file}
+                | who <- ["lead/plain", "role/r", "skill/qa"]
+                ]
+            }
+      where
+        file =
+            "---\ntools: [\"read_file\",\"send_message\"]\n"
+                <> lists
+                <> "---\n\n# Agent\na\n\n# Role\nr\n"
     install dir client names =
         Install
             { configDir = dir
@@ -595,6 +683,7 @@ manifest =
             <> case client of
                 ClaudeCode -> "tools: Read"
                 OpenCode -> "permission: {\"*\":\"deny\",\"edit\":\"allow\"}"
+                Antigravity -> "tools: []"
             <> "\n---\n"
 
 skillText :: Text -> SourceText Text
