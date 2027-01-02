@@ -122,9 +122,9 @@ let
 
   # What load.sh puts ahead of the caller's PATH. claude-kategory-relay starts
   # the session that takes a run on after a context handover, in a HERDR tab
-  # (relay-host.sh). tmux and claude-relay do it only when opted in with
-  # `AGENT_RELAY=claude-relay claude-kategory`. chief starts the agents of a
-  # fleet run.
+  # (relay-host.sh). tmux and claude-relay do it for the agents of a fleet run,
+  # which chief starts, and when opted in with
+  # `AGENT_RELAY=claude-relay claude-kategory`.
   runtimePath = lib.makeBinPath (
     target.runtime
     ++ [
