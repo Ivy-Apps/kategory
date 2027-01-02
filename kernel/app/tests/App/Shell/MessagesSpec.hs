@@ -36,7 +36,7 @@ spec = before newWorld . describe "state-hook messages over the doubles" $ do
             hookSucceeds world "messages" (stops [one])
             hookSucceeds world "messages" (ends [one, two])
 
-            map snd <$> savedWords world >>= (`shouldBe` ["One.", "Two."])
+            savedTexts world >>= (`shouldBe` ["One.", "Two."])
 
     it "skips the run's goal and its resume line, keeping the words after that" $ \world -> do
         hookSucceeds world "begin" (typedSkill "engineer" (Just "fix the build"))
@@ -50,7 +50,7 @@ spec = before newWorld . describe "state-hook messages over the doubles" $ do
                 , typed "m3" afterStart ("/engineer resume " <> run <> " and add a test")
                 ]
 
-        map snd <$> savedWords world >>= (`shouldBe` ["and add a test"])
+        savedTexts world >>= (`shouldBe` ["and add a test"])
 
     it "saves none at a subagent's call" $ \world -> do
         _ <- boundRun world
@@ -66,12 +66,16 @@ spec = before newWorld . describe "state-hook messages over the doubles" $ do
         hookSucceeds world "messages" $
             stops [object ["id" .= ("m0" :: Text)], typed "m1" afterStart "Hi."]
 
-        map snd <$> savedWords world >>= (`shouldBe` ["Hi."])
+        savedTexts world >>= (`shouldBe` ["Hi."])
 
     it "says nothing and fails nothing with no run" $ \world -> do
         said <- hook world "messages" (calls Null [typed "m1" afterStart "Hi."])
 
         (said.code, said.out, said.err) `shouldBe` (0, [], [])
+
+-- | The words the run saved.
+savedTexts :: IORef World -> IO [Text]
+savedTexts world = map snd <$> savedWords world
 
 -- | The words the run saved, by the session that said them.
 savedWords :: IORef World -> IO [(Maybe SessionId, Text)]
