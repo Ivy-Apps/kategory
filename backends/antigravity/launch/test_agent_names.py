@@ -443,13 +443,13 @@ def test_the_agent_asked_for_runs(tmp_path: Path, spelling: str) -> None:
     assert answer(tmp_path, {}, *asked) == Agent("x")
 
 
-def test_both_the_agent_asked_for_and_our_lead_are_checked(tmp_path: Path) -> None:
-    told = [
-        reason(answer(tmp_path, agent(text), "--agent", "other"))
-        for text in (OURS, OTHER)
-    ]
+@pytest.mark.parametrize(("text", "name"), [(OURS, LEAD), (OTHER, "other")])
+def test_both_the_agent_asked_for_and_our_lead_are_checked(
+    tmp_path: Path, text: str, name: str
+) -> None:
+    told = reason(answer(tmp_path, agent(text), "--agent", "other"))
 
-    assert [LEAD in told[0], "named other" in told[1]] == [True, True]
+    assert f"defines an agent named {name}," in told
 
 
 @pytest.mark.parametrize(

@@ -147,16 +147,11 @@ import ./check.nix {
           pkgs.bats
           pkgs.jq
         ];
-        env =
-          import ./launch/programs.nix {
-            inherit pkgs lib;
-            agentHook = agents.hooks.module;
-            hookModules = flavors.antigravity-kategory.hookModules;
-          }
-          // {
-            BATS_LIB_PATH = "${../../tools/shell-check}";
-            keyed_json_update = lib.getExe (import ../../tools/keyed-json { inherit pkgs; });
-          };
+        env = {
+          inherit (flavors.antigravity-kategory.launcher) python programs;
+          BATS_LIB_PATH = "${../../tools/shell-check}";
+          keyed_json_update = lib.getExe (import ../../tools/keyed-json { inherit pkgs; });
+        };
       }
       ''
         bats --formatter tap ${./launch}/launch.bats

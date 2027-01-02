@@ -11,8 +11,6 @@ set -euo pipefail
 # shellcheck source=/dev/null # the prelude, default.nix names it
 source "$prelude"
 
-home=$HOME/.antigravity-kategory
-
 # ---- Projects ----------------------------------------------------------------
 
 # One per lead: a worktree holds one unfinished run.
@@ -35,16 +33,7 @@ architect_init="state init --flow architect --notes $work/architect --goal 'try 
 engineer_init="state init --child --notes $work/architect-engineer --goal build"
 architect_review_init="state init --flow review --child --base main --notes $work/architect-review --goal review"
 
-# meets <own> <other>: ends once the other reviewer runs its own, so only if both
-# are at work at the same time. The limit is for when they are not.
-meets() {
-  echo "touch $work/$1; timeout 30 bash -c 'until [ -e $work/$2 ]; do sleep 0.1; done' && echo both-at-work"
-}
-meet_turn() {
-  # The longest agy waits before it puts a command in the background.
-  shell_turn "$1" | jq -c '.args.WaitMsBeforeAsync = 10000'
-}
-
+# The two reviewers meet only if both are at work at the same time.
 architect_chain=(
   "$(agent ARCHITECT-LEAD \
     "$(shell_turn "$architect_init")" \
@@ -62,10 +51,10 @@ architect_chain=(
     "$(shell_turn "echo one-is-back" | jq -c '. + {after: "ARCHITECT-REPORT-CODE"}')" \
     '{"text": "READY ARCHITECT-REVIEW-REPORT", "after": "ARCHITECT-REPORT-TESTS"}')"
   "$(agent ARCHITECT-CODE \
-    "$(meet_turn "$(meets code tests)")" \
+    "$(long_turn "$(meets code tests)")" \
     '{"text": "READY ARCHITECT-REPORT-CODE"}')"
   "$(agent ARCHITECT-TESTS \
-    "$(meet_turn "$(meets tests code)")" \
+    "$(long_turn "$(meets tests code)")" \
     '{"text": "READY ARCHITECT-REPORT-TESTS"}')"
 )
 
@@ -109,17 +98,14 @@ pr_review=(
 write_script "${architect_chain[@]}" "${engineer_chain[@]}" "$limits" "${pr_review[@]}"
 start_model "$work/script.json"
 
-# starts <launcher> <project> <prompt> <answer>: the user gets the lead's answer,
-# after what it said while it waited.
-starts() {
-  cd "$HOME/$2"
-  launcher_run "$1" "$3"
-  [ "$(tail -n 1 "$work/run.out")" = "$4" ] || fail "$3 answered: $(tail -c 1000 "$work/run.out")"
-}
-starts "$kategory" architect "/architect ARCHITECT-LEAD" ARCHITECT-DONE
-starts "$kategory" engineer "/engineer ENGINEER-LEAD" ENGINEER-DONE
-starts "$kategory" limits LIMITS-LEAD LIMITS-DONE
-starts "$review" review PR-LEAD PR-DONE
+cd "$HOME/architect"
+answers "$kategory" "/architect ARCHITECT-LEAD" ARCHITECT-DONE
+cd "$HOME/engineer"
+answers "$kategory" "/engineer ENGINEER-LEAD" ENGINEER-DONE
+cd "$HOME/limits"
+answers "$kategory" LIMITS-LEAD LIMITS-DONE
+cd "$HOME/review"
+answers "$review" PR-LEAD PR-DONE
 
 # ---- Who was started, and what each handed back ------------------------------
 
@@ -154,8 +140,8 @@ recorded "$home" ARCHITECT-ENGINEER "$engineer_init" \
 recorded "$home" ARCHITECT-REVIEW-LEAD "$architect_review_init" \
   "$(child ARCHITECT-REVIEW-LEAD reviewer $'ARCHITECT-CODE\nFuel: low.' "READY ARCHITECT-REPORT-CODE")" \
   "$(child ARCHITECT-REVIEW-LEAD tests-reviewer $'ARCHITECT-TESTS\nFuel: low.' "READY ARCHITECT-REPORT-TESTS")"
-gives ARCHITECT-CODE "$(meets code tests)" both-at-work
-gives ARCHITECT-TESTS "$(meets tests code)" both-at-work
+gives ARCHITECT-CODE "$(meets code tests)" met
+gives ARCHITECT-TESTS "$(meets tests code)" met
 
 recorded "$home" ENGINEER-LEAD "$lead_init" \
   "$(child ENGINEER-LEAD review-lead $'ENGINEER-REVIEW-LEAD\nFuel: low.' "READY ENGINEER-REVIEW-REPORT")"

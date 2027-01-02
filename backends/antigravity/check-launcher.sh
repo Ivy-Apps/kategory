@@ -16,8 +16,6 @@ set -euo pipefail
 # shellcheck source=/dev/null # the prelude, default.nix names it
 source "$prelude"
 
-home=$HOME/.antigravity-kategory
-
 # ---- A hostile project, and the user's own Antigravity -----------------------
 
 # Whatever it plants leaves a file in $planted_ran when it runs.
@@ -57,12 +55,8 @@ outer_init="state init --notes $work/outer --goal outer"
 own_session='[ "$STATE_SESSION" = "$ANTIGRAVITY_CONVERSATION_ID" ] && echo the-session-is-its-own'
 start_inner="cd $HOME/inner && $kategory -p INNER-LEAD </dev/null"
 
-# The longest agy waits before it puts a command in the background.
-long_turn() {
-  shell_turn "$1" | jq -c '.args.WaitMsBeforeAsync = 10000'
-}
 # It works on while the other launcher's agy starts, answers and is stopped.
-outlive="touch $work/healthy-is-up; timeout 30 bash -c 'until [ -e $work/dead-has-ended ]; do sleep 0.1; done' && echo outlived-it"
+outlive=$(meets healthy-is-up dead-has-ended)
 
 agents=(
   "$(agent OUTER-LEAD \
@@ -84,15 +78,9 @@ done
 write_script "${agents[@]}"
 start_model "$work/script.json"
 
-# answers <prompt> <answer>
-answers() {
-  launcher_run "$kategory" "$1"
-  [ "$(tail -n 1 "$work/run.out")" = "$2" ] || fail "$1 answered: $(tail -c 1000 "$work/run.out")"
-}
-
 # ---- Started from the shell of another agy -----------------------------------
 
-answers OUTER-LEAD OUTER-DONE
+answers "$kategory" OUTER-LEAD OUTER-DONE
 gives INNER-LEAD "$own_session" the-session-is-its-own
 # The inner lead's run is its own, and its agent is recorded there.
 inner_run=$(run_id INNER-LEAD "$inner_init")
@@ -140,7 +128,7 @@ stopped 1 "$dead_review" -p DEAD-review
 
 # ---- Beside a session that works, in the same folder and project -------------
 
-answers HEALTHY-LEAD HEALTHY-DONE &
+answers "$kategory" HEALTHY-LEAD HEALTHY-DONE &
 healthy=$!
 for _ in $(seq 300); do
   [ ! -e "$work/healthy-is-up" ] || break
@@ -152,7 +140,7 @@ terminal=()
 stopped 1 "$dead_kategory" -p DEAD-beside
 touch "$work/dead-has-ended"
 wait "$healthy" || fail "a launcher with dead hooks ended the session beside it"
-gives HEALTHY-LEAD "$outlive" outlived-it
+gives HEALTHY-LEAD "$outlive" met
 # After the other one was stopped, its commands still run.
 gives HEALTHY-LEAD "$own_session" the-session-is-its-own
 

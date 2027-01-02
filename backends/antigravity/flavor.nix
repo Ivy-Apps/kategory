@@ -1,8 +1,8 @@
 # One Antigravity flavor, `name`: the profiles it folds in agy's format, as one
 # read-only config folder in the store, and the launcher that starts agy with it.
 # Only the launcher forces `agy`, so the rest also builds on a system it has no
-# package for. Its twin, which `placements`,
-# the build and the manifest follow: backends/opencode/flavor.nix.
+# package for. Its twin, which `placements`, the build and the manifest follow:
+# backends/opencode/flavor.nix.
 #
 # `projectRules`: whether its agents get the project's own CLAUDE.md and
 # AGENTS.md. `interactive`: whether a person is at the terminal, see
@@ -222,7 +222,6 @@ let
         ;
       launcher = launcherFor configDir;
       inherit (hooks) hookAdapter timing promptTiming;
-      hookModules = hooks.modules;
 
       # For check.nix: every file another one names, by its path in the folder.
       targets = lib.unique (

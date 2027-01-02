@@ -222,16 +222,23 @@ fix  the bug" ]
   ! passes --remote-control || fail "it got --remote-control"
 }
 
-@test "the phone cannot join with an API key or with nobody there, and the login is not asked" {
+@test "the phone cannot join with an API key, and the login is not asked" {
   touch "$WORK/signed-in"
 
   GEMINI_API_KEY=key run launch
+
   [ "$status" -eq 0 ]
-  ! passes --remote-control || fail "it got --remote-control with a key"
+  ! passes --remote-control || fail "it got --remote-control"
+  [ ! -e "$WORK/status" ]
+}
+
+@test "the phone cannot join with nobody there, and the login is not asked" {
+  touch "$WORK/signed-in"
 
   interactive=false run launch
+
   [ "$status" -eq 0 ]
-  ! passes --remote-control || fail "it got --remote-control with nobody there"
+  ! passes --remote-control || fail "it got --remote-control"
   [ ! -e "$WORK/status" ]
 }
 

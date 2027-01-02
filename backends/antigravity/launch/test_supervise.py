@@ -6,7 +6,7 @@ import signal
 import subprocess
 import sys
 import termios
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -458,6 +458,7 @@ def test_a_signal_while_a_dead_agy_is_stopped_ends_the_runs(world: World) -> Non
 
 # ---- The program -------------------------------------------------------------
 
+SUPERVISE = str(Path(__file__).with_name("supervise.py"))
 FAKE_AGY = """
 import json, os, pathlib, signal, sys, termios, time
 log = pathlib.Path(sys.argv[sys.argv.index("--log-file") + 1])
@@ -469,7 +470,7 @@ def program(base: Path, body: str, *users: str) -> list[str]:
     script = base / "agy.py"
     _ = script.write_text(FAKE_AGY + body)
     return [
-        *(sys.executable, str(Path(__file__).with_name("supervise.py"))),
+        *(sys.executable, SUPERVISE),
         *("--lead", "lead", "--state", str(base), "--runs", "2"),
         *("--first-answer", "250", "--grace", "0.2"),
         *("--", sys.executable, str(script), "--agent", "lead", "--", *users),
@@ -481,15 +482,23 @@ def environment(base: Path) -> dict[str, str]:
     return os.environ | {"XDG_STATE_HOME": str(base), "PYTHONPATH": path}
 
 
-def test_agy_gets_its_input_arguments_and_launch_id(tmp_path: Path) -> None:
-    done = subprocess.run(
-        program(tmp_path, "print(sys.stdin.read()); sys.exit(7)", "-p", "a b"),
-        env=environment(tmp_path),
-        input="piped",
+def piped(
+    base: Path, command: list[str], text: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        env=environment(base),
+        input=text,
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def test_agy_gets_its_input_arguments_and_launch_id(tmp_path: Path) -> None:
+    body = "print(sys.stdin.read()); sys.exit(7)"
+
+    done = piped(tmp_path, program(tmp_path, body, "-p", "a b"), "piped")
 
     assert (done.returncode, done.stderr) == (7, "")
     assert done.stdout.endswith("piped\n")
@@ -534,40 +543,47 @@ while True: signal.pause()
 
 
 def test_piped_input_is_never_retried(tmp_path: Path) -> None:
-    done = subprocess.run(
-        program(tmp_path, DEAD_AGY),
-        env=environment(tmp_path),
-        input="",
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    done = piped(tmp_path, program(tmp_path, DEAD_AGY), "")
 
     assert done.returncode == 97
     assert "run 1 of 1" in done.stderr
 
 
-def test_a_killed_agy_leaves_the_terminal_as_it_was(tmp_path: Path) -> None:
+@pytest.fixture
+def terminal() -> Generator[int]:
     ours, theirs = os.openpty()
-    before = termios.tcgetattr(theirs)
+    yield theirs
+    os.close(ours)
+    os.close(theirs)
 
-    done = subprocess.run(
-        [sys.executable, "-c", OWN_TERMINAL, *program(tmp_path, DEAD_AGY)],
-        env=environment(tmp_path),
-        cwd=tmp_path,
-        stdin=theirs,
+
+def at_terminal(
+    base: Path, terminal: int, starter: str, body: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-c", starter, *program(base, body)],
+        env=environment(base),
+        # Before another run the project here is checked: not this repository.
+        cwd=base,
+        stdin=terminal,
         capture_output=True,
         text=True,
         check=False,
         start_new_session=True,
     )
 
+
+def test_a_killed_agy_leaves_the_terminal_as_it_was(
+    tmp_path: Path, terminal: int
+) -> None:
+    before = termios.tcgetattr(terminal)
+
+    done = at_terminal(tmp_path, terminal, OWN_TERMINAL, DEAD_AGY)
+
     assert done.returncode == 97
     assert "run 2 of 2" in done.stderr
     assert len(list((tmp_path / "log").iterdir())) == 2
-    assert termios.tcgetattr(theirs) == before
-    os.close(ours)
-    os.close(theirs)
+    assert termios.tcgetattr(terminal) == before
 
 
 # Makes stdin the session's terminal, as a shell in a window has it.
@@ -578,22 +594,13 @@ os.execv(sys.argv[1], sys.argv[1:])
 """
 
 
-def test_in_the_background_it_leaves_the_terminal_alone(tmp_path: Path) -> None:
+def test_in_the_background_it_leaves_the_terminal_alone(
+    tmp_path: Path, terminal: int
+) -> None:
     """Setting the terminal's modes there would stop it, with nobody to go on."""
-    ours, theirs = os.openpty()
-
-    done = subprocess.run(
-        [sys.executable, "-c", IN_BACKGROUND, *program(tmp_path, "sys.exit(7)")],
-        env=environment(tmp_path),
-        stdin=theirs,
-        capture_output=True,
-        check=False,
-        start_new_session=True,
-    )
+    done = at_terminal(tmp_path, terminal, IN_BACKGROUND, "sys.exit(7)")
 
     assert done.returncode == 7
-    os.close(ours)
-    os.close(theirs)
 
 
 # As a shell runs `command &`. 99: it was stopped.
@@ -613,12 +620,6 @@ sys.exit(os.waitstatus_to_exitcode(status))
 def test_a_call_it_does_not_know_is_refused(
     tmp_path: Path, arguments: list[str]
 ) -> None:
-    script = Path(__file__).with_name("supervise.py")
-    done = subprocess.run(
-        [sys.executable, str(script), *arguments],
-        env=environment(tmp_path),
-        capture_output=True,
-        check=False,
-    )
+    done = piped(tmp_path, [sys.executable, SUPERVISE, *arguments], "")
 
     assert done.returncode == 2

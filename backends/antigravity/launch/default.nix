@@ -40,6 +40,23 @@ let
     longest = runs * (start + firstAnswer + grace);
   };
 
+  # agent_names.py and supervise.py, in one folder as one imports the other, and
+  # the Python that has what they import.
+  programs = "${lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./agent_names.py
+      ./supervise.py
+    ];
+  }}";
+  python = lib.getExe (
+    pkgs.python3.withPackages (ps: [
+      ps.pyyaml
+      agentHook
+      hookModules
+    ])
+  );
+
   json = fileName: value: pkgs.writeText fileName (builtins.toJSON value);
 in
 shellCheck.writeShellApplication {
@@ -74,20 +91,16 @@ shellCheck.writeShellApplication {
       # instead of the host's.
       nix_store = lib.getExe' pkgs.nix "nix-store";
       keyed_json_update = lib.getExe (import ../../../tools/keyed-json { inherit pkgs; });
-      inherit
-        (import ./programs.nix {
-          inherit
-            pkgs
-            lib
-            agentHook
-            hookModules
-            ;
-        })
-        python
-        programs
-        ;
+      inherit python programs;
     })
     (shellCheck.fragment ./launch.sh)
   ];
-  passthru = { inherit configDir watch; };
+  passthru = {
+    inherit
+      configDir
+      watch
+      python
+      programs
+      ;
+  };
 }

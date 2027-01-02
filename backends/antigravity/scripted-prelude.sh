@@ -22,6 +22,9 @@
 #   launcher_run <launcher> <prompt> [agy's options]
 #                           `scripted_run` through the launcher, in the current
 #                           folder
+#   answers <launcher> <prompt> <answer>
+#                           `launcher_run`, and fails unless the last line the user
+#                           gets is the answer. The lead may say more while it waits
 #   use_key <launcher>      its agy takes the key: the user's own settings file names
 #                           the key's provider. launcher_run does it
 #   agent_requests <match>  the requests of the agents whose brief holds the
@@ -40,6 +43,10 @@
 #                           login file
 #   secrets_stayed          fails if a request held $planted
 #   shell_turn <command>    a script's turn: agy's shell tool
+#   long_turn <command>     `shell_turn` that agy waits for as long as it can,
+#                           before it puts the command in the background
+#   meets <own> <other>     a command that makes $work/<own>, waits for $work/<other>
+#                           and then prints `met`. After 30 s it gives up
 #   read_turn <path>        a script's turn: agy's file reader
 #   spawn_turn <role> <brief>
 #                           a script's turn: starts a subagent
@@ -49,17 +56,17 @@
 #
 # A turn is JSON: add a wait with `jq '. + {after: "..."}'`.
 #
-# Paths: $work the check's working dir, $project the git project, $gemini agy's
-# own folder, $agy_state its state (login, sessions), $state_home what
-# XDG_STATE_HOME is for agy: the run store and the hooks' files. $work/requests
-# every request.
+# Paths: $work the check's working dir, $project the git project, $home the
+# flavor's folder, $gemini agy's own folder in it, $agy_state its state (login,
+# sessions), $state_home what XDG_STATE_HOME is for agy: the run store and the
+# hooks' files. $work/requests every request.
 #
 # Inputs, from scriptedEnv: $config a flavor's config folder, $lead its lead's
 # name, $scripted_model, $settings_filter (launch/settings.jq), and the flavor's
-# launch variables. `scripted_run` reads
-# $config each time, so `config=<other> scripted_run ...` runs a changed one, and
-# any variable set so reaches agy. For `as_user`, from launcherEnv: $nix_store the
-# program, $registration what it loads. On PATH: agy, git, jq, python3.
+# launch variables. `scripted_run` reads $config each time, so
+# `config=<other> scripted_run ...` runs a changed one, and any variable set so
+# reaches agy. For `as_user`, from launcherEnv: $nix_store the program,
+# $registration what it loads. On PATH: agy, git, jq, python3.
 #
 # Copied from backends/opencode/headless-prelude.sh, as a backend may not import
 # another: `fail`, `start_model`, and the shape of the two run functions and of
@@ -70,8 +77,9 @@ export HOME=$work/home
 project=$HOME/project
 # The launcher's layout (launch/launch.sh), with one build. These checks start agy
 # without it, to change what it would set.
-gemini=$HOME/.antigravity-kategory/build
-agy_state=$HOME/.antigravity-kategory/state
+home=$HOME/.antigravity-kategory
+gemini=$home/build
+agy_state=$home/state
 state_home=$HOME/.local/state
 mkdir -p "$gemini" "$agy_state"
 ln -s ../state "$gemini/antigravity-cli"
@@ -120,6 +128,12 @@ launcher_run() {
   shift 2
   use_key "$launcher"
   to_its_end as_user "$launcher" "$@" -p "$prompt"
+}
+
+answers() {
+  launcher_run "$1" "$2"
+  # shellcheck disable=SC2312 # with no output it is not the answer
+  [ "$(tail -n 1 "$work/run.out")" = "$3" ] || fail "$2 answered: $(tail -c 1000 "$work/run.out")"
 }
 
 use_key() {
@@ -222,6 +236,15 @@ secrets_stayed() {
 shell_turn() {
   jq -cn --arg command "$1" \
     '{tool: "run_command", args: {CommandLine: $command, WaitMsBeforeAsync: 5000, toolSummary: "Scripted step"}}'
+}
+
+long_turn() {
+  # shellcheck disable=SC2312 # as above
+  shell_turn "$1" | jq -c '.args.WaitMsBeforeAsync = 10000'
+}
+
+meets() {
+  echo "touch $work/$1; timeout 30 bash -c 'until [ -e $work/$2 ]; do sleep 0.1; done' && echo met"
 }
 
 spawn_turn() {

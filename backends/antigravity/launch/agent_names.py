@@ -25,14 +25,12 @@ import sys
 from collections.abc import Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast, override
+from typing import Literal, cast, override
 
 import yaml
 from agy_project import project_root
 
 CONFIG_FOLDERS = (".agents", ".agent", "_agents", "_agent")
-AGENTS_MANIFEST = "agents.json"
-PLUGINS_MANIFEST = "plugins.json"
 # Far over any real project's: links can make a few folders an endless tree.
 MOST_VISITS = 10_000
 
@@ -71,6 +69,29 @@ class Places:
     home: Path
     # None in a container that runs as a bare number: agy starts there too.
     user: str | None
+
+
+# ---- The command -------------------------------------------------------------
+
+
+def main(argv: Sequence[str]) -> int:
+    match argv:
+        case ["--lead", lead, "--state", state, "--", *arguments]:
+            answer = checked_agent(lead, places_here(Path(state)), arguments)
+        case _:
+            answer = BadArguments(
+                "usage: agent_names.py --lead <name> --state <folder> -- <arguments>"
+            )
+    match answer:
+        case Agent(name):
+            print(name)
+            return 0
+        case Refused(reason):
+            print(reason, file=sys.stderr)
+            return 1
+        case BadArguments(reason):
+            print(reason, file=sys.stderr)
+            return 2
 
 
 def places_here(state: Path) -> Places:
@@ -154,6 +175,8 @@ class _UnreadableError(Exception):
 
 
 type _Found = Iterator[tuple[Path, str]]
+# A manifest's file name, which says what its entries are.
+type _Kind = Literal["agents.json", "plugins.json"]
 
 
 def _agents(places: Places, added: Iterable[str]) -> _Found:
@@ -162,15 +185,15 @@ def _agents(places: Places, added: Iterable[str]) -> _Found:
     yield from walk.folder(places.state, ())
     yield from _workspace(walk, places.cwd, places.user)
     for given in added:
-        folder = _added_folder(places, given)
+        folder = _added_folder(given, places.cwd, places.home)
         if not folder.is_dir():
             raise _UnreadableError(folder, "--add-dir names no folder")
         yield from _workspace(walk, folder, places.user)
 
 
-def _added_folder(places: Places, given: str) -> Path:
+def _added_folder(given: str, cwd: Path, home: Path) -> Path:
     if not given.startswith("file:"):
-        return _absolute(places.cwd, given, places.home)
+        return _absolute(cwd, given, home)
     try:
         return Path.from_uri(given)
     except ValueError as error:
@@ -222,14 +245,15 @@ class _Walk:
         if not folder.is_dir() or not self.is_new(folder, bases):
             return
         yield from _agent_files(folder / "agents")
-        for name in (AGENTS_MANIFEST, PLUGINS_MANIFEST):
-            manifest = folder / name
+        kinds: tuple[_Kind, ...] = ("agents.json", "plugins.json")
+        for kind in kinds:
+            manifest = folder / kind
             if os.path.lexists(manifest):
-                yield from self.manifest(name, manifest, bases)
+                yield from self.manifest(kind, manifest, bases)
         for plugin in _children(folder / "plugins"):
             yield from self.folder(plugin, (plugin, *bases))
 
-    def manifest(self, kind: str, file: Path, bases: tuple[Path, ...]) -> _Found:
+    def manifest(self, kind: _Kind, file: Path, bases: tuple[Path, ...]) -> _Found:
         if not self.is_new(file, bases):
             return
         manifest = _parse_manifest(file)
@@ -250,12 +274,15 @@ class _Walk:
                     kind, target, tuple(dict.fromkeys((*bases, *own)))
                 )
 
-    def entry(self, kind: str, target: Path, bases: tuple[Path, ...]) -> _Found:
-        if kind == AGENTS_MANIFEST:
-            yield from _agent_files(target) if target.is_dir() else _agent_file(target)
-            return
-        for plugin in (target, *_children(target)):
-            yield from self.folder(plugin, (plugin, *bases))
+    def entry(self, kind: _Kind, target: Path, bases: tuple[Path, ...]) -> _Found:
+        match kind:
+            case "agents.json" if target.is_dir():
+                yield from _agent_files(target)
+            case "agents.json":
+                yield from _agent_file(target)
+            case "plugins.json":
+                for plugin in (target, *_children(target)):
+                    yield from self.folder(plugin, (plugin, *bases))
 
     def targets(self, file: Path, path: str, bases: tuple[Path, ...]) -> list[Path]:
         """What `path` can mean: agy takes the first base that has it."""
@@ -327,7 +354,7 @@ def _text(file: Path) -> str:
         raise _UnreadableError(file, error) from error
 
 
-def unique[K: Hashable, V](pairs: Iterable[tuple[K, V]]) -> dict[K, V]:
+def _unique[K: Hashable, V](pairs: Iterable[tuple[K, V]]) -> dict[K, V]:
     """Readers disagree on which of two equal keys counts."""
     result: dict[K, V] = {}
     for key, value in pairs:
@@ -347,7 +374,7 @@ class _Loader(yaml.SafeLoader):
         node = super().compose_mapping_node(anchor)
         pairs = cast("list[tuple[yaml.Node, yaml.Node]]", node.value)
         scalars = [key for key, _ in pairs if isinstance(key, yaml.ScalarNode)]
-        _ = unique((cast("str", key.value), None) for key in scalars)
+        _ = _unique((cast("str", key.value), None) for key in scalars)
         return node
 
 
@@ -449,30 +476,7 @@ def _json_object(file: Path) -> dict[str, object]:
 
 def _folded(pairs: list[tuple[str, object]]) -> dict[str, object]:
     # agy ignores case as Unicode folds it: a long s is an s.
-    return unique((key.casefold(), value) for key, value in pairs)
-
-
-# ---- The command -------------------------------------------------------------
-
-
-def main(argv: Sequence[str]) -> int:
-    match argv:
-        case ["--lead", lead, "--state", state, "--", *arguments]:
-            answer = checked_agent(lead, places_here(Path(state)), arguments)
-        case _:
-            answer = BadArguments(
-                "usage: agent_names.py --lead <name> --state <folder> -- <arguments>"
-            )
-    match answer:
-        case Agent(name):
-            print(name)
-            return 0
-        case Refused(reason):
-            print(reason, file=sys.stderr)
-            return 1
-        case BadArguments(reason):
-            print(reason, file=sys.stderr)
-            return 2
+    return _unique((key.casefold(), value) for key, value in pairs)
 
 
 if __name__ == "__main__":

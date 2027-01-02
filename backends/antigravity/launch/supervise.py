@@ -56,6 +56,215 @@ SENT = re.compile(
 )
 
 
+# ---- The command -------------------------------------------------------------
+
+
+def main(argv: Sequence[str]) -> int:
+    match argv:
+        case ["--lead", lead, "--state", folder, "--runs", runs,
+              "--first-answer", first_answer, "--grace", grace,
+              "--", *command] if "--" in command:  # fmt: skip
+            split = command.index("--")
+            ours, users = command[:split], command[split + 1 :]
+        case _:
+            _tell("supervise.py: not a call it knows. Its first lines say how.")
+            return 2
+    state = Path(folder)
+    store = open_store(os.environ)
+    (state / "log").mkdir(parents=True, exist_ok=True)
+
+    def new_watch() -> Watch:
+        launch = parse_launch(str(uuid4()))
+        return Watch(state, store, launch, time.monotonic, lambda: datetime.now(UTC))
+
+    def start(watch: Watch) -> Process:
+        # Ours come first: a user's flag that lacks its value then takes none.
+        return subprocess.Popen(
+            [*ours, "--log-file", str(watch.log), *users],
+            env=os.environ | {"KATEGORY_LAUNCH_ID": watch.launch},
+        )
+
+    signals = Signals()
+    signals.install()
+    return supervise(
+        Limits(
+            int(runs) if sys.stdin.isatty() else 1, float(first_answer), float(grace)
+        ),
+        signals,
+        new_watch,
+        start,
+        lambda: checked_agent(lead, places_here(state), users),
+    )
+
+
+# ---- All runs ----------------------------------------------------------------
+
+
+class Process(Protocol):
+    """What is used of a subprocess.Popen."""
+
+    def wait(self, timeout: float | None = None) -> int: ...
+    def send_signal(self, sig: int, /) -> None: ...
+
+
+@dataclass(frozen=True)
+class Limits:
+    runs: int
+    first_answer: float
+    grace: float
+
+
+@dataclass
+class Signals:
+    """Hands each signal on to agy, and keeps the last for between two runs."""
+
+    received: int | None = None
+    process: Process | None = None
+
+    def install(self) -> None:
+        for each in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+            # As nohup left it: agy inherits that.
+            if signal.getsignal(each) is not signal.SIG_IGN:
+                _ = signal.signal(each, self.receive)
+
+    def receive(self, number: int, _frame: FrameType | None = None) -> None:
+        self.received = number
+        if self.process is not None:
+            self.process.send_signal(number)
+
+    def started(self, process: Process) -> None:
+        self.process = process
+        # One that came while agy was being started.
+        if self.received is not None:
+            process.send_signal(self.received)
+
+
+def supervise(
+    limits: Limits,
+    signals: Signals,
+    new_watch: "Callable[[], Watch]",
+    start: "Callable[[Watch], Process]",
+    names: Callable[[], Agent | BadArguments | Refused],
+) -> int:
+    run = 1
+    while signals.received is None:
+        watch = new_watch()
+        with _terminal_kept():
+            process = start(watch)
+            signals.started(process)
+            outcome = watch_run(process, watch, limits.first_answer, limits.grace)
+            signals.process = None
+        match outcome:
+            case Ended(code, unread):
+                if unread is not None:
+                    _tell(f"Could not check that our hooks ran in agy: {unread}")
+                return code if code >= 0 else 128 - code
+            case Stopped(cause, worked_before):
+                _tell(f"Stopped agy, run {run} of {limits.runs}: {cause.value}.")
+        match _why_not_again(
+            worked_before=worked_before, last=run == limits.runs, names=names
+        ):
+            case None:
+                pass
+            case why:
+                _tell(f"It is not started again: {why}")
+                return HOOKS_DEAD
+        if signals.received is None:
+            run += 1
+            _tell(f"Starting run {run}.")
+            _tell("Send your first message again, unless it was on the command line.")
+    return 128 + signals.received
+
+
+def _why_not_again(
+    *,
+    worked_before: bool,
+    last: bool,
+    names: Callable[[], Agent | BadArguments | Refused],
+) -> str | None:
+    if worked_before:
+        return "our hooks had worked before in this run."
+    if last:
+        return "this was the last try."
+    match names():
+        case Agent():
+            return None
+        case Refused(reason) | BadArguments(reason):
+            return reason
+
+
+@contextmanager
+def _terminal_kept() -> Generator[None]:
+    """A killed agy leaves the terminal without echo and lines."""
+    if not sys.stdin.isatty():
+        yield
+        return
+    terminal = sys.stdin.fileno()
+    modes = termios.tcgetattr(terminal)
+    try:
+        yield
+    finally:
+        # The terminal may be gone. And in the background, setting it would stop
+        # us and change the shell's.
+        with suppress(OSError, termios.error):
+            if os.tcgetpgrp(terminal) == os.getpgrp():
+                termios.tcsetattr(terminal, termios.TCSANOW, modes)
+
+
+def _tell(text: str) -> None:
+    print(text, file=sys.stderr, flush=True)
+
+
+# ---- One run -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Ended:
+    """agy ended by itself. `unread` is why its hooks could not be checked."""
+
+    code: int
+    unread: str | None
+
+
+@dataclass(frozen=True)
+class Stopped:
+    cause: "Cause"
+    worked_before: bool
+
+
+def watch_run(
+    process: Process, watch: "Watch", first_answer: float, grace: float
+) -> Ended | Stopped:
+    while True:
+        # First, so that the last look comes after agy's end.
+        code = _wait(process, POLL_SECONDS)
+        conversations = watch.look()
+        match judge(conversations, watch.clock(), first_answer), code:
+            case Dead(cause), _:
+                _stop(process, grace)
+                return Stopped(cause, Hooked() in conversations)
+            case Unreadable(reason), int():
+                return Ended(code, reason)
+            case _, int():
+                return Ended(code, None)
+            case _:
+                pass
+
+
+def _stop(process: Process, grace: float) -> None:
+    process.send_signal(signal.SIGTERM)
+    if _wait(process, grace) is None:
+        process.send_signal(signal.SIGKILL)
+        _ = process.wait()
+
+
+def _wait(process: Process, seconds: float) -> int | None:
+    try:
+        return process.wait(seconds)
+    except subprocess.TimeoutExpired:
+        return None
+
+
 # ---- The verdict -------------------------------------------------------------
 
 
@@ -212,215 +421,6 @@ class Watch:
         if seen.asked is None and any(time >= seen.since for time in messages):
             seen.asked = self.clock()
         return Unhooked(any(time >= seen.since for time in answers), seen.asked)
-
-
-# ---- One run -----------------------------------------------------------------
-
-
-class Process(Protocol):
-    """What is used of a subprocess.Popen."""
-
-    def wait(self, timeout: float | None = None) -> int: ...
-    def send_signal(self, sig: int, /) -> None: ...
-
-
-@dataclass(frozen=True)
-class Ended:
-    """agy ended by itself. `unread` is why its hooks could not be checked."""
-
-    code: int
-    unread: str | None
-
-
-@dataclass(frozen=True)
-class Stopped:
-    cause: Cause
-    worked_before: bool
-
-
-def watch_run(
-    process: Process, watch: Watch, first_answer: float, grace: float
-) -> Ended | Stopped:
-    while True:
-        # First, so that the last look comes after agy's end.
-        code = _wait(process, POLL_SECONDS)
-        conversations = watch.look()
-        match judge(conversations, watch.clock(), first_answer), code:
-            case Dead(cause), _:
-                _stop(process, grace)
-                return Stopped(cause, Hooked() in conversations)
-            case Unreadable(reason), int():
-                return Ended(code, reason)
-            case _, int():
-                return Ended(code, None)
-            case _:
-                pass
-
-
-def _stop(process: Process, grace: float) -> None:
-    process.send_signal(signal.SIGTERM)
-    if _wait(process, grace) is None:
-        process.send_signal(signal.SIGKILL)
-        _ = process.wait()
-
-
-def _wait(process: Process, seconds: float) -> int | None:
-    try:
-        return process.wait(seconds)
-    except subprocess.TimeoutExpired:
-        return None
-
-
-# ---- All runs ----------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Limits:
-    runs: int
-    first_answer: float
-    grace: float
-
-
-@dataclass
-class Signals:
-    """Hands each signal on to agy, and keeps the last for between two runs."""
-
-    received: int | None = None
-    process: Process | None = None
-
-    def install(self) -> None:
-        for each in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
-            # As nohup left it: agy inherits that.
-            if signal.getsignal(each) is not signal.SIG_IGN:
-                _ = signal.signal(each, self.receive)
-
-    def receive(self, number: int, _frame: FrameType | None = None) -> None:
-        self.received = number
-        if self.process is not None:
-            self.process.send_signal(number)
-
-    def started(self, process: Process) -> None:
-        self.process = process
-        # One that came while agy was being started.
-        if self.received is not None:
-            process.send_signal(self.received)
-
-
-def supervise(
-    limits: Limits,
-    signals: Signals,
-    new_watch: Callable[[], Watch],
-    start: Callable[[Watch], Process],
-    names: Callable[[], Agent | BadArguments | Refused],
-) -> int:
-    run = 1
-    while signals.received is None:
-        watch = new_watch()
-        with _terminal_kept():
-            process = start(watch)
-            signals.started(process)
-            outcome = watch_run(process, watch, limits.first_answer, limits.grace)
-            signals.process = None
-        match outcome:
-            case Ended(code, unread):
-                if unread is not None:
-                    _tell(f"Could not check that our hooks ran in agy: {unread}")
-                return code if code >= 0 else 128 - code
-            case Stopped(cause, worked_before):
-                _tell(f"Stopped agy, run {run} of {limits.runs}: {cause.value}.")
-        match _why_not_again(
-            worked_before=worked_before, last=run == limits.runs, names=names
-        ):
-            case None:
-                pass
-            case why:
-                _tell(f"It is not started again: {why}")
-                return HOOKS_DEAD
-        if signals.received is None:
-            run += 1
-            _tell(f"Starting run {run}.")
-            _tell("Send your first message again, unless it was on the command line.")
-    return 128 + signals.received
-
-
-def _why_not_again(
-    *,
-    worked_before: bool,
-    last: bool,
-    names: Callable[[], Agent | BadArguments | Refused],
-) -> str | None:
-    if worked_before:
-        return "our hooks had worked before in this run."
-    if last:
-        return "this was the last try."
-    match names():
-        case Agent():
-            return None
-        case Refused(reason) | BadArguments(reason):
-            return reason
-
-
-@contextmanager
-def _terminal_kept() -> Generator[None]:
-    """A killed agy leaves the terminal without echo and lines."""
-    if not sys.stdin.isatty():
-        yield
-        return
-    terminal = sys.stdin.fileno()
-    modes = termios.tcgetattr(terminal)
-    try:
-        yield
-    finally:
-        # The terminal may be gone. And in the background, setting it would stop
-        # us and change the shell's.
-        with suppress(OSError, termios.error):
-            if os.tcgetpgrp(terminal) == os.getpgrp():
-                termios.tcsetattr(terminal, termios.TCSANOW, modes)
-
-
-def _tell(text: str) -> None:
-    print(text, file=sys.stderr, flush=True)
-
-
-# ---- The command -------------------------------------------------------------
-
-
-def main(argv: Sequence[str]) -> int:
-    match argv:
-        case ["--lead", lead, "--state", folder, "--runs", runs,
-              "--first-answer", first_answer, "--grace", grace,
-              "--", *command] if "--" in command:  # fmt: skip
-            split = command.index("--")
-            ours, users = command[:split], command[split + 1 :]
-        case _:
-            _tell("supervise.py: not a call it knows. Its first lines say how.")
-            return 2
-    state = Path(folder)
-    store = open_store(os.environ)
-    (state / "log").mkdir(parents=True, exist_ok=True)
-
-    def new_watch() -> Watch:
-        launch = parse_launch(str(uuid4()))
-        return Watch(state, store, launch, time.monotonic, lambda: datetime.now(UTC))
-
-    def start(watch: Watch) -> Process:
-        # Ours come first: a user's flag that lacks its value then takes none.
-        return subprocess.Popen(
-            [*ours, "--log-file", str(watch.log), *users],
-            env=os.environ | {"KATEGORY_LAUNCH_ID": watch.launch},
-        )
-
-    signals = Signals()
-    signals.install()
-    return supervise(
-        Limits(
-            int(runs) if sys.stdin.isatty() else 1, float(first_answer), float(grace)
-        ),
-        signals,
-        new_watch,
-        start,
-        lambda: checked_agent(lead, places_here(state), users),
-    )
 
 
 if __name__ == "__main__":
