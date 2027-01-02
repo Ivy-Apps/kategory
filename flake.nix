@@ -573,11 +573,7 @@
               qa-sepolia-key = "/run/secrets/qa-sepolia-key";
             };
           };
-          extraEmbedded =
-            (import ./adapters/antigravity.nix {
-              inherit inputs pkgs;
-              root = self;
-            }).embedded;
+          extraEmbedded = (self.lib.antigravity { inherit pkgs; }).embedded;
           # Off Linux only its fake gh is read, which needs no Claude Code.
           harnessDryRun = self.lib.harness-dry-run { inherit pkgs; };
           inherit (import ./apps/playwright { inherit pkgs; }) typescript;

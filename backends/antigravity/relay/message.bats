@@ -1,13 +1,12 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016,SC2030,SC2031,SC2312 # the fake's body expands when it runs, each test is its own subshell, and a masked failure fails the assertion around it
+# shellcheck disable=SC2016,SC2030,SC2031,SC2154,SC2312 # the fake's body expands when it runs, each test is its own subshell, lead-test-helper names the lead, and a masked failure fails the assertion around it
 # tell_lead with the address the real env.sh saved. Fake is agy, which takes a
 # message only with the address and token of the one that runs, as the real one
 # does, and like it takes any conversation.
 
 load ../../../tools/shell-check/test_helper
+load lead-test-helper
 
-lead=11111111-1111-4111-8111-111111111111
-launch=33333333-3333-4333-8333-333333333333
 other=44444444-4444-4444-8444-444444444444
 token='a $(token) of "agy"'
 

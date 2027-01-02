@@ -36,10 +36,12 @@ relay() {
     exit 2
   fi
   local run=$1 restart=$2 prompt=$3 lead=${ANTIGRAVITY_ROOT_CONVERSATION_ID-}
+  # Global, for the trap.
+  by_hand=$(resume_by_hand "$prompt")
   # Another agent's program started from this session has its AGENT_RELAY too.
   if [[ -z $lead || ${STATE_SESSION-} != "$lead" ]]; then
     echo "antigravity-relay: this is not an Antigravity session's own shell, so there is no session to replace" >&2
-    echo "fix: end this session and resume in a fresh one with: $prompt" >&2
+    echo "fix: $by_hand" >&2
     exit 2
   fi
   : "${KATEGORY_LAUNCHER:?}" "${KATEGORY_LAUNCHER_PID:?}" "${KATEGORY_LAUNCH_ID:?}"
@@ -51,8 +53,6 @@ relay() {
 
   # It says what and why when it refuses.
   asked=$(state relay successor --tmux-session "$tmux_name" --platform "$platform") || exit
-  # Global, for the trap.
-  by_hand="end this session and resume in a fresh one with: $prompt"
   trap '[[ $? -eq 0 ]] || printf "%s\n" "antigravity-relay: no new session was started" "fix: $by_hand" >&2' EXIT
   printf '%s\n' "$asked"
   successor_dir=$(sed -n 's/^successor dir: //p' <<<"$asked")
@@ -112,9 +112,10 @@ start_session() (
 # run once by the new session's tmux server. Exactly one session is left.
 # shellcheck disable=SC2310 # predicates, and a message that may fail
 end_step() {
-  local tmux_name=$1 run=$2 pid=$3 launch=$4 conversation=$5 prompt=$6 log
+  local tmux_name=$1 run=$2 pid=$3 launch=$4 conversation=$5 prompt=$6 log by_hand
   # tmux sends it when its server ends, which is when the new session does.
   trap '' TERM
+  by_hand=$(resume_by_hand "$prompt")
   log=$(log_file "$tmux_name")
   exec >>"$log" 2>&1
 
@@ -133,7 +134,7 @@ end_step() {
   elif running "$pid"; then
     say "the new session did not take the run over: it is closed"
     tmux -L "$tmux_name" kill-session -t "$tmux_name" || say "it was gone already"
-    tell_lead "$launch" "$conversation" "The relay failed: the new session did not take run $run over, and it was closed. Only tell the user this, and that they can end this session and resume in a fresh one with: $prompt
+    tell_lead "$launch" "$conversation" "The relay failed: the new session did not take run $run over, and it was closed. Only tell the user this, and that they can $by_hand
 Do not run \`state next\`, and start no relay." || say "the lead could not be told"
   else
     say "the old session is gone, so the new one stays"
@@ -194,6 +195,11 @@ gone() {
     sleep 1
     waited=$((waited + 1))
   done
+}
+
+# resume_by_hand <prompt>: what the user can do when no relay did it.
+resume_by_hand() {
+  printf '%s\n' "end this session and resume in a fresh one with: $1"
 }
 
 log_file() {

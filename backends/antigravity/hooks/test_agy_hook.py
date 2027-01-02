@@ -625,6 +625,22 @@ def test_a_refused_hand_back_continues_once(
     assert told_to == ({} if continuing else {"decision": "continue", "reason": "no"})
 
 
+@pytest.mark.parametrize("start_was_told", [True, False])
+def test_a_first_request_of_a_new_run_starts_the_child_once(
+    hooks: Hooks, *, start_was_told: bool
+) -> None:
+    config_file = hooks({"agentStart": [declared("begin", None, TELL_EVENT)]})
+    if start_was_told:
+        _ = answered(config_file, session_start(CHILD_ID), "reviewer")
+        assert told(config_file, CHILD_ID) == ["agentStart"]
+
+    again = answered(config_file, invocation(CHILD_ID, 0, 9), "reviewer")
+
+    assert again == {
+        "injectSteps": [{"systemMessage": {"systemMessage": "agentStart"}}]
+    }
+
+
 # ---- The wake ----------------------------------------------------------------
 
 
@@ -690,19 +706,3 @@ def test_a_stop_in_a_folder_that_is_gone_is_answered_and_starts_no_wake(
     end = turn_over(tmp_path, stop()) | {"cwd": str(tmp_path / "gone")}
 
     assert answered(config_file, end) == {}
-
-
-@pytest.mark.parametrize("start_was_told", [True, False])
-def test_a_first_request_of_a_new_run_starts_the_child_once(
-    hooks: Hooks, *, start_was_told: bool
-) -> None:
-    config_file = hooks({"agentStart": [declared("begin", None, TELL_EVENT)]})
-    if start_was_told:
-        _ = answered(config_file, session_start(CHILD_ID), "reviewer")
-        assert told(config_file, CHILD_ID) == ["agentStart"]
-
-    again = answered(config_file, invocation(CHILD_ID, 0, 9), "reviewer")
-
-    assert again == {
-        "injectSteps": [{"systemMessage": {"systemMessage": "agentStart"}}]
-    }

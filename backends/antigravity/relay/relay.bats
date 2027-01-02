@@ -1,28 +1,25 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016,SC2030,SC2031,SC2312 # a fake's body expands when it runs, each test is its own subshell, and a masked failure fails the assertion around it
+# shellcheck disable=SC2016,SC2030,SC2031,SC2154,SC2312 # a fake's body expands when it runs, each test is its own subshell, lead-test-helper names the lead, and a masked failure fails the assertion around it
 # antigravity-relay, assembled as default.nix splices it. The old session is a
 # real process. Fakes are `state`, which knows one run by its worktree, tmux,
 # which holds one session and runs its program at once, the launcher, `agy`,
 # `systemctl` and `sleep`.
 
 load ../../../tools/shell-check/test_helper
+load lead-test-helper
 
-lead=11111111-1111-4111-8111-111111111111
-launch=33333333-3333-4333-8333-333333333333
 prompt="/engineer resume run1"
 name=antigravity-relay-run1-3
 
 setup() {
   WORK=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
   export WORK XDG_STATE_HOME="$WORK/state home" idle_exit=0 at="" do=""
-  store=$XDG_STATE_HOME/kategory-antigravity
   log=$XDG_STATE_HOME/antigravity-relay/$name.log
   # Names tmux would expand or end a command at.
   export worktree="$WORK/run's #{pid} tree;" successor="$WORK/new #(one);"
   unset TMUX TMUX_PANE KATEGORY_WAKE
-  mkdir -p "$worktree" "$successor" "${log%/*}" "$store/launches" "$store/addresses"
-  printf %s "$launch" >"$store/launches/$lead"
-  printf 'ANTIGRAVITY_LS_ADDRESS=127.0.0.1:4242\nANTIGRAVITY_CSRF_TOKEN=token\n' >"$store/addresses/$launch"
+  mkdir -p "$worktree" "$successor" "${log%/*}"
+  reachable_lead
   cd "$worktree" || return
   end_seconds=200
 
@@ -70,8 +67,6 @@ esac'
   stub launcher 'pwd -P >"$WORK/started-in"
 printf "%s\n" "$@" >"$WORK/started-with"
 env -0 >"$WORK/started-env"'
-  stub agy '[ "$1 $2 $ANTIGRAVITY_CSRF_TOKEN" = "agentapi send-message token" ] || exit 1
-printf "%s: %s\n" "$3" "$4" >>"$WORK/inbox"'
   stub systemctl 'exit 1'
   real_sleep=$(type -P sleep)
   stub sleep "exec '$real_sleep' 0.05"

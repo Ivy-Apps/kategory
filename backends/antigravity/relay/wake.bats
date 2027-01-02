@@ -1,23 +1,20 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016,SC2030,SC2031,SC2312 # a fake's body expands when it runs, each test is its own subshell, and a masked failure fails the assertion around it
+# shellcheck disable=SC2016,SC2030,SC2031,SC2154,SC2312 # a fake's body expands when it runs, each test is its own subshell, lead-test-helper names the lead, and a masked failure fails the assertion around it
 # antigravity-wake, assembled as wake.nix splices it. Fakes are `state`, which
 # knows one run, of the lead in its folder, `agy` and `sleep`. The kernel's own
 # clock is tested in Run.WakeSpec.
 
 load ../../../tools/shell-check/test_helper
+load lead-test-helper
 
-lead=11111111-1111-4111-8111-111111111111
-launch=33333333-3333-4333-8333-333333333333
 reminder=$'No run event for 31m.\nRun state next.'
 
 setup() {
   export WORK="$BATS_TEST_TMPDIR" XDG_STATE_HOME="$BATS_TEST_TMPDIR/state-home"
-  export lead reminder ARM_EXIT=0 CHECK_EXIT=2
-  export address=$XDG_STATE_HOME/kategory-antigravity/addresses/$launch
+  export reminder ARM_EXIT=0 CHECK_EXIT=2
   unset KATEGORY_WAKE
-  mkdir -p "$WORK/repo" "${address%/*}" "$XDG_STATE_HOME/kategory-antigravity/launches"
-  printf 'ANTIGRAVITY_LS_ADDRESS=127.0.0.1:4242\nANTIGRAVITY_CSRF_TOKEN=token\n' >"$address"
-  printf %s "$launch" >"$XDG_STATE_HOME/kategory-antigravity/launches/$lead"
+  reachable_lead
+  mkdir "$WORK/repo"
   : >"$WORK/calls"
   cd "$WORK/repo" || return
 
@@ -35,8 +32,6 @@ case "$*" in
 esac'
   stub sleep 'echo "sleep $*" >>"$WORK/calls"
 [ ! -e "$WORK/agy-ends" ] || rm "$address"'
-  stub agy '[ "$1 $2 $ANTIGRAVITY_CSRF_TOKEN" = "agentapi send-message token" ] || exit 1
-printf "%s: %s\n" "$3" "$4" >>"$WORK/inbox"'
 
   {
     echo 'state=state sleep_seconds=1860'

@@ -60,7 +60,14 @@ let
     agents.profiles.local
   ];
 
-  flavors = lib.mapAttrs (name: flavor: mkFlavor (flavor // { inherit name; })) definitions;
+  flavors = flavorsWith wake;
+  # The program that wakes a lead -> every flavor, on a host with no secrets.
+  flavorsWith =
+    wake:
+    let
+      inherit (flavorWith wake { }) mkFlavor;
+    in
+    lib.mapAttrs (name: flavor: mkFlavor (flavor // { inherit name; })) definitions;
   definitions = {
     antigravity-kategory.profiles = localProfiles;
     antigravity-kategory-headless = {
@@ -248,9 +255,7 @@ import ./check.nix {
           echo WAKE-REMINDER >&2 && exit 2
         '';
       };
-      quick = (flavorWith quickWake { }).mkFlavor (
-        definitions.antigravity-kategory // { name = "antigravity-kategory"; }
-      );
+      quick = (flavorsWith quickWake).antigravity-kategory;
       dead = quick.launcherFor (deadConfig quick.configDir);
     in
     scriptedCheck "antigravity-relay" (
