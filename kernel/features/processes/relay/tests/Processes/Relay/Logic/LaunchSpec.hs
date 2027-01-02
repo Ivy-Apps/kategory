@@ -272,7 +272,6 @@ walked between tabs before action = do
         TakeLock next
             | world.locked -> on (next False)
             | otherwise -> go world {locked = True} (next True)
-        FindRunFolder next -> on . next =<< mostly (Just folder) [Nothing]
         FindOld next -> on . next =<< mostly (Just old) [Nothing]
         AskInside next -> on . next =<< mostly (Inside place) [Outside, Unknown NoProcessFacts]
         AskWorkspace _ next -> on . next =<< mostly (Clear workspace) unclear

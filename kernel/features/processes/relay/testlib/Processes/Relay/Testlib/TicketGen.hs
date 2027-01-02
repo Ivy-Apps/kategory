@@ -19,7 +19,6 @@ genTicket =
     Ticket
         <$> genRunId
         <*> genAbsPath
-        <*> genAbsPath
         <*> (Command <$> genAbsPath <*> Gen.list (Range.linear 0 4) genText)
         <*> (Set.fromList <$> Gen.list (Range.linear 0 4) (Gen.mapMaybe parseName genText))
         <*> (Process <$> genPid <*> (StartTime <$> genText))

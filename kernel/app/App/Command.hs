@@ -405,8 +405,8 @@ data Command
       RelaySuccessor LaunchSite
     | -- | The predecessor session of this run ended, after its successor started.
       RelayEnded RunId
-    | -- | The relay's end step waits up to these seconds for what it awaits in the worktree's run.
-      RelayAwait EndWait Natural
+    | -- | The relay's end step waits up to these seconds for what it awaits in this run, else the worktree's.
+      RelayAwait EndWait Natural (Maybe RunId)
     | -- | A sleeper the lead's turn end armed: its arming, or its check ("Run.Wake").
       Wake WakeStep
     | -- | What a program run for the user's fleet lead asks of the run its session leads ("Run.Caller").
@@ -1350,7 +1350,7 @@ relayCommand :: Handover.RelayAsk -> Command
 relayCommand = \case
     Handover.SuccessorAt site -> RelaySuccessor site
     Handover.PredecessorGone run -> RelayEnded run
-    Handover.AwaitFor wait seconds -> RelayAwait wait seconds
+    Handover.AwaitFor wait seconds run -> RelayAwait wait seconds run
 
 handbackCommand :: Handbacks.HandedBack -> Command
 handbackCommand (Handbacks.HandedBack role child worked) = HandbackOf role child worked

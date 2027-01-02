@@ -50,8 +50,6 @@ data Order = Order
 data LaunchAction
     = -- | Held until this relay ends. False: another relay of the handover has it.
       TakeLock (Bool -> LaunchAction)
-    | -- | The folder the relay runs in. Nothing: it is not UTF-8.
-      FindRunFolder (Maybe AbsPath -> LaunchAction)
     | -- | The old agent, when its id is one above the relay.
       FindOld (Maybe Process -> LaunchAction)
     | AskInside (Inside Place -> LaunchAction)
@@ -108,7 +106,6 @@ data Ending
 data WhyNot
     = -- | The run's id fits no file name, so there is no 'LaunchName'.
       RunUnfit
-    | FolderNotUtf8
     | -- | The variable names no process above the relay.
       NoOldAgent
     | NotInside
@@ -139,24 +136,23 @@ launch order = TakeLock $ \case
 
 checked :: Order -> LaunchAction
 checked order =
-    FindRunFolder . orNoAgent FolderNotUtf8 $ \runFolder ->
-        FindOld . orNoAgent NoOldAgent $ \old ->
-            AskInside $ \case
-                Outside -> noAgent NotInside
-                Unknown doubt -> noAgent (InsideUnclear doubt)
-                Inside place -> AskWorkspace place $ \case
-                    Clear workspace -> CheckLogin $ \case
-                        Failed -> noAgent LoggedOut
-                        NoVerdict -> noAgent LoginSilent
-                        Passed -> asked order runFolder old place workspace
-                    Refused _ -> noAgent NoWorkspace
-                    Gone -> noAgent NoWorkspace
-                    Unclear _ -> noAgent NoWorkspace
+    FindOld . orNoAgent NoOldAgent $ \old ->
+        AskInside $ \case
+            Outside -> noAgent NotInside
+            Unknown doubt -> noAgent (InsideUnclear doubt)
+            Inside place -> AskWorkspace place $ \case
+                Clear workspace -> CheckLogin $ \case
+                    Failed -> noAgent LoggedOut
+                    NoVerdict -> noAgent LoginSilent
+                    Passed -> asked order old place workspace
+                Refused _ -> noAgent NoWorkspace
+                Gone -> noAgent NoWorkspace
+                Unclear _ -> noAgent NoWorkspace
   where
     orNoAgent why = maybe (noAgent why)
 
-asked :: Order -> AbsPath -> Process -> Place -> WorkspaceId -> LaunchAction
-asked order runFolder old place workspace = AskState $ \case
+asked :: Order -> Process -> Place -> WorkspaceId -> LaunchAction
+asked order old place workspace = AskState $ \case
     Refuses why -> End (StateRefused why)
     NoAnswer -> noAgent StateSilent
     Goes next -> Trust next.folder $ \case
@@ -167,7 +163,6 @@ asked order runFolder old place workspace = AskState $ \case
     ticketOf next =
         Ticket
             { run = order.run
-            , runFolder
             , nextFolder = next.folder
             , command = order.agent next.sessionName
             , sent = Map.keysSet order.environment

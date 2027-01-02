@@ -48,7 +48,7 @@ import Control.Monad (guard)
 import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.List (inits, mapAccumL, tails, unsnoc)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
-import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Principal (Parent (..))
@@ -119,7 +119,7 @@ stateCalls steps cwd command =
         RelaySuccessor _ -> True
         -- It names its run, whatever directory it runs in, as a gap move does.
         RelayEnded _ -> False
-        RelayAwait _ _ -> True
+        RelayAwait _ _ named -> isNothing named
         Wake _ -> True
         -- It finds the run its session leads in the store, whatever directory it runs in.
         Chief _ -> False

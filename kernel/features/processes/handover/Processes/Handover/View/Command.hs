@@ -99,8 +99,8 @@ data RelayAsk
       SuccessorAt LaunchSite
     | -- | The predecessor session of this run ended, after its successor started.
       PredecessorGone RunId
-    | -- | The relay's end step waits up to these seconds for what it awaits.
-      AwaitFor EndWait Natural
+    | -- | The relay's end step waits up to these seconds for what it awaits, in this run, else the worktree's.
+      AwaitFor EndWait Natural (Maybe RunId)
 
 -- | Where a launcher starts a successor: its tmux session and its platform.
 data LaunchSite = LaunchSite {tmux :: NonBlank, platform :: NonBlank}
@@ -136,11 +136,16 @@ relayAwait =
     sub
         "await"
         "Wait until the successor bound the run, or the predecessor's turn ended, read only: exit 0 once it holds; exit 1 when the seconds run out"
-        ( ( \wait seconds ->
-                AwaitFor <$> named "wait" (parseByName endWaitName) wait <*> secondsOf seconds
+        ( ( \wait seconds run ->
+                AwaitFor
+                    <$> named "wait" (parseByName endWaitName) wait
+                    <*> secondsOf seconds
+                    <*> traverse runId run
           )
             <$> textArgument (choices endWaitName)
             <*> textOption "seconds" "<n>" "the longest it waits"
+            <*> Optparse.optional
+                (textOption "run" "<run>" "the run, which may have moved; else the worktree's")
         )
 
 launcherField ::
