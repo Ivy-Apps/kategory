@@ -30,6 +30,7 @@ spec = describe "the factory's data file" $ do
                     , inside = Command {program = absolutePath "/bin/relay", arguments = ["inside"]}
                     , prepare = absolutePath "/bin/prepare"
                     , launcher = Command {program = absolutePath "/bin/rc", arguments = []}
+                    , ownFolders = OwnFolders {folder = ".factory", chief = "chief", admin = "admin"}
                     , homeFlags = ["--same"]
                     , tmux =
                         Tmux
@@ -65,6 +66,12 @@ file =
         , "inside" .= texts ["/bin/relay", "inside"]
         , "prepare" .= text "/bin/prepare"
         , "launcher" .= texts ["/bin/rc"]
+        , "ownFolders"
+            .= object
+                [ "folder" .= text ".factory"
+                , "chief" .= text "chief"
+                , "admin" .= text "admin"
+                ]
         , "homeFlags" .= texts ["--same"]
         , "tmux"
             .= object

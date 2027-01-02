@@ -20,11 +20,21 @@ setupOf = closed "factory" keys $ \obj ->
         <*> (obj .: "inside" >>= commandOf)
         <*> (obj .: "prepare" >>= pathOf)
         <*> (obj .: "launcher" >>= commandOf)
+        <*> (obj .: "ownFolders" >>= ownFoldersOf)
         <*> obj .: "homeFlags"
         <*> (obj .: "tmux" >>= tmuxOf)
         <*> (obj .: "seconds" >>= timesOf)
   where
-    keys = ["names", "inside", "prepare", "launcher", "homeFlags", "tmux", "seconds"]
+    keys =
+        [ "names"
+        , "inside"
+        , "prepare"
+        , "launcher"
+        , "ownFolders"
+        , "homeFlags"
+        , "tmux"
+        , "seconds"
+        ]
 
 namesOf :: Value -> Parser Names
 namesOf = closed "names" ["agents", "serve", "remoteFlag", "loop", "relay"] $ \obj ->
@@ -34,6 +44,10 @@ namesOf = closed "names" ["agents", "serve", "remoteFlag", "loop", "relay"] $ \o
         <*> obj .: "remoteFlag"
         <*> obj .: "loop"
         <*> obj .: "relay"
+
+ownFoldersOf :: Value -> Parser OwnFolders
+ownFoldersOf = closed "ownFolders" ["folder", "chief", "admin"] $ \obj ->
+    OwnFolders <$> obj .: "folder" <*> obj .: "chief" <*> obj .: "admin"
 
 tmuxOf :: Value -> Parser Tmux
 tmuxOf = closed "tmux" ["program", "prefixes", "except"] $ \obj ->

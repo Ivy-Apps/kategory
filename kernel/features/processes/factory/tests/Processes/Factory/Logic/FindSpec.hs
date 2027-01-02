@@ -16,11 +16,11 @@ spec = describe "seen" $ do
             , ["/x/agent", "--print"]
             , ["/x/agent", "serve", "--name", "a"]
             ]
-            `shouldBe` Just (Ours (found Server (Group (knownPid 99)) "/3"))
+            `shouldBe` Just (Ours (found (Server (paneAt 1) (knownPid 99)) "/3"))
 
     it "finds the loop that waits to start its server again" $
         look [["bash", "/x/agent-loop", "--name", "a"], ["sleep", "30"]]
-            `shouldBe` Just (Ours (found Waiting (Group (knownPid 99)) "/1"))
+            `shouldBe` Just (Ours (found (Waiting (paneAt 1) (knownPid 99)) "/1"))
 
     it "ends only the agent of a relayed tab, as the relay closes the tab" $
         look
@@ -28,7 +28,7 @@ spec = describe "seen" $ do
             , ["/x/agent-relay", "tab", "f", "t"]
             , ["/x/agent", "--remote", "a"]
             ]
-            `shouldBe` Just (Ours (found Relayed (Single (knownPid 3)) "/3"))
+            `shouldBe` Just (Ours (found (Relayed (paneAt 1) (knownPid 3)) "/3"))
 
     it "leaves an agent the user started by hand" $
         look [["/x/agent"]] `shouldBe` Just (Users (Just "/1"))
@@ -42,7 +42,7 @@ spec = describe "seen" $ do
 
     it "finds nothing in an empty shell" $ look [["-zsh"]] `shouldBe` Nothing
   where
-    found kind target folder = Found {kind, pane = Just (paneAt 1), target, place = Just folder}
+    found kind folder = Found {kind, place = Just folder}
 
 -- | A pane with these programs. Each runs in a folder named after its number.
 look :: [[Text]] -> Maybe (Seen (Maybe Text))

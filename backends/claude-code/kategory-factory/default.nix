@@ -19,6 +19,9 @@
 let
   shellCheck = import ../../../tools/shell-check { inherit pkgs; };
 
+  # In the user's home: the folder of all the factory owns, a home per agent.
+  factoryDir = ".kategory-factory";
+
   # The rules are Claude Code's. Nobody is at the computer to answer a prompt,
   # and auto mode may hold back a command that ends other sessions.
   allowed = {
@@ -61,6 +64,7 @@ let
       (lib.toShellVars {
         claude_bin = "${claude-code}/bin/claude";
         config_dir = configDir;
+        factory_dir = factoryDir;
         inherit homes;
         # For the functions of session.sh that start and end sessions, which
         # nothing here calls.
@@ -94,6 +98,10 @@ let
       ];
       prepare = lib.getExe prepare;
       launcher = [ (lib.getExe kategory.remoteControl) ];
+      ownFolders = {
+        folder = factoryDir;
+      }
+      // lib.mapAttrs (home: _: home) allowed;
       # A home is no project: a worktree of it would lack the files above.
       homeFlags = [
         "--spawn"

@@ -106,13 +106,13 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             tabs at `shouldReturn` []
 
         scenario "tells which server did not come up, and keeps its tab" $ \at -> do
+            factory at ["start"] `endsWith` 0
             writeFile (at.fakes </> "broken-b") ""
 
             ran <- factory at {upSeconds = 1} ["start", "b"]
 
             ran.code `shouldBe` 1
-            filter ("did not come up" `Text.isInfixOf`) ran.err
-                `shouldSatisfy` ((== 1) . length)
+            notUp ran `shouldBe` ["b"]
             length <$> tabs at `shouldReturn` 3
 
         scenario "tells which server ended soon after it came up" $ \at -> do
@@ -122,8 +122,7 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             ran <- factory at ["start", "b"]
 
             ran.code `shouldBe` 1
-            filter ("did not come up" `Text.isInfixOf`) ran.err
-                `shouldSatisfy` ((== 1) . length)
+            notUp ran `shouldBe` ["b"]
             started at `shouldReturnInAnyOrder` ["b", "chief --home", "admin --home"]
 
         scenario "opens the last list again" $ \at -> do
@@ -133,6 +132,15 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             factory at ["start"] `endsWith` 0
 
             length . filter (== "b") <$> started at `shouldReturn` 2
+
+        scenario "opens the last list again when only a home is named" $ \at -> do
+            factory at ["start", "b"] `endsWith` 0
+            factory at ["stop"] `endsWith` 0
+
+            factory at ["start", home at </> "chief"] `endsWith` 0
+
+            length . filter (== "b") <$> started at `shouldReturn` 2
+            savedNames at `shouldReturn` ["b"]
 
         scenario "names a saved folder git does not know now, and keeps it" $ \at -> do
             createDirectoryIfMissing True (home at)
@@ -325,8 +333,18 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             ran <- factory at {upSeconds = 1} ["restart"]
 
             ran.code `shouldBe` 1
-            filter ("did not come up" `Text.isInfixOf`) ran.err
-                `shouldSatisfy` (\lines' -> map (Text.isInfixOf "/b-tree.") lines' == [True])
+            notUp ran `shouldBe` ["b-tree"]
+
+        scenario "names a relayed agent it leaves on the old version" $ \at -> do
+            byHand at "b" "agent-relay" ["tab", "file", "ticket"]
+
+            ran <- factory at ["restart"]
+
+            ran.code `shouldBe` 0
+            signals at `shouldReturn` []
+            Text.unlines ran.err
+                `shouldSatisfy` allIn
+                    ["an agent in a tab of its own still runs in ", "/b, on the old version\n"]
 
     describe "status" $ do
         scenario "lists what runs, and what is off but on the list" $ \at -> do
@@ -374,7 +392,7 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             ran <- factory at ["add", at.from </> "nowhere"]
 
             ran.code `shouldBe` 1
-            take 1 ran.err `shouldSatisfy` all ("fatal: " `Text.isPrefixOf`)
+            ran.err `shouldSatisfy` any ("fatal: " `Text.isPrefixOf`)
 
     describe "update" $ do
         scenario "restarts all but admin with the new version's program" $ \at -> do
@@ -429,6 +447,19 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             Text.unlines ran.err
                 `shouldSatisfy` Text.isInfixOf "such as in your NixOS or Home Manager configuration"
             upgrades at `shouldReturn` []
+
+    describe "an unclear answer of HERDR about a pane" $
+        scenario "stops each command before it changes anything" $ \at -> do
+            factory at ["start", "b"] `endsWith` 0
+            before <- (,) <$> tabs at <*> started at
+            writeFile (at.fakes </> "unclear") ""
+
+            for_ [["start", "it's a"], ["stop", "b"], ["restart"]] $ \command ->
+                factory at command `endsWith` 1
+
+            (,) <$> tabs at <*> started at `shouldReturn` before
+            signals at `shouldReturn` []
+            savedNames at `shouldReturn` ["b"]
 
     describe "outside HERDR" $
         scenario "refuses each command but add, and does nothing" $ \at ->
@@ -607,6 +638,12 @@ writeData at file =
             , "inside" .= [at.fakes </> "inside"]
             , "prepare" .= (at.fakes </> "prepare")
             , "launcher" .= at.launcher
+            , "ownFolders"
+                .= object
+                    [ "folder" .= ownFolder
+                    , "chief" .= ("chief" :: Text)
+                    , "admin" .= ("admin" :: Text)
+                    ]
             , "homeFlags" .= ["--home" :: Text]
             , "tmux"
                 .= object
@@ -674,7 +711,10 @@ allIn :: [Text] -> Text -> Bool
 allIn parts whole = all (`Text.isInfixOf` whole) parts
 
 home :: At -> FilePath
-home at = at.repo.root </> ".kategory-factory"
+home at = at.repo.root </> ownFolder
+
+ownFolder :: FilePath
+ownFolder = ".factory"
 
 savedList :: At -> IO [Text]
 savedList at = Text.lines <$> TextIO.readFile (home at </> "repos")
@@ -693,6 +733,14 @@ linesOf file = do
 
 started :: At -> IO [Text]
 started at = foldMap (maybe [] pure . Text.stripPrefix "start ") <$> logged at
+
+-- | The folder's name of each server it says did not come up.
+notUp :: Ran -> [Text]
+notUp ran =
+    [ Text.takeWhileEnd (/= '/') (fst (Text.breakOn ". Its tab" line))
+    | line <- ran.err
+    , "did not come up" `Text.isInfixOf` line
+    ]
 
 -- | The signal that ended each agent, and its folder's name.
 signals :: At -> IO [Text]
@@ -715,7 +763,8 @@ marks at = do
 -- The fakes. A mark holds a program's pid, folder and argv, and is there while it runs.
 
 {- | HERDR 0.9.5 as far as the factory calls it. Each pane is a folder. A shell
-types the command, and its tab closes once the shell exits.
+types the command, and its tab closes once the shell exits. With the file
+@unclear@ it cannot tell what a pane runs.
 -}
 fakeHerdr :: [String]
 fakeHerdr =
@@ -729,6 +778,7 @@ fakeHerdr =
     , "'pane get')"
     , "  printf '{\"result\":{\"pane\":{\"pane_id\":\"%s\",\"workspace_id\":\"w1\"}}}' \"$3\" ;;"
     , "'pane process-info')"
+    , "  [ ! -e \"$FAKES/unclear\" ] || { echo '{\"error\":{\"code\":\"internal_error\",\"message\":\"no\"}}' >&2; exit 1; }"
     , "  pane=$panes/$4; cwd="
     , "  shown() {"
     , "    printf '%s{\"pid\":%s,\"cwd\":\"%s\",\"argv\":[%s]}' \"$sep\" \"$pid\" \"$cwd\" \"$argv\"; sep=,"

@@ -1,6 +1,7 @@
 module Processes.Factory.Logic.EndSpec (spec) where
 
 import Data.Foldable (for_)
+import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Hedgehog (assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -24,9 +25,9 @@ spec = do
                 let planned = concat (ends chief caller request found)
                 cover 20 "ends something" (not (null planned))
                 for_ planned $ \program -> do
-                    assert (program.pane /= Just caller.pane)
+                    assert (paneOf program.kind /= Just caller.pane)
                     assert
-                        ( program.kind == Detached
+                        ( isNothing (paneOf program.kind)
                             || any ((`Set.notMember` caller.repositories) . (.repository)) program.place
                         )
 
@@ -35,7 +36,7 @@ spec = do
             named <- forAll genRepositories
             found <- forAll genFound
             for_ (concat (ends chief caller (Restart (Only named)) found)) $ \program -> do
-                assert (program.kind `elem` [Server, Waiting])
+                assert (isServing program.kind)
                 assert (any ((`Set.member` named) . (.repository)) program.place)
 
         it "stops chief, then the agents, then the other servers" $
@@ -77,17 +78,10 @@ spec = do
   where
     chief = repositoryAt 0
     nobody = Caller {pane = paneAt 99, repositories = Set.empty}
-    server = runs Server (Group . pid) onPane
-    relayed = runs Relayed (Single . pid) onPane
-    detached = runs Detached (Single . pid) (const Nothing)
-    onPane = Just . paneAt
-    runs kind target pane n =
-        Found
-            { kind
-            , pane = pane n
-            , target = target n
-            , place = Just (servedAt n)
-            }
+    server n = runs (Server (paneAt n) (pid n)) n
+    relayed n = runs (Relayed (paneAt n) (pid n)) n
+    detached n = runs (Detached (pid n)) n
+    runs kind n = Found {kind, place = Just (servedAt n)}
 
 -- | One look a second: each signal with its second, and what is left if it is done.
 signalsOf ::

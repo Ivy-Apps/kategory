@@ -1,5 +1,5 @@
 -- | What a pane holds, told by its programs alone: a tab's label can be renamed.
-module Processes.Factory.Logic.Find (seen) where
+module Processes.Factory.Logic.Find (seen, fileName) where
 
 import Control.Applicative ((<|>))
 import Data.Foldable (find)
@@ -15,23 +15,15 @@ server the user opened by hand is found too, as it looks the same.
 seen :: Names -> Pane -> Maybe (Seen (Maybe Text))
 seen names here = server <|> relayed <|> waiting <|> users
   where
-    server = ours Server (const wholeGroup) <$> first' serves
+    server = ours (const (Server here.pane here.group)) <$> first' serves
     relayed
-        | any relays here.programs = ours Relayed (Single . (.pid)) <$> first' remote
+        | any relays here.programs = ours (Relayed here.pane . (.pid)) <$> first' remote
         | otherwise = Nothing
-    waiting = ours Waiting (const wholeGroup) <$> first' loops
+    waiting = ours (const (Waiting here.pane here.group)) <$> first' loops
     users = Users . (.folder) <$> first' isAgent
 
     first' holds = find holds here.programs
-    wholeGroup = Group here.group
-    ours kind target program =
-        Ours
-            Found
-                { kind
-                , pane = Just here.pane
-                , target = target program
-                , place = program.folder
-                }
+    ours kindOf program = Ours Found {kind = kindOf program, place = program.folder}
 
     isAgent program = any ((`Set.member` names.agents) . fileName) (take 1 program.argv)
     serves program = isAgent program && take 1 (drop 1 program.argv) == [names.serve]
@@ -43,5 +35,6 @@ seen names here = server <|> relayed <|> waiting <|> users
 scriptWords :: Program -> [Text]
 scriptWords = map fileName . take 2 . (.argv)
 
+-- | The last name of a path.
 fileName :: Text -> Text
 fileName = Text.takeWhileEnd (/= '/')

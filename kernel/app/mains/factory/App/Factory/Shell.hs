@@ -24,7 +24,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
+import Data.Text.Encoding (decodeUtf8Lenient)
 import Data.Text.IO qualified as TextIO
 import Data.Traversable (for)
 import Processes.Factory.Api
@@ -41,6 +41,7 @@ import Processes.Relay.Api (
 import Shared.Effects.Impl.Child (apart, captured, numberOf, pollUntil, runs)
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Effects.Impl.Console (useUtf8)
+import Shared.Effects.Impl.FileSystem (replaceWhole)
 import Shared.Effects.Impl.Lock (withLock)
 import Shared.Effects.Impl.PrivateDirectory (createPrivateDirectory)
 import Shared.Stored.Artifact (absPath, absPathText, pathText)
@@ -54,7 +55,6 @@ import System.Directory (
     getHomeDirectory,
     listDirectory,
     makeAbsolute,
-    renameFile,
  )
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode (..), exitWith)
@@ -90,7 +90,7 @@ obey file self = \case
         enter
             =<< maybe (refuse "its data file cannot be read") pure . readSetup
             =<< ByteString.readFile file
-    changing act = entered >>= \world -> alone world (act world)
+    changing act = entered >>= \world -> alone world.folder (act world)
     scopeOf [] = pure Everything
     scopeOf named = Only . Set.fromList . map (.repository) <$> traverse placeNamed named
 
@@ -117,9 +117,11 @@ enter setup = do
     here <- variable "HERDR_PANE_ID"
     (pane, workspace) <-
         answerOf readHere =<< called herdr (getPane (Text.pack here))
-    folder <- (</> ".kategory-factory") <$> (canonicalizePath =<< getHomeDirectory)
-    chief <- home (folder </> "chief")
-    admin <- home (folder </> "admin")
+    folder <-
+        (</> Text.unpack setup.ownFolders.folder)
+            <$> (canonicalizePath =<< getHomeDirectory)
+    chief <- home (folder </> Text.unpack setup.ownFolders.chief)
+    admin <- home (folder </> Text.unpack setup.ownFolders.admin)
     pure World {setup, herdr, pane, workspace, folder, chief, admin}
   where
     variable name =
@@ -134,10 +136,10 @@ homesOf :: World -> [Served]
 homesOf world = [world.chief, world.admin]
 
 -- | Around all that reads, decides and writes, so no two commands mix.
-alone :: World -> IO Bool -> IO Bool
-alone world act = do
-    createPrivateDirectory world.folder
-    withLock (world.folder </> "lock") $ \case
+alone :: FilePath -> IO Bool -> IO Bool
+alone folder act = do
+    createPrivateDirectory folder
+    withLock (folder </> "lock") $ \case
         True -> act
         False ->
             refuse "another kategory-factory command runs now. Try again once it is done."
@@ -147,13 +149,13 @@ alone world act = do
 start :: World -> [Served] -> IO Bool
 start world named = do
     (_, now) <- look world
-    wanted <- afterStart now named <$> readSaved world
+    wanted <- afterStart now named <$> readSaved world.folder
     let opening = toOpen now (homesOf world <> wanted.placed)
     for_ wanted.missing $ \gone ->
         say
             ( gone
                 <> " is no git repository now. Delete its line in "
-                <> Text.pack (savedFile world)
+                <> Text.pack (savedFile world.folder)
                 <> " if it is gone for good."
             )
     -- Also with nothing to open: the homes get this version's files.
@@ -162,7 +164,7 @@ start world named = do
         if ready
             then do
                 -- Before the tabs: HERDR may fail after the first of them.
-                writeSaved world wanted
+                writeSaved world.folder wanted
                 traverse_ (open world) opening
                 allUp world opening
             else pure False
@@ -171,7 +173,7 @@ start world named = do
 stop :: World -> Scope -> IO Bool
 stop world scope = do
     (_, now) <- look world
-    writeSaved world . afterStop now scope =<< readSaved world
+    writeSaved world.folder . afterStop now scope =<< readSaved world.folder
     (sights, left) <- end world now.caller (Stop scope)
     traverse_ say (leftByStop now.caller scope (map snd sights))
     pure (null left)
@@ -208,7 +210,7 @@ restart world spare scope = do
 status :: World -> IO ()
 status world = do
     (seen', _) <- look world
-    saved <- readSaved world
+    saved <- readSaved world.folder
     for_ (nubOrdOn (.repository) (homesOf world <> serversIn seen' <> saved.placed)) $ \served ->
         TextIO.putStrLn
             (statusText (kindsIn ((== served.repository) . (.repository)) seen') served)
@@ -358,9 +360,7 @@ inTmux tmux = do
             ( Nothing
             , Ours
                 Found
-                    { kind = Detached
-                    , pane = Nothing
-                    , target = Single pid
+                    { kind = Detached pid
                     , place = Just (Text.drop 1 rest)
                     }
             )
@@ -444,7 +444,7 @@ allUp world servers = do
             [ (server, kinds)
             | server <- servers
             , let kinds = kindsIn (== server) sights
-            , Server `notElem` kinds
+            , not (any isServer kinds)
             ]
 
 plan ::
@@ -491,24 +491,21 @@ send signal target = case target of
 
 -- The saved set: a path a line.
 
-savedFile :: World -> FilePath
-savedFile world = world.folder </> "repos"
+savedFile :: FilePath -> FilePath
+savedFile = (</> "repos")
 
-readSaved :: World -> IO Saved
-readSaved world = do
-    there <- doesFileExist (savedFile world)
-    saved <- if there then ByteString.readFile (savedFile world) else pure mempty
+readSaved :: FilePath -> IO Saved
+readSaved folder = do
+    there <- doesFileExist (savedFile folder)
+    saved <- if there then ByteString.readFile (savedFile folder) else pure mempty
     uncurry Saved . partitionEithers
         <$> traverse place (filter (not . Text.null) (Text.lines (decodeUtf8Lenient saved)))
 
 -- | Whole or not at all.
-writeSaved :: World -> Saved -> IO ()
-writeSaved world saved = do
-    ByteString.writeFile new . encodeUtf8 . Text.unlines $
+writeSaved :: FilePath -> Saved -> IO ()
+writeSaved folder saved =
+    replaceWhole (savedFile folder) . Text.unlines $
         map (pathText . (.folder)) saved.placed <> saved.missing
-    renameFile new (savedFile world)
-  where
-    new = savedFile world <> ".new"
 
 -- Programs.
 
