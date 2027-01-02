@@ -73,11 +73,13 @@ import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Api (Outcome (..), parseCorrection)
 import Facts.Questions.Api (
     Above (..),
+    Asker (..),
     Kind (..),
     Need (..),
     Proposal (..),
     QuestionEvent (..),
     Route (..),
+    kindName,
  )
 import Facts.Review.Api (
     DiffFacts (..),
@@ -1107,15 +1109,40 @@ spec = describe "App.Command" $ do
                 Right (OnRun (AskOwn kind how question _)) -> (kind, how, oneLineText question) `shouldBe` (Scope, ByRow, "include docs?")
                 _ -> expectationFailure "not a question"
 
+        it "takes --to user as the run's own question sent up at once" $
+            case parse ["ask", "--kind", "Pick", "--to", "user", "which", "rows?"] of
+                Right (OnRun (AskOwn kind how question _)) ->
+                    (kind, how, oneLineText question) `shouldBe` (Pick, ToUser, "which rows?")
+                _ -> expectationFailure "not a question sent to the user"
+
         it
-            "takes --to user as the run's own question sent up at once, and refuses it with --from"
-            $ case ( parse ["ask", "--kind", "Pick", "--to", "user", "which", "rows?"]
-                   , parse ["ask", "--kind", "Pick", "--to", "user", "--from", "fixer", "q?"]
-                   ) of
-                (Right (OnRun (AskOwn kind how question _)), Left refused) ->
-                    (kind, how, oneLineText question, refused)
-                        `shouldBe` (Pick, ToUser, "which rows?", "--to with --from")
-                _ -> expectationFailure "not a question sent to the user and a refusal"
+            "keeps the run's own Design or Scope question with --to self, and refuses each other kind"
+            $ [ case parse ["ask", "--kind", kindName kind, "--to", "self", "which", "rows?"] of
+                    Right (OnRun (AskFrom kept from question _)) -> Right (kept, from, oneLineText question)
+                    Right _ -> Left "not a question put to the run"
+                    Left refused -> Left refused
+              | kind <- [minBound .. maxBound]
+              ]
+                `shouldBe` [ Left "--to self on a Fact question"
+                           , Left "--to self on a Pick question"
+                           , Right (Design, Itself, "which rows?")
+                           , Right (Scope, Itself, "which rows?")
+                           , Left "--to self on a Confirm question"
+                           , Left "--to self on a Security question"
+                           , Left "--to self on a Stuck question"
+                           ]
+
+        it "refuses --to with --from, and any other --to, naming the two it takes" $
+            map
+                (fmap whatAndWhy . refusal . (["ask", "--kind", "Design"] <>))
+                [ ["--to", "user", "--from", "fixer", "q?"]
+                , ["--to", "self", "--from", "fixer", "q?"]
+                , ["--to", "10x", "q?"]
+                ]
+                `shouldBe` [ Right ("--to with --from", ownOnly)
+                           , Right ("--to with --from", ownOnly)
+                           , Right ("--to 10x", "--to is one of user|self")
+                           ]
 
         it
             "takes an answer as chosen, --other as a reply none of the options covers, and --park as why it waits"
@@ -1375,8 +1402,8 @@ spec = describe "App.Command" $ do
 
         it "takes a question's kind in any case" $
             [ kind
-            | kindName <- ["design", "DESIGN", "Design"]
-            , Right (OnRun (AskOwn kind _ _ _)) <- [parse ["ask", "--kind", kindName, "q?"]]
+            | typed <- ["design", "DESIGN", "Design"]
+            , Right (OnRun (AskOwn kind _ _ _)) <- [parse ["ask", "--kind", typed, "q?"]]
             ]
                 `shouldBe` [Design, Design, Design]
 
@@ -2048,6 +2075,9 @@ spec = describe "App.Command" $ do
     -- A clean review recorded where the run of these events takes none.
     noArrowAt :: [Event] -> Refusal
     noArrowAt events = NoEdge (runAt events).at . outcomeEvent . outcome $ ReviewClean sha
+    ownOnly :: Text
+    ownOnly =
+        "--to places only the run's own question; a worker's or a child's is triaged here"
     whatAndWhy :: Failure -> (Text, Text)
     whatAndWhy failure = (failure.what, failure.why)
     whatAndFixes :: Failure -> (Text, NonEmpty Text)

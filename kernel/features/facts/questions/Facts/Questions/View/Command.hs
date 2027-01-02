@@ -18,10 +18,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Questions.Data.Derived.Routing (Route (..))
-import Facts.Questions.Data.Stored.Asking (Asker)
+import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (
     Basis (..),
-    Kind,
+    Kind (..),
     Proposal (..),
     kindName,
  )
@@ -47,7 +47,7 @@ import Shared.Stored.Text (OneLine)
 data Asked
     = -- | The run's own, sent as its row says or to the user at once.
       OwnQuestion Kind Route OneLine (Set RunLabel)
-    | -- | One a worker or a child run put to the run.
+    | -- | One put to the run, for its triage: a worker's, a child run's or its own.
       PutQuestion Kind Asker OneLine (Set RunLabel)
 
 -- | @state ask@, the @--from@ it takes read by this parser.
@@ -61,8 +61,8 @@ askInfo asker =
             <*> optional
                 ( textOption
                     "to"
-                    "user"
-                    "the run's own question, sent up at once: asked of the user, or handed back by a child"
+                    "user|self"
+                    "the run's own question: user sends it up at once, asked of the user or handed back by a child; self keeps a Design or Scope one here, to rule on"
                 )
             <*> labelsOption
             <*> sentence "<question>"
@@ -82,22 +82,38 @@ askOf ::
 askOf asker kind from to labels question = case (from, to) of
     (Nothing, Nothing) -> own ByRow
     (Nothing, Just "user") -> own ToUser
-    (Nothing, Just other) -> Left (usage ("--to " <> other) "a question is only sent to the user")
+    (Nothing, Just "self") -> put (keptHere =<< kindOf kind) (Right Itself)
+    (Nothing, Just other) -> Left (usage ("--to " <> other) "--to is one of user|self")
     (Just _, Just _) ->
         Left
             ( usage
                 "--to with --from"
-                "only the run's own question is sent up at once; a worker's or a child's is triaged here"
+                "--to places only the run's own question; a worker's or a child's is triaged here"
             )
-    (Just raw, Nothing) ->
-        PutQuestion
-            <$> kindOf kind
-            <*> asker raw
-            <*> oneLine question
-            <*> labels
+    (Just raw, Nothing) -> put (kindOf kind) (asker raw)
   where
+    put kept asking =
+        PutQuestion <$> kept <*> asking <*> oneLine question <*> labels
     own route =
         OwnQuestion <$> kindOf kind <*> pure route <*> oneLine question <*> labels
+
+-- | A kind whose question the run may keep to rule on: the two its plan can settle.
+keptHere :: Kind -> Either Failure Kind
+keptHere kind = case kind of
+    Design -> Right kind
+    Scope -> Right kind
+    Fact -> refused
+    Pick -> refused
+    Confirm -> refused
+    Security -> refused
+    Stuck -> refused
+  where
+    refused =
+        Left
+            ( usage
+                ("--to self on a " <> kindName kind <> " question")
+                "only a Design or Scope question stays with the run: ask this one without --to self"
+            )
 
 -- | A kind in any case: the hand-back's @NEEDS_DECISION <Kind>@ alone is spelled exactly.
 kindOf :: Text -> Either Failure Kind

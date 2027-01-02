@@ -493,7 +493,7 @@ data RunCommand
       Void Natural Text
     | -- | The run's own question, sent as its row says or to the user at once, under these labels.
       AskOwn Kind Route OneLine (Set RunLabel)
-    | -- | A question a worker or a child run put to the run, under these labels.
+    | -- | A question put to the run for its triage, a worker's, a child run's or its own, under these labels.
       AskFrom Kind Asker OneLine (Set RunLabel)
     | -- | A question's id as typed, checked against the run's open ones ('openQid').
       RuleOn Text Raise Proposal
