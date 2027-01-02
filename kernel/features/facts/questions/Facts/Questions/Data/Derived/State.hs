@@ -35,6 +35,8 @@ data Grounds = Grounds
     { run :: RunId
     , seen :: Set EventId
     -- ^ Every line the run logged.
+    , askedOn :: Set EventId
+    -- ^ Every id of the line that asked the question the event names: none when it is not pending.
     , rung :: Rung
     , principal :: Principal
     , held :: Maybe Reply

@@ -138,6 +138,7 @@ spec = describe "a question's event" $ do
         Grounds
             { run = runId "r7f2"
             , seen = Set.empty
+            , askedOn = Set.empty
             , rung = Lead
             , principal = ByUser OwnPr
             , held = Nothing

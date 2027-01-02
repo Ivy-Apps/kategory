@@ -16,11 +16,14 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 | `nix run .#kernel-test-<rank>-<feature> [-- <pattern>]` | `cabal test <rank>-<feature>-test`, such as `kernel-test-facts-gaps`, or `kernel-test-run` for `run/`: one folder's unit specs, fixed seed: a slice runs its own folder's. Builds only that suite and its deps |
 | `nix run .#kernel-test [-- <pattern>]` | `cabal test unit-test`, every feature's unit specs, fixed seed. Refused bare for an agent that can edit: the full suite runs in CI or the final `just check` |
 | `nix run .#kernel-e2e [-- <pattern>]` | `cabal test state-e2e`, the E2E suite, fixed seed |
-| `nix run .#kernel-lint [-- --full]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` and `typos` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the middle two) |
+| `nix run .#kernel-lint [-- --full \| <base>]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` and `typos` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the middle two). On a task branch of an epic pass `origin/<epic branch>`, never on the epic itself |
 | `nix run .#kernel-accept` | Not a check: after a test run, moves each `.actual` newer than its golden over it and deletes the rest |
 | `nix run .#kernel-coverage [-- <pattern>]` | Not a check, and in no CI job: `hpc report --per-module` after the unit suite, or the examples the pattern selects |
 | `nix develop -c just tech haskell` | One Nix build of every suite and its two checks (`haskell-tests`, and `haskell-e2e` as a part per spec file, side by side), the lint check, cabal's offline build plan and the runners' shellcheck |
 | `nix develop -c just check` | Once, at the end |
+
+The quick, test and coverage runners refuse a `.hs` file the `.cabal` file does
+not list: exit 2, before any build.
 
 `kernel-build` is `cabal build all`. `just kernel <runner> <args>` is the same
 as `nix run .#kernel-<runner> -- <args>`.

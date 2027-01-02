@@ -35,6 +35,8 @@ data Slot
     | PrSlot
     | -- | The seq of a line of the run, as @state dump@ prints it.
       SeqSlot
+    | -- | A logged line's id, @run:seq@ or a hook's digest, as @--basis@ takes it.
+      EventIdSlot
     | NotesSlot
     | -- | The requirements file in the notes dir ('App.Next.requirementsPath').
       RequirementsSlot
@@ -80,6 +82,7 @@ slotName = \case
     ShaSlot -> "<sha>"
     PrSlot -> "<pr-url>"
     SeqSlot -> "<seq>"
+    EventIdSlot -> "<event-id>"
     NotesSlot -> "<notes>"
     RequirementsSlot -> "<requirements>"
     RunSlot -> "<run>"

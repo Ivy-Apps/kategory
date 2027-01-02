@@ -25,13 +25,20 @@ who owns each decision.
 
 - **Ask, do not guess.** Every question, yours or one a worker hands back,
   goes through `state ask --kind <K> "<question>"`; kinds, who answers each
-  and answer forms: `${CLAUDE_SKILL_DIR}/references/blockers.md`. Then do as
-  it prints:
+  and answer forms: `${CLAUDE_SKILL_DIR}/references/blockers.md`. Under a
+  parent run, check your confirmed plan and your brief first. A `Design` or
+  `Scope` question they settle: ask your own with `--to self`. Tag a worker's
+  with `state ask --kind <K> --from <role> "<question>"` if its hand-back gave
+  no qid. Then `state rule` with `--basis <event-id>` for both. Not settled:
+  plain `state ask` for your own, `state forward` for a worker's.
+  Then do as it prints:
   - `ASK user`: notify the user, then the question as your final text, as
     the Asking rules say; then `state answer <qid> <answer>`.
   - `ANSWER yourself` or `RUN state rule ...`: `state rule <qid> --answer <a>
-    --why <w> --cost <c>` when your row answers or your plan is confirmed;
-    else `state forward <qid>`, and do what that prints.
+    --why <w> --cost <c>`, plus `--basis <event-id>` where the printed line
+    has it, when your row answers or, with nobody but the user above you,
+    your plan is confirmed; else `state forward <qid>`, and do what that
+    prints.
   - `HANDBACK <line>`: end your turn with `<line>` and the lines under it
     (`Run:`, `Ruling`), then your last finished step and the head SHA, all
     work pushed. Resumed with the answer: record it if `state next` says. After

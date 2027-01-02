@@ -66,11 +66,12 @@ data Durability = Full | Unsynced
     deriving stock (Eq, Show)
 
 {- | What an open does when the stored projections are not these, by DDL or
-version. 'Refresh' rebuilds them, as every @state@ call does. 'LeaveStale'
-does not look at them: a long-lived process, whose binary a newer kernel may
-have replaced, must not rebuild a store back to its own projections. It is
-only for an action that touches no projection, as 'Engine.Store.Effects.Log.Locked'
-would write them. Both still migrate an older schema and refuse a newer.
+version. 'Refresh' rebuilds them, as every @state@ call but @state wake ended@
+does. 'LeaveStale' does not look at them: a long-lived process or a sleeper's
+poll, whose binary a newer kernel may have replaced, must not rebuild a store
+back to its own projections. It is only for an action that writes no
+projection, as 'Engine.Store.Effects.Log.Locked' would. Both still migrate an
+older schema and refuse a newer.
 -}
 data OnStale = Refresh | LeaveStale
     deriving stock (Eq, Show)

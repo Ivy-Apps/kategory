@@ -1349,7 +1349,7 @@
       ["Fuel", 265, "17b6f7700251"],
       ["Gaps", 727, "dadfd595bbb9"],
       ["Repo rules", 586, "64131be3956a"],
-      ["Tool calls", 237, "b7a18a881198"],
+      ["Tool calls", 414, "1c372e025d3e"],
       ["Writing for people", 1025, "e6c26c89d1d0"],
       ["Writing style", 198, "e6168c8c1065"]
     ],
@@ -1376,7 +1376,7 @@
       ["Engineering principles", 2724, "53c8b8bcd54e"],
       ["Ask, do not guess", 276, "d1d67f6bdb41"],
       ["Claims", 84, "cf635d45091a"],
-      ["Reading code", 664, "8c54f886dd58"]
+      ["Reading code", 664, "54f902fd5b8d"]
     ],
     "frontend/instructions/topics/engineering/tests.md": [
       ["What a good test is", 493, "e43670dceff1"],
@@ -1444,7 +1444,7 @@
       ["Category theorist", 127, "327781021ae5"],
       ["Task", 6185, "b16f06f89ddb"],
       ["Where to look", 768, "5baf7ccc98a0"],
-      ["Example", 973, "c4697a52a693"],
+      ["Example", 1000, "95f3cd3add18"],
       ["Steps", 2094, "3d2bf7da4cf6"],
       ["Output", 481, "75508880525f"]
     ],
@@ -1752,7 +1752,7 @@
       ["Rules", 4303, "757c9c9b9f81"],
       ["Fuel rows", 238, "71ecdafe1afa"],
       ["States", 1599, "4b6f7e275223"],
-      ["Steps", 15160, "c1bb26464fb5"],
+      ["Steps", 15254, "8ce0a0700e9e"],
       ["Epics", 2144, "d1908f4f0406"],
       ["Failures", 4931, "ac4c9f89768e"],
       ["Resume", 2158, "227836eab138"]
@@ -2001,7 +2001,7 @@
     "frontend/skills/custom/engineer/SKILL.md": [
       ["(start)", 669, "00a87db5a055"],
       ["Engineer", 834, "81fbdd6970ba"],
-      ["Rules", 6633, "ae48fa274789"],
+      ["Rules", 7120, "f894a9d3dec9"],
       ["Fuel rows", 255, "a9c6a341c135"],
       ["States", 2752, "812b0330c296"],
       ["State hooks", 1231, "751e633de9f1"],
@@ -2010,9 +2010,9 @@
     "frontend/skills/custom/engineer/references/blockers.md": [
       ["Questions and blockers", 334, "6c4b2a8886a7"],
       ["The stop rule", 1274, "1a2d35338a28"],
-      ["Who answers", 1444, "0c520c317b95"],
-      ["Answers", 644, "2d21dc4062c7"],
-      ["Triage", 3107, "e22a77a1af43"],
+      ["Who answers", 2569, "bac4872d48dc"],
+      ["Answers", 1160, "5f55d3cbe65b"],
+      ["Triage", 3194, "a0e85fca8849"],
       ["Stops", 396, "f9135eb84b3e"]
     ],
     "frontend/skills/custom/engineer/references/present.md": [

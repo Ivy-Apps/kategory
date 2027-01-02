@@ -9,6 +9,7 @@ import App.Record (
  )
 import App.Testlib.ActionGen (genAction)
 import App.Testlib.PrintedPr (printedPr)
+import Control.Monad (when)
 import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -77,7 +78,7 @@ import Facts.Questions.Api (
     Above (..),
     Asker (..),
     Asking (..),
-    Basis (Obvious),
+    Basis (..),
     Kind (..),
     Proposal (..),
     Question (..),
@@ -170,7 +171,12 @@ import Shared.Stored.FlowName (
     ledFlow,
  )
 import Shared.Stored.Fuel (Fuel (..))
-import Shared.Stored.Id (AgentId (..), SpanId (..), TaskRef (..))
+import Shared.Stored.Id (
+    AgentId (..),
+    EventId (Numbered),
+    SpanId (..),
+    TaskRef (..),
+ )
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (
@@ -908,6 +914,20 @@ spec = describe "App.Next" $ do
             -- What the run states of each task.
             taskLines tasks =
                 filter ("task " `Text.isPrefixOf`) . factLines tenXGraph noFacts . tenXAt tasks
+            -- The children state show says a restart lost.
+            shownLost state =
+                [ runId lost
+                | "task" : _ : "child" : lost : rest <-
+                    map Text.words (factLines tenXGraph noFacts state)
+                , "lost at a restart" `Text.isPrefixOf` Text.unwords rest
+                ]
+            -- The children state next resumes as lost at a restart.
+            resumedLost state =
+                [ child'
+                | let advice = advise steps tenXGraph noFacts state
+                , Resume child' why <- advice.action : advice.more
+                , "lost at a restart" `Text.isPrefixOf` why
+                ]
         it "spawns the next free task" $
             nextIn (t1 :| [t2]) [OfWorkgraph (Spawned (childOf "c1" "t1"))]
                 `shouldBe` engineerFor "t2"
@@ -1089,6 +1109,41 @@ spec = describe "App.Next" $ do
                     `shouldBe` [ AwaitMerge ((TaskId "t1", Just prUrl) :| [])
                                , offering ["state record merge.done <pr-url>", "state record merge.next_round"]
                                ]
+        it
+            "leaves the fan-out past a merged task's child once its agent is released, not lost or handed over"
+            $ do
+                let movedTo status =
+                        [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+                        , OfWorkgraph (TaskMoved (refTo "t1") status)
+                        ]
+                    merged = movedTo (Merged prUrl)
+                    released = OfWorkgraph (Gone (runId "c1") (Released (oneLine "its work is merged")))
+                map
+                    (State.nodeName . (.at) . tenXAt (t1 :| []))
+                    [ merged
+                    , merged <> [OfEngine Restarted]
+                    , merged <> [OfWorkgraph (Gone (runId "c1") (HandoverBy Context))]
+                    , merged <> [released]
+                    , movedTo (InReview prUrl) <> [released]
+                    , merged <> [released, OfWorkgraph (Resumed (runId "c1") Nothing)]
+                    ]
+                    `shouldBe` map
+                        StateName
+                        ["engineers", "engineers", "engineers", "merge", "engineers", "engineers"]
+        it
+            "leaves the fan-out past a merged task's released child after a restart with a task open"
+            $ do
+                let merges engineer task =
+                        [ OfWorkgraph (Spawned (childOf engineer task))
+                        , OfWorkgraph (TaskMoved (refTo task) (Merged prUrl))
+                        , OfWorkgraph (Gone (runId engineer) (Released (oneLine "its work is merged")))
+                        ]
+                State.nodeName
+                    ( tenXAt
+                        (t1 :| [t2])
+                        (merges "c1" "t1" <> [OfEngine Restarted] <> merges "c2" "t2")
+                    ).at
+                    `shouldBe` StateName "merge"
         it
             "records and awaits the merge of a task ruled IMPORTANT, by its child or the run, like any other"
             $ do
@@ -1291,26 +1346,31 @@ spec = describe "App.Next" $ do
                 (t1 :| [])
                 [OfWorkgraph (Spawned (childOf "c1" "t1")), OfEngine Restarted]
                 `shouldBe` ["task t1: child c1 lost at a restart, tries 1"]
-        it "show_says_a_child_lost_at_a_restart_exactly_where_next_resumes_it"
+        it
+            "still_shows_a_parked_tasks_child_as_lost_past_the_fan_out_where_next_resumes_none"
+            $ do
+                let state =
+                        tenXAt
+                            (t1 :| [t2])
+                            [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+                            , OfWorkgraph (TaskMoved (refTo "t1") (Parked "out of scope" Nothing))
+                            , OfWorkgraph (TaskMoved (refTo "t2") (Parked "not needed" Nothing))
+                            , OfWorkgraph (TaskMoved (refTo "t1") (InCi prUrl))
+                            ]
+                (State.nodeName state.at, shownLost state, resumedLost state)
+                    `shouldBe` (StateName "merge", [runId "c1"], [])
+        it
+            "show_says_a_child_lost_at_a_restart_exactly_where_next_resumes_it_at_the_fan_out"
             . hedgehog
             $ do
                 let tasks = t1 :| [t2]
                 events <- forAll (genFanOutEvents tasks)
                 let state = tenXAt tasks events
-                    advice = advise steps tenXGraph noFacts state
-                    shown =
-                        [ runId lost
-                        | "task" : _ : "child" : lost : rest <-
-                            map Text.words (factLines tenXGraph noFacts state)
-                        , "lost at a restart" `Text.isPrefixOf` Text.unwords rest
-                        ]
-                    resumed =
-                        [ resumedChild
-                        | Resume resumedChild why <- advice.action : advice.more
-                        , "lost at a restart" `Text.isPrefixOf` why
-                        ]
-                cover 10 "a child lost at a restart" (not (null shown))
-                Set.fromList shown === Set.fromList resumed
+                    shown = shownLost state
+                    atFanOut = State.nodeName state.at == StateName "engineers"
+                cover 10 "a child lost at a restart" (atFanOut && not (null shown))
+                when atFanOut $
+                    Set.fromList shown === Set.fromList (resumedLost state)
         it
             "gone_keeps_tries_frees_its_task_and_resumes_a_fresh_agent_until_resumed"
             . hedgehog
@@ -1573,16 +1633,30 @@ spec = describe "App.Next" $ do
                                , "SPAWN researcher background: yes"
                                ]
 
-        it "names a basis in the triage line of a Security question only" $
-            map
-                ( \kind ->
-                    deliver
-                        Map.empty
-                        start
-                        (Triage (Question which.qid kind which.text) RulesOrForwards)
+        it
+            "triages a question before an older one that is parked or sent up"
+            $ do
+                let design n = Question (QId run n) Design (oneLine "which?")
+                    asked n = OfQuestion (Asked (Asking (design n) (StateName "implement") Itself) mempty)
+                    sentUp = OfQuestion (Forwarded (QId run 1) TheUser)
+                    parked = OfQuestion (QuestionParked (QId run 1) (oneLine "later"))
+                map
+                    (\since -> next nothingRead (runAt ([asked 1, sentUp] <> since <> [asked 2])))
+                    [[], [parked]]
+                    `shouldBe` replicate 2 (Triage (design 2) ForwardsOnly)
+
+        it
+            "names a basis in the triage line of a Security question, and an event only where the plan settles it"
+            $ map
+                ( \(kind, how) ->
+                    deliver Map.empty start (Triage (Question which.qid kind which.text) how)
                 )
-                [Design, Security]
+                [ (Design, RulesOrForwards)
+                , (Design, RulesSettledOrForwards)
+                , (Security, RulesOrForwards)
+                ]
                 `shouldBe` [ "RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> | state forward r7f2:1 - Design r7f2:1: which store?"
+                           , "RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> --basis <event-id> | state forward r7f2:1 - Design r7f2:1: which store?"
                            , "RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> --basis <event-id>|obvious:<why> | state forward r7f2:1 - Security r7f2:1: which store?"
                            ]
 
@@ -1592,8 +1666,19 @@ spec = describe "App.Next" $ do
                 flow <- forAll Gen.enumBounded
                 kind <- forAll Gen.enumBounded
                 from <- forAll (Gen.element [Itself, Subagent (AgentRole "skeptic")])
+                -- Under a parent run twice as often: only there does a plan settle a question.
+                principal <-
+                    forAll . Gen.element $
+                        [start.principal, ByCaller OwnPr, child.principal, child.principal]
+                basis <-
+                    forAll . Gen.element $
+                        [ Nothing
+                        , Just (Obvious (oneLine "read"))
+                        , Just (AnsweredBy (Numbered run 1))
+                        , Just (AnsweredBy (Numbered run 0))
+                        ]
                 let asked = Question (QId run 1) kind (oneLine "which?")
-                    began = start {Event.flow = Leads flow}
+                    began = start {Event.flow = Leads flow, principal}
                     logged events =
                         replay
                             (flowGraph (ledFlow flow))
@@ -1603,17 +1688,23 @@ spec = describe "App.Next" $ do
                                     : events
                                 )
                             )
-                    based = ruling {basis = Just (Obvious (oneLine "read"))}
                 line <- deliver Map.empty began . next nothingRead <$> evalEither (logged [])
                 let offered command = command `Text.isInfixOf` line
                     taken = isRight . logged . pure
+                    settledOnly = offered "--basis <event-id>" && not (offered "obvious:")
+                    -- Line 1 asks the question, so it settles nothing. Line 0 is any other.
+                    asOffered = case basis of
+                        Nothing -> not (offered "--basis")
+                        Just (Obvious _) -> not settledOnly
+                        Just (AnsweredBy event) -> event /= Numbered run 1 || not settledOnly
                 cover 10 "ruled only" (offered "state rule" && not (offered "state forward"))
                 cover
                     10
                     "forwarded only"
                     (offered "state forward" && not (offered "state rule"))
-                (offered "state rule", offered "state forward")
-                    === ( taken (OfQuestion (RuledOn asked.qid based))
+                cover 5 "ruled on a settling event" settledOnly
+                (offered "state rule" && asOffered, offered "state forward")
+                    === ( taken (OfQuestion (RuledOn asked.qid ruling {basis}))
                         , taken (OfQuestion (Forwarded asked.qid (Ask.deliver began.principal)))
                         )
 

@@ -44,8 +44,8 @@ is `engineer`. `Security` is above every other kind: raise a question to it
 |---|---|---|---|---|---|
 | Fact | forwards | answers | answers | answers | never asked |
 | Pick | forwards | answers | answers | answers | answers |
-| Design | forwards | forwards | answers | answers if it passes the rule test | answers |
-| Scope | forwards | forwards | answers | answers if it passes the rule test | answers |
+| Design | forwards | answers if its plan or brief settles it, in a child run | answers | answers if it passes the rule test | answers |
+| Scope | forwards | answers if its plan or brief settles it, in a child run | answers | answers if it passes the rule test | answers |
 | Confirm | forwards | forwards | answers | answers if the task plan fits the confirmed breakdown | answers |
 | Security | forwards | forwards | answers | answers if the user already answered it, or it is obvious | answers |
 | Stuck | forwards | forwards | answers | answers if no retry was spent on it yet | answers |
@@ -55,13 +55,36 @@ ask` prints `ANSWER yourself` and a forward to the user is refused
 (`confirmed_rules`). Decide it with `state rule`, its why and its cost. A
 Security ruling still takes `--basis`: the confirm event's id or
 `obvious:<why>`. Add `--important` to a dangerous one: an irreversible data
-or stored-format change, auth, secrets or deploy. It never blocks a merge. A question for a parent run or your caller still goes up.
+or stored-format change, auth, secrets or deploy. It never blocks a merge.
+
+A question for your caller still goes up. So does one for a parent run, except
+one your plan settles.
+
+**What your plan settles.** This is for a child run: one with a parent run above
+it. Check your confirmed plan and your brief before you ask. When one of them
+settles a `Design` or `Scope` question, yours or a worker's, you rule it:
+
+- Your own: ask it with `--to self`, which keeps it in this run. A worker's
+  stays here too, once it has a qid: tag one without as Triage says.
+- Then `state rule` with `--basis <event-id>`: the line that settles it. For the
+  plan that is the `confirm.confirmed` line. For the brief it is the run's first
+  line, `started`.
+- `state dump <run>` prints each line with its `seq`. The id is `<run>:<seq>`.
+  A line a hook wrote has a `hook_digest`, and so has a parent's answer: its id
+  is `h:<hook_digest>`.
+- No basis, `obvious:<why>` or the question's own id is refused.
+- Your hand-back prints the ruling and its basis, so the parent sees both.
+
+When neither settles it, it goes up: plain `state ask` for your own, `state
+forward` for a worker's.
 
 ## Answers
 
 | You have | Run |
 |---|---|
-| A question your row forwards | `state ask --kind <K> --to user "<q>"`: asks and forwards in one; refused where your row answers the kind |
+| Your own `Design` or `Scope` question that your plan or brief settles, in a child run | `state ask --kind <K> --to self "<q>"`: it stays here for your `state rule --basis <event-id>`; refused for any other kind |
+| Your own question that your row forwards, or a `Design` or `Scope` one that your plan and brief do not settle | `state ask --kind <K> "<q>"`: asks and forwards in one. With only the user above you and your plan confirmed, it prints `ANSWER yourself` |
+| Your own `Pick` that whoever is above you should make | `state ask --kind Pick --to user "<q>"`: asks and forwards in one, with the same exception; `--to user` is refused for a `Fact` |
 | The user's pick | `state answer <qid> <answer>`; on a question still in triage it forwards and answers in one |
 | A reply no option covers, or a new request | `state answer <qid> --other <text>` |
 | No answer yet, on purpose | `state answer <qid> --park <why>`: the question stays open, the asker's `state next` prints `PARKED`, a later `state answer` closes it |
@@ -77,7 +100,7 @@ its evidence, give it one kind, run that line, then the Ask rule:
 
 | You find | Kind | Then |
 |---|---|---|
-| The plan, the notes or an answer already settle it | its own | `state rule`, the source as `--why`, then resume |
+| The plan, the notes or an answer already settle it | its own | `state rule` where Who answers lets you, the source as `--why` and its `--basis` where one is needed; else `state forward`; then resume |
 | A fact nobody has looked up | `Fact` | the fact path |
 | Work the plan does not hold | `Scope` | in this PR is a re-plan; a follow-up is a `gh issue create` issue (`--label harness` where the repo has it), linked in the PR body's Follow-ups; either of the last two resumes without it |
 | A choice the plan does not settle | `Design`, `Confirm` or `Security` | the answer that changes the plan is a re-plan; else resume |

@@ -1,8 +1,8 @@
 {- | What a run knows is a fold over its log (#351 section 7). A step event
 moves the run along one edge of the flow's graph, found by "Engine.Graph.Path", so a
 log the fold accepts is a path of @Run(F)@ (law Trace soundness). Every loop
-holds a capped step whose meter bounds it, and the stuck rule short-circuits
-it (law Bounded).
+holds a capped step, and the stuck rule short-circuits it. Between overrides,
+every loop but a talk the user drives is bounded (law Bounded).
 
 A question stays pending until this run rules on it or the answer comes down
 after a forward: a stop freezes it, for a reopen. Each is checked against the
@@ -56,6 +56,7 @@ module Run.Fold (
     appendTo,
     onRound,
     skipRefused,
+    applyEvent,
     reviewerRefused,
     Stuck (..),
     stuck,
@@ -321,6 +322,7 @@ import Shared.Stored.FlowName qualified as FlowName
 import Shared.Stored.Fuel (Area, Fuel (..), PerFuel, SkipWhen (..), atFuel)
 import Shared.Stored.Id (
     AgentId (..),
+    EventId (Numbered),
     EventRef (..),
     RunId,
     SpanId (..),
@@ -583,9 +585,22 @@ append g state envelope
         Right AlreadyLogged
     | otherwise = do
         next <- applyEvent g state envelope.seq envelope.event
-        Right (Appended next {seen = Set.insert (eventId envelope) state.seen})
+        Right
+            ( Appended
+                next
+                    { seen = Set.insert (eventId envelope) state.seen
+                    , askedOn = justAsked <> state.askedOn
+                    }
+            )
   where
     holds event = Gap.decide state.gaps event == Right Gap.Holds
+    justAsked =
+        Map.fromList
+            [ ( asking.question.qid
+              , Set.fromList [eventId envelope, Numbered envelope.run envelope.seq]
+              )
+            | OfQuestion (Asked asking _) <- [envelope.event]
+            ]
 
 begin :: OpenGraph -> Envelope -> Either Refusal RunState
 begin g envelope = case runStart envelope.event of
@@ -605,6 +620,7 @@ begin g envelope = case runStart envelope.event of
                 , refused = Nothing
                 , pending = []
                 , everAsked = Set.empty
+                , askedOn = Map.empty
                 , meters = Map.empty
                 , askedHere = []
                 , rulings = []
@@ -3002,6 +3018,7 @@ judged on event state =
         Ask.Grounds
             { run = state.run
             , seen = state.seen
+            , askedOn = foldMap (\qid -> Map.findWithDefault mempty qid state.askedOn) on
             , rung = rungOf state
             , principal = state.start.principal
             , held = heldAnswer state =<< on
@@ -3036,8 +3053,13 @@ forTriage state qid =
     Bifunctor.first (questionRefusal state) (Ask.forTriage qid state.pending)
 
 -- | What the run may do with a question in triage.
-data Triaging = RulesOrForwards | RulesOnly | ForwardsOnly
-    deriving stock (Eq, Show)
+data Triaging
+    = RulesOrForwards
+    | -- | It rules with the id of the event that settles the question, or forwards.
+      RulesSettledOrForwards
+    | RulesOnly
+    | ForwardsOnly
+    deriving stock (Eq, Show, Enum, Bounded)
 
 {- | What the run's row allows of a question in triage ('byRow'). Once a
 forward would stay with the run ('Ask.sendUp'), every question is only ruled.
@@ -3045,19 +3067,24 @@ forward would stay with the run ('Ask.sendUp'), every question is only ruled.
 triaging :: RunState -> Asking -> Triaging
 triaging state asking = case upward state asking.from of
     Ask.AnswerSelf -> RulesOnly
-    Ask.Up _ -> byRow state asking
+    Ask.Up above -> byRow state above asking
 
-{- | 'triaging' where a forward goes up: the moves 'Ask.rule' and
-'Ask.passOn' take. A Stuck question from a child whose task spent its one
-retry is only forwarded: 'Ask.OneRetry' fails, and the run's own tries settle
-it, not the LLM.
+{- | 'triaging' where a forward goes up to this one: the moves 'Ask.rule' and
+'Ask.passOn' take. A plan settles a question only under a parent run, which
+reads the ruling and its basis at the hand-back. A Stuck question from a child
+whose task spent its one retry is only forwarded: 'Ask.OneRetry' fails, and
+the run's own tries settle it, not the LLM.
 -}
-byRow :: RunState -> Asking -> Triaging
-byRow state asking = case Ask.authority rung kind of
+byRow :: RunState -> Ask.Above -> Asking -> Triaging
+byRow state above asking = case Ask.authority rung kind of
     Ask.Forwards -> ForwardsOnly
     Ask.AnswersIf Ask.OneRetry | retrySpent state asking.from -> ForwardsOnly
     Ask.AnswersIf Ask.OneRetry -> ruledOrPassed
     Ask.AnswersIf Ask.RuleTest -> ruledOrPassed
+    Ask.AnswersIf Ask.PlanSettles -> case above of
+        Ask.ParentRun _ -> RulesSettledOrForwards
+        Ask.TheUser -> ForwardsOnly
+        Ask.TheCaller -> ForwardsOnly
     Ask.AnswersIf Ask.FitsBreakdown -> ruledOrPassed
     Ask.AnswersIf Ask.ObviousOrAnswered -> ruledOrPassed
     Ask.Answers -> ruledOrPassed

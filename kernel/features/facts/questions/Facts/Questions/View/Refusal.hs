@@ -7,18 +7,22 @@ module Facts.Questions.View.Refusal (
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Engine.Run.Stored.Principal (Principal (..))
 import Facts.Questions.Data.Derived.Ruling (Refusal (..))
 import Facts.Questions.Data.Derived.State (EventRefusal (..))
 import Facts.Questions.Data.Stored.Question (
     Above (ParentRun),
-    Kind (Security),
+    Kind (..),
     kindName,
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Questions.Logic.Route qualified as Ask
-import Facts.Questions.View.Lines (answerCommand, forwardCommand, replyWords)
+import Facts.Questions.View.Lines (
+    answerCommand,
+    forwardCommand,
+    replyWords,
+    ruleCommand,
+ )
 import Shared.Console (Exit (..), Failure (..), choose, refused)
 import Shared.FixLine (Slot (..), commented, goOn, orNext, slot, slotName)
 import Shared.Stored.Id (EventRef, eventIdText, eventRefText, runIdText)
@@ -67,19 +71,26 @@ explainQuestion open = \case
             refused
                 ("a forward of " <> kindName kind)
                 ("this run answers a " <> kindName kind <> " question itself")
-                (rule qid)
+                (ruleCommand qid)
         NeverAskedOf _ kind ->
             refused (kindName kind) "such a question never reaches this run" goOn
-        NoBasis qid ->
-            refused
-                ("a ruling on " <> qidText qid)
-                "a Security ruling names its basis"
-                (basedRule qid)
+        NoBasis qid kind -> case kind of
+            Security ->
+                refused
+                    ("a ruling on " <> qidText qid)
+                    "a Security ruling names its basis"
+                    (obviousRule qid)
+            Fact -> unsettled qid kind
+            Pick -> unsettled qid kind
+            Design -> unsettled qid kind
+            Scope -> unsettled qid kind
+            Confirm -> unsettled qid kind
+            Stuck -> unsettled qid kind
         ConfirmedRules qid kind ->
             refused
                 ("a forward of " <> kindName kind <> " to the user")
                 "the plan is confirmed: this run rules on it, the user reviews the PR"
-                (rule qid)
+                (ruleCommand qid)
     NotAbove qid _ ->
         refused
             "the answer"
@@ -89,34 +100,44 @@ explainQuestion open = \case
         refused
             "unknown_basis"
             ("the basis " <> eventIdText event <> " names no line this run logged")
-            (basedRule qid)
+            (eventRule qid)
     NoOpenNeed n ->
         choose
             ("need " <> tshow n)
             "the run logged no open need at this seq: none, or one done already"
             (needCloses open)
 
-rule :: QId -> Text
-rule qid =
-    Text.unwords
-        [ "state rule"
-        , qidText qid
-        , "--answer"
-        , slot AnswerSlot
-        , "--why"
-        , slot WhySlot
-        , "--cost"
-        , slot CostSlot
-        ]
+-- | A ruling that names no event settling its question.
+unsettled :: QId -> Kind -> Failure
+unsettled qid kind =
+    choose
+        ("a ruling on " <> qidText qid)
+        ( "a "
+            <> kindName kind
+            <> " ruling here names the event that settles it, never the question's own"
+        )
+        (eventRule qid :| [upward qid])
 
 triage :: QId -> NonEmpty Text
 triage qid =
-    (rule qid `commented` "to rule on it here")
-        :| [forwardCommand qid `commented` "to send it up"]
+    (ruleCommand qid `commented` "to rule on it here")
+        :| [upward qid]
 
-basedRule :: QId -> Text
-basedRule qid =
-    rule qid
+upward :: QId -> Text
+upward qid = forwardCommand qid `commented` "to send it up"
+
+-- | A ruling on what an event answered or settles.
+eventRule :: QId -> Text
+eventRule qid =
+    ruleCommand qid
+        <> " --basis "
+        <> slot EventIdSlot
+            `commented` "the id of the line that answered or settles it"
+
+-- | A ruling on a Security question whose answer is obvious.
+obviousRule :: QId -> Text
+obviousRule qid =
+    ruleCommand qid
         <> " --basis \"obvious:"
         <> slotName WhySlot
         <> "\""
