@@ -27,7 +27,9 @@ Antigravity's `launch/` is both `link/` and `load/`: `launch.sh` refuses, then
 links the build and starts `supervise.py`, which runs `agy` and stops it when our
 hooks do not run. `launch.sh`'s header names the class of each file it writes.
 Its hooks: `hooks/agy_hook.py` translates each `agy` event to the neutral
-contract, and `hook-wrapper.sh` around it makes a failed translator a deny. Its
+contract, and `hook-wrapper.sh` around it makes a failed translator a deny.
+Its `relay/` starts the session that takes a run on and wakes a stopped lead,
+over the address of `agy` that `hooks/env.sh` saves once per launch. Its
 checks are the `antigravity-*` ones and `probe-antigravity-hooks`. The gaps:
 docs/KATEGORY.md.
 
