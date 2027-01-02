@@ -1634,6 +1634,18 @@ spec = describe "App.Next" $ do
                                ]
 
         it
+            "triages a question before an older one that is parked or sent up"
+            $ do
+                let design n = Question (QId run n) Design (oneLine "which?")
+                    asked n = OfQuestion (Asked (Asking (design n) (StateName "implement") Itself) mempty)
+                    sentUp = OfQuestion (Forwarded (QId run 1) TheUser)
+                    parked = OfQuestion (QuestionParked (QId run 1) (oneLine "later"))
+                map
+                    (\since -> next nothingRead (runAt ([asked 1, sentUp] <> since <> [asked 2])))
+                    [[], [parked]]
+                    `shouldBe` replicate 2 (Triage (design 2) ForwardsOnly)
+
+        it
             "names a basis in the triage line of a Security question, and an event only where the plan settles it"
             $ map
                 ( \(kind, how) ->

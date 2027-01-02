@@ -274,6 +274,7 @@ import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.Outcomes (pickOf, runOf, skipOf)
 import Run.Testlib.RunGen (
     architectGraph,
+    childLead,
     enoughIn,
     finalized,
     fleetGraph,
@@ -3573,6 +3574,43 @@ questions = describe "questions" $ do
                        ]
 
     it
+        "refuses a question's own line as what settles it, whatever id names the line"
+        $ [ void . replay g $
+                NonEmpty.appendList
+                    (logOf (OfEngine (Started (startOf Engineer underParent)) :| [fuelSet Balanced]))
+                    [ (line 2 (asksAt (StateName "implement") "a question" qid Design from)) {source}
+                    , line 3 (OfQuestion (RuledOn qid proposal {basis = Just (AnsweredBy basis)}))
+                    ]
+          | (qid, from, source, ids) <-
+                [
+                    ( q 2
+                    , Subagent (AgentRole "implementer")
+                    , Hook (Digest "d1")
+                    , [Hashed (Digest "d1"), Numbered run 2]
+                    )
+                ,
+                    ( QId (runId "c1") 7
+                    , ChildRun (runId "c1")
+                    , Cli
+                    , [Numbered run 2, Numbered (runId "c1") 7]
+                    )
+                ]
+          , basis <- ids
+          ]
+            `shouldBe` [ Left (NotAllowed (NoBasis qid Design))
+                       | qid <- [q 2, QId (runId "c1") 7]
+                       , _ <- [1 .. 2 :: Int]
+                       ]
+
+    it
+        "still takes a question's own line as the basis where no event has to settle it"
+        $ map
+            ( \basis -> void (engineerAt Balanced (toSlice <> [ask at Design, ruledAt at basis]))
+            )
+            [Nothing, Just (AnsweredBy (Numbered run at))]
+            `shouldBe` replicate 2 (Right ())
+
+    it
         "refuses a ruling on a Design or Scope question with no parent run to see it, whatever its basis"
         $ [ void (engineerOf principal (steps <> [ask 1 kind, ruledWith basis]))
           | (principal, steps) <-
@@ -3797,13 +3835,16 @@ questions = describe "questions" $ do
         line 0 started
             :| [line 1 (fuelSet Balanced), (line 2 (ask 1 Pick)) {source = Hook (Digest "d1")}]
     parent = ParentRun (runId "p1")
-    underParent = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
+    underParent = childLead.principal
     engineerOf principal events =
         replay g . logOf $
             OfEngine (Started (startOf Engineer principal)) :| fuelSet Balanced : events
     -- A line the run logged, whatever its log holds.
     planLine = Just (AnsweredBy (Numbered run 0))
-    ruledWith basis = OfQuestion (RuledOn (q 1) proposal {basis})
+    ruledWith = ruledAt 1
+    ruledAt n basis = OfQuestion (RuledOn (q n) proposal {basis})
+    -- The seq a line after 'toSlice' takes, after the run's own lines 0 and 1.
+    at = fromIntegral (length toSlice) + 2
     forwardedTo events = [to | OfQuestion (Forwarded _ to) <- events]
     -- The engineer's own Design question once its plan is confirmed, then these lines.
     confirmedAsk closing =

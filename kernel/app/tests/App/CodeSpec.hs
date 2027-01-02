@@ -288,7 +288,7 @@ reachableWhenStrict = \case
     StepRefused (Steps.ReviewersPastCap {}) -> True
     StepRefused Steps.NoRequirement -> True
     StepRefused (Steps.ConfirmUnanswered {}) -> False
-    StepRefused (Steps.EndsInTriage {}) -> False
+    StepRefused (Steps.EndsInTriage {}) -> True
     StepRefused (Steps.UnownedCauses {}) -> True
     StepRefused Steps.ShardOutsidePlan -> True
     StepRefused Steps.OwnerOutsidePlan -> True

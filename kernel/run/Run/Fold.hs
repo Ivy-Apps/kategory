@@ -56,7 +56,7 @@ module Run.Fold (
     appendTo,
     onRound,
     skipRefused,
-    edgeHere,
+    applyEvent,
     reviewerRefused,
     Stuck (..),
     stuck,
@@ -322,6 +322,7 @@ import Shared.Stored.FlowName qualified as FlowName
 import Shared.Stored.Fuel (Area, Fuel (..), PerFuel, SkipWhen (..), atFuel)
 import Shared.Stored.Id (
     AgentId (..),
+    EventId (Numbered),
     EventRef (..),
     RunId,
     SpanId (..),
@@ -584,9 +585,22 @@ append g state envelope
         Right AlreadyLogged
     | otherwise = do
         next <- applyEvent g state envelope.seq envelope.event
-        Right (Appended next {seen = Set.insert (eventId envelope) state.seen})
+        Right
+            ( Appended
+                next
+                    { seen = Set.insert (eventId envelope) state.seen
+                    , askedOn = justAsked <> state.askedOn
+                    }
+            )
   where
     holds event = Gap.decide state.gaps event == Right Gap.Holds
+    justAsked =
+        Map.fromList
+            [ ( asking.question.qid
+              , Set.fromList [eventId envelope, Numbered envelope.run envelope.seq]
+              )
+            | OfQuestion (Asked asking _) <- [envelope.event]
+            ]
 
 begin :: OpenGraph -> Envelope -> Either Refusal RunState
 begin g envelope = case runStart envelope.event of
@@ -606,6 +620,7 @@ begin g envelope = case runStart envelope.event of
                 , refused = Nothing
                 , pending = []
                 , everAsked = Set.empty
+                , askedOn = Map.empty
                 , meters = Map.empty
                 , askedHere = []
                 , rulings = []
@@ -3003,6 +3018,7 @@ judged on event state =
         Ask.Grounds
             { run = state.run
             , seen = state.seen
+            , askedOn = foldMap (\qid -> Map.findWithDefault mempty qid state.askedOn) on
             , rung = rungOf state
             , principal = state.start.principal
             , held = heldAnswer state =<< on

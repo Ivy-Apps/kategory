@@ -33,7 +33,7 @@ import Facts.Questions.Data.Stored.Question (
     Question (..),
  )
 import Facts.Questions.Logic.Route (deliver)
-import Facts.Questions.Logic.Triage (passOn, rule)
+import Facts.Questions.Logic.Triage (ownLine, passOn, rule)
 import Shared.Stored.Id (EventId (..), RunId)
 import Shared.Stored.QId (QId)
 
@@ -48,13 +48,20 @@ decide grounds questions = \case
     RetaggedSecurity qid -> void (forTriage qid questions.pending)
     RuledOn qid proposal -> do
         question <- (.question) <$> forTriage qid questions.pending
-        knownBasis grounds.run grounds.seen qid proposal.basis
         -- Never none here: the run gives a row with every pending question.
         row <- maybe (Left (NotPending qid)) Right grounds.row
-        first NotAllowed $
-            if row.forwardsOnly
-                then Left (MayNotRule qid grounds.rung question.kind)
-                else void (rule row.up grounds.rung question.kind question proposal)
+        let known = knownBasis grounds.run grounds.seen qid proposal.basis
+            allowed basis =
+                first NotAllowed $
+                    if row.forwardsOnly
+                        then Left (MayNotRule qid grounds.rung question.kind)
+                        else void (rule row.up grounds.rung question.kind question proposal {basis})
+        -- The question's own line, by whatever id, is its own basis, known or not.
+        case proposal.basis of
+            Just (AnsweredBy event)
+                | Set.member event grounds.askedOn ->
+                    allowed (Just (AnsweredBy (ownLine qid))) >> known
+            basis -> known >> allowed basis
     {- The row only, not 'Facts.Questions.Logic.Triage.pass': a log from before
     the after-confirm rule still replays. -}
     Forwarded qid to -> do

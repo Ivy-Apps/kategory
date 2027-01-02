@@ -16,8 +16,13 @@ import Control.Applicative (many, optional)
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Rung (Rung (Lead))
 import Engine.Run.Stored.Weight (Weight (..))
-import Facts.Questions.Data.Derived.Routing (Route (..))
+import Facts.Questions.Data.Derived.Routing (
+    Cond (PlanSettles),
+    Route (..),
+    Rule (AnswersIf),
+ )
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (
     Basis (..),
@@ -25,6 +30,8 @@ import Facts.Questions.Data.Stored.Question (
     Proposal (..),
     kindName,
  )
+import Facts.Questions.Logic.Authority (authority)
+import Facts.Questions.View.Lines (basisSlots)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
 import Shared.Arguments (
@@ -36,8 +43,8 @@ import Shared.Arguments (
     textOption,
     usage,
  )
-import Shared.Console (Exit (BadInput), Failure (..))
-import Shared.FixLine (Slot (..), slotName)
+import Shared.Console (Exit (BadInput), Failure (..), refused)
+import Shared.FixLine (Slot (..), slot, slotName)
 import Shared.Stored.Fuel (choices, parseByNameAnyCase)
 import Shared.Stored.Id (parseEventId)
 import Shared.Stored.RunLabel (RunLabel)
@@ -62,7 +69,10 @@ askInfo asker =
                 ( textOption
                     "to"
                     "user|self"
-                    "the run's own question: user sends it up at once, asked of the user or handed back by a child; self keeps a Design or Scope one here, to rule on"
+                    ( "the run's own question: user sends it up at once, asked of the user or handed back by a child; self keeps a "
+                        <> Text.unpack keptKinds
+                        <> " one here, to rule on"
+                    )
                 )
             <*> labelsOption
             <*> sentence "<question>"
@@ -97,23 +107,29 @@ askOf asker kind from to labels question = case (from, to) of
     own route =
         OwnQuestion <$> kindOf kind <*> pure route <*> oneLine question <*> labels
 
--- | A kind whose question the run may keep to rule on: the two its plan can settle.
+-- | A kind whose question the run may keep to rule on.
 keptHere :: Kind -> Either Failure Kind
-keptHere kind = case kind of
-    Design -> Right kind
-    Scope -> Right kind
-    Fact -> refused
-    Pick -> refused
-    Confirm -> refused
-    Security -> refused
-    Stuck -> refused
-  where
-    refused =
-        Left
-            ( usage
+keptHere kind
+    | planSettles kind = Right kind
+    | otherwise =
+        Left $
+            refused
                 ("--to self on a " <> kindName kind <> " question")
-                "only a Design or Scope question stays with the run: ask this one without --to self"
-            )
+                ( "only a "
+                    <> keptKinds
+                    <> " question stays with the run: ask this one without --to self"
+                )
+                ("state ask --kind " <> kindName kind <> " " <> slot QuestionSlot)
+
+-- | The kinds 'keptHere' takes, as a reader sees them.
+keptKinds :: Text
+keptKinds =
+    Text.intercalate " or " . map kindName . filter planSettles $
+        [minBound .. maxBound]
+
+-- | A lead's plan can settle a question of this kind.
+planSettles :: Kind -> Bool
+planSettles kind = authority Lead kind == AnswersIf PlanSettles
 
 -- | A kind in any case: the hand-back's @NEEDS_DECISION <Kind>@ alone is spelled exactly.
 kindOf :: Text -> Either Failure Kind
@@ -150,7 +166,7 @@ ruleInfo =
             <*> optional
                 ( textOption
                     "basis"
-                    (slotName EventIdSlot <> "|obvious:" <> slotName WhySlot)
+                    basisSlots
                     "the event that answered or settles it, or, for Security, why it is obvious"
                 )
             <*> Optparse.flag

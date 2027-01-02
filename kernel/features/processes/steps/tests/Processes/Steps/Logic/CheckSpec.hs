@@ -21,14 +21,12 @@ import Engine.Run.Stored.Child (
     StopReason (Failed),
  )
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
-import Engine.Run.Stored.Principal (
-    Link (Direct),
-    Parent (..),
-    Principal (ByRole),
- )
+import Engine.Run.Stored.Principal (Principal)
 import Engine.Run.Stored.Span (SpanEnding (..), unreported)
 import Facts.Delivery.Api (Outcome (GapsDone))
-import Facts.Planning.Api (Outcome (ConfirmConfirmed, DeriskResearchSpawned))
+import Facts.Planning.Api (
+    Outcome (ConfirmConfirmed, DeriskResearchSpawned, NotesDone),
+ )
 import Facts.Questions.Api (
     Above (TheUser),
     Asker (..),
@@ -91,6 +89,7 @@ import Run.Testlib.EventGen (asksWhich, genEvent, userAnswered)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.Outcomes (pickOf, skipOf)
 import Run.Testlib.RunGen (
+    childLead,
     flowGraph,
     g,
     replayedOn,
@@ -100,7 +99,11 @@ import Run.Testlib.RunGen (
  )
 import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Console (Failure (..))
-import Shared.Stored.FlowName (FlowName (PrReviewFlow), ReviewedFlow (..))
+import Shared.Stored.FlowName (
+    FlowName (ArchitectFlow, PrReviewFlow),
+    LedFlow (Architect),
+    ReviewedFlow (..),
+ )
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Problem (Problem (..))
@@ -112,10 +115,8 @@ import Shared.Stored.StepArtifact (
     Judgement (..),
     Label (..),
     Picks (..),
-    PlanCall (ChildConfirms),
     ReviewTarget (..),
     RunFlow (..),
-    Shape (OwnPr),
     VerdictKey (..),
  )
 import Shared.Testlib.Spelled (
@@ -202,7 +203,8 @@ spec = describe "a step's checks" $ do
         "checked refuses the outcome that ends the run while a question waits for triage"
         $ for_
             [ (run <> ", asked by " <> by, logged, asker)
-            | (run, logged) <- [("a root run", atGaps), ("a child run", atGapsOf child)]
+            | (run, logged) <-
+                [("a root run", atGaps), ("a child run", atGapsOf childLead.principal)]
             , (by, asker) <-
                 [ ("the run", Itself)
                 , ("a worker", Subagent (AgentRole "researcher"))
@@ -214,9 +216,19 @@ spec = describe "a step's checks" $ do
                 refusalOf Lenient (logged [asksWhich openQid Design asker]) OwnLog gapsDone
                     `shouldBe` Just (EndsInTriage (EventName (StateName "gaps") (OutcomeName "done")) openQid)
 
+    it
+        "checked refuses an architect's notes while a question waits for triage, its awaits all empty"
+        $ refusalOf Lenient (atNotes [ownDesign]) OwnLog notesDone
+            `shouldBe` Just
+                ( EndsInTriage
+                    (EventName (StateName "architect/notes") (OutcomeName "done"))
+                    openQid
+                )
+
     describe "checked takes"
         $ for_
             [ ("the run's last outcome with no question asked", atGaps [], gapsDone)
+            , ("an architect's notes with no question asked", atNotes [], notesDone)
             , ("it once the question is forwarded", atGaps [ownDesign, sentUp], gapsDone)
             ,
                 ( "it once the question is parked"
@@ -289,7 +301,7 @@ spec = describe "a step's checks" $ do
                     , ("parent's requirements", reviewing /= OwnLog && not foldTakes)
                     , ("slice job", isJust (jobChanged state event))
                     , ("groups", isLeft (Fold.groupsWithinCap own state n event))
-                    , ("ends in triage", isJust (endsInTriage graph state event))
+                    , ("ends in triage", isJust (endsInTriage graph state n event))
                     , ("unmet", foldTakes && not (null (unmetWithReReviewLeft graph state event)))
                     , ("fix slices", foldTakes && isJust (fixSlicing graph state event))
                     ]
@@ -305,7 +317,6 @@ spec = describe "a step's checks" $ do
     blockers = OwnedBy (LaneSlot BlockersLane WholeDiff)
     confirmed = stepTook ConfirmConfirmed
     ownConfirm = asksWhich openQid Confirm Itself
-    child = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
     stopped = OfEngine (Stopped (Stop (Gave Failed) "no access"))
     sentUp = OfQuestion (Forwarded openQid TheUser)
     later = oneLine "it can wait"
@@ -388,6 +399,10 @@ ownDesign = asksWhich openQid Design Itself
 gapsDone :: Event
 gapsDone = stepTook GapsDone
 
+-- | The outcome that ends an architect's talk, and the run where no child works.
+notesDone :: Event
+notesDone = tookIn (scopePath "architect") NotesDone
+
 enough, research, jobChange, reviewerSent :: Event
 enough = Took mempty (pickOf "risk" "enough")
 research = Took mempty (pickOf "risk" "research")
@@ -466,6 +481,16 @@ atGaps = atGapsOf start.principal
 -- | 'atGaps' of a run this principal started.
 atGapsOf :: Principal -> [Event] -> Logged
 atGapsOf principal = engineerOf principal . movedTo "gaps"
+
+-- | An architect at its talk's notes, then these events, from seq 3.
+atNotes :: [Event] -> Logged
+atNotes events' =
+    ( flowGraph ArchitectFlow
+    , logOf $
+        OfEngine (Started start {flow = Leads Architect})
+            :| fuelSet Balanced
+            : movedTo "architect/notes" events'
+    )
 
 movedTo :: Text -> [Event] -> [Event]
 movedTo step = (OfEngine (Overridden (StateName step) "a test's move") :)
