@@ -250,7 +250,7 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
 
             signals at `shouldReturn` []
 
-    describe "status" $
+    describe "status" $ do
         scenario "lists what runs, and what is off but on the list" $ \at -> do
             factory at ["start", "it's a", "b"] `endsWith` 0
             factory at ["stop"] `endsWith` 0
@@ -261,9 +261,23 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             ran.code `shouldBe` 0
             sort
                 [ (Text.takeWhile (/= ' ') line, Text.takeWhileEnd (/= '/') line)
-                | line <- ran.out
+                | line <- init ran.out
                 ]
                 `shouldBe` [("off", "admin"), ("off", "chief"), ("off", "it's a"), ("runs", "b")]
+            last ran.out `shouldBe` "free disk space       42 GB"
+            ran.err `shouldBe` []
+
+        scenario "warns of a battery and of updates that come by themselves" $ \at -> do
+            system at "pmset" ["echo \"Now drawing from 'Battery Power'\""]
+            system at "defaults" ["echo 1"]
+
+            ran <- factory at ["status"]
+
+            ran.code `shouldBe` 0
+            map (Text.take 40) ran.err
+                `shouldBe` [ "kategory-factory: warning: this computer"
+                           , "kategory-factory: warning: macOS install"
+                           ]
 
     describe "outside HERDR" $
         scenario "refuses each command, and does nothing" $ \at ->
@@ -290,6 +304,7 @@ data At = At
 inFactory :: FilePath -> (At -> IO ()) -> Repo -> IO ()
 inFactory factoryBin act repo = do
     user <- getEffectiveUserID
+    path <- getEnv "PATH"
     let fakes = repo.root </> "fakes"
         tmux = repo.root </> "tmux"
         from = repo.root </> "repos"
@@ -299,6 +314,7 @@ inFactory factoryBin act repo = do
                 . exporting "HERDR_PANE_ID" "caller"
                 . exporting "TMUX_TMPDIR" tmux
                 . exporting "FAKES" fakes
+                . exporting "PATH" (bin fakes <> ":" <> path)
                 $ outsideHerdr repo
         at =
             At
@@ -312,7 +328,7 @@ inFactory factoryBin act repo = do
                 , endSeconds = 60
                 }
     for_
-        [fakes </> "panes" </> "caller", sockets, from]
+        [fakes </> "panes" </> "caller", bin fakes, sockets, from]
         (createDirectoryIfMissing True)
     for_ ["it's a", "b"] $ \name -> git repo ["init", "-q", from </> name]
     sh <- shPath
@@ -326,7 +342,21 @@ inFactory factoryBin act repo = do
         , ("prepare", fakePrepare)
         ]
         $ \(name, script) -> writeExecutable (fakes </> name) (unlines (("#!" <> sh) : script))
+    system at "df" ["printf 'head\\ndisk 100 50 41015626 54%% /\\n'"]
+    system at "pmset" ["echo \"Now drawing from 'AC Power'\""]
+    system at "defaults" ["exit 1"]
     act at `finally` allEnd at
+
+{- | A program of the system's, in front of the real one: no test asks this
+computer about itself.
+-}
+system :: At -> String -> [String] -> IO ()
+system at name script = do
+    sh <- shPath
+    writeExecutable (bin at.fakes </> name) (unlines (("#!" <> sh) : script))
+
+bin :: FilePath -> FilePath
+bin = (</> "bin")
 
 -- | No variable of a HERDR or tmux this spec may itself run in.
 outsideHerdr :: Repo -> Repo

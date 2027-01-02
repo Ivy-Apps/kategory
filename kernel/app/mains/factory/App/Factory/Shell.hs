@@ -8,7 +8,7 @@ Exit codes: 0 done or nothing to do, 1 refused or not all done, 2 wrong usage.
 -}
 module App.Factory.Shell (runFactory) where
 
-import Control.Monad (unless, void)
+import Control.Monad (guard, unless, void, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isControl)
@@ -44,6 +44,7 @@ import System.Directory (
     canonicalizePath,
     doesDirectoryExist,
     doesFileExist,
+    findExecutable,
     getCurrentDirectory,
     getHomeDirectory,
     listDirectory,
@@ -52,7 +53,7 @@ import System.Directory (
  )
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode (..), exitWith)
-import System.FilePath ((</>))
+import System.FilePath (takeDirectory, (</>))
 import System.IO (stderr)
 import System.IO.Error (catchIOError, isDoesNotExistError, isPermissionError)
 import System.Posix.Signals (sigINT, sigTERM, signalProcess, signalProcessGroup)
@@ -220,6 +221,19 @@ status world = do
     for_ (nubOrdOn (.repository) (homesOf world <> serving <> snd saved)) $ \served ->
         TextIO.putStrLn (statusText (kindsIn served) served)
     for_ (fst saved) $ \gone -> TextIO.putStrLn ("no git repository     " <> gone)
+    free <- foundAnswer "df" ["-Pk", Text.pack (takeDirectory world.folder)]
+    TextIO.putStrLn (freeText (fromMaybe "" free))
+    -- Only macOS has these two.
+    power <- foundAnswer "pmset" ["-g", "batt"]
+    when (any onBattery power) (say batteryText)
+    updates <-
+        foundAnswer
+            "defaults"
+            [ "read"
+            , "/Library/Preferences/com.apple.SoftwareUpdate"
+            , "AutomaticallyInstallMacOSUpdates"
+            ]
+    when (any updatesItself updates) (say updatesText)
 
 tellSpared :: [Sight] -> Set Repository -> Scope -> IO ()
 tellSpared sights spared scope =
@@ -482,6 +496,15 @@ called :: FilePath -> [Text] -> IO (Int, ByteString, ByteString)
 called program arguments =
     (\(code, out, err) -> (numberOf code, out, err))
         <$> captured (proc program (map Text.unpack arguments))
+
+-- | What it prints, where this computer has the program and it succeeds.
+foundAnswer :: FilePath -> [Text] -> IO (Maybe ByteString)
+foundAnswer program arguments =
+    findExecutable program >>= \case
+        Nothing -> pure Nothing
+        Just found -> do
+            (code, out, _) <- called found arguments
+            pure (out <$ guard (code == 0))
 
 answerOf :: (ByteString -> Maybe a) -> (Int, ByteString, ByteString) -> IO a
 answerOf parse (code, out, errors)
