@@ -2629,6 +2629,17 @@ def test_no_transcript_gives_no_message(tmp_path: Path) -> None:
     assert messages_of(without_key(LEAD_CALL, "transcript_path"), REAL_FILE) == ()
 
 
+def test_a_message_whose_line_holds_the_mark_twice_is_carried_once(
+    tmp_path: Path,
+) -> None:
+    line = human("u1", NINE, "Go on.") | {"also": "human"}
+    _ = (tmp_path / "abc123.jsonl").write_bytes(raw(line))
+
+    assert messages_of(at(tmp_path, LEAD_CALL), REAL_FILE) == (
+        message("u1", NINE, "Go on."),
+    )
+
+
 # Any text a file can hold, its first character one that is typed.
 typed_words = st.text(st.characters(exclude_categories=["Cs"])).map(lambda s: "." + s)
 

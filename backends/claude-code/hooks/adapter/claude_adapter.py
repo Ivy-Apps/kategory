@@ -1401,8 +1401,8 @@ TYPED_SKILL = re.compile(
 
 def human_lines(path: Path) -> list[bytes]:
     """The lines holding HUMAN_MARK, oldest first; none when the file cannot
-    be read. It runs on every tool call, so it splits no other line: 15 ms on
-    50 MB, where splitting all takes 56."""
+    be read. It runs on every tool call, so it splits no other line: about
+    30 ms on 50 MB."""
     try:
         data = path.read_bytes()
     except OSError:
