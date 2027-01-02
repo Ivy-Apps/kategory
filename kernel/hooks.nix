@@ -107,6 +107,22 @@ in
       on = "afterTool";
       command = command "context";
     };
+    # What the person said is saved in the run's log (App.Shell.Messages): at
+    # the next tool call, and at a stop or a session's end for words after the
+    # last one. agent_hook.py knows the first by its name: it starts no process
+    # when no message is new.
+    state-messages = {
+      on = "beforeTool";
+      command = command "messages";
+    };
+    state-messages-stop = {
+      on = "agentStop";
+      command = command "messages";
+    };
+    state-messages-end = {
+      on = "sessionEnded";
+      command = command "messages";
+    };
     # A call a guard or the harness's reviewer blocked is logged, once per
     # blocker. Processes.Hooks.Logic.Denied skips the denials state-handback,
     # state-spawn and state-route logged already, by those names.

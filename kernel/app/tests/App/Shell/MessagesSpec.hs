@@ -111,7 +111,7 @@ ends messages =
     hookEvent
         Null
         [ "event" .= ("sessionEnded" :: Text)
-        , "reason" .= ("exit" :: Text)
+        , "reason" .= ("exited" :: Text)
         , "context_peak_tokens" .= Null
         , told messages
         ]
