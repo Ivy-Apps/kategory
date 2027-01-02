@@ -14,8 +14,10 @@
 #     resumes it without hooks, and says nothing.
 #   Keyed: state/cache/onboarding.json, `onboardingComplete`: no first-run screens.
 #   Untouched: the rest of state/, agy's own files with the login, and xdg-state/,
-#     the run store and the hooks' files. The supervisor names the log of each run
-#     in state/log/, agy writes it.
+#     the run store and the hooks' files. Among those is the addresses folder,
+#     kategory-antigravity/addresses/: hooks/env.sh saves agy's local address and
+#     token there, and the supervisor removes them when agy ends. It also names
+#     the log of each run in state/log/, agy writes it.
 # Two starts at once can lose a key agy wrote in onboarding.json at that moment.
 #
 # KATEGORY_LEAD_MODEL is the model of the lead, and so of its agents. The user's

@@ -178,6 +178,9 @@ let
         "@HOME@/.antigravity-kategory-review/state/antigravity-oauth-token-unified"
         "@HOME@/.antigravity-kategory-review/state/antigravity-oauth-token-unified-session"
         "@HOME@/.antigravity-kategory-review/state/mcp_oauth_tokens.json"
+        "@HOME@/.antigravity-kategory/xdg-state/kategory-antigravity/addresses"
+        "@HOME@/.antigravity-kategory-headless/xdg-state/kategory-antigravity/addresses"
+        "@HOME@/.antigravity-kategory-review/xdg-state/kategory-antigravity/addresses"
         "@HOME@/.gemini/antigravity-cli/antigravity-oauth-token"
       ] == [ ]
     );

@@ -3,6 +3,8 @@
 
     tmp/                                files not renamed yet
     launches/<conversation>             the last launch id, which env.sh reads
+    addresses/<launch>                  the local address and token of an agy that
+                                        runs, which env.sh writes: a secret
     notes/<conversation>/<ns>-<uuid>    text for the next PreInvocation; a `+` at
                                         the end for each cut before it
     rules/<conversation>/<sha256>       empty: this rule was given
@@ -17,6 +19,7 @@ file reads as unknown.
     parse_launch(text) -> LaunchId
     write_launch(store, conversation, launch)
     read_launch(store, conversation) -> LaunchId | None    None: unknown
+    forget_address(store, launch)                          once its agy has ended
 
     write_note(store, conversation, text, time_ns, note)
     read_notes(store, conversation) -> tuple[Note, ...]    oldest first
@@ -105,6 +108,11 @@ def read_launch(store: Store, conversation: ConversationId) -> LaunchId | None:
             return None
         case launch:
             return LaunchId(launch)
+
+
+def forget_address(store: Store, launch: LaunchId) -> None:
+    """It has none when no agent ran a shell command."""
+    named(store / "addresses", conversation_id(launch)).unlink(missing_ok=True)
 
 
 # ---- Notes -------------------------------------------------------------------
