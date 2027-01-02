@@ -24,30 +24,32 @@ import re
 import sys
 from collections.abc import Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
-from typing import cast, override
+from typing import NewType, cast, override
 
 import yaml
 from agy_project import project_root
 
 CONFIG_FOLDERS = (".agents", ".agent", "_agents", "_agent")
-AGENTS_MANIFEST = "agents.json"
-PLUGINS_MANIFEST = "plugins.json"
 # Far over any real project's: links can make a few folders an endless tree.
 MOST_VISITS = 10_000
 
 # The spellings of Go's flag package. `agy` itself refuses all after a `--`.
 FLAG = re.compile(
-    r"--?(?P<name>agent|settings|gemini_dir|log-file|add-dir)(?:=(?P<value>.*))?",
+    r"--?(?P<name>agent|settings|gemini_dir|app_data_dir|log-file|add-dir)(?:=(?P<value>.*))?",
     re.DOTALL,
 )
+
+# Of an agent to run: not empty and printable.
+AgentName = NewType("AgentName", str)
 
 
 @dataclass(frozen=True)
 class Agent:
     """The agent to run: no other place defines its name or our lead's."""
 
-    name: str
+    name: AgentName
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ def _account_name() -> str | None:
 
 
 def checked_agent(
-    lead: str, places: Places, arguments: Sequence[str]
+    lead: AgentName, places: Places, arguments: Sequence[str]
 ) -> Agent | BadArguments | Refused:
     match _parse_arguments(arguments):
         case BadArguments() as bad:
@@ -108,14 +110,14 @@ def checked_agent(
 
 @dataclass(frozen=True)
 class _Asked:
-    agent: str | None
+    agent: AgentName | None
     added: tuple[str, ...]
 
 
 def _parse_arguments(arguments: Sequence[str]) -> _Asked | BadArguments:
     """Each argument is read as a flag, also one that is another flag's value:
     telling them apart takes a table of all agy's flags."""
-    agents: list[str] = []
+    agents: list[AgentName] = []
     added: list[str] = []
     for index, argument in enumerate(arguments):
         found = FLAG.fullmatch(argument)
@@ -125,7 +127,7 @@ def _parse_arguments(arguments: Sequence[str]) -> _Asked | BadArguments:
         following = arguments[index + 1 : index + 2]
         match flag, [inline] if inline is not None else following:
             case "agent", [name] if name and name.isprintable():
-                agents.append(name)
+                agents.append(AgentName(name))
             case "agent", _:
                 return BadArguments("--agent needs the name of an agent.")
             case "add-dir", [folder]:
@@ -162,15 +164,15 @@ def _agents(places: Places, added: Iterable[str]) -> _Found:
     yield from walk.folder(places.state, ())
     yield from _workspace(walk, places.cwd, places.user)
     for given in added:
-        folder = _added_folder(places, given)
+        folder = _added_folder(places.cwd, places.home, given)
         if not folder.is_dir():
             raise _UnreadableError(folder, "--add-dir names no folder")
         yield from _workspace(walk, folder, places.user)
 
 
-def _added_folder(places: Places, given: str) -> Path:
+def _added_folder(cwd: Path, home: Path, given: str) -> Path:
     if not given.startswith("file:"):
-        return _absolute(places.cwd, given, places.home)
+        return _absolute(cwd, given, home)
     try:
         return Path.from_uri(given)
     except ValueError as error:
@@ -201,6 +203,13 @@ def _workspace(walk: "_Walk", start: Path, user: str | None) -> _Found:
             raise _UnreadableError(settings, "personal_customization_dir is no text")
 
 
+class _ManifestKind(Enum):
+    """What a manifest lists, by its file name in a folder of customizations."""
+
+    AGENTS = "agents.json"
+    PLUGINS = "plugins.json"
+
+
 @dataclass(frozen=True)
 class _Walk:
     home: Path
@@ -222,14 +231,20 @@ class _Walk:
         if not folder.is_dir() or not self.is_new(folder, bases):
             return
         yield from _agent_files(folder / "agents")
-        for name in (AGENTS_MANIFEST, PLUGINS_MANIFEST):
-            manifest = folder / name
+        for kind in _ManifestKind:
+            manifest = folder / kind.value
             if os.path.lexists(manifest):
-                yield from self.manifest(name, manifest, bases)
+                yield from self.manifest(kind, manifest, bases)
         for plugin in _children(folder / "plugins"):
-            yield from self.folder(plugin, (plugin, *bases))
+            yield from self.plugin(plugin, bases)
 
-    def manifest(self, kind: str, file: Path, bases: tuple[Path, ...]) -> _Found:
+    def plugin(self, plugin: Path, bases: tuple[Path, ...]) -> _Found:
+        # Each base once: a plugin that leads back to itself is then not new.
+        yield from self.folder(plugin, tuple(dict.fromkeys((plugin, *bases))))
+
+    def manifest(
+        self, kind: _ManifestKind, file: Path, bases: tuple[Path, ...]
+    ) -> _Found:
         if not self.is_new(file, bases):
             return
         manifest = _parse_manifest(file)
@@ -250,12 +265,17 @@ class _Walk:
                     kind, target, tuple(dict.fromkeys((*bases, *own)))
                 )
 
-    def entry(self, kind: str, target: Path, bases: tuple[Path, ...]) -> _Found:
-        if kind == AGENTS_MANIFEST:
-            yield from _agent_files(target) if target.is_dir() else _agent_file(target)
-            return
-        for plugin in (target, *_children(target)):
-            yield from self.folder(plugin, (plugin, *bases))
+    def entry(
+        self, kind: _ManifestKind, target: Path, bases: tuple[Path, ...]
+    ) -> _Found:
+        match kind:
+            case _ManifestKind.AGENTS if target.is_dir():
+                yield from _agent_files(target)
+            case _ManifestKind.AGENTS:
+                yield from _agent_file(target)
+            case _ManifestKind.PLUGINS:
+                for plugin in (target, *_children(target)):
+                    yield from self.plugin(plugin, bases)
 
     def targets(self, file: Path, path: str, bases: tuple[Path, ...]) -> list[Path]:
         """What `path` can mean: agy takes the first base that has it."""
@@ -458,7 +478,7 @@ def _folded(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def main(argv: Sequence[str]) -> int:
     match argv:
         case ["--lead", lead, "--state", state, "--", *arguments]:
-            answer = checked_agent(lead, places_here(Path(state)), arguments)
+            answer = checked_agent(AgentName(lead), places_here(Path(state)), arguments)
         case _:
             answer = BadArguments(
                 "usage: agent_names.py --lead <name> --state <folder> -- <arguments>"

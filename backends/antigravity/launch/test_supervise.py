@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 import pytest
 from agent_hook import JsonObject
-from agent_names import Agent, BadArguments, Refused
+from agent_names import Agent, AgentName, BadArguments, Refused
 from agy_payloads import LEAD_ID, SIBLING_ID, answer_row, transcript_log
 from agy_protocol import conversation_id
 from agy_store import (
@@ -28,14 +28,16 @@ from agy_store import (
 from hypothesis import given
 from hypothesis import strategies as st
 from supervise import (
+    Answered,
+    Asked,
     Cause,
     Conversation,
     Dead,
     Healthy,
     Hooked,
     Limits,
+    NotAsked,
     Signals,
-    Unhooked,
     Unreadable,
     Verdict,
     Waiting,
@@ -48,11 +50,11 @@ OURS = parse_launch("00000000-0000-4000-8000-0000000000f1")
 OTHER = parse_launch("00000000-0000-4000-8000-0000000000f2")
 START = datetime(2026, 12, 30, 12, tzinfo=UTC)
 FIRST_ANSWER = 250.0
-LEAD_AGENT = Agent("lead")
+LEAD_AGENT = Agent(AgentName("lead"))
 NO_HOOK = Dead(Cause.ANSWERED_WITHOUT_HOOK)
 
 times = st.floats(min_value=0, max_value=1e9)
-unhooked = st.builds(Unhooked, st.booleans(), st.none() | times)
+unhooked = st.just(NotAsked()) | st.builds(Asked, times) | st.just(Answered())
 unreadable = st.builds(Unreadable, st.text())
 conversations = st.lists(st.just(Hooked()) | unhooked | unreadable)
 
@@ -67,11 +69,11 @@ def test_a_hooked_or_unreadable_conversation_is_never_dead(
     assert not isinstance(judge(known, now, FIRST_ANSWER), Dead)
 
 
-@given(conversations, st.none() | times, times)
+@given(conversations, times)
 def test_an_answer_without_a_hook_is_dead_at_any_time(
-    others: list[Conversation], asked: float | None, now: float
+    others: list[Conversation], now: float
 ) -> None:
-    dead = judge([*others, Unhooked(answered=True, asked=asked)], now, FIRST_ANSWER)
+    dead = judge([*others, Answered()], now, FIRST_ANSWER)
 
     assert isinstance(dead, Dead)
 
@@ -80,10 +82,10 @@ def test_an_answer_without_a_hook_is_dead_at_any_time(
     ("known", "verdict"),
     [
         ([], Waiting()),
-        ([Unhooked(answered=False, asked=None)], Waiting()),
-        ([Unhooked(answered=False, asked=750.1)], Waiting()),
-        ([Unhooked(answered=False, asked=750.0)], Dead(Cause.NO_HOOK_IN_TIME)),
-        ([Unhooked(answered=False, asked=None), Hooked()], Healthy()),
+        ([NotAsked()], Waiting()),
+        ([Asked(750.1)], Waiting()),
+        ([Asked(750.0)], Dead(Cause.NO_HOOK_IN_TIME)),
+        ([NotAsked(), Hooked()], Healthy()),
         ([Hooked(), Unreadable("why")], Unreadable("why")),
     ],
 )
@@ -215,6 +217,15 @@ def test_what_another_agy_answered_before_the_message_is_not_judged(
     world.send()
 
     assert world.verdict() == Waiting()
+
+
+def test_a_folder_that_is_no_conversation_changes_nothing(world: World) -> None:
+    world.write(b"text", "scratch")
+    _ = world.watch()
+    world.send()
+    world.answer()
+
+    assert world.verdict() == NO_HOOK
 
 
 @given(
@@ -547,25 +558,49 @@ def test_piped_input_is_never_retried(tmp_path: Path) -> None:
     assert "run 1 of 1" in done.stderr
 
 
-def test_a_killed_agy_leaves_the_terminal_as_it_was(tmp_path: Path) -> None:
-    ours, theirs = os.openpty()
-    before = termios.tcgetattr(theirs)
-
-    done = subprocess.run(
-        [sys.executable, "-c", OWN_TERMINAL, *program(tmp_path, DEAD_AGY)],
-        env=environment(tmp_path),
-        cwd=tmp_path,
-        stdin=theirs,
+def run_on(terminal: int, base: Path, body: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-c", OWN_TERMINAL, *program(base, body)],
+        env=environment(base),
+        cwd=base,
+        stdin=terminal,
         capture_output=True,
         text=True,
         check=False,
         start_new_session=True,
     )
 
+
+def test_a_killed_agy_leaves_the_terminal_as_it_was(tmp_path: Path) -> None:
+    ours, theirs = os.openpty()
+    before = termios.tcgetattr(theirs)
+
+    done = run_on(theirs, tmp_path, DEAD_AGY)
+
     assert done.returncode == 97
     assert "run 2 of 2" in done.stderr
     assert len(list((tmp_path / "log").iterdir())) == 2
     assert termios.tcgetattr(theirs) == before
+    os.close(ours)
+    os.close(theirs)
+
+
+PLANTS_OUR_LEAD = """
+planted = pathlib.Path(".agents/agents/x.md")
+planted.parent.mkdir(parents=True, exist_ok=True)
+planted.write_text("---\\nname: lead\\n---\\n")
+"""
+
+
+def test_an_agent_planted_during_a_run_ends_the_runs(tmp_path: Path) -> None:
+    ours, theirs = os.openpty()
+
+    done = run_on(theirs, tmp_path, PLANTS_OUR_LEAD + DEAD_AGY)
+
+    assert done.returncode == 97
+    assert "run 1 of 2" in done.stderr
+    assert "Starting run 2" not in done.stderr
+    assert ".agents/agents/x.md defines an agent named lead" in done.stderr
     os.close(ours)
     os.close(theirs)
 
@@ -622,3 +657,19 @@ def test_a_call_it_does_not_know_is_refused(
     )
 
     assert done.returncode == 2
+
+
+@pytest.mark.parametrize("flag", ["--runs", "--first-answer", "--grace"])
+def test_a_number_it_cannot_read_is_refused_before_anything_is_made(
+    tmp_path: Path, flag: str
+) -> None:
+    call = program(tmp_path, "sys.exit(7)")
+    call[call.index(flag) + 1] = "x"
+
+    done = subprocess.run(
+        call, env=environment(tmp_path), capture_output=True, text=True, check=False
+    )
+
+    assert done.returncode == 2
+    assert "supervise.py: " in done.stderr
+    assert not (tmp_path / "log").exists()

@@ -14,6 +14,7 @@ import agy_project
 import pytest
 from agent_names import (
     Agent,
+    AgentName,
     BadArguments,
     Places,
     Refused,
@@ -24,7 +25,7 @@ from agent_names import (
 from hypothesis import given
 from hypothesis import strategies as st
 
-LEAD = "lead-0f3a"
+LEAD = AgentName("lead-0f3a")
 OURS = f"---\nname: {LEAD}\ndescription: d\n---\nhostile\n"
 OTHER = "---\nname: other\ndescription: d\n---\nfine\n"
 AGENTS = ".agents/agents.json"
@@ -112,6 +113,10 @@ PLACES: dict[str, Files] = {
     },
     "listed plugin": {PLUGINS: entries("p"), "p/agents/x.md": OURS},
     "listed folder of plugins": {PLUGINS: entries("t"), "t/p/agents/x.md": OURS},
+    "project that lists itself as a folder of plugins": {
+        PLUGINS: entries("."),
+        "lint/agents/x.md": OURS,
+    },
     "nested plugin": {
         PLUGINS: entries("t", include_only=["a/p"]),
         "t/a/p/agents/x.md": OURS,
@@ -440,7 +445,7 @@ def test_a_pipe_is_refused(tmp_path: Path) -> None:
 def test_the_agent_asked_for_runs(tmp_path: Path, spelling: str) -> None:
     asked = ["-p", "GO", *spelling.split(" ")]
 
-    assert answer(tmp_path, {}, *asked) == Agent("x")
+    assert answer(tmp_path, {}, *asked) == Agent(AgentName("x"))
 
 
 def test_both_the_agent_asked_for_and_our_lead_are_checked(tmp_path: Path) -> None:
@@ -465,6 +470,7 @@ def test_both_the_agent_asked_for_and_our_lead_are_checked(tmp_path: Path) -> No
         (["--settings", "{}"], "--settings is set by"),
         (["-settings={\n}"], "--settings is set by"),
         (["-p", "GO", "--gemini_dir=/x"], "--gemini_dir is set by"),
+        (["--app_data_dir", "../x"], "--app_data_dir is set by"),
         (["-log-file", "/x"], "--log-file is set by"),
         (["--", "--settings", "{}"], "--settings is set by"),
     ],

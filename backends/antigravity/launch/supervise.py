@@ -31,7 +31,7 @@ import termios
 import time
 from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
@@ -39,7 +39,14 @@ from types import FrameType
 from typing import Protocol
 from uuid import uuid4
 
-from agent_names import Agent, BadArguments, Refused, checked_agent, places_here
+from agent_names import (
+    Agent,
+    AgentName,
+    BadArguments,
+    Refused,
+    checked_agent,
+    places_here,
+)
 from agy_protocol import ConversationId, conversation_id
 from agy_store import LaunchId, Store, open_store, parse_launch, read_launch
 from agy_transcript import parse_answers, parse_messages
@@ -64,13 +71,24 @@ class Hooked:
     """A hook of ours ran in the conversation, in this run."""
 
 
-@dataclass(frozen=True)
-class Unhooked:
-    """None has yet. `asked` is the monotonic second its first message of this
-    run was seen, None before that."""
+# The next three: none has yet.
 
-    answered: bool
-    asked: float | None
+
+@dataclass(frozen=True)
+class NotAsked:
+    """No message of this run was seen in it."""
+
+
+@dataclass(frozen=True)
+class Asked:
+    """`at` is the monotonic second its first message of this run was seen."""
+
+    at: float
+
+
+@dataclass(frozen=True)
+class Answered:
+    """agy answered in this run."""
 
 
 @dataclass(frozen=True)
@@ -80,7 +98,7 @@ class Unreadable:
     reason: str
 
 
-type Conversation = Hooked | Unhooked | Unreadable
+type Conversation = Hooked | NotAsked | Asked | Answered | Unreadable
 
 
 class Cause(Enum):
@@ -111,11 +129,20 @@ def judge(
 ) -> Verdict:
     """One dead conversation is enough, whatever the others are."""
     verdicts = [_judge_one(each, now, first_answer) for each in conversations]
-    for kind in (Dead, Unreadable, Healthy):
-        for verdict in verdicts:
-            if isinstance(verdict, kind):
-                return verdict
-    return Waiting()
+    return min(verdicts, key=_rank, default=Waiting())
+
+
+def _rank(verdict: Verdict) -> int:
+    """The lowest counts for the whole run."""
+    match verdict:
+        case Dead():
+            return 0
+        case Unreadable():
+            return 1
+        case Healthy():
+            return 2
+        case Waiting():
+            return 3
 
 
 def _judge_one(conversation: Conversation, now: float, first_answer: float) -> Verdict:
@@ -124,11 +151,11 @@ def _judge_one(conversation: Conversation, now: float, first_answer: float) -> V
             return Healthy()
         case Unreadable():
             return conversation
-        case Unhooked(answered=True):
+        case Answered():
             return Dead(Cause.ANSWERED_WITHOUT_HOOK)
-        case Unhooked(asked=int() | float() as asked) if now - asked >= first_answer:
+        case Asked(at) if now - at >= first_answer:
             return Dead(Cause.NO_HOOK_IN_TIME)
-        case Unhooked():
+        case NotAsked() | Asked():
             return Waiting()
 
 
@@ -140,7 +167,7 @@ class _Seen:
     """`since`: rows before it are another agy's."""
 
     since: datetime
-    asked: float | None = None
+    asked: NotAsked | Asked = NotAsked()
     hooked: bool = False
 
 
@@ -154,14 +181,15 @@ class Watch:
     launch: LaunchId
     clock: Callable[[], float]
     today: Callable[[], datetime]
-    _ends: dict[str, int] = field(init=False)
+    _ends: dict[ConversationId, int] = field(init=False)
     _seen: dict[ConversationId, _Seen] = field(init=False, default_factory=dict)
 
     def __post_init__(self) -> None:
-        self._ends = {
-            file.parents[2].name: file.stat().st_size
-            for file in self.state.glob(f"brain/*/{TRANSCRIPT}")
-        }
+        self._ends = {}
+        for file in self.state.glob(f"brain/*/{TRANSCRIPT}"):
+            # A folder with another name is no conversation, so none asks for it.
+            with suppress(ValueError):
+                self._ends[conversation_id(file.parents[2].name)] = file.stat().st_size
 
     @property
     def log(self) -> Path:
@@ -199,7 +227,9 @@ class Watch:
             return Unreadable(str(error))
         return Hooked() if seen.hooked else rows
 
-    def _rows(self, own: ConversationId, seen: _Seen) -> Unhooked | Unreadable:
+    def _rows(
+        self, own: ConversationId, seen: _Seen
+    ) -> NotAsked | Asked | Answered | Unreadable:
         try:
             with (self.state / "brain" / own / TRANSCRIPT).open("rb") as stream:
                 # agy only appends to it, also after a `/rewind`.
@@ -209,9 +239,9 @@ class Watch:
             messages = parse_messages(new)
         except (OSError, ValueError) as error:
             return Unreadable(str(error))
-        if seen.asked is None and any(time >= seen.since for time in messages):
-            seen.asked = self.clock()
-        return Unhooked(any(time >= seen.since for time in answers), seen.asked)
+        if seen.asked == NotAsked() and any(time >= seen.since for time in messages):
+            seen.asked = Asked(self.clock())
+        return Answered() if any(time >= seen.since for time in answers) else seen.asked
 
 
 # ---- One run -----------------------------------------------------------------
@@ -251,9 +281,9 @@ def watch_run(
                 return Stopped(cause, Hooked() in conversations)
             case Unreadable(reason), int():
                 return Ended(code, reason)
-            case _, int():
+            case Waiting() | Healthy(), int():
                 return Ended(code, None)
-            case _:
+            case Waiting() | Healthy() | Unreadable(), None:
                 pass
 
 
@@ -305,6 +335,9 @@ class Signals:
         if self.received is not None:
             process.send_signal(self.received)
 
+    def ended(self) -> None:
+        self.process = None
+
 
 def supervise(
     limits: Limits,
@@ -320,7 +353,7 @@ def supervise(
             process = start(watch)
             signals.started(process)
             outcome = watch_run(process, watch, limits.first_answer, limits.grace)
-            signals.process = None
+            signals.ended()
         match outcome:
             case Ended(code, unread):
                 if unread is not None:
@@ -395,6 +428,11 @@ def main(argv: Sequence[str]) -> int:
         case _:
             _tell("supervise.py: not a call it knows. Its first lines say how.")
             return 2
+    try:
+        limits = Limits(int(runs), float(first_answer), float(grace))
+    except ValueError as error:
+        _tell(f"supervise.py: {error}")
+        return 2
     state = Path(folder)
     store = open_store(os.environ)
     (state / "log").mkdir(parents=True, exist_ok=True)
@@ -413,13 +451,11 @@ def main(argv: Sequence[str]) -> int:
     signals = Signals()
     signals.install()
     return supervise(
-        Limits(
-            int(runs) if sys.stdin.isatty() else 1, float(first_answer), float(grace)
-        ),
+        limits if sys.stdin.isatty() else replace(limits, runs=1),
         signals,
         new_watch,
         start,
-        lambda: checked_agent(lead, places_here(state), users),
+        lambda: checked_agent(AgentName(lead), places_here(state), users),
     )
 
 

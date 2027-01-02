@@ -776,8 +776,8 @@ antigravity-kategory -i "/engineer <task>"
 | `antigravity-kategory usage` | shows your quota |
 | `antigravity-kategory models` | lists the models |
 
-No other `agy` command passes. `--settings`, `--gemini_dir` and `--log-file`
-are the launcher's own, so it refuses them.
+No other `agy` command passes. `--settings`, `--gemini_dir`,
+`--app_data_dir` and `--log-file` are the launcher's own, so it refuses them.
 
 ### Antigravity: headless and review
 
