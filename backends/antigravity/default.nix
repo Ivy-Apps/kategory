@@ -13,9 +13,9 @@
 {
   pkgs,
   lib ? pkgs.lib,
-  # The pinned antigravity-cli. Only the packages and the checks that run it force
+  # The pinned package of agy. Only the packages and the checks that run it force
   # it.
-  agy,
+  antigravity-cli,
   # secrets -> the frontend, on a host that has these secrets.
   agentsFor,
   # Folders and names of the other backends' flavors: see secret-paths.nix.
@@ -23,6 +23,7 @@
 }:
 
 let
+  agy = import ./hooks/zsh.nix { inherit pkgs lib; } antigravity-cli;
   agents = agentsFor { };
   budget = import ./budget { inherit lib; };
   flavorFor =

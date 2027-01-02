@@ -158,7 +158,7 @@ as_user() {
   nix=(NIX_STATE_DIR="$work/nix" NIX_LOG_DIR="$work/nix/log" NIX_REMOTE=)
   [ -e "$work/nix" ] || env "${nix[@]}" "$nix_store" --load-db <"$registration" ||
     fail "no Nix store for the launcher's GC root"
-  # bash is the host's, as agy runs the agents' commands with it.
+  # bash is the host's: on Linux agy runs the agents' commands with it.
   env -i "${nix[@]}" HOME="$HOME" PATH="${BASH%/*}" \
     GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL="$url" "$@"
 }

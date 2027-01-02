@@ -886,8 +886,8 @@ Limits of the launcher and its hooks:
   lead gets on top of its role.
 - **A `/10x-engineer` run inside another** asks for an agent named `claude`,
   which `agy` has not. OpenCode has the same gap.
-- **A `!command` typed before your first message is refused**: no hook has run
-  yet.
+- **On Linux a `!command` typed before your first message is refused**: no hook
+  has run yet.
 - **A killed `agy` can leave shell commands running.** It is killed when it
   ignores a stop for 5 seconds.
 - **Two starts at the same moment** can lose a key `agy` just wrote in
@@ -896,6 +896,21 @@ Limits of the launcher and its hooks:
   refused.
 - **`agy` can delete a file of your own Antigravity setup**,
   `~/.config/antigravity/credential-user-scope`, in some runs.
+- **macOS: no CI.** Nothing runs the Antigravity checks there. `antigravity-e2e`,
+  `antigravity-launcher` and `probe-antigravity-hooks` exist on Linux only. Run
+  the other four that start the launcher or `agy` by hand:
+
+  ```sh
+  nix build --no-link \
+    .#checks.aarch64-darwin.antigravity-launch \
+    .#checks.aarch64-darwin.antigravity-validate \
+    .#checks.aarch64-darwin.antigravity-hooks \
+    .#checks.aarch64-darwin.antigravity-dead-hooks
+  ```
+- **macOS: your own `!command` is not guarded.** It runs even when our hooks do
+  not. An agent's command does not.
+- **macOS: an agent's zsh reads no startup file of yours**, such as `~/.zshenv`.
+  Aliases and variables set there are missing.
 
 Not proven yet, as it takes a real login:
 

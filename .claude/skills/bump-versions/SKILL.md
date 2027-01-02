@@ -140,6 +140,13 @@ A change with an effect on us gets a probe in step 4.
   .#checks.x86_64-linux.antigravity-e2e
   .#checks.x86_64-linux.antigravity-launcher
   .#checks.x86_64-linux.probe-antigravity-hooks`.
+  CI has no Mac, and a bump can change how `agy` finds its shell there. So also
+  run on an Apple silicon Mac:
+  `nix build --no-link .#checks.aarch64-darwin.antigravity-launch
+  .#checks.aarch64-darwin.antigravity-validate
+  .#checks.aarch64-darwin.antigravity-hooks
+  .#checks.aarch64-darwin.antigravity-dead-hooks`.
+  With no Mac at hand, say in the PR body that they did not run.
 - Run `nix develop -c just check` once, on the final state. Past about 60k
   tokens of context, hand it to a fresh `checker` agent instead.
 
