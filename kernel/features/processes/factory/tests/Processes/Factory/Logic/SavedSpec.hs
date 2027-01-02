@@ -4,8 +4,11 @@ module Processes.Factory.Logic.SavedSpec (spec) where
 
 import Data.Set qualified as Set
 import Hedgehog (cover, forAll, (===))
+import Hedgehog.Gen qualified as Gen
 import Processes.Factory.Api
 import Processes.Factory.Testlib.FactoryGen
+import Shared.Stored.Artifact (absPath, absPathText)
+import Shared.Testlib.Spelled (spelled)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -15,15 +18,25 @@ spec = do
         it "twice equals once" . hedgehog $ do
             now <- forAll genNow
             named <- forAll genServed
-            saved <- forAll genServed
+            saved <- forAll genSaved
             let once = afterStart now named saved
-                later = now {running = now.running <> repositoriesOf (once <> named)}
-            cover 10 "opens something" (not (null (toOpen now once)))
+                later = now {running = now.running <> repositoriesOf (once.placed <> named)}
+            cover 10 "opens something" (not (null (toOpen now once.placed)))
             afterStart later named once === once
-            toOpen later once === []
+            toOpen later once.placed === []
+
+        it "opens each named folder whose repository does not run" . hedgehog $ do
+            now <- forAll genNow
+            named <- forAll genServed
+            saved <- forAll genSaved
+            let trees = map worktreeOf named
+                new = toOpen now (filter ((`Set.notMember` now.homes) . (.repository)) trees)
+                opened = toOpen now (afterStart now trees saved).placed
+            cover 10 "names a folder to open" (not (null new))
+            filter (`elem` opened) new === new
 
         it "of a new path, then its stop, restores the set" . hedgehog $ do
-            saved <- forAll genServed
+            saved <- forAll genSaved
             others <- forAll genRepositories
             let now = Now {homes = [], running = Set.insert (repositoryAt 8) others, caller = []}
                 started = afterStart now [servedAt 9] saved
@@ -33,34 +46,56 @@ spec = do
             afterStart
                 off {homes = [repositoryAt 0], running = [repositoryAt 0]}
                 [servedAt 2]
-                [servedAt 1]
-                `shouldBe` [servedAt 2]
+                Saved {missing = ["/gone"], placed = [servedAt 1]}
+                `shouldBe` allPlaced [servedAt 2]
+
+        it "keeps a folder git does not know while another repository runs" $
+            afterStart
+                off {running = [repositoryAt 1]}
+                [servedAt 2]
+                Saved {missing = ["/gone"], placed = []}
+                `shouldBe` Saved {missing = ["/gone"], placed = [servedAt 2]}
 
         it "keeps the caller's repository from off, as it goes on running" $
             afterStart
                 off {running = [repositoryAt 1], caller = [repositoryAt 1]}
                 [servedAt 2]
-                (map servedAt [1, 3])
-                `shouldBe` map servedAt [1, 2]
+                (allPlaced (map servedAt [1, 3]))
+                `shouldBe` allPlaced (map servedAt [1, 2])
+
+        it "keeps the saved folder of a repository that runs" $
+            afterStart
+                off {running = [repositoryAt 1]}
+                [worktreeOf (servedAt 1)]
+                (allPlaced [servedAt 1])
+                `shouldBe` allPlaced [servedAt 1]
 
         it "keeps the set when nothing is named" $
-            afterStart off [] [servedAt 1] `shouldBe` [servedAt 1]
+            afterStart off [] (allPlaced [servedAt 1]) `shouldBe` allPlaced [servedAt 1]
 
         it "never saves a home" $
-            afterStart off {homes = [repositoryAt 0]} (map servedAt [0, 1]) []
-                `shouldBe` [servedAt 1]
+            afterStart off {homes = [repositoryAt 0]} (map servedAt [0, 1]) (allPlaced [])
+                `shouldBe` allPlaced [servedAt 1]
 
     describe "stop" $ do
         it "of everything keeps the set" $
-            afterStop off Everything [servedAt 1] `shouldBe` [servedAt 1]
+            afterStop off Everything (allPlaced [servedAt 1])
+                `shouldBe` allPlaced [servedAt 1]
 
         it "keeps the caller's own repository" $
             afterStop
                 off {caller = [repositoryAt 1]}
                 (Only (Set.map repositoryAt [1, 2]))
-                (map servedAt [1, 2, 3])
-                `shouldBe` map servedAt [1, 3]
+                (allPlaced (map servedAt [1, 2, 3]))
+                `shouldBe` allPlaced (map servedAt [1, 3])
   where
     off = Now {homes = [], running = [], caller = []}
     genNow = Now <$> genRepositories <*> genRepositories <*> genRepositories
+    genSaved = Saved <$> Gen.subsequence ["/gone", "/away"] <*> genServed
+    allPlaced = Saved []
+    worktreeOf served =
+        Served
+            { repository = served.repository
+            , folder = spelled "no path" absPath (absPathText served.folder <> "-tree")
+            }
     repositoriesOf = Set.fromList . map (.repository)

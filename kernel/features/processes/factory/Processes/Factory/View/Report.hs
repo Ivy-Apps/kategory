@@ -3,14 +3,20 @@ module Processes.Factory.View.Report (
     statusRow,
     statusText,
     leftText,
-    usersText,
+    sparedText,
+    leftByStop,
     nameOfFolder,
 ) where
 
+import Control.Monad (guard)
+import Data.Maybe (isNothing, mapMaybe)
+import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Factory.Data.Derived.Found
-import Processes.Factory.Data.Derived.Served (Served (..))
+import Processes.Factory.Data.Derived.Request (Scope, inScope)
+import Processes.Factory.Data.Derived.Served (Repository, Served (..))
+import Processes.Factory.Logic.End (isSpared)
 import Shared.Stored.Artifact (AbsPath, pathText)
 
 -- | A line of @status@, the second word of each in one column.
@@ -27,23 +33,40 @@ stateText kinds
     | Waiting `elem` kinds = "waits to start again"
     | otherwise = "off"
 
+{- | What still runs after a stop, and why. An agent whose folder is gone may be
+of any scope.
+-}
+leftByStop :: Set Repository -> Scope -> [Seen (Maybe Served)] -> [Text]
+leftByStop caller scope = mapMaybe $ \case
+    Users place -> usersText place <$ guard (inScope scope place)
+    Ours program ->
+        (if isSpared caller program then sparedText else leftText) program
+            <$ guard (inScope scope program.place || isNothing program.place)
+
 -- | One that a command did not end.
 leftText :: Found (Maybe Served) -> Text
-leftText program = what <> " still runs" <> placeText ((.folder) <$> program.place)
-  where
-    what = case program.kind of
-        Server -> "a server"
-        Waiting -> "a server that waits to start again"
-        Relayed -> "an agent in a tab of its own"
-        Detached -> "an agent in tmux"
+leftText program = kindText program.kind <> " still runs" <> placeText program.place
+
+-- | One kept for the caller.
+sparedText :: Found (Maybe Served) -> Text
+sparedText program =
+    "left running, as you may reach this machine through it: "
+        <> kindText program.kind
+        <> placeText program.place
+
+kindText :: Kind -> Text
+kindText = \case
+    Server -> "a server"
+    Waiting -> "a server that waits to start again"
+    Relayed -> "an agent in a tab of its own"
+    Detached -> "an agent in tmux"
 
 usersText :: Maybe Served -> Text
 usersText place =
-    "left alone, as you started it by hand: an agent"
-        <> placeText ((.folder) <$> place)
+    "left alone, as you started it by hand: an agent" <> placeText place
 
-placeText :: Maybe AbsPath -> Text
-placeText = maybe ", in a folder git does not know" ((" in " <>) . pathText)
+placeText :: Maybe Served -> Text
+placeText = maybe ", in a folder git does not know" ((" in " <>) . pathText . (.folder))
 
 nameOfFolder :: AbsPath -> Text
 nameOfFolder = Text.takeWhileEnd (/= '/') . pathText

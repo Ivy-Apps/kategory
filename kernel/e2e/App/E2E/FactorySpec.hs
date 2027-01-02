@@ -18,6 +18,7 @@ import App.E2E.Harness (
 import Control.Exception (finally)
 import Control.Monad (filterM, guard, unless)
 import Data.Aeson (encodeFile, object, (.=))
+import Data.Aeson.Types (Pair)
 import Data.Foldable (for_)
 import Data.List (isPrefixOf, sort)
 import Data.Text (Text)
@@ -29,6 +30,7 @@ import System.Directory (
     createDirectoryIfMissing,
     doesFileExist,
     listDirectory,
+    removeDirectoryRecursive,
  )
 import System.Environment (getEnv)
 import System.FilePath (takeDirectory, (</>))
@@ -142,6 +144,34 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             Text.unlines ran.err `shouldSatisfy` Text.isInfixOf "/gone"
             savedList at `shouldReturn` ["/gone"]
 
+        scenario "drops such a folder when the named ones replace the list" $ \at -> do
+            createDirectoryIfMissing True (home at)
+            writeFile (home at </> "repos") "/gone\n"
+
+            ran <- factory at ["start", "b"]
+
+            ran.code `shouldBe` 0
+            ran.err `shouldBe` []
+            savedNames at `shouldReturn` ["b"]
+
+        scenario "opens the worktree the user names, not the saved one" $ \at -> do
+            worktree at "b" "b-tree"
+            factory at ["start", "b"] `endsWith` 0
+            factory at ["stop"] `endsWith` 0
+            byHand at "it's a" "agent" ["serve"]
+
+            factory at ["start", "b-tree"] `endsWith` 0
+
+            filter (== "b-tree") <$> started at `shouldReturn` ["b-tree"]
+            savedNames at `shouldReturn` ["b-tree"]
+
+        scenario "remembers each named folder when HERDR fails half way" $ \at -> do
+            writeFile (at.fakes </> "tabless-b") ""
+
+            factory at ["start", "it's a", "b"] `endsWith` 1
+
+            savedNames at `shouldReturn` ["it's a", "b"]
+
     describe "stop" $ do
         scenario "ends all by SIGINT, closes their tabs and keeps the list" $ \at -> do
             factory at ["start", "b"] `endsWith` 0
@@ -158,7 +188,7 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             factory at ["stop", "b"] `endsWith` 0
 
             signals at `shouldReturn` ["INT b"]
-            map (Text.takeWhileEnd (/= '/')) <$> savedList at `shouldReturn` ["it's a"]
+            savedNames at `shouldReturn` ["it's a"]
 
         scenario "ends a server that ignores SIGINT by SIGTERM" $ \at -> do
             writeFile (at.fakes </> "deaf-b") ""
@@ -224,6 +254,37 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             signals at `shouldReturn` ["INT b"]
             doesFileExist (at.sockets </> "chief-admin") `shouldReturn` True
 
+        scenario "names an agent of chief's it leaves in the named folder" $ \at -> do
+            inTmux at "chief-12"
+
+            ran <- factory at ["stop", "b"]
+
+            ran.code `shouldBe` 0
+            signals at `shouldReturn` []
+            Text.unlines ran.err
+                `shouldSatisfy` allIn ["an agent in tmux still runs in ", "/b\n"]
+
+        scenario "names an agent whose folder is gone" $ \at -> do
+            inTmux at "chief-12"
+            removeDirectoryRecursive (at.from </> "b")
+
+            ran <- factory at ["stop"]
+
+            ran.code `shouldBe` 0
+            signals at `shouldReturn` []
+            Text.unlines ran.err
+                `shouldSatisfy` Text.isInfixOf "an agent in tmux still runs, in a folder git does not know"
+
+        scenario "names a relayed agent it keeps in the folder it is called from" $ \at -> do
+            byHand at "b" "agent-relay" ["tab", "file", "ticket"]
+
+            ran <- factory at {from = at.from </> "b"} ["stop", at.from </> "b"]
+
+            ran.code `shouldBe` 0
+            signals at `shouldReturn` []
+            Text.unlines ran.err
+                `shouldSatisfy` allIn ["left running", "an agent in a tab of its own in ", "/b\n"]
+
     describe "restart" $ do
         scenario "ends each server before it opens the new one" $ \at -> do
             factory at ["start", "b"] `endsWith` 0
@@ -249,6 +310,23 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             factory at ["restart"] `endsWith` 1
 
             signals at `shouldReturn` []
+
+        scenario "opens each folder of a repository that had a server" $ \at -> do
+            servesTwice at
+
+            factory at ["restart"] `endsWith` 0
+
+            started at `shouldReturnInAnyOrder` ["b", "b-tree", "b", "b-tree"]
+
+        scenario "tells which folder of a repository did not come up" $ \at -> do
+            servesTwice at
+            writeFile (at.fakes </> "broken-b-tree") ""
+
+            ran <- factory at {upSeconds = 1} ["restart"]
+
+            ran.code `shouldBe` 1
+            filter ("did not come up" `Text.isInfixOf`) ran.err
+                `shouldSatisfy` (\lines' -> map (Text.isInfixOf "/b-tree.") lines' == [True])
 
     describe "status" $ do
         scenario "lists what runs, and what is off but on the list" $ \at -> do
@@ -338,8 +416,19 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
 
                 ran.code `shouldBe` 1
                 Text.unlines ran.err
-                    `shouldSatisfy` Text.isInfixOf "such as in your NixOS configuration"
+                    `shouldSatisfy` Text.isInfixOf "such as in your NixOS or Home Manager configuration"
                 upgrades at `shouldReturn` []
+
+        scenario "refuses when its entry in the profile is from no flake" $ \at -> do
+            inProfile at ["old"] ["old"]
+            profileHolds at "profile.json" [entryOf at ["old"]]
+
+            ran <- factory at ["update"]
+
+            ran.code `shouldBe` 1
+            Text.unlines ran.err
+                `shouldSatisfy` Text.isInfixOf "such as in your NixOS or Home Manager configuration"
+            upgrades at `shouldReturn` []
 
     describe "outside HERDR" $
         scenario "refuses each command but add, and does nothing" $ \at ->
@@ -460,16 +549,10 @@ inProfile at now next = do
                 <> "' --data \"$FAKES/data.json\" --self \"$0\" \"$@\""
             ]
     for_ [("profile.json", now), ("upgraded.json", next)] $ \(file, names) ->
-        encodeFile (at.fakes </> file) $
-            object
-                [ "version" .= (3 :: Int)
-                , "elements"
-                    .= object
-                        [ "factory"
-                            .= object ["storePaths" .= map (takeDirectory . takeDirectory . version at) names]
-                        , "another" .= object ["storePaths" .= [at.fakes]]
-                        ]
-                ]
+        profileHolds
+            at
+            file
+            ["originalUrl" .= ("github:owner/factory" :: Text), entryOf at names]
     system
         at
         "nix"
@@ -484,6 +567,24 @@ inProfile at now next = do
         , "*) exit 2 ;;"
         , "esac"
         ]
+
+-- | The profile's entry @factory@, beside one of another program.
+profileHolds :: At -> FilePath -> [Pair] -> IO ()
+profileHolds at file factoryEntry =
+    encodeFile (at.fakes </> file) $
+        object
+            [ "version" .= (3 :: Int)
+            , "elements"
+                .= object
+                    [ "factory" .= object factoryEntry
+                    , "another" .= object ["storePaths" .= [at.fakes]]
+                    ]
+            ]
+
+-- | Without the URL that only an entry from a flake has.
+entryOf :: At -> [FilePath] -> Pair
+entryOf at names =
+    "storePaths" .= map (takeDirectory . takeDirectory . version at) names
 
 version :: At -> FilePath -> FilePath
 version at name = at.fakes </> name </> "bin" </> "kategory-factory"
@@ -516,6 +617,20 @@ writeData at file =
             , "seconds"
                 .= object ["up" .= at.upSeconds, "steady" .= (0 :: Int), "end" .= at.endSeconds]
             ]
+
+-- | A new worktree of this repository, in a folder beside it.
+worktree :: At -> FilePath -> FilePath -> IO ()
+worktree at name new = do
+    inRepository ["commit", "-q", "--allow-empty", "-m", "first"]
+    inRepository ["worktree", "add", "-q", at.from </> new]
+  where
+    inRepository arguments = git at.repo (["-C", at.from </> name] <> arguments)
+
+-- | The user serves @b@ and a worktree of it, each in a tab of its own.
+servesTwice :: At -> IO ()
+servesTwice at = do
+    worktree at "b" "b-tree"
+    for_ ["b", "b-tree"] $ \name -> byHand at name "agent" ["serve"]
 
 -- | In a tab of the user's own, whose folder is this repository.
 byHand :: At -> FilePath -> FilePath -> [String] -> IO ()
@@ -555,11 +670,17 @@ endsWith run code = do
 shouldReturnInAnyOrder :: IO [Text] -> [Text] -> IO ()
 shouldReturnInAnyOrder look expected = look >>= (`shouldMatchList` expected)
 
+allIn :: [Text] -> Text -> Bool
+allIn parts whole = all (`Text.isInfixOf` whole) parts
+
 home :: At -> FilePath
 home at = at.repo.root </> ".kategory-factory"
 
 savedList :: At -> IO [Text]
 savedList at = Text.lines <$> TextIO.readFile (home at </> "repos")
+
+savedNames :: At -> IO [Text]
+savedNames at = map (Text.takeWhileEnd (/= '/')) <$> savedList at
 
 -- | What the fakes were asked, in order.
 logged :: At -> IO [Text]
@@ -627,6 +748,7 @@ fakeHerdr =
     , "    : >\"$pane/seen\"; while [ -e \"$pane/program\" ]; do sleep 0.1; done"
     , "  fi ;;"
     , "'tab create')"
+    , "  [ ! -e \"$FAKES/tabless-${6##*/}\" ] || { echo 'no tab' >&2; exit 1; }"
     , "  n=1; while [ -e \"$FAKES/made-$n\" ]; do n=$((n + 1)); done"
     , "  : >\"$FAKES/made-$n\"; mkdir \"$panes/tab-$n\""
     , "  printf '%s' \"$6\" >\"$panes/tab-$n/cwd\""
@@ -689,8 +811,13 @@ parentMark =
     , "printf '%s\\n' \"$$\" \"$PWD\" \"$argv\" >\"$PANE/parent.new\"; mv \"$PANE/parent.new\" \"$PANE/parent\""
     ]
 
+-- | The one call the factory makes, to a server by its name.
 fakeTmux :: [String]
-fakeTmux = ["{ read -r pid; read -r cwd; } <\"$2\"; echo \"$pid $cwd\""]
+fakeTmux =
+    [ "[ \"$1 $3 $4 $5 $6\" = '-L list-panes -a -F #{pane_pid} #{pane_current_path}' ] || exit 2"
+    , "case \"$2\" in */*) exit 2 ;; esac"
+    , "{ read -r pid; read -r cwd; } <\"$TMUX_TMPDIR/tmux-$(id -u)/$2\"; echo \"$pid $cwd\""
+    ]
 
 fakeInside :: [String]
 fakeInside = ["[ -n \"${HERDR_PANE_ID:-}\" ]"]

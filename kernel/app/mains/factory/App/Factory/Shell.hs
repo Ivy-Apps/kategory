@@ -13,9 +13,10 @@ import Control.Monad (filterM, guard, unless, void, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isControl)
-import Data.Containers.ListUtils (nubOrdOn)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.Foldable (for_, toList, traverse_)
+import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
@@ -146,10 +147,9 @@ alone world act = do
 start :: World -> [Served] -> IO Bool
 start world named = do
     (_, now) <- look world
-    (missing, placed) <- readSaved world
-    let wanted = afterStart now named placed
-        opening = toOpen now (homesOf world <> wanted)
-    for_ missing $ \gone ->
+    wanted <- afterStart now named <$> readSaved world
+    let opening = toOpen now (homesOf world <> wanted.placed)
+    for_ wanted.missing $ \gone ->
         say
             ( gone
                 <> " is no git repository now. Delete its line in "
@@ -161,24 +161,20 @@ start world named = do
     up <-
         if ready
             then do
+                -- Before the tabs: HERDR may fail after the first of them.
+                writeSaved world wanted
                 traverse_ (open world) opening
-                writeSaved world wanted missing
                 allUp world opening
             else pure False
-    pure (up && null missing)
+    pure (up && null wanted.missing)
 
 stop :: World -> Scope -> IO Bool
 stop world scope = do
-    (before, now) <- look world
-    (missing, placed) <- readSaved world
-    writeSaved world (afterStop now scope placed) missing
-    ended <- end world now.caller (Stop scope)
-    (seen', _) <- look world
-    tellSpared before now.caller scope
-    for_
-        [place' | Users place' <- map snd seen', inScope scope place']
-        (say . usersText)
-    pure ended
+    (_, now) <- look world
+    writeSaved world . afterStop now scope =<< readSaved world
+    (sights, left) <- end world now.caller (Stop scope)
+    traverse_ say (leftByStop now.caller scope (map snd sights))
+    pure (null left)
 
 {- | One after the other, so a command that is cut leaves most of them running.
 The new server starts only once the old one is gone: two in one folder refuse
@@ -191,29 +187,32 @@ restart world spare scope = do
             SpareNobody -> now.caller
             SpareAdmin -> Set.insert world.admin.repository now.caller
         servers =
-            nubOrdOn (.repository) . foldMap (mapMaybe (.place)) $
+            nubOrdOn (.folder) . foldMap (mapMaybe (.place)) $
                 plan world spared (Restart scope) seen'
-    tellSpared seen' spared scope
+        (serving, agents) =
+            partition
+                (isServing . (.kind))
+                [program | program <- oursIn seen', inScope scope program.place]
+    traverse_ (say . sparedText) (filter (isSpared spared) serving)
     ready <- prepared world servers
-    done <- for (if ready then servers else []) $ \server -> do
-        ended <- end world spared (Restart (Only (Set.singleton server.repository)))
-        if ended then open world server *> allUp world [server] else pure False
-    for_
-        [ program
-        | program <- oursIn seen'
-        , not (isServing program.kind)
-        , inScope scope program.place
-        ]
-        $ say . (<> ", on the old version") . leftText
+    done <- for (if ready then nubOrd (map (.repository) servers) else []) $ \repository -> do
+        (_, left) <- end world spared (Restart (Only (Set.singleton repository)))
+        traverse_ (say . leftText) left
+        let folders = filter ((== repository) . (.repository)) servers
+        if null left
+            then traverse_ (open world) folders *> allUp world folders
+            else pure False
+    traverse_ (say . (<> ", on the old version") . leftText) agents
     pure (ready && and done)
 
 status :: World -> IO ()
 status world = do
     (seen', _) <- look world
-    (missing, placed) <- readSaved world
-    for_ (nubOrdOn (.repository) (homesOf world <> serversIn seen' <> placed)) $ \served ->
-        TextIO.putStrLn (statusText (kindsIn seen' served) served)
-    for_ missing (TextIO.putStrLn . statusRow "no git repository")
+    saved <- readSaved world
+    for_ (nubOrdOn (.repository) (homesOf world <> serversIn seen' <> saved.placed)) $ \served ->
+        TextIO.putStrLn
+            (statusText (kindsIn ((== served.repository) . (.repository)) seen') served)
+    for_ saved.missing (TextIO.putStrLn . statusRow "no git repository")
     free <- foundAnswer "df" ["-Pk", Text.pack (takeDirectory world.folder)]
     TextIO.putStrLn (freeText (fromMaybe "" free))
     -- Only macOS has these two.
@@ -253,11 +252,11 @@ update self = do
                 _ -> refuse "the new version has no kategory-factory, so nothing was restarted."
         _ ->
             refuse
-                "no entry of your Nix profile holds this program, so it cannot update itself. \
-                \Update it where you installed it, such as in your NixOS configuration. \
+                "your Nix profile did not get this program from a flake, so it cannot update itself. \
+                \Update it where you installed it, such as in your NixOS or Home Manager configuration. \
                 \Then run: kategory-factory restart --spare-admin"
 
--- | The @kategory-factory@ of each entry in the user's Nix profile.
+-- | The @kategory-factory@ of each entry Nix can upgrade in the user's profile.
 installed :: IO (Map EntryName [FilePath])
 installed = do
     (code, out, errors) <- called "nix" (nixWords ["profile", "list", "--json"])
@@ -279,21 +278,6 @@ installed = do
 nixWords :: [Text] -> [Text]
 nixWords = (["--extra-experimental-features", "nix-command flakes"] <>)
 
-tellSpared :: [Sight] -> Set Repository -> Scope -> IO ()
-tellSpared sights spared scope =
-    for_ (nubOrdOn (.repository) servers) $ \served ->
-        say
-            ( "left running, as you may reach this machine through it: "
-                <> pathText served.folder
-            )
-  where
-    servers =
-        [ served
-        | served <- serversIn sights
-        , Set.member served.repository spared
-        , inScope scope (Just served)
-        ]
-
 -- Looking.
 
 type Sight = (Maybe PaneId, Seen (Maybe Served))
@@ -306,13 +290,10 @@ serversIn :: [Sight] -> [Served]
 serversIn sights =
     [served | Found {kind, place = Just served} <- oursIn sights, isServing kind]
 
--- | What runs in this folder's repository.
-kindsIn :: [Sight] -> Served -> [Kind]
-kindsIn sights served =
-    [ program.kind
-    | program <- oursIn sights
-    , fmap (.repository) program.place == Just served.repository
-    ]
+-- | What runs where this holds.
+kindsIn :: (Served -> Bool) -> [Sight] -> [Kind]
+kindsIn holds sights =
+    [program.kind | program <- oursIn sights, any holds program.place]
 
 -- | All agents now, and what the sets of "Processes.Factory.Api" need of them.
 look :: World -> IO ([Sight], Now)
@@ -352,17 +333,17 @@ inTmux tmux = do
     folder <- (\user -> base </> ("tmux-" <> show user)) <$> getEffectiveUserID
     there <- doesDirectoryExist folder
     sockets <- if there then filter ours <$> listDirectory folder else pure []
-    concat <$> traverse (agentsAt . (folder </>)) sockets
+    concat <$> traverse agentsAt sockets
   where
     ours file =
         any (`Text.isPrefixOf` Text.pack file) tmux.prefixes
             && Text.pack file `notElem` tmux.except
-    agentsAt socket = do
+    agentsAt name = do
         (code, out, _) <-
             called
                 (absPathText tmux.program)
-                [ "-S"
-                , Text.pack socket
+                [ "-L"
+                , Text.pack name
                 , "list-panes"
                 , "-a"
                 , "-F"
@@ -462,7 +443,7 @@ allUp world servers = do
         pure
             [ (server, kinds)
             | server <- servers
-            , let kinds = kindsIn sights server
+            , let kinds = kindsIn (== server) sights
             , Server `notElem` kinds
             ]
 
@@ -475,8 +456,11 @@ plan world protected request =
         request
         . oursIn
 
--- | Looks again after each signal: a handover can open a tab meanwhile.
-end :: World -> Set Repository -> Request -> IO Bool
+{- | Looks again after each signal: a handover can open a tab meanwhile. Returns
+the last look, and what it could not end, in the order of that look.
+-}
+end ::
+    World -> Set Repository -> Request -> IO ([Sight], [Found (Maybe Served)])
 end world protected request = go (0 :: Int) mempty
   where
     go ticks asked = do
@@ -485,10 +469,7 @@ end world protected request = go (0 :: Int) mempty
         -- Two looks a second, or fewer: a slow HERDR only makes the waits longer.
         case step world.setup.seconds.end (fromIntegral (ticks `div` 2)) asked planned of
             Send due asked' -> traverse_ (uncurry send) due *> sleepIO 0.5 *> go (ticks + 1) asked'
-            Done left -> do
-                -- In the order of the panes, not of the stages.
-                let still = filter (`elem` left) (oursIn sights)
-                null still <$ traverse_ (say . leftText) still
+            Done left -> pure (sights, filter (`elem` left) (oursIn sights))
 
 -- | The whole group of a server: its loop alone would leave the server behind.
 send :: Signal -> Target -> IO ()
@@ -513,19 +494,18 @@ send signal target = case target of
 savedFile :: World -> FilePath
 savedFile world = world.folder </> "repos"
 
--- | The paths git does not know now, and the others.
-readSaved :: World -> IO ([Text], [Served])
+readSaved :: World -> IO Saved
 readSaved world = do
     there <- doesFileExist (savedFile world)
     saved <- if there then ByteString.readFile (savedFile world) else pure mempty
-    partitionEithers
+    uncurry Saved . partitionEithers
         <$> traverse place (filter (not . Text.null) (Text.lines (decodeUtf8Lenient saved)))
 
--- | Whole or not at all. The ones git does not know now stay: their disk may be away.
-writeSaved :: World -> [Served] -> [Text] -> IO ()
-writeSaved world saved missing = do
+-- | Whole or not at all.
+writeSaved :: World -> Saved -> IO ()
+writeSaved world saved = do
     ByteString.writeFile new . encodeUtf8 . Text.unlines $
-        map (pathText . (.folder)) saved <> missing
+        map (pathText . (.folder)) saved.placed <> saved.missing
     renameFile new (savedFile world)
   where
     new = savedFile world <> ".new"
