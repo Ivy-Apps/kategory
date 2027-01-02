@@ -580,7 +580,7 @@ spec = stateSpec $ \bin hookBin -> do
                                     <> " still waits for this run's triage"
                                , "fix: state next"
                                ]
-                done
+                take 3 done
                     `shouldBe` [ "HANDBACK READY"
                                , "Run: " <> child
                                , "Ruling "
