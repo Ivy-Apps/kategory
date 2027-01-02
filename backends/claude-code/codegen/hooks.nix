@@ -131,24 +131,12 @@ let
       );
     };
 
-  # `command` on every session start, on Claude's own entry: it starts `state
-  # listener` (listener/), no vendor-free hook. No matcher: every start
-  # source. Its stdout would reach the model, so it prints nothing. A start
-  # waits on its SessionStart hooks, so a hung check gets 5 s.
-  withListener =
-    command: settings:
+  # `entry`, a matcher and its hooks, on a Claude event, for what is Claude's
+  # alone and so no vendor-free hook.
+  withEntry =
+    event: entry: settings:
     lib.recursiveUpdate settings {
-      hooks.SessionStart = settings.hooks.SessionStart or [ ] ++ [
-        {
-          hooks = [
-            {
-              type = "command";
-              inherit command;
-              timeout = 5;
-            }
-          ];
-        }
-      ];
+      hooks.${event} = settings.hooks.${event} or [ ] ++ [ entry ];
     };
 in
 {
@@ -156,6 +144,6 @@ in
     tools
     withHooks
     withWake
-    withListener
+    withEntry
     ;
 }
