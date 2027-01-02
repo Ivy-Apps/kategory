@@ -1361,6 +1361,9 @@
       ["Checks", 519, "97747e8e1eea"],
       ["Context budget", 1151, "895003b14cd8"]
     ],
+    "frontend/instructions/remote.md": [
+      ["The user is away", 552, "d3cfb15b2403"]
+    ],
     "frontend/instructions/topics/checks.md": [
       ["Checks", 1865, "0f34cb2607b8"]
     ],
