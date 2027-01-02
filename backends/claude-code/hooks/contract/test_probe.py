@@ -527,6 +527,47 @@ def test_the_resumed_agent_id_its_lead_sends_to_is_out_of_the_record() -> None:
     )
 
 
+def test_the_second_handback_in_either_request_gives_the_same_record() -> None:
+    after_the_wait = sublead_run([SPAWN_TAG], [HANDBACK_TAG], [], [HANDBACK_TAG])
+    after_the_send = sublead_run([SPAWN_TAG], [HANDBACK_TAG], [HANDBACK_TAG], [])
+
+    assert diff(record(after_the_wait), record(after_the_send)) == []
+
+
+@pytest.mark.parametrize(
+    "witnesses",
+    [
+        pytest.param(
+            ([SPAWN_TAG], [HANDBACK_TAG], [], []), id="second hand-back missing"
+        ),
+        pytest.param(
+            ([SPAWN_TAG], [HANDBACK_TAG], [HANDBACK_TAG], [HANDBACK_TAG]),
+            id="second hand-back doubled",
+        ),
+        pytest.param(
+            ([SPAWN_TAG], [], [HANDBACK_TAG], [HANDBACK_TAG]),
+            id="first hand-back missing from the spawn's result",
+        ),
+    ],
+)
+def test_a_lost_or_doubled_handback_of_the_resumed_agent_fails_the_compare(
+    witnesses: tuple[list[Json], ...],
+) -> None:
+    healthy = sublead_run([SPAWN_TAG], [HANDBACK_TAG], [], [HANDBACK_TAG])
+
+    assert diff(record(healthy), record(sublead_run(*witnesses))) != []
+
+
+def sublead_run(*witnesses: list[Json]) -> Logs:
+    """The resume run whose subagent lead sends one request per argument,
+    each holding those witnesses."""
+    requests: list[Payload] = [
+        {"speaker": "subagent lead", "tools": [], "witnesses": held}
+        for held in witnesses
+    ]
+    return replace(resumed_run("a1", "s1"), requests=requests)
+
+
 def resumed(run: Logs) -> Payload:
     return as_dict(as_dict(as_dict(record(run))["resume"])["probe-resumed"])
 
