@@ -37,6 +37,7 @@ module Processes.Hooks.Logic.Binding (
     ledFile,
     goalFile,
     modelFile,
+    savedFile,
     sessionDir,
     slottedAgents,
     Lookup (..),
@@ -161,6 +162,13 @@ the bind, as a later bind of the same session leads with the same model.
 modelFile :: Slot -> FilePath
 modelFile slot = slot.dir </> (modelPrefix <> slot.name)
 
+{- | The id of the newest message the person had sent when the run last took
+their words: @agent_hook.py@ reads it, and starts no @state@ at a tool's call
+while it is still the newest. A bind removes it, as its run lacks them all.
+-}
+savedFile :: Slot -> FilePath
+savedFile slot = slot.dir </> (savedPrefix <> slot.name)
+
 -- | The session's own agent's slot, and the prefixes of the files beside a slot.
 mainName
     , stashPrefix
@@ -169,7 +177,8 @@ mainName
     , leadPrefix
     , ledPrefix
     , goalPrefix
-    , modelPrefix ::
+    , modelPrefix
+    , savedPrefix ::
         FilePath
 mainName = "main"
 stashPrefix = "handback-"
@@ -179,6 +188,7 @@ leadPrefix = "lead-"
 ledPrefix = "led-"
 goalPrefix = "goal-"
 modelPrefix = "model-"
+savedPrefix = "saved-"
 
 -- | The directory of a slot's session, whose names 'slottedAgents' reads.
 sessionDir :: Slot -> FilePath
@@ -200,6 +210,7 @@ slottedAgents names =
             , ledPrefix
             , goalPrefix
             , modelPrefix
+            , savedPrefix
             ]
         )
     ]

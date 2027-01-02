@@ -352,6 +352,38 @@ notes = st.builds(Note, contexts)
 EVERY_TOOL = EveryTool()
 
 
+HOOK_RAN = Allow(context="started")
+
+
+@pytest.mark.parametrize(
+    ("ids", "mark", "verdict"),
+    [
+        pytest.param([], None, Allow(), id="no message"),
+        pytest.param(["m1"], None, HOOK_RAN, id="no mark"),
+        pytest.param(["m1", "m2"], "m1\n", HOOK_RAN, id="a newer message"),
+        pytest.param(["m1", "m2"], "m2\n", Allow(), id="the marked message"),
+    ],
+)
+def test_the_messages_hook_starts_only_for_a_new_message(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ids: list[str],
+    mark: str | None,
+    verdict: Verdict,
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    if mark is not None:
+        slots = tmp_path / "state" / "bindings" / str(SESSION)
+        slots.mkdir(parents=True)
+        _ = (slots / "saved-main").write_text(mark)
+    said = tuple(
+        HumanMessage(MessageId(i), "Hi.", datetime(2027, 1, 2, tzinfo=UTC)) for i in ids
+    )
+    saves = python("state-messages", """print('{"context": "started"}')""")
+
+    assert run_verdict_hook(saves, replace(SPAWN, messages=said)) == verdict
+
+
 def hook(name: str, tools: frozenset[Tool] | EveryTool = EVERY_TOOL) -> Hook:
     return Hook(HookName(name), tools, (name,))
 

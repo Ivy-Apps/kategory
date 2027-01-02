@@ -70,6 +70,7 @@ import App.Shell.HookAnswer (
 import App.Shell.HookStart (boundOrHere, lateBind)
 import App.Shell.Init (initRun, moveRun, reopenedFirst, takeOverRun)
 import App.Shell.Links (changeGap, closeNeed)
+import App.Shell.Messages (messagesSaved)
 import App.Shell.OnRun (
     Ran (..),
     appendingOn,
@@ -268,6 +269,7 @@ jobReply steps name input call job = case job of
     Sends sent -> NoReply <$ chiefSent call.session sent
     -- The call is answered already, so a run that refuses the row is told to nobody.
     Records denial -> NoReply <$ denialLogged steps call denial
+    Saves messages -> NoReply <$ messagesSaved call messages
 
 execute :: (Shell es) => Steps -> Command -> Eff es (Either Failure Told)
 execute steps = \case

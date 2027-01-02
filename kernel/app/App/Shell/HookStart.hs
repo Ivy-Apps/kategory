@@ -113,6 +113,7 @@ import Processes.Hooks.Api (
     reviewerSlot,
     reviewerSpent,
     reviewerUnplanned,
+    savedFile,
     selfResumeSource,
     silent,
     sliceSent,
@@ -229,7 +230,11 @@ selfBound steps call slot run =
             model <- slotRead modelFile modelIn slot
             let (told, goal) = either (\failure -> (failureText "bind" failure, Nothing)) ("",) briefed
             sessionBound steps call model goal run >>= \case
-                Right () -> told <$ traverse_ (FileSystem.removeFile . goalFile) slot
+                Right () -> do
+                    traverse_ (FileSystem.removeFile . goalFile) slot
+                    -- Last, as the run takes their words only once its session started.
+                    traverse_ (FileSystem.removeFile . savedFile) slot
+                    pure told
                 Left failure -> pure (told <> failureText "bind" failure)
 
 {- | The subagent linked in its slot. One the run's log binds already is

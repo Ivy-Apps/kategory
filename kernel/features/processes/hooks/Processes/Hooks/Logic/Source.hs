@@ -29,6 +29,7 @@ module Processes.Hooks.Logic.Source (
     spanContinuedSource,
     loggedAlready,
     plannedSource,
+    messageSource,
 ) where
 
 import Control.Applicative ((<|>))
@@ -50,6 +51,7 @@ import Facts.Gaps.Api (
     GapLine (WellFormed),
     gapLineText,
  )
+import Facts.Notes.Api (MessageId (..))
 import Facts.Notes.Api qualified as Notes
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (LoggedLine (..), lineEvent)
@@ -73,6 +75,7 @@ import Shared.Stored.Id (
     sessionText,
  )
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Text (OneLine, oneLineText, verbatimText)
 import Shared.Stored.Words (tshow)
 
@@ -203,6 +206,11 @@ observedSource run toolCall seen = case toolCall of
 chiefSentSource :: RunId -> ToolCallId -> Source
 chiefSentSource run (ToolCallId toolCall) =
     hookId [runIdText run, toolCall, "chief_acted"]
+
+-- | The id of what the person said, in this run: logged once, whichever hook reads it first.
+messageSource :: RunId -> MessageId -> Source
+messageSource run (MessageId message) =
+    hookId [runIdText run, nonBlankText message, "user_message"]
 
 -- | The id of a slice's worker sent by a spawn call: logged once, however often the spawn hook fires.
 sliceSentSource :: RunId -> ToolCallId -> Source

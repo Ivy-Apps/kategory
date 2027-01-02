@@ -667,6 +667,9 @@ type Manifest = Mapping[EventName, tuple[Hook, ...]]
 RESULT_FIELDS = frozenset({"decision", "reason", "context", "updatedInput"})
 NOTE_FIELDS = frozenset({"context"})
 
+# The beforeTool hook that saves the person's messages (kernel/hooks.nix).
+MESSAGES_HOOK = HookName("state-messages")
+
 # How long each toolDenied hook may run. Claude Code waits for the adapter to
 # exit and drops the answer of one past its own hook timeout, 600 s by
 # default, so keep this far below it.
@@ -857,7 +860,28 @@ def threaded(event: BeforeTool, verdict: Verdict) -> BeforeTool:
 
 
 def run_verdict_hook(hook: Hook, event: BeforeTool) -> Verdict:
+    if hook.name == MESSAGES_HOOK and not has_new_message(
+        event, state_home(os.environ)
+    ):
+        return Allow()
     return run_hook(hook, event, parse_verdict, lambda context: Allow(context=context))
+
+
+def has_new_message(event: BeforeTool, home: Path | None) -> bool:
+    """Whether the person's newest message differs from the one the kernel
+    marked in the session's bindings (`savedFile`), so no process starts for
+    words already saved. With no mark to read, any message is new."""
+    match event.messages, home, event.session:
+        case (), _, _:
+            return False
+        case (*_, newest), Path(), str(session):
+            mark = home / "state" / "bindings" / session / "saved-main"
+            try:
+                return mark.read_text(encoding="utf-8").strip() != newest.id
+            except (OSError, ValueError):
+                return True
+        case _:
+            return True
 
 
 def run_note_hook(hook: Hook, event: Observed) -> Note:

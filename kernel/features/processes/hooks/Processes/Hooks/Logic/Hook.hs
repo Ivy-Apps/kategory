@@ -51,6 +51,7 @@ module Processes.Hooks.Logic.Hook (wants) where
 import Control.Applicative ((<|>))
 import Control.Monad (guard, mfilter)
 import Data.Bifunctor (first)
+import Data.List.NonEmpty (nonEmpty)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -87,7 +88,7 @@ import Processes.Hooks.Logic.LeadSkill (leadSkill, typedOf)
 import Processes.Hooks.Logic.Role (inFlows, isLead, spawnedBegin, trackedRole)
 import Run.Table (Steps)
 import Shared.Stored.Artifact (absPath)
-import Shared.Stored.Id (AgentId (..))
+import Shared.Stored.Id (AgentId (..), Key (Main))
 import Shared.Stored.Text (parseVerbatim)
 import System.FilePath (normalise, (</>))
 
@@ -108,6 +109,7 @@ wants steps hook event = first told $ case hook of
     SentHook -> sentWants event
     ContextHook -> contextWants steps event
     DeniedHook -> deniedWants event
+    MessagesHook -> messagesWants event
   where
     told Undeclared =
         "state-hook " <> hookName hook <> " does not run at " <> eventName event
@@ -133,7 +135,7 @@ nothing, and the lead's only logs the run's own refusal, if any.
 -}
 spawnWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 spawnWants steps = \case
-    BeforeTool call _ toolCall input model _ origin earlier ->
+    BeforeTool call _ toolCall input model _ origin earlier _ ->
         Right $
             askedByLead steps call.agent (SpawnRole role spawn origin earlier) <|> spanOnly
       where
@@ -154,7 +156,7 @@ spawnWants steps = \case
 -- | Every subagent's hand-back ends its span; a step runner's is also its run's ('trackedRole').
 handbackWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 handbackWants steps = \case
-    BeforeTool call _ _ input _ response _ _ -> Right $ do
+    BeforeTool call _ _ input _ response _ _ _ -> Right $ do
         agent <- call.agent
         message <- textAt "message" input
         pure . Asks $ case trackedRole steps agent of
@@ -184,7 +186,7 @@ bindWants steps = \case
 
 routeWants :: HookEvent -> Either Undeclared (Maybe Job)
 routeWants = \case
-    BeforeTool call tool toolCall input _ _ _ _ ->
+    BeforeTool call tool toolCall input _ _ _ _ _ ->
         Right $ Routes <$> gateOf call tool toolCall input
     SessionStart {} -> Left Undeclared
     AfterTool {} -> Left Undeclared
@@ -201,7 +203,7 @@ beginWants steps = \case
     PromptExpansion _ skill args ->
         Right $
             (\typed -> Begins . TypedSkill typed $ typedOf =<< args) <$> leadSkill skill
-    BeforeTool _ tool _ input _ _ _ _ -> Right $ do
+    BeforeTool _ tool _ input _ _ _ _ _ -> Right $ do
         guard (tool == Skill)
         Begins . CalledSkill <$> (leadSkill =<< textAt "skill" input)
     SessionStart {} -> Left Undeclared
@@ -213,12 +215,12 @@ beginWants steps = \case
 
 stopWants :: HookEvent -> Either Undeclared (Maybe Job)
 stopWants = \case
-    AgentStop call running response message waits requests ->
+    AgentStop call running response message waits requests _ ->
         Right . Just . Ends $
             Stops (keyOf call.agent) running response message waits requests
     AgentError call kind detail ->
         Right . Just . Ends $ Fails (keyOf call.agent) kind detail
-    SessionEnd _ reason peak -> Right . Just . Ends $ EndsSession reason peak
+    SessionEnd _ reason peak _ -> Right . Just . Ends $ EndsSession reason peak
     -- The id of the agent a call stopped is in its input, as @agent_hook.py@ passes it.
     AfterTool _ tool _ input _ _ -> Right $ do
         guard (tool == StopAgent)
@@ -276,6 +278,23 @@ deniedWants = \case
 askedByLead :: Steps -> Maybe Agent -> Want -> Maybe Job
 askedByLead steps agent want =
     if isLead steps agent then Just (Asks want) else Nothing
+
+-- | What the person said is the lead's to save: a subagent's event carries none.
+messagesWants :: HookEvent -> Either Undeclared (Maybe Job)
+messagesWants = \case
+    BeforeTool call _ _ _ _ _ _ _ messages -> saves call messages
+    AgentStop call _ _ _ _ _ messages -> saves call messages
+    SessionEnd call _ _ messages -> saves call messages
+    SessionStart {} -> Left Undeclared
+    AfterTool {} -> Left Undeclared
+    AgentStart {} -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
+  where
+    saves call messages = Right $ do
+        guard (keyOf call.agent == Main)
+        Saves <$> nonEmpty messages
 
 -- | The call @route@ weighs, if it is one.
 gateOf :: Call -> Tool -> Maybe ToolCallId -> Fields -> Maybe Gate

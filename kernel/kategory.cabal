@@ -331,6 +331,7 @@ library app
     App.Shell.HookStart
     App.Shell.Init
     App.Shell.Links
+    App.Shell.Messages
     App.Shell.OnRun
     App.Shell.PlanOf
     App.Shell.Plans
@@ -1140,6 +1141,7 @@ library processes-hooks
     Processes.Hooks.Logic.LeadSkill
     Processes.Hooks.Logic.Listener
     Processes.Hooks.Logic.Role
+    Processes.Hooks.Logic.Said
     Processes.Hooks.Logic.Session
     Processes.Hooks.Logic.Slice
     Processes.Hooks.Logic.Source
@@ -2096,6 +2098,7 @@ library app-tests
     App.Shell.GatherSpec
     App.Shell.HookSpec
     App.Shell.MainSpec
+    App.Shell.MessagesSpec
     App.Shell.OfferSpec
     App.Shell.OpenSpec
     App.Shell.OwnerAtWorkSpec
@@ -2764,6 +2767,7 @@ library processes-hooks-tests
     Processes.Hooks.Logic.LeadSkillSpec
     Processes.Hooks.Logic.ListenerSpec
     Processes.Hooks.Logic.RoleSpec
+    Processes.Hooks.Logic.SaidSpec
     Processes.Hooks.Logic.SessionSpec
     Processes.Hooks.Logic.SourceSpec
     Processes.Hooks.Logic.SpawnSpec
@@ -2785,6 +2789,7 @@ library processes-hooks-tests
     , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-gaps
+    , kategory:facts-notes
     , kategory:facts-review
     , kategory:facts-usage
     , kategory:facts-workgraph

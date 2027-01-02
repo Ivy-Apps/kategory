@@ -16,10 +16,12 @@ module Processes.Hooks.Data.Derived.Job (
     HookHandback (..),
 ) where
 
+import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (Model, Response)
 import Engine.Run.Stored.Span qualified as Event (Response (..))
+import Facts.Notes.Api (Message)
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (Recipient)
 import Processes.Handover.Api (Tokens)
@@ -44,7 +46,7 @@ import Shared.Stored.Text (Verbatim)
 
 {- | What a hook does: ask the caller's run, bind an agent to its run, route
 a call to the agent's run, tell how work begins, end an agent, or record a
-send or a blocked call.
+send, a blocked call or what the person said.
 -}
 data Job
     = Asks Want
@@ -54,6 +56,8 @@ data Job
     | Ends End
     | Sends Send
     | Records Denial
+    | -- | What the person said to the session's lead so far, oldest first.
+      Saves (NonEmpty Message)
     deriving stock (Eq, Show)
 
 {- | A call @route@ weighs: a shell command (its text), or a write no run may
