@@ -26,4 +26,7 @@ paths:
   out of scope: a migration is its own task.
 - **Bash** only for very simple Nix-specific glue, such as a few lines in a
   derivation, a just recipe or a wrapper that sets the environment. Anything
-  more complex, such as parsing, state or real logic, is a Haskell program.
+  more complex, such as parsing, state or real logic, is a Haskell program. One
+  exception: `backends/antigravity/relay`, which messages, wakes and replaces a
+  lead. It is built on Claude Code's relay, which is Bash, and the kernel makes
+  the decisions.

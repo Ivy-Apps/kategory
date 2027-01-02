@@ -12,6 +12,8 @@ setup() {
   export HOME="$BATS_TEST_TMPDIR/home" XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
   export ANTIGRAVITY_CONVERSATION_ID=$own ANTIGRAVITY_ROOT_CONVERSATION_ID=$root
   export KATEGORY_LAUNCH_ID=$launch
+  export ANTIGRAVITY_LS_ADDRESS=127.0.0.1:4242 ANTIGRAVITY_CSRF_TOKEN=a-token
+  addresses=$XDG_STATE_HOME/kategory-antigravity/addresses
   unset STATE_SESSION
   answered "$XDG_STATE_HOME" "$launch"
 }
@@ -20,6 +22,12 @@ setup() {
 answered() {
   mkdir -p "$1/kategory-antigravity/launches"
   printf %s "$2" >"$1/kategory-antigravity/launches/$own"
+}
+
+# What a script that sources the saved address gets.
+saved() {
+  env -u ANTIGRAVITY_LS_ADDRESS -u ANTIGRAVITY_CSRF_TOKEN bash -euc \
+    '. "$1"; printf "<%s><%s>" "$ANTIGRAVITY_LS_ADDRESS" "$ANTIGRAVITY_CSRF_TOKEN"' _ "$addresses/$launch"
 }
 
 # The command $1 as agy runs it.
@@ -48,7 +56,7 @@ assert_refused() {
 
 @test "the command sees no other change to its shell" {
   # BASH_* and the like differ by how bash was started, not by env.sh.
-  local shell='set +o; shopt; declare -F; declare -p | sed -nE "s/^declare -[^ ]+ ([A-Za-z_0-9]+).*/\1/p" | grep -vxE "BASH_.*|_|PIPESTATUS"'
+  local shell='umask; set +o; shopt; declare -F; declare -p | sed -nE "s/^declare -[^ ]+ ([A-Za-z_0-9]+).*/\1/p" | grep -vxE "BASH_.*|_|PIPESTATUS"'
   bash -c "$shell" >"$BATS_TEST_TMPDIR/plain"
 
   agent_runs "$shell" >"$BATS_TEST_TMPDIR/agent"
@@ -114,4 +122,65 @@ assert_refused() {
 @test "no absolute state home is refused" {
   export XDG_STATE_HOME=relative HOME=relative
   assert_refused "neither XDG_STATE_HOME nor HOME is an absolute path"
+}
+
+@test "the first command of a launch saves agy's address, for the user only" {
+  umask 022
+
+  agent_runs :
+
+  [ "$(saved)" = "<127.0.0.1:4242><a-token>" ]
+  [ "$(find "$addresses" -type f -perm 600)" = "$addresses/$launch" ]
+  [ "$(find "$addresses" -type d -perm 700)" = "$addresses" ]
+}
+
+@test "a saved address survives a source, whatever it holds" {
+  local value
+  for value in "it's" 'a "b" \c' '$(touch pwned) `touch pwned` $HOME' 'a; touch pwned #' '* {a,b} ~' $'two\nlines\t' ' é '; do
+    rm -rf "$addresses"
+    export ANTIGRAVITY_LS_ADDRESS=$value ANTIGRAVITY_CSRF_TOKEN="$value$value"
+
+    agent_runs :
+
+    [ "$(cd "$BATS_TEST_TMPDIR" && saved)" = "<$value><$value$value>" ] || fail "$value"
+  done
+  [ ! -e "$BATS_TEST_TMPDIR/pwned" ]
+}
+
+@test "a later command of the launch keeps the saved address" {
+  agent_runs :
+
+  ANTIGRAVITY_CSRF_TOKEN=another agent_runs :
+
+  [ "$(saved)" = "<127.0.0.1:4242><a-token>" ]
+}
+
+@test "with half an address nothing is saved and the command runs" {
+  local missing
+  for missing in ANTIGRAVITY_LS_ADDRESS ANTIGRAVITY_CSRF_TOKEN; do
+    run --separate-stderr env -u "$missing" BASH_ENV="$BATS_TEST_DIRNAME/env.sh" bash -c 'echo ran'
+
+    [ "$status $output$stderr" = "0 ran" ]
+    [ ! -e "$addresses" ]
+  done
+}
+
+@test "a refused command saves nothing" {
+  answered "$XDG_STATE_HOME" "$other"
+
+  assert_refused "no hook has answered since agy was launched"
+
+  [ ! -e "$addresses" ]
+}
+
+@test "a save that fails is silent, leaves no file and the command runs" {
+  stub mv 'echo "mv: no" >&2; exit 1'
+  run --separate-stderr agent_runs 'echo ran'
+  [ "$status $output$stderr" = "0 ran" ]
+  [ "$(find "$addresses" -type f)" = "" ]
+
+  rmdir "$addresses"
+  touch "$addresses"
+  run --separate-stderr agent_runs 'echo ran'
+  [ "$status $output$stderr" = "0 ran" ]
 }
