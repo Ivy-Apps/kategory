@@ -213,11 +213,12 @@ class _ManifestKind(Enum):
 @dataclass(frozen=True)
 class _Walk:
     home: Path
-    # With the bases: one manifest can name other files from another base.
-    seen: set[tuple[Path, ...]] = field(default_factory=set)
+    # With the bases: one manifest can name other files from another base. Without
+    # their order: `targets` tries each, and n bases have n! orders.
+    seen: set[tuple[Path, frozenset[Path]]] = field(default_factory=set)
 
     def is_new(self, place: Path, bases: tuple[Path, ...]) -> bool:
-        visit = (place, *bases)
+        visit = (place, frozenset(bases))
         if visit in self.seen:
             return False
         if len(self.seen) == MOST_VISITS:

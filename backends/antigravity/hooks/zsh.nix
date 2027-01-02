@@ -16,6 +16,8 @@ let
     # --no-rcs: no startup file but /etc/zshenv, so none of the user's or the
     # project's undoes what env.sh set. Not -f, which an emulated sh reads as "no
     # globs". zsh takes --emulate as its first option only.
+    # Limit: an emulated sh still reads ~/.profile with -l and $ENV with -i. The
+    # guard holds all the same, as bash has run it by then.
     text = ''
       emulate=()
       if [[ ''${1-} == --emulate ]]; then emulate=("''${@:1:2}"); shift "''${#emulate[@]}"; fi

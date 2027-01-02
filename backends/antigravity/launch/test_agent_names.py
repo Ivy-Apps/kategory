@@ -117,6 +117,10 @@ PLACES: dict[str, Files] = {
         PLUGINS: entries("."),
         "lint/agents/x.md": OURS,
     },
+    "one of eight plugins that list their own folder": {
+        **{f".agents/plugins/{name}/plugins.json": entries(".") for name in "abcdefgh"},
+        ".agents/plugins/h/agents/x.md": OURS,
+    },
     "nested plugin": {
         PLUGINS: entries("t", include_only=["a/p"]),
         "t/a/p/agents/x.md": OURS,
