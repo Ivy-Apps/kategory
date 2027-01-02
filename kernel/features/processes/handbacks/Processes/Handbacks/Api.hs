@@ -79,6 +79,7 @@ module Processes.Handbacks.Api (
 
     -- * Why a hand-back records nothing or a line of it logs nothing, with the fix
     unloggedText,
+    proseLines,
     handbackFailure,
 
     -- * A child run's hand-back on its way up
@@ -133,6 +134,7 @@ import Processes.Handbacks.Logic.Handback (
     parseHandback,
     tokenPayload,
     unloggedLines,
+    proseLines,
  )
 import Processes.Handbacks.Logic.Refusal (refusalText, tokenWords)
 import Processes.Handbacks.Logic.Step (awaitedStep, stepArea, stepHere)

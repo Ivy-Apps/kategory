@@ -482,6 +482,7 @@ library facts-notes
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
     Facts.Notes.Logic.Mode
+    Facts.Notes.Logic.Report
     Facts.Notes.Logic.Tiers
     Facts.Notes.View.Command
     Facts.Notes.View.Lines
@@ -1158,6 +1159,7 @@ library processes-hooks
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-gaps
+    , kategory:facts-notes
     , kategory:facts-planning
     , kategory:facts-review
     , kategory:facts-usage
@@ -2249,6 +2251,7 @@ library facts-notes-tests
     Facts.Notes.Data.Stored.StopgapSpec
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
+    Facts.Notes.Logic.ReportSpec
     Facts.Notes.Logic.TiersSpec
 
   build-depends:

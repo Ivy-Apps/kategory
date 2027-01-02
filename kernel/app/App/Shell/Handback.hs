@@ -54,21 +54,25 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Either (fromRight)
-import Data.Foldable (toList)
+import Data.Foldable (find, toList)
 import Data.Functor ((<&>))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (maybeToList)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Effectful (Eff, (:>))
 import Engine.Graph.Graph (placeName)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback))
 import Engine.Run.Stored.Span qualified as Event (Told (..))
+import Facts.Notes.Api qualified as Notes
 import Facts.Review.Api (ReviewEvent (..), ReviewerMove (..))
 import Facts.Review.Api qualified as Adr
 import Facts.Review.Api qualified as Review
 import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Effects.Ctx (Ctx)
+import Facts.Workgraph.Api (researcher)
 import Processes.Handbacks.Api (
     PipedIn (..),
     ReadAhead (..),
@@ -113,7 +117,19 @@ import Run.Table (Steps, familyOf)
 import Shared.Console (Failure (..))
 import Shared.Effects.Git (Git)
 import Shared.Effects.Github qualified as Gh
-import Shared.Stored.Id (AgentId (..), Key (..), RunId, SliceId, SpanId (..))
+import Shared.Show (cut)
+import Shared.Stored.Id (
+    AgentId (..),
+    EventRef (..),
+    Key (..),
+    RunId,
+    SliceId,
+    SpanId (..),
+    storedLoad,
+ )
+import Shared.Stored.StepArtifact (RunFlow (..))
+import Shared.Stored.Text (oneLineText, plainLine, verbatimText)
+import Shared.Stored.Words (tshow)
 
 {- | A hand-back no step of the run reads, its report its spawner's alone: it
 ends its worker's span ('Fold.returnOf'), at its node if it names one,
@@ -238,13 +254,19 @@ handbackSettled steps handback spanned locked@(LockedRun _ run)
     | loggedAlready run.logged sources = ([], Says "")
     | otherwise =
         let lines' =
-                linesLogged steps handback.agent.agentId handback.role handback.message locked
+                linesLogged
+                    steps
+                    handback.agent.agentId
+                    (spanIn run.state.run ((.link) <$> spanned))
+                    handback.role
+                    handback.message
+                    locked
             (routed, answer) = handbackRouted steps handback spanned sources lines'.after
          in (lines'.written <> routed, mapSaid (underState lines'.told <>) answer)
   where
     sources = hookSources run.state.run handback.agent handback.role handback.message
 
-{- | What a hand-back's @Gap:@ and @Decided:@ lines wrote and told, and the
+{- | What a hand-back's @Gap:@ and @Decided:@ lines and its facts wrote and told, and the
 run after them, which the hand-back's route acts on: its question's qid
 counts on from them, and its refusal takes none of them away.
 -}
@@ -254,13 +276,82 @@ data LinesLogged = LinesLogged
     , after :: LockedRun
     }
 
+-- | A hand-back's @Gap:@ and @Decided:@ lines logged ('workerLinesLogged'), then the facts of its report ('factsLogged').
+linesLogged ::
+    Steps -> Maybe AgentId -> Maybe SpanId -> AgentRole -> Text -> LockedRun -> LinesLogged
+linesLogged steps agent own role message locked =
+    LinesLogged (said.written <> facts.written) (said.told <> facts.told) facts.after
+  where
+    said = workerLinesLogged steps agent role message locked
+    facts = factsLogged steps own role message said.after
+
+{- | The facts of a research report, each text the run does not hold yet, from
+the span that handed it back: with no span known they are the lead's, who
+piped it in. A review run keeps none, as its findings are its record.
+-}
+factsLogged ::
+    Steps -> Maybe SpanId -> AgentRole -> Text -> LockedRun -> LinesLogged
+factsLogged steps own role message locked@(LockedRun stamp run)
+    | keepsFacts = case commit stamp run (map sourced (Notes.reportFacts origin message)) of
+        Right (new, after) ->
+            LinesLogged
+                (map (.envelope) new)
+                (savedFacts run.state.run new)
+                (LockedRun stamp after)
+        Left refusal -> LinesLogged [] (refusedText "handback" run refusal) locked
+    | otherwise = LinesLogged [] "" locked
+  where
+    sourced fact = (Hook.factSource run.state.run fact, OfNote (Notes.FactLogged fact))
+    origin = maybe (const Notes.ByLead) Notes.FromReport own
+    keepsFacts =
+        familyOf steps role == researcher && case run.state.start.flow of
+            Leads _ -> True
+            Reviews _ _ -> False
+
+{- | The facts saved, by number, then the report's other lines the kernel
+reads nothing of: a lead told no more than the numbers saves them again.
+-}
+savedFacts :: RunId -> [Written] -> Text
+savedFacts run written = case NonEmpty.nonEmpty saved of
+    Nothing -> ""
+    Just facts ->
+        "saved "
+            <> numbers ((.seq) . fst <$> facts)
+            <> " from the report: save none of it again\n"
+            <> foldMap unnumbered (if length facts > 1 then toList facts else [])
+  where
+    saved = [(w.envelope, fact) | w <- written, OfNote (Notes.FactLogged fact) <- [w.envelope.event]]
+    -- Nothing is logged between them, so the numbers have no gap.
+    numbers seqs
+        | NonEmpty.head seqs == NonEmpty.last seqs = "fact " <> tshow (NonEmpty.head seqs)
+        | otherwise =
+            "facts " <> tshow (NonEmpty.head seqs) <> "-" <> tshow (NonEmpty.last seqs)
+    unnumbered (line, fact) = case fact.origin of
+        Notes.FromReport _ Notes.Remainder -> othersTold (EventRef run line.seq) (verbatimText fact.text)
+        Notes.FromReport _ Notes.NumberedLine -> ""
+        Notes.ByLead -> ""
+
+-- | The lines of a report that it did not number, all of them in the fact at this line: the first ones, cut.
+othersTold :: EventRef -> Text -> Text
+othersTold ref others
+    | null prose = ""
+    | otherwise =
+        Text.unlines $
+            ["not numbered, together in " <> tshow ref.seq <> ":"]
+                <> map (("  " <>) . cut 300 . oneLineText . plainLine) (take shown prose)
+                <> ["  the rest: " <> storedLoad ref | length prose > shown]
+  where
+    prose = filter (not . Text.null . Text.strip) (Handback.proseLines others)
+    -- A hook's output is small, and the lead has the report itself.
+    shown = 20
+
 {- | A hand-back's lines the run does not hold yet, logged, each line that
 logs nothing told with its fix. A run that refuses them is left as it was,
 and says why.
 -}
-linesLogged ::
+workerLinesLogged ::
     Steps -> Maybe AgentId -> AgentRole -> Text -> LockedRun -> LinesLogged
-linesLogged steps agent role message locked@(LockedRun stamp run) =
+workerLinesLogged steps agent role message locked@(LockedRun stamp run) =
     case commit stamp run (map sourced unheld) of
         Right (new, after) ->
             LinesLogged
@@ -461,13 +552,17 @@ pipedIn steps again piped ahead locked@(LockedRun stamp run) =
     case strictHatch run.state.start (HandbackOf piped.role piped.child piped.worked) of
         Just hatch -> ending again [] stamp run (Left (Refusing (StrictHatch hatch)))
         Nothing ->
-            let lines' = linesLogged steps Nothing piped.role piped.message locked
+            let lines' = linesLogged steps Nothing (atWork run.state) piped.role piped.message locked
                 LockedRun _ after = lines'.after
                 plan = unlogged (pipedPlan steps piped ahead lines'.after)
                 (appending, result) = ending again [] stamp after plan
              in ( Appending (lines'.written <> appending.events) appending.blobs
                 , (printed lines'.told <>) <$> result
                 )
+  where
+    -- A piped hand-back names no agent: its role's oldest worker, as 'Fold.returnOf' ends it.
+    atWork state =
+        SpanId . (.spawnedAt) <$> find ((== piped.role) . (.role)) state.workers
 
 -- | What a piped hand-back records, by the node its worker worked.
 pipedPlan ::

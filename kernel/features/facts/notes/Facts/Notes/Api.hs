@@ -21,6 +21,9 @@ module Facts.Notes.Api (
     noteEventData,
     noteEventReaders,
 
+    -- * Report
+    reportFacts,
+
     -- * Instruction
     About (..),
     Instruction (..),
@@ -104,6 +107,7 @@ import Facts.Notes.Data.Stored.Stopgap (
 import Facts.Notes.Logic.Decide (decide)
 import Facts.Notes.Logic.Evolve (evolve)
 import Facts.Notes.Logic.Mode (autonomousNow, besidesMode)
+import Facts.Notes.Logic.Report (reportFacts)
 import Facts.Notes.Logic.Tiers (tiersFor)
 import Facts.Notes.View.Command (
     Location (..),
