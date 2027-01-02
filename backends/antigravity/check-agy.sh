@@ -29,11 +29,12 @@ validate() {
      then "ok" else . end' <<<"$report"
 }
 
-# start <folder> <seconds>: runs its lead with a model that does not answer. agy
-# exits 3 at once on a tool it does not know, which `validate` accepts, and 1 on an
-# unknown agent. Else it retries the model until the time is up: 124.
+# start <folder>: runs its lead with a model that does not answer. Prints `started`
+# once agy's log names a request to the model, as it makes none before the lead is up.
+# Else agy's exit code: 3 on a tool it does not know, which `validate` accepts, 1 on
+# an unknown agent, 124 when the time is up. Only a hung agy takes that long.
 start() {
-  local seconds=$2 gemini settings status=0
+  local gemini settings run status=0
   gemini=$(mktemp -d "$work/gemini.XXXX")
   ln -s "$1/config" "$gemini/config"
   # The model provider is what a run with a key, not a login, needs.
@@ -41,17 +42,28 @@ start() {
   settings=$(jq --arg home "$HOME" --arg cwd "$PWD" -f "$settings_filter" "$1/settings.json" |
     jq -c '.modelProvider = "gemini"')
   GEMINI_API_KEY=none GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:9 \
-    timeout "$seconds" agy --gemini_dir "$gemini" --agent "$lead" --settings "$settings" \
-    -p hello </dev/null >"$work/log" 2>&1 || status=$?
-  echo "$status"
+    timeout 300 agy --gemini_dir "$gemini" --agent "$lead" --settings "$settings" \
+    --log-file "$gemini/log" -p hello </dev/null >"$work/log" 2>&1 &
+  run=$!
+  until grep -qsF ":streamGenerateContent" "$gemini/log"; do
+    if ! kill -0 "$run" 2>/dev/null; then
+      wait "$run" || status=$?
+      echo "$status"
+      return
+    fi
+    sleep 0.1
+  done
+  kill "$run"
+  wait "$run" || true
+  echo started
 }
 
 report=$(validate "$folder/kit" "$skills" 0 1)
 [ "$report" = ok ] || fail "agy finds a fault in the skills or the prompt hook: $report"
 report=$(validate "$folder/kit/roles" 0 "$agents" 0)
 [ "$report" = ok ] || fail "agy finds a fault in the agents: $report"
-status=$(start "$folder" 10)
-if [ "$status" != 124 ]; then
+status=$(start "$folder")
+if [ "$status" != started ]; then
   cat "$work/log" >&2
   fail "the lead does not start: exit code $status"
 fi
@@ -64,8 +76,7 @@ chmod -R u+w "$planted"
 # shellcheck disable=SC2312 # pipefail is on
 grep -rlF "$folder" "$planted" | xargs sed -i "s|$folder|$planted|g"
 sed -i 's|^tools: \[|&"no_such_tool",|' "$planted/kit/roles/agents/lead.md"
-# It ends on its own, but on a busy machine 10 s were too few.
-status=$(start "$planted" 120)
+status=$(start "$planted")
 [ "$status" = 3 ] || fail "a lead with an unknown tool ends with exit code $status, not 3"
 sed -i '/^description:/d' "$planted/kit/skills/architect/SKILL.md" "$planted/kit/roles/agents/engineer.md"
 report=$(validate "$planted/kit" "$skills" 0 1)
