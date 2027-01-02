@@ -104,7 +104,12 @@ import Facts.Notes.Api (
     Retier (..),
     tiersFor,
  )
-import Facts.Planning.Api (Outcome (..), Sing (PlanS))
+import Facts.Planning.Api (
+    Outcome (..),
+    PlanningEvent (..),
+    Sing (PlanS),
+    correctionText,
+ )
 import Facts.Questions.Api (
     Above (..),
     Asker (..),
@@ -3189,6 +3194,21 @@ proposeWalk = describe "the propose block" $ do
             , toConfirm <> adjustedOnce
             ]
             `shouldBe` [Right (Just (StateName "adjust")), Right (Just (StateName "gather"))]
+
+    describe "a plan change" $ do
+        let changed = OfPlanning (PlanChanged (verbatim "use Postgres\nkeep the rest"))
+
+        it "gathers again for the user's words, before the confirm and after it" $
+            map
+                (fmap (\s -> (atName s, correctionText <$> correction s)) . engineerAt Balanced)
+                [toConfirm <> [changed], toConfirm <> [stepTook ConfirmConfirmed, changed]]
+                `shouldBe` replicate
+                    2
+                    (Right (Just (StateName "gather"), Just "use Postgres\nkeep the rest"))
+
+        it "spends no plan round: an 11th round is refused, a plan change is not" $
+            atName <$> afterTenAdjusts [changed]
+                `shouldBe` Right (Just (StateName "gather"))
 
     it "takes questions back to present, then confirm again" $
         map

@@ -9,6 +9,7 @@ module Facts.Planning.Data.Stored.Step.Plan (
     Outcome (..),
     Correction,
     parseCorrection,
+    correctedTo,
     correctionText,
     refineName,
 ) where
@@ -22,7 +23,8 @@ import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..))
-import Shared.Stored.StepArtifact (NonBlank, nonBlankText, parseNonBlank)
+import Shared.Stored.StepArtifact (nonBlankText, parseNonBlank)
+import Shared.Stored.Text (Verbatim, knownVerbatim, verbatimText)
 
 type data PlanStep
     = PlanS
@@ -185,17 +187,21 @@ deriving stock instance Show (Sing (s :: PlanStep))
 deriving stock instance Show (Outcome (s :: PlanStep) l)
 deriving stock instance Eq (Outcome (s :: PlanStep) l)
 
-{- | What the user wants changed in the plan, in one line: the next round of
-gathering and planning is for it. Built by 'parseCorrection' alone.
+{- | What the user wants changed in the plan, in their words: the next round
+of gathering and planning is for it. An @adjust@ gives it in one line
+('parseCorrection'), a @plan_changed@ word for word ('correctedTo').
 -}
-newtype Correction = Correction NonBlank
+newtype Correction = Correction Verbatim
     deriving stock (Eq, Show)
 
 parseCorrection :: Text -> Maybe Correction
-parseCorrection = fmap Correction . parseNonBlank
+parseCorrection = fmap (Correction . knownVerbatim . nonBlankText) . parseNonBlank
+
+correctedTo :: Verbatim -> Correction
+correctedTo = Correction
 
 correctionText :: Correction -> Text
-correctionText (Correction text) = nonBlankText text
+correctionText (Correction text) = verbatimText text
 
 correctionOf :: Object -> Parser Correction
 correctionOf obj =

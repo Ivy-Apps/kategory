@@ -333,6 +333,7 @@ dueBefore command stamp run = case command of
     Brief _ _ -> none
     ShowRun -> none
     Override _ _ -> none
+    Replan _ -> none
     Void _ _ -> none
     RuleOn {} -> none
     Forward _ _ -> none

@@ -364,6 +364,7 @@ import Run.Table (
 import Run.Title (titleCommand)
 import Shared.FixLine (Slot (..), slotName)
 import Shared.Github.PrView (PrRef (..), PrView (..))
+import Shared.Layout (blocked, sectionLines)
 import Shared.Show (firstLine)
 import Shared.Stored.Codec (named)
 import Shared.Stored.FilePath (Path)
@@ -1911,11 +1912,12 @@ stuckText found =
 factLines :: OpenGraph -> Facts -> RunState -> [Text]
 factLines g facts state =
     ["fuel: " <> fuelName (fuelOf state)]
-        <> [ "Re-plan for: " <> correctionText c
-           | At place <- [state.at]
-           , place.name `elem` [namedState gatherName, namedState deriskName, stepName PlanS]
-           , Just c <- [correction state]
-           ]
+        <> concat
+            [ sectionLines (blocked "Re-plan for:" (correctionText c))
+            | At place <- [state.at]
+            , place.name `elem` [namedState gatherName, namedState deriskName, stepName PlanS]
+            , Just c <- [correction state]
+            ]
         <> [ spentText budget
            | (metered, budget) <- shownBudgets g state
            , meterHere g state.at metered.place

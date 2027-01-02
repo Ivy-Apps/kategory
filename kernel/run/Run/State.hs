@@ -266,7 +266,7 @@ data RunState = RunState
     Nothing the run decides reads it.
     -}
     , corrections :: Map Natural Correction
-    -- ^ Every correction @adjust@ recorded, by its line's seq: 'correction' reads the current one.
+    -- ^ Every correction an @adjust@ or a @plan_changed@ recorded, by its line's seq: 'correction' reads the current one.
     , tiers :: Map Natural Tier
     {- ^ The tier of each live note and artifact and of each instruction in
     force, by its line's seq: the latest @retiered@ naming it, else the one it
@@ -281,7 +281,9 @@ data RunState = RunState
 
 {- | What the user confirmed of a plan round: nothing yet, the architect's
 prompt (@brief.written@) or a design it adopted back into its
-talk (@adopt.done@), or the plan (@confirm.confirmed@).
+talk (@adopt.done@), or the plan (@confirm.confirmed@). A plan change
+(@plan_changed@) leaves 'BriefAgreed': the run talks with the user again,
+and a child spawned before stays bound.
 -}
 data Agreed = NothingAgreed | BriefAgreed | PlanAgreed
     deriving stock (Eq, Show, Enum, Bounded)
@@ -362,6 +364,10 @@ data Refusal
       NothingToExtend
     | -- | An override names a state the flow does not have, or more than one.
       NoSingleState StateName
+    | {- | A plan change in these words where there is none to change: the
+      flow has no @adjust@ step, or the run logged no plan or design yet.
+      -}
+      NothingToReplan Verbatim
     | -- | The question was asked already, whether pending or closed.
       AskedTwice QId
     | NotPending QId
@@ -497,7 +503,7 @@ planSettled state = principalPlan state.start.principal == ParentDecided
 rungOf :: RunState -> Role.Rung
 rungOf state = (Role.role (runFlowName state.start.flow)).rung
 
-{- | The correction the current plan round is for: the latest @adjust@'s, while
+{- | The correction the current plan round is for: the latest @adjust@'s or plan change's, while
 the loop round it opened is still the run's. Its line opens a round of the
 loop it goes back round, so leaving that loop, or entering it anew, leaves
 none.

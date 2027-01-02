@@ -2884,11 +2884,15 @@ class TestStateLog:
         _ = kernel.state("r2", "stop", "replan", "plan wrong: y")
         _ = kernel.start("r3")
         _ = kernel.state("r3", "stop", "blocked", "no access")
+        _ = kernel.start("r4")
+        _ = kernel.state("r4", "override", "plan", "the research is in")
+        _ = kernel.state("r4", "record", "plan.done", "plan.md")
+        _ = kernel.state("r4", "replan", "use Postgres")
         # When
         report = home.report()
         # Then
         assert headline(report, "state-log") == (
-            "3 runs, 1 questions, 0 rulings, 1 stuck rounds, 2 re-plans"
+            "4 runs, 1 questions, 0 rulings, 1 stuck rounds, 3 re-plans"
         )
         assert row(report, "state-log", "replan") == ["replan", "2", "plan wrong: y"]
         assert row(report, "state-log", "blocked") == ["blocked", "1", "no access"]

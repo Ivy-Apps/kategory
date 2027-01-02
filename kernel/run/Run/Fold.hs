@@ -203,8 +203,10 @@ import Facts.Planning.Api (
     Outcome (..),
     PlanStep,
     PlanningEvent (..),
+    Sing (Adjust),
     TicketStep,
     correctedBy,
+    correctedTo,
     notesDone,
     spawnOf,
     ticketOf,
@@ -348,7 +350,7 @@ import Shared.Stored.StepArtifact (
     VerdictKey (..),
  )
 import Shared.Stored.StepArtifact qualified as Event (Label (..))
-import Shared.Stored.Text (OneLine)
+import Shared.Stored.Text (OneLine, Verbatim)
 import Shared.Stored.Words (tshow)
 
 {- | The plan stage a question from this asker meets. A confirmed brief
@@ -1031,7 +1033,7 @@ applyArm g state n = \case
     OfNote event@(StopgapUnset _ _) -> inNotes n event state
     OfNote event@(UserMessage _) -> inNotes n event state
     OfNote event@(FactLogged _) -> inNotes n event state
-    OfPlanning (PlanChanged _) -> Right state
+    OfPlanning (PlanChanged words') -> going (replanned g n words' state)
     -- A slice's event is taken at any step: the lead plans and edits slices as it goes.
     OfWorkgraph (SliceAdded slice) -> going (inSlices (sliceAdded (fuelOf state) n slice))
     OfWorkgraph (SliceChanged slice) -> going (inSlices (sliceChanged slice))
@@ -1504,6 +1506,27 @@ movedOn g n edge state =
             , rounds = enter g n edge.back state.at edge.to state.rounds
             , meters = kept g edge.to state.meters
             }
+
+{- | The run sent back to plan for the user's words, from any step: along the
+arrow out of its flow's @adjust@, the step's only one, so each flow lands
+where its own corrections do. Nothing is spent, as only the user's words
+start it, and questions reach the user until the next confirm.
+-}
+replanned ::
+    OpenGraph -> Natural -> Verbatim -> RunState -> Either Refusal RunState
+replanned g n words' state =
+    case [edge | ((place, _), edge) <- Map.toList g.edges, place.name == stepName Adjust] of
+        edge : _ ->
+            Right $
+                movedOn
+                    g
+                    n
+                    edge
+                    state
+                        { corrections = Map.insert n (correctedTo words') state.corrections
+                        , agreed = BriefAgreed
+                        }
+        [] -> Left (NothingToReplan words')
 
 {- | An old run's own first review ('Facts.Review.Data.Stored.Step.Review.Review'), logged
 where the review block's fork of a child review run now stands: it moves
