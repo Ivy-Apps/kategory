@@ -2861,8 +2861,13 @@ library processes-factory-tests
     Processes.Factory.Logic.EndSpec
     Processes.Factory.Logic.FindSpec
     Processes.Factory.Logic.SavedSpec
+    Processes.Factory.View.CommandSpec
+    Processes.Factory.View.HerdrSpec
+    Processes.Factory.View.SetupSpec
 
   build-depends:
+    , aeson
+    , bytestring
     , containers
     , hedgehog
     , hspec
@@ -2870,6 +2875,7 @@ library processes-factory-tests
     , kategory:processes-factory
     , kategory:processes-factory-testlib
     , kategory:processes-relay
+    , kategory:shared
     , kategory:shared-testlib
     , text
 

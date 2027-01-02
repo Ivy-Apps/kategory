@@ -54,7 +54,7 @@ import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath ((</>))
 import System.IO (stderr)
-import System.IO.Error (catchIOError, isDoesNotExistError)
+import System.IO.Error (catchIOError, isDoesNotExistError, isPermissionError)
 import System.Posix.Signals (sigINT, sigTERM, signalProcess, signalProcessGroup)
 import System.Posix.Types (CPid (..))
 import System.Posix.User (getEffectiveUserID)
@@ -446,8 +446,12 @@ send signal target = case target of
         Terminate -> sigTERM
     raw :: Pid -> CPid
     raw = CPid . pidNumber
-    -- One that ended since we looked needs no signal.
-    quietly act = catchIOError act $ \failure -> unless (isDoesNotExistError failure) (ioError failure)
+    -- One that ended since we looked needs no signal. macOS answers "not permitted"
+    -- for a group whose programs all ended. The next look tells what still runs.
+    quietly act = catchIOError act $ \failure ->
+        unless
+            (isDoesNotExistError failure || isPermissionError failure)
+            (ioError failure)
 
 -- The saved set: a path a line.
 

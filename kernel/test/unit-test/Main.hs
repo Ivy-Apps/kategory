@@ -27,6 +27,7 @@ import FlowsUpgraderSpecs qualified
 import ProcessesAutonomousSpecs qualified
 import ProcessesChiefSpecs qualified
 import ProcessesEvalsSpecs qualified
+import ProcessesFactorySpecs qualified
 import ProcessesHandbacksSpecs qualified
 import ProcessesHandoverSpecs qualified
 import ProcessesHooksSpecs qualified
@@ -66,6 +67,7 @@ spec =
         ProcessesAutonomousSpecs.spec
         ProcessesChiefSpecs.spec
         ProcessesEvalsSpecs.spec
+        ProcessesFactorySpecs.spec
         ProcessesHandbacksSpecs.spec
         ProcessesHandoverSpecs.spec
         ProcessesHooksSpecs.spec
