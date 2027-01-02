@@ -57,10 +57,6 @@ outer_init="state init --notes $work/outer --goal outer"
 own_session='[ "$STATE_SESSION" = "$ANTIGRAVITY_CONVERSATION_ID" ] && echo the-session-is-its-own'
 start_inner="cd $HOME/inner && $kategory -p INNER-LEAD </dev/null"
 
-# The longest agy waits before it puts a command in the background.
-long_turn() {
-  shell_turn "$1" | jq -c '.args.WaitMsBeforeAsync = 10000'
-}
 # It works on while the other launcher's agy starts, answers and is stopped.
 outlive="touch $work/healthy-is-up; timeout 30 bash -c 'until [ -e $work/dead-has-ended ]; do sleep 0.1; done' && echo outlived-it"
 

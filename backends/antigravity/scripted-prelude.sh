@@ -43,6 +43,8 @@
 #                           HOME, in the project and in $zdotdir. zsh reads the last
 #                           in place of HOME's where ZDOTDIR names it
 #   shell_turn <command>    a script's turn: agy's shell tool
+#   long_turn <command>     `shell_turn` for a command that takes seconds: agy waits
+#                           for it as long as it ever does
 #   read_turn <path>        a script's turn: agy's file reader
 #   spawn_turn <role> <brief>
 #                           a script's turn: starts a subagent
@@ -238,6 +240,12 @@ EOF
 shell_turn() {
   jq -cn --arg command "$1" \
     '{tool: "run_command", args: {CommandLine: $command, WaitMsBeforeAsync: 5000, toolSummary: "Scripted step"}}'
+}
+
+long_turn() {
+  # The longest agy waits before it puts a command in the background.
+  # shellcheck disable=SC2312 # as above
+  shell_turn "$1" | jq -c '.args.WaitMsBeforeAsync = 10000'
 }
 
 spawn_turn() {

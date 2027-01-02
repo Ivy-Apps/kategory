@@ -40,10 +40,6 @@ architect_review_init="state init --flow review --child --base main --notes $wor
 meets() {
   echo "touch $work/$1; timeout 30 bash -c 'until [ -e $work/$2 ]; do sleep 0.1; done' && echo both-at-work"
 }
-meet_turn() {
-  # The longest agy waits before it puts a command in the background.
-  shell_turn "$1" | jq -c '.args.WaitMsBeforeAsync = 10000'
-}
 
 architect_chain=(
   "$(agent ARCHITECT-LEAD \
@@ -62,10 +58,10 @@ architect_chain=(
     "$(shell_turn "echo one-is-back" | jq -c '. + {after: "ARCHITECT-REPORT-CODE"}')" \
     '{"text": "READY ARCHITECT-REVIEW-REPORT", "after": "ARCHITECT-REPORT-TESTS"}')"
   "$(agent ARCHITECT-CODE \
-    "$(meet_turn "$(meets code tests)")" \
+    "$(long_turn "$(meets code tests)")" \
     '{"text": "READY ARCHITECT-REPORT-CODE"}')"
   "$(agent ARCHITECT-TESTS \
-    "$(meet_turn "$(meets tests code)")" \
+    "$(long_turn "$(meets tests code)")" \
     '{"text": "READY ARCHITECT-REPORT-TESTS"}')"
 )
 
