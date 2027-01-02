@@ -27,5 +27,6 @@ deleted.
 - [Host modules get their own layer](0030-modules-layer.md) - `modules/<name>` holds a Home Manager module, reached through an adapter and exported as `homeModules.<name>`
 - [Chief acts for the user across runs](0031-chief-acts-across-runs.md) - `/chief` answers, merges, ends sessions and closes issues under checks in code; an approval outlives small changes
 - [The kernel is split by feature into ranks, and each feature into layers](0032-kernel-ranks-and-layers.md) - a module's name gives its rank, feature and layer; imports only go down
+- [HERDR is the home of the factory, with no supervisor](0033-herdr-is-the-home-of-the-factory.md) - servers live in HERDR's tabs, are found by what runs, and are asked to end
 
-Next number: 0033. Numbers are never reused.
+Next number: 0034. Numbers are never reused.

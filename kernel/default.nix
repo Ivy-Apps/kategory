@@ -66,6 +66,7 @@ let
       ADR_CHECK_BIN = "adr-check";
       HARNESS_EVAL_BIN = "harness-eval";
       RELAY_BIN = "claude-kategory-relay";
+      FACTORY_BIN = "kategory-factory";
       RULES_CHECK_BIN = "rules-check";
     };
   };
@@ -106,7 +107,7 @@ let
   );
   # The code the harness installs: `built` compiles it, and
   # `passthru.shippedCode` is what frontend/default.nix scans. The eval code and
-  # the product's relay are left out: an edit to them would move the harness's
+  # the product's relay and factory are left out: an edit to them would move the harness's
   # store path, and so drop the stored probe runs. kategory.cabal still names
   # them, so an edit there does.
   shippedCode = lib.fileset.toSource {
@@ -115,7 +116,9 @@ let
       "features/processes/evals"
       "app/mains/harness-eval"
       "features/processes/relay"
+      "features/processes/factory"
       "app/mains/relay"
+      "app/mains/factory"
     ]);
   };
   # Through callPackage, not haskellPackages.mkDerivation directly:
@@ -268,6 +271,7 @@ let
   };
   evalBuilt = buildBins allCode evalBins;
   relayBuilt = buildBins allCode relayBins;
+  factoryBuilt = buildBins allCode factoryBins;
   # Apart from `built` too: `just architecture` runs it after each edit, and it
   # needs none of the kernel's other code.
   rulesCheckBuilt = buildBins (lib.fileset.toSource {
@@ -308,6 +312,8 @@ let
   evalBins = [ "harness-eval" ];
   # For the product's plugin alone (`passthru.relay`).
   relayBins = [ "claude-kategory-relay" ];
+  # For the product's factory alone (`passthru.factory`).
+  factoryBins = [ "kategory-factory" ];
 in
 pkgs.runCommand "state"
   {
@@ -326,6 +332,7 @@ pkgs.runCommand "state"
       rulesCheck = lib.getExe' rulesCheckBuilt "rules-check";
       harnessEval = lib.getExe' evalBuilt "harness-eval";
       relay = lib.getExe' relayBuilt "claude-kategory-relay";
+      factory = lib.getExe' factoryBuilt "kategory-factory";
       # The same as a package, for the flake's `harness-eval`.
       evalPackage = evalBuilt;
       # The dev shell, runners and checks (tools/haskell). Not `dev`:
@@ -345,7 +352,7 @@ pkgs.runCommand "state"
           };
           # Each folder's runner kernel-test-<name>.
           unitSuites = lib.genAttrs specFolders (folder: "${folder}-test");
-          executables = stateBins ++ upgraderBins ++ checkBins ++ rulesCheckBins ++ evalBins ++ relayBins;
+          executables = stateBins ++ upgraderBins ++ checkBins ++ rulesCheckBins ++ evalBins ++ relayBins ++ factoryBins;
         };
         inherit testEnv testFlags;
       };

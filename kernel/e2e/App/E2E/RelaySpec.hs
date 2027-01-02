@@ -59,7 +59,7 @@ import Network.Socket (
     socket,
     socketToHandle,
  )
-import Shared.Effects.Impl.Clock (sleepIO)
+import Shared.Testlib.Eventually (eventually)
 import System.Directory (
     doesDirectoryExist,
     doesFileExist,
@@ -74,7 +74,7 @@ import System.IO (
     hClose,
     openFile,
  )
-import System.IO.Error (isDoesNotExistError)
+import System.IO.Error (isDoesNotExistError, isPermissionError)
 import System.Posix.Process (getParentProcessID, getProcessID)
 import System.Posix.Signals (
     Signal,
@@ -97,7 +97,6 @@ import System.Process (
     waitForProcess,
     withCreateProcess,
  )
-import System.Timeout (timeout)
 import Test.Hspec (
     Spec,
     describe,
@@ -710,13 +709,6 @@ contentOf file =
 linesOf :: FilePath -> IO [Text]
 linesOf = fmap Text.lines . TextIO.readFile
 
--- | Looks until there is one. The bound is far above any wait, for a busy machine.
-eventually :: String -> IO (Maybe a) -> IO a
-eventually what look =
-    timeout (60 * 1000000) go >>= maybe (fail ("not in 60 seconds: " <> what)) pure
-  where
-    go = look >>= maybe (sleepIO 0.05 *> go) pure
-
 -- Processes.
 
 -- | A process that leads a session of its own, and all it started there.
@@ -737,9 +729,13 @@ signalled session signal = void (reached (signalProcessGroup signal session.lead
 killSession :: Session -> IO ()
 killSession session = signalled session sigKILL *> void (waitForProcess session.handle)
 
--- | Left when there is no such process.
+{- | Left when there is no such process. macOS answers "not permitted" for a group
+whose processes all ended.
+-}
 reached :: IO a -> IO (Either () a)
-reached = tryJust (guard . isDoesNotExistError)
+reached =
+    tryJust
+        (\failure -> guard (isDoesNotExistError failure || isPermissionError failure))
 
 ended :: Session -> IO ExitCode
 ended session = eventually "the process ends" (getProcessExitCode session.handle)

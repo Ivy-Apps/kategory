@@ -12,6 +12,16 @@ agents.
 product" always means this one.
 _Avoid_: for the software factory, which is the user's own
 
+**The factory**:
+`kategory-factory`, the part of the product that serves a user's repositories,
+chief and admin to their phone, on their own machine.
+_Avoid_: for the software factory, which is the user's own
+
+**Served folder**:
+A folder the factory keeps a server in: a repository, or the home of chief or
+admin.
+_Avoid_: entry, project
+
 **The PR review product**:
 The PR review pipeline, a GitHub Action that runs through OpenCode. Also "the
 review product".
