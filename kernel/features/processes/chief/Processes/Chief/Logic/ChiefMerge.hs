@@ -1,6 +1,7 @@
 {- | Whether @state chief merge@ may merge a pull request, decided from what
 @state chief watch@ reads: only 'Approved' may be, and a head that changed
-since the approval only once chief judged that change.
+since the approval only once chief judged that change. Where 'GitHubDecides', a
+'Ready' one may be too, on the user's word, which the kernel cannot check.
 -}
 module Processes.Chief.Logic.ChiefMerge (
     -- * May it be merged
@@ -32,7 +33,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (AgentLaunch (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..), everyRun)
-import Processes.Chief.Logic.Pull (Approval (..), PullState (..), Said)
+import Processes.Chief.Logic.Pull (Approval (..), Approver (..), PullState (..), Said)
 import Processes.Chief.Logic.Snapshot (Found (..))
 import Run.Event (Envelope (..), launches, placeOf)
 import Run.State (RunState (..))
@@ -69,7 +70,7 @@ data Mergeable = ReadyToMerge
     }
     deriving stock (Eq, Show)
 
--- | The commit approved, and the head there is now.
+-- | The commit approved, and the head there is now: one and the same where 'GitHubDecides'.
 data Commits = Commits {approved :: Sha, head :: Sha}
     deriving stock (Eq, Show)
 
@@ -82,34 +83,34 @@ data Refused
       JudgedOther Sha
     deriving stock (Eq, Show)
 
-verdict :: Maybe Judged -> Found -> Verdict
-verdict judged = \case
+verdict :: Maybe Judged -> Approver -> Found -> Verdict
+verdict judged named = \case
     NotFound -> Refuse NotShown
-    Found head' state -> case standing state of
+    Found head' state -> case standing named head' state of
         Done -> AlreadyMerged head'
         Lacking -> Refuse (NotApproved state)
-        Passing approval words'
+        Passing approved words'
             | any ((/= head') . (.head)) judged -> Refuse (JudgedOther head')
-            | otherwise -> MayMerge (ReadyToMerge (Commits approval.commit head') words')
+            | otherwise -> MayMerge (ReadyToMerge (Commits approved head') words')
 
 {- | The verdict on a PR a run logged as merged: only GitHub's word makes it so,
 and nobody merges what a run says is done.
 -}
-verdictOnceLogged :: Found -> Verdict
-verdictOnceLogged = \case
+verdictOnceLogged :: Approver -> Found -> Verdict
+verdictOnceLogged named = \case
     NotFound -> Refuse NotShown
-    Found head' state -> case standing state of
+    Found head' state -> case standing named head' state of
         Done -> AlreadyMerged head'
         Lacking -> Refuse (OnlyLogged state)
         Passing _ _ -> Refuse (OnlyLogged state)
 
--- | What a state is to a merge.
-data Standing = Done | Passing Approval [Said] | Lacking
+-- | What a state is to a merge: one that may go on has the commit that passed.
+data Standing = Done | Passing Sha [Said] | Lacking
 
-standing :: PullState -> Standing
-standing = \case
+standing :: Approver -> Sha -> PullState -> Standing
+standing named head' = \case
     Merged _ -> Done
-    Approved approval words' -> Passing approval words'
+    Approved approval words' -> Passing approval.commit words'
     Closed -> Lacking
     OtherBase _ -> Lacking
     Draft -> Lacking
@@ -119,7 +120,10 @@ standing = \case
     Commented _ -> Lacking
     ChecksRunning -> Lacking
     CheckMissing _ -> Lacking
-    Ready -> Lacking
+    Ready -> case named of
+        GitHubDecides -> Passing head' []
+        NoApprover _ -> Lacking
+        Approver _ -> Lacking
     Blocked _ -> Lacking
     Held _ -> Lacking
 
@@ -198,17 +202,17 @@ judgedNote pr commits why =
 data Landed
     = Landed
     | LandedOther Sha
-    | -- | It stands so now, approved no more: the same call would be refused.
+    | -- | It stands so now and may not be merged: the same call would be refused.
       NotLanded PullState
-    | -- | Nothing read tells why: it is approved still, or no longer shown.
+    | -- | Nothing read tells why: it may be merged still, or no longer shown.
       Unexplained
     deriving stock (Eq, Show)
 
 -- | What a read after the merge of this head tells: gh's own word proves nothing.
-landed :: Sha -> Found -> Landed
-landed head' = \case
+landed :: Approver -> Sha -> Found -> Landed
+landed named head' = \case
     NotFound -> Unexplained
-    Found now state -> case standing state of
+    Found now state -> case standing named now state of
         Done
             | now == head' -> Landed
             | otherwise -> LandedOther now

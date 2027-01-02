@@ -240,6 +240,71 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             pushed world
             mergeOutcome world [] `shouldReturn` (1, False)
 
+    describe "a PR nobody approved, with no approver file" $ do
+        it "merges at the head GitHub shows, and records that one" $ \world -> do
+            unapproved world
+
+            ran <- merge world []
+
+            (ran.code, ran.out) `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText newHead])
+            deeds world
+                `shouldReturn` [ mergedAt
+                                    newHead
+                                    MergeRecord
+                                        { approved = newHead
+                                        , mergedAs = OutsideRoadmap
+                                        , mode = WithUser
+                                        }
+                               ]
+
+        it "is refused when another head was judged" $ \world -> do
+            unapproved world
+            mergeOutcome world ["--judged", shaText approvedSha, "fine"]
+                `shouldReturn` (2, False)
+
+        it "tells what GitHub said when that refuses the merge" $ \world -> do
+            unapproved world
+            ran <- ranProgram world (idleMerge (Shell.main (mergeCall [])))
+            merged' <- isMerged world
+            (ran.code, merged') `shouldBe` (1, False)
+            ran `complainsOf` "gh said"
+
+        beforeWith (\world -> world <$ unapproved world)
+            . it "merges exactly when watch prints it as ready, never as approved"
+            $ \world -> hedgehog $ do
+                unapprovedWorld <- evalIO (readIORef world)
+                (facts, open) <- forAll genApprovable
+                (_, changed) <- forAllWith (show . fst) (Gen.element (("nothing", id) : obstacles))
+                let given =
+                        changed
+                            unapprovedWorld
+                                { github = onPull (UpForMerge open {opinions = []}) unapprovedWorld.github {facts}
+                                }
+
+                watched <- evalIO (newIORef given >>= watchedAWhile)
+                merged <- evalIO $ do
+                    there <- newIORef given
+                    merge there [] *> isMerged there
+
+                cover 15 "merged" merged
+                cover 15 "not merged" (not merged)
+                filter
+                    (\line -> any (`Text.isPrefixOf` line) ["a PR is approved", "nobody is set"])
+                    watched.out
+                    === []
+                merged === any ("a PR is ready for review" `Text.isPrefixOf`) watched.out
+
+        for_
+            [ ("is blank", \world -> putFile world approverFile "\n")
+            , ("names two logins", \world -> putFile world approverFile "ana bob\n")
+            , ("is a folder", \world -> putFile world (approverFile <> "/ana") "ana\n")
+            , ("is named by nothing", \world -> modifyIORef' world $ \w -> w {env = Map.delete "STATE_APPROVER_FILE" w.env})
+            ]
+            $ \(name, broken) -> it ("is refused once that file " <> name) $ \world -> do
+                unapproved world
+                broken world
+                mergeOutcome world [] `shouldReturn` (2, False)
+
     describe "a head pushed since the approval" $ do
         it "merges at once when it only took main in" $ \world -> do
             pushedAs world (Clean headTree)
@@ -732,6 +797,13 @@ mergesAsWatched approvedWorld = do
     cover 5 "approved, not judged" (approved && not merged)
     cover 15 "not approved" (not approved)
     merged === (approved && (judged || not changed))
+
+-- | 'handedOver', on a machine with no approver file, and the PR with a head nobody approved.
+unapproved :: IORef World -> IO ()
+unapproved world = do
+    _ <- handedOver world
+    removeFile world approverFile
+    change world (onHead newHead . onOpen (\o -> o {opinions = []}))
 
 -- | 'handedOver', the PR's head being the very commit approved.
 approvedAsIs :: IORef World -> IO ()

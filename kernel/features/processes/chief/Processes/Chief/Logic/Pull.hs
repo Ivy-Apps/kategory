@@ -248,8 +248,16 @@ pushedAt open =
 
 -- * The approver
 
--- | The one account whose approval counts.
-data Approver = NoApprover WhyNoApprover | Approver Login
+-- | Whose approval a merge needs.
+data Approver
+    = {- | No approver is set up here, as where the agents use the user's own account,
+      which cannot approve its own PR. No PR is ever 'Approved' then.
+      -}
+      GitHubDecides
+    | -- | One is meant to be, and none can be told: nothing merges.
+      NoApprover WhyNoApprover
+    | -- | The one account whose approval counts.
+      Approver Login
     deriving stock (Eq, Show)
 
 data WhyNoApprover
@@ -265,7 +273,7 @@ logins are letters, digits and hyphens, and an underscore in a managed one.
 -}
 parseApprover :: Maybe Text -> Approver
 parseApprover text = case Text.words <$> text of
-    Nothing -> NoApprover NotNamed
+    Nothing -> GitHubDecides
     Just [] -> NoApprover NotNamed
     Just [login] | Text.all inLogin login -> Approver (Login login)
     Just _ -> NoApprover NotOneLogin
@@ -275,6 +283,7 @@ parseApprover text = case Text.words <$> text of
 -- | The approver, unless it is this account, the agents'.
 independentOf :: Login -> Approver -> Approver
 independentOf viewer = \case
+    GitHubDecides -> GitHubDecides
     NoApprover why -> NoApprover why
     Approver login
         | login == viewer -> NoApprover IsTheAgent
@@ -326,6 +335,7 @@ gates named repo pull = case pull.stage of
     UpForMerge open -> openGates repo.viewer repo.required approver open
   where
     approver = case independentOf repo.viewer named of
+        GitHubDecides -> Nothing
         NoApprover _ -> Nothing
         Approver login -> Just login
 
