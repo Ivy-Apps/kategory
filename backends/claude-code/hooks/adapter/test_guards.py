@@ -2,20 +2,21 @@
 as the contract snapshot or the live probe recorded it, through the hook
 commands its settings.json holds, against a transcript on disk: the guards, and
 the state hooks that bind an agent to its run, deny a `state` call at another
-run, tell how work begins and log each blocked call."""
+run, tell how work begins, log each blocked call and save the person's words."""
 
 import json
 import os
 import re
 import sqlite3
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
 import pytest
 from agent_hook import JsonObject
 from recorded_events import recorded
-from transcript_fixtures import bash, model_call, prompt, write_transcript
+from transcript_fixtures import bash, human, model_call, prompt, write_transcript
 
 # Flavor name -> its settings.json, as installed.
 SETTINGS = cast("dict[str, str]", json.loads(os.environ["CLAUDE_SETTINGS"]))
@@ -26,6 +27,9 @@ SNAPSHOT = cast("JsonObject", json.loads((CONTRACT / "snapshot.json").read_text(
 QA_KEY_FILE = "/run/secrets/qa-sepolia-key"
 WORKER = "a1b2"
 REFACTORER = "c3d4"
+# Before, and after, every start the real `state` stamps with its clock.
+LONG_AGO = "2020-01-01T00:00:00.000Z"
+LATER = "2100-01-01T00:00:00.000Z"
 
 flavors = pytest.mark.parametrize("flavor", sorted(SETTINGS))
 
@@ -384,13 +388,87 @@ def test_a_spawn_held_at_the_leads_context_limit_is_logged_as_that_alone(
 # ---- Claude's side ------------------------------------------------------------------
 
 
+@flavors
+def test_the_persons_words_are_saved_once_and_only_new_ones_start_state(
+    flavor: str, tmp_path: Path
+) -> None:
+    lead = worktree(tmp_path / "lead")
+    run = led_run(flavor, lead, tmp_path / "notes")
+    call = shell_call(lead, "ls")
+    hooks, starts = counting_starts(flavor, call, tmp_path)
+    one, two = human("m1", LATER, "Keep it simple."), human("m2", LATER, "And small.")
+
+    write_transcript(lead_transcript(lead), [one])
+    _ = reply(hooks, call)
+    _ = reply(hooks, call)
+    once = (words_saved(tmp_path), starts())
+    write_transcript(lead_transcript(lead), [one, two])
+    _ = reply(hooks, call)
+
+    assert once == ([(run, "Keep it simple.")], 1)
+    assert words_saved(tmp_path) == [(run, "Keep it simple."), (run, "And small.")]
+    assert starts() == 2
+
+
+@flavors
+def test_words_a_sessions_first_run_saved_reach_the_run_it_starts_next(
+    flavor: str, tmp_path: Path
+) -> None:
+    lead, second = worktree(tmp_path / "lead"), worktree(tmp_path / "second")
+    write_transcript(lead_transcript(lead), [human("m1", LONG_AGO, "Build A, then B.")])
+    run_a = led_run(flavor, lead, tmp_path / "notes-a")
+    _ = answer(flavor, "PreToolUse", shell_call(lead, "ls"))
+
+    run_b = led_run(flavor, lead, tmp_path / "notes-b", at=second)
+    _ = answer(flavor, "PreToolUse", shell_call(lead, "ls"))
+
+    assert words_saved(tmp_path) == [
+        (run_a, "Build A, then B."),
+        (run_b, "Build A, then B."),
+    ]
+
+
+@flavors
+@pytest.mark.parametrize("event", ["Stop", "SessionEnd"])
+def test_words_typed_after_the_last_tool_are_saved_at_the_end(
+    flavor: str, event: str, tmp_path: Path
+) -> None:
+    lead = worktree(tmp_path / "lead")
+    run = led_run(flavor, lead, tmp_path / "notes")
+    write_transcript(lead_transcript(lead), [human("m1", LATER, "One more thing.")])
+    end = recorded(event) | {
+        "session_id": "abc123",
+        "transcript_path": str(lead_transcript(lead)),
+        "cwd": str(lead),
+    }
+
+    _ = answer(flavor, event, end)
+
+    assert words_saved(tmp_path) == [(run, "One more thing.")]
+
+
 def answer(flavor: str, event: str, payload: JsonObject) -> JsonObject:
-    """What Claude reads back from the flavor's hooks for `payload`, run in its
-    `cwd` as Claude runs them (the snapshot's `hook_runs_in_cwd`)."""
-    commands = hook_commands(flavor, event, matched_on(payload))
+    """What Claude reads back from the flavor's hooks for `payload`."""
+    return reply(hook_command(flavor, event, payload), payload)
+
+
+def hook_command(flavor: str, event: str, payload: JsonObject) -> list[str]:
+    """The one command that runs the vendor-free hooks: a Stop also starts
+    `claude-wake`, which is none of them."""
+    commands = [
+        command.split(" ")
+        for command in hook_commands(flavor, event, matched_on(payload))
+        if "/agent-hook-claude " in command
+    ]
     assert len(commands) == 1, commands
+    return commands[0]
+
+
+def reply(command: list[str], payload: JsonObject) -> JsonObject:
+    """What the hook command prints for `payload`, run in its `cwd` as Claude
+    runs it (the snapshot's `hook_runs_in_cwd`)."""
     done = subprocess.run(
-        commands[0].split(" "),
+        command,
         cwd=cast("str", payload["cwd"]),
         input=json.dumps(payload),
         capture_output=True,
@@ -409,6 +487,8 @@ def matched_on(payload: JsonObject) -> str:
             return cast("str", payload["agent_type"])
         case "UserPromptExpansion":
             return cast("str", payload["command_name"])
+        case "Stop" | "SessionEnd":
+            return ""
         case _:
             return cast("str", payload["tool_name"])
 
@@ -523,6 +603,36 @@ def bound_engineer(flavor: str, tmp_path: Path) -> tuple[Path, Path]:
     return own, foreign
 
 
+def led_run(flavor: str, lead: Path, notes: Path, at: Path | None = None) -> str:
+    """The id of a real run the lead's `state init` started `at` a worktree,
+    its own unless given, and its session is bound to."""
+    command = f"state init --notes {notes}/"
+    printed = state_run(at or lead, command)
+    ran = shell_ran(lead, command, printed, agent=None, role="")
+    _ = answer(flavor, "PostToolUse", ran)
+    return printed.split()[1]
+
+
+def counting_starts(
+    flavor: str, call: JsonObject, tmp_path: Path
+) -> tuple[list[str], Callable[[], int]]:
+    """The flavor's hook command for `call`, and how often it has started
+    `state` to save the person's words."""
+    started, counter = tmp_path / "started", tmp_path / "counted"
+    _ = counter.write_text(f'#!/bin/sh\necho >>"{started}"\nexec "$@"\n')
+    counter.chmod(0o755)
+    *adapter, shipped = hook_command(flavor, "PreToolUse", call)
+    manifest = cast(
+        "dict[str, list[JsonObject]]", json.loads(Path(shipped).read_text())
+    )
+    for hook in manifest["beforeTool"]:
+        if hook["name"] == "state-messages":
+            hook["command"] = [str(counter), *cast("list[str]", hook["command"])]
+    counted = tmp_path / "manifest.json"
+    _ = counted.write_text(json.dumps(manifest))
+    return [*adapter, str(counted)], lambda: len(started.read_text().splitlines())
+
+
 def mcp_result(root: Path) -> JsonObject:
     """A PostToolUse payload of the lead's MCP call."""
     result: JsonObject = {
@@ -574,19 +684,34 @@ def state_run(cwd: Path, command: str) -> str:
 
 
 def blocks_logged(tmp_path: Path) -> list[tuple[str, JsonObject]]:
-    """Each refusal and denial the test's run store holds, its type and data,
-    oldest first: read from the table, as a recorder's failure is silent."""
+    """Each refusal and denial the test's run store holds, its type and data."""
+    blocks = ("tool_denied", "spawn_refused", "handback_refused")
+    return [(event, data) for _, event, data in logged(tmp_path) if event in blocks]
+
+
+def words_saved(tmp_path: Path) -> list[tuple[str, str]]:
+    """Each message of the person the test's run store holds, after its run."""
+    return [
+        (run, cast("str", data["text"]))
+        for run, event, data in logged(tmp_path)
+        if event == "user_message"
+    ]
+
+
+def logged(tmp_path: Path) -> list[tuple[str, str, JsonObject]]:
+    """Each event the test's run store holds, its run, type and data, oldest
+    first: read from the table, as a recorder's failure is silent."""
     store = tmp_path / "state-home" / "state" / "kernel-v2.db"
     with sqlite3.connect(store) as connection:
         rows = cast(
-            "list[tuple[str, str]]",
+            "list[tuple[str, str, str]]",
             connection.execute(
-                """SELECT type, data FROM events
-                WHERE type IN ('tool_denied', 'spawn_refused', 'handback_refused')
-                ORDER BY position"""
+                "SELECT run_id, type, data FROM events ORDER BY position"
             ).fetchall(),
         )
-    return [(event, cast("JsonObject", json.loads(data))) for event, data in rows]
+    return [
+        (run, event, cast("JsonObject", json.loads(data))) for run, event, data in rows
+    ]
 
 
 # ---- The transcript, in Claude's layout ---------------------------------------------
