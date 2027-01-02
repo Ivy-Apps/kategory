@@ -1,6 +1,7 @@
 -- | Where lines stand after any legal log, and the line that gets past each refusal.
 module Facts.Notes.Logic.PlacesSpec (spec) where
 
+import Control.Monad (when)
 import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -32,7 +33,7 @@ spec = modifyMaxSuccess (const 400) . describe "the places of a run's lines" $ d
         $ do
             notes <- forAll genKept
             let lines' = rest notes.memory
-                after = foldl' (\state event -> evolve state 99 event) notes lines'
+                after = foldl' (`evolve` 99) notes lines'
             cover 30 "something unsorted" (not (null lines'))
             [refusal | event <- lines', Left refusal <- [judged notes event]] === []
             unsorted after.memory === Map.empty
@@ -56,7 +57,7 @@ spec = modifyMaxSuccess (const 400) . describe "the places of a run's lines" $ d
             cover 8 "a bound line" (not (null held))
             [ seq'
               | (seq', allowed) <- held
-              , maybe True (`notElem` allowed) (tierAt after.memory seq')
+              , all (`notElem` allowed) (tierAt after.memory seq')
               ]
                 === []
 
@@ -77,9 +78,8 @@ spec = modifyMaxSuccess (const 400) . describe "the places of a run's lines" $ d
             for_ printed $ \failure -> for_ failure.fixes $ \fix -> do
                 way <- evalMaybe (typed fix)
                 judged notes way === Right ()
-                if "then merge again" `Text.isInfixOf` fix
-                    then judged (evolve notes 99 way) event === Right ()
-                    else pure ()
+                when ("then merge again" `Text.isInfixOf` fix) $
+                    judged (evolve notes 99 way) event === Right ()
 
     it "links: a message follows its answer, and ranking it unlinks it" . hedgehog $ do
         message <- forAll genMessage
