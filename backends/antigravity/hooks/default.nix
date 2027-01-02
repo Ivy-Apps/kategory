@@ -22,6 +22,8 @@
   rostersFile,
   # Whether its agents get the project's own rules.
   projectRules,
+  # ../relay/wake.nix, which a lead's Stop starts.
+  wake,
 }:
 
 let
@@ -56,6 +58,7 @@ let
       stepBytes = limits.injectedStepBytes;
       inherit (limits) ruleFileBytes answerBytes;
       readLines = limits.read.lines;
+      wake = lib.getExe wake;
     };
   };
 

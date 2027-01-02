@@ -249,6 +249,16 @@ fix  the bug" ]
   [ ! -e "$WORK/status" ]
 }
 
+@test "with nobody there the wake is off, whatever the caller says, else it is the caller's choice" {
+  KATEGORY_WAKE=on interactive=false run launch
+  [ "$status" -eq 0 ]
+  [ "$(got KATEGORY_WAKE)" = off ]
+
+  KATEGORY_WAKE=on run launch
+  [ "$status" -eq 0 ]
+  [ "$(got KATEGORY_WAKE)" = on ]
+}
+
 @test "agy's own commands run on the same login, with no lead" {
   for command in login logout usage models; do
     run launch "$command" --flag

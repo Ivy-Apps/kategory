@@ -41,6 +41,8 @@ ignore = [
 # Test support, not a test: its `answer` asserts as one, on the built adapter.
 "backends/opencode/hooks/plugin_envelopes.py" = ["S101", "S603"]
 "backends/antigravity/hooks/agy_payloads.py" = ["S101", "S603"]
+# It starts the wake its config.json names, a store path.
+"backends/antigravity/hooks/agy_hook.py" = ["S603"]
 # It runs the agy its launcher names, with the user's arguments.
 "backends/antigravity/launch/supervise.py" = ["S603"]
 "**/test_*.py" = ["S101", "S603", "S607", "PLR2004"]

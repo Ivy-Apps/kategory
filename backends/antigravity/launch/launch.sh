@@ -109,6 +109,8 @@ done
 
 settings=$(jq -c --arg home "$HOME" --arg cwd "$PWD" -f "$settings_filter" "$config/settings.json")
 export XDG_STATE_HOME=$root/xdg-state
+# With nobody there agy ends with its answer, so there is no lead to wake.
+[[ $interactive == true ]] || export KATEGORY_WAKE=off
 # No shell command of an agent runs unless the hooks do.
 export BASH_ENV=$config/env.sh
 
