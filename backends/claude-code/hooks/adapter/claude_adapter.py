@@ -18,7 +18,9 @@ agent's whole transcript, each by its last line, as Claude counted them: the
 kernel sums them, so no event carries a summed usage. A stop's `final_message`
 is Claude's `last_assistant_message`, else the last text in that tail. The
 lead's stop carries the watchdog's `waits` in its last turn, read back from
-the end of its transcript to the turn's prompt. Every subagent event names
+the end of its transcript to the turn's prompt. The lead's tool call, stop
+and session end carry what the person said (`messages`), from its whole
+transcript. Every subagent event names
 the agent's `prompt`, the text of line 0 of its own transcript. A transcript
 it cannot read gives none: they are facts a hook may use, never a reason to
 fail the call.
