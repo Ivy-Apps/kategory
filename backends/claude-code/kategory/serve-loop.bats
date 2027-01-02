@@ -69,9 +69,16 @@ end_group() {
 }
 
 @test "a first start that served as long as the wait starts again after a 1" {
+  stub sleep 'exit 0'
+  # A function runs in the loop's own shell, so it can move the loop's clock.
+  long_server() {
+    SECONDS=$((SECONDS + 1000))
+    server
+  }
+  export -f long_server
   export EXITS=1
 
-  run serve 0 server
+  run serve 1000 long_server
 
   [ "$status" -eq 0 ]
   [ "$(starts)" = 2 ]
