@@ -88,6 +88,7 @@ library shared
     Shared.Layout
     Shared.List
     Shared.MarkdownTable
+    Shared.Quoted
     Shared.Repaired
     Shared.ShellCommand
     Shared.Show
@@ -472,6 +473,7 @@ library facts-notes
   exposed-modules:
     Facts.Notes.Api
     Facts.Notes.Data.Derived.State
+    Facts.Notes.Data.Derived.Tidy
     Facts.Notes.Data.Stored.Codec
     Facts.Notes.Data.Stored.Event
     Facts.Notes.Data.Stored.Instruction
@@ -483,6 +485,7 @@ library facts-notes
     Facts.Notes.View.Command
     Facts.Notes.View.Lines
     Facts.Notes.View.Refusal
+    Facts.Notes.View.Tidy
 
   build-depends:
     , aeson
@@ -2242,6 +2245,7 @@ library facts-notes-tests
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
     Facts.Notes.Logic.TiersSpec
+    Facts.Notes.View.TidySpec
 
   build-depends:
     , containers
