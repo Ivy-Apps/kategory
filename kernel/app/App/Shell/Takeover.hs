@@ -28,7 +28,15 @@ import App.Shell.Commit (
     now,
  )
 import App.Shell.Here (nextAt)
-import App.Shell.OnRun (Ran (..), holds, loadedThen, onLog, onLogAt, onRun, orNoRun)
+import App.Shell.OnRun (
+    Ran (..),
+    holds,
+    loadedThen,
+    onLog,
+    onLogAt,
+    onRun,
+    orNoRun,
+ )
 import App.Shell.PlanOf (untaken)
 import App.Shell.Program (Shell)
 import App.Shell.Reading (resumeInput, stepHere)
@@ -132,7 +140,8 @@ On a pipe the page is not logged, so @state next@ prints it again.
 firstPage ::
     (Shell es) => Steps -> Loaded -> Eff es (Either Failure Text)
 firstPage steps =
-    runExceptT . (ExceptT . pageOut <=< ExceptT . taken steps (\_ _ -> Handover.Anew) Nothing)
+    runExceptT
+        . (ExceptT . pageOut <=< ExceptT . taken steps (\_ _ -> Handover.Anew) Nothing)
 
 -- | A run's move to the worktree its taker is in, and that one's GitHub repo.
 data Move = Move {to :: AbsPath, repo :: Maybe Repo}

@@ -11,7 +11,11 @@ module Processes.Handover.Logic.Handout (
 import Control.Monad ((<=<))
 import Data.List (find, genericLength)
 import Data.Maybe (isJust)
-import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..), Taking (..))
+import Processes.Handover.Data.Derived.Takeover (
+    PageDue (..),
+    Takeover (..),
+    Taking (..),
+ )
 import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Run.Claim (claims)
 import Run.Event (Envelope (..), Event (..))

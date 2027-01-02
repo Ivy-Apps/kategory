@@ -137,7 +137,7 @@ spec = describe "Run.Place" $ do
             . hedgehog
             $ do
                 (run, to) <- forAll ((,) <$> genRunWorktree <*> genRunWorktree)
-                let sameRepo = maybe True ((== to.common) . Just) run.common
+                let sameRepo = all ((== to.common) . Just) run.common
                 leavesBridge (RunWorktree bridge run.common) to
                     === (to.at /= bridge && sameRepo)
                 leavesBridge (RunWorktree repoTop run.common) to === False

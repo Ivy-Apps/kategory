@@ -296,7 +296,7 @@ leavesBridge :: RunWorktree -> RunWorktree -> Bool
 leavesBridge from to =
     isBridge from.at
         && from.at /= to.at
-        && maybe True ((== to.common) . Just) from.common
+        && all ((== to.common) . Just) from.common
 
 -- | Whether a worktree is its repo's main checkout: that one holds the common dir.
 isMainCheckout :: RunWorktree -> Bool

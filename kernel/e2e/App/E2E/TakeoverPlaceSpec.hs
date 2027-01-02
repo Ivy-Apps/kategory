@@ -7,9 +7,21 @@ import Data.Aeson (Value (Null))
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import System.Directory (createDirectoryIfMissing, removeDirectoryRecursive, removeFile)
+import System.Directory (
+    createDirectoryIfMissing,
+    removeDirectoryRecursive,
+    removeFile,
+ )
 import System.FilePath ((</>))
-import Test.Hspec (Spec, describe, it, shouldBe, shouldContain, shouldReturn, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    describe,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldReturn,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = stateSpec $ \bin hookBin -> describe "a takeover out of a bridge worktree" $ do
@@ -66,7 +78,8 @@ spec = stateSpec $ \bin hookBin -> describe "a takeover out of a bridge worktree
         stayed <- resumes bin next run
         fromBridge <- headOf bridge
         removeFile (next.work </> "change.txt")
-        moved <- succeeded =<< shellLine bin next (fixAfter "clear that, then run " stayed)
+        moved <-
+            succeeded =<< shellLine bin next (fixAfter "clear that, then run " stayed)
 
         fromBridge `shouldBe` "task"
         headOf next `shouldReturn` "task"
@@ -85,15 +98,17 @@ spec = stateSpec $ \bin hookBin -> describe "a takeover out of a bridge worktree
         revision bridge "HEAD" >>= (revision next "HEAD" `shouldReturn`)
         runOf bin next `shouldReturn` run
 
-    it "stays where another live run holds the successor's worktree, and the fix moves it" $ \repo -> do
-        (bridge, run) <- handedOverInBridge bin repo
-        next <- successor repo
-        _ <- startedIn bin next ["--notes", repo.root </> "other"]
+    it
+        "stays where another live run holds the successor's worktree, and the fix moves it"
+        $ \repo -> do
+            (bridge, run) <- handedOverInBridge bin repo
+            next <- successor repo
+            _ <- startedIn bin next ["--notes", repo.root </> "other"]
 
-        stayed <- resumes bin next run
+            stayed <- resumes bin next run
 
-        headOf bridge `shouldReturn` "task"
-        viaNewWorktree bin repo next run stayed
+            headOf bridge `shouldReturn` "task"
+            viaNewWorktree bin repo next run stayed
 
     it "records a spawn in the new worktree once the draft PR is open" $ \repo -> do
         (_, run) <- draftedInBridge bin repo
@@ -127,23 +142,29 @@ spec = stateSpec $ \bin hookBin -> describe "a takeover out of a bridge worktree
         headOf bridge `shouldReturn` "task"
         viaNewWorktree bin repo repo run stayed
 
-    it "moves a gone folder's run to the main checkout, its branch kept, and the fix checks it out" $ \repo -> do
-        (bridge, run) <- handedOverInBridge bin repo
-        removeDirectoryRecursive bridge.work
+    it
+        "moves a gone folder's run to the main checkout, its branch kept, and the fix checks it out"
+        $ \repo -> do
+            (bridge, run) <- handedOverInBridge bin repo
+            removeDirectoryRecursive bridge.work
 
-        page <- resumes bin (asSuccessor repo) run
-        kept <- headOf repo
-        _ <-
-            succeeded
-                =<< shellLine
-                    bin
-                    repo
-                    (Text.replace ", then " " && " (Text.replace "<dir>" "../fixed" (fixAfter "" page)))
+            page <- resumes bin (asSuccessor repo) run
+            kept <- headOf repo
+            _ <-
+                succeeded
+                    =<< shellLine
+                        bin
+                        repo
+                        ( Text.replace
+                            ", then "
+                            " && "
+                            (Text.replace "<dir>" "../fixed" (fixAfter "" page))
+                        )
 
-        kept `shouldBe` "feat"
-        let added = repo {work = repo.root </> "fixed"}
-        headOf added `shouldReturn` "task"
-        runOf bin added `shouldReturn` run
+            kept `shouldBe` "feat"
+            let added = repo {work = repo.root </> "fixed"}
+            headOf added `shouldReturn` "task"
+            runOf bin added `shouldReturn` run
 
     it "goes through after a kill left both worktrees on the branch" $ \repo -> do
         (bridge, run) <- handedOverInBridge bin repo
@@ -152,7 +173,7 @@ spec = stateSpec $ \bin hookBin -> describe "a takeover out of a bridge worktree
 
         _ <- resumes bin next run
 
-        mapM headOf [bridge, next] `shouldReturn` ["HEAD", "task"]
+        traverse headOf [bridge, next] `shouldReturn` ["HEAD", "task"]
         runOf bin next `shouldReturn` run
 
 -- | The printed @git worktree add@ run, then the takeover in that worktree, brings the run there.
@@ -160,8 +181,12 @@ viaNewWorktree :: FilePath -> Repo -> Repo -> Text -> [Text] -> IO ()
 viaNewWorktree bin repo from run stayed = do
     let (add, resume) = Text.breakOn ", then in <dir> " (fixAfter "" stayed)
         added = (asSuccessor repo) {work = repo.root </> "fixed"}
-    _ <- succeeded =<< shellLine bin from (Text.replace "<dir>" (Text.pack added.work) add)
-    _ <- succeeded =<< shellLine bin added (Text.drop (Text.length ", then in <dir> ") resume)
+    _ <-
+        succeeded
+            =<< shellLine bin from (Text.replace "<dir>" (Text.pack added.work) add)
+    _ <-
+        succeeded
+            =<< shellLine bin added (Text.drop (Text.length ", then in <dir> ") resume)
     headOf added `shouldReturn` "task"
     runOf bin added `shouldReturn` run
 
@@ -201,7 +226,9 @@ resumes bin repo run = called bin repo ["init", "--resume", Text.unpack run]
 -- | The one printed fix, past these words.
 fixAfter :: Text -> [Text] -> Text
 fixAfter start =
-    fromMaybe "no fix printed" . listToMaybe . mapMaybe (Text.stripPrefix ("fix: " <> start))
+    fromMaybe "no fix printed"
+        . listToMaybe
+        . mapMaybe (Text.stripPrefix ("fix: " <> start))
 
 namesBridge :: [Text] -> Bool
 namesBridge = any ("bridge-cse_x" `Text.isInfixOf`)

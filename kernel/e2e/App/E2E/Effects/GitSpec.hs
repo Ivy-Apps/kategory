@@ -25,6 +25,7 @@ import Shared.Effects.FileSystem (
  )
 import Shared.Effects.Git (
     BranchAt (..),
+    BranchUse (..),
     Cut (..),
     Fetch (..),
     Git,
@@ -51,14 +52,13 @@ import Shared.Effects.Git (
     lockAt,
     mergeBase,
     originTip,
+    switchTo,
     toplevel,
     worktreeAdd,
     worktreeLock,
     worktreePlace,
     worktreePrune,
     worktreeRecord,
-    BranchUse (..),
-    switchTo,
     worktreeRemove,
     worktreeUnlock,
  )
@@ -872,11 +872,14 @@ placements = describe "worktreePlace" $ do
                            , ("forced, now unlocked", Done)
                            ]
 
-    it "switches as the double does: a commit, a branch free, held, shared and missing" $ \cloned -> do
-        real <- inRepo cloned.repo (switching (worktreesOf cloned.repo) cloned.onBase)
+    it
+        "switches as the double does: a commit, a branch free, held, shared and missing"
+        $ \cloned -> do
+            real <- inRepo cloned.repo (switching (worktreesOf cloned.repo) cloned.onBase)
 
-        real `shouldBe` inDoubleOn (atOrigin cloned) (switching "/state/worktrees" cloned.onBase)
-        map fst real `shouldBe` [Done, Done, Refused, Done, Refused, Done]
+            real
+                `shouldBe` inDoubleOn (atOrigin cloned) (switching "/state/worktrees" cloned.onBase)
+            map fst real `shouldBe` [Done, Done, Refused, Done, Refused, Done]
 
     it "keeps the lock another holder set" $ \cloned -> do
         let at = placeIn cloned "theirs"
@@ -891,7 +894,9 @@ placements = describe "worktreePlace" $ do
         lockOf at `shouldReturn` "theirs"
 
 -- | The worktree here switched in turn, each with what it is on after.
-switching :: (Git :> es) => FilePath -> Sha -> Eff es [(Outcome, Either Text.Text (Maybe HeadAt))]
+switching ::
+    (Git :> es) =>
+    FilePath -> Sha -> Eff es [(Outcome, Either Text.Text (Maybe HeadAt))]
 switching dir tip = do
     _ <- worktreePlace chief (dir </> "s") (NewBranch (cut "s" "main"))
     traverse

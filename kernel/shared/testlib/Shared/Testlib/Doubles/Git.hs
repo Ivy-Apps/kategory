@@ -285,7 +285,10 @@ switchHere worktree use target =
             case holder of
                 Just (InWorktree other)
                     | other /= top && use == Alone ->
-                        pure (Left ("git switch: fatal: already used by worktree at '" <> Text.pack other <> "'"))
+                        pure
+                            ( Left
+                                ("git switch: fatal: already used by worktree at '" <> Text.pack other <> "'")
+                            )
                 Nothing -> pure (Left "git switch: fatal: invalid reference")
                 _ -> Right () <$ modify (\c -> c {heads = Map.insert top target c.heads})
 

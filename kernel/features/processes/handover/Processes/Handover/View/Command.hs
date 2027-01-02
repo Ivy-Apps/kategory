@@ -144,7 +144,8 @@ relayAwait =
           )
             <$> textArgument (choices endWaitName)
             <*> textOption "seconds" "<n>" "the longest it waits"
-            <*> Optparse.optional (textOption "run" "<run>" "the run, which may have moved; else the worktree's")
+            <*> Optparse.optional
+                (textOption "run" "<run>" "the run, which may have moved; else the worktree's")
         )
 
 launcherField ::

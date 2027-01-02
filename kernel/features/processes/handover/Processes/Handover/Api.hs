@@ -206,7 +206,11 @@ import Processes.Handover.Data.Derived.Relay (
     Relay (..),
     endWaitName,
  )
-import Processes.Handover.Data.Derived.Takeover (PageDue (..), Taking (..), Takeover (..))
+import Processes.Handover.Data.Derived.Takeover (
+    PageDue (..),
+    Takeover (..),
+    Taking (..),
+ )
 import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
@@ -333,8 +337,8 @@ import Processes.Handover.View.Takeover (
     Around (..),
     handoutOf,
     initText,
-    readText,
     nextText,
     pageNumbered,
+    readText,
     takeoverPages,
  )

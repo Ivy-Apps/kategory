@@ -237,8 +237,10 @@ predecessors_ended 1
 ended_on_time "claude-relay-$run-1"
 [ ! -e "$bridge" ] || fail "the predecessor's worktree still stands"
 [ "$(<"$started/cwd")" = "$relay_dir" ] || fail "the successor started in $(<"$started/cwd"), not $relay_dir"
-[ "$(git -C "$relay_dir" branch --show-current)" = task ] || fail "the run's branch did not come along"
-[ "$(git -C "$relay_dir" rev-parse HEAD)" = "$work_done" ] || fail "the run's commit did not come along"
+branch=$(git -C "$relay_dir" branch --show-current)
+[ "$branch" = task ] || fail "the run's branch did not come along"
+commit=$(git -C "$relay_dir" rev-parse HEAD)
+[ "$commit" = "$work_done" ] || fail "the run's commit did not come along"
 there=$(cd "$relay_dir" && "$STATE" show)
 [[ $there == *"$run"* ]] || fail "the successor's worktree does not hold the run: $there"
 tmux -L "claude-relay-$run-1" kill-server

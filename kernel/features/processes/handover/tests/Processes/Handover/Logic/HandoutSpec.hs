@@ -7,7 +7,11 @@ import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..), Taking (..))
+import Processes.Handover.Data.Derived.Takeover (
+    PageDue (..),
+    Takeover (..),
+    Taking (..),
+ )
 import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Logic.Handout
 import Processes.Handover.Testlib.RelayGen (
@@ -106,7 +110,9 @@ spec = do
             before <- forAll genLog
             caller <- forAll genSession
             handover <- forAll genHandover
-            taking caller (before `andThen` (caller, HandedOut TakenOver) `andThen` (Nothing, handover))
+            taking
+                caller
+                (before `andThen` (caller, HandedOut TakenOver) `andThen` (Nothing, handover))
                 === Anew
 
     describe "due" $ do

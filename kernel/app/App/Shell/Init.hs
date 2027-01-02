@@ -58,7 +58,14 @@ import App.Shell.OnRun (
  )
 import App.Shell.PlanOf (retryPlan)
 import App.Shell.Program (Shell)
-import App.Shell.Replay (heldAt, heldIn, logsOf, placedStates, runAt, worktreeOf)
+import App.Shell.Replay (
+    heldAt,
+    heldIn,
+    logsOf,
+    placedStates,
+    runAt,
+    worktreeOf,
+ )
 import App.Shell.Takeover (Move (..), firstPage, pageOut, taken)
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
@@ -126,7 +133,6 @@ import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.StepArtifact (
     Branch (..),
     DraftPr (..),
-    shaText,
     PlanCall (ChildConfirms, ParentDecided),
     RunFlow (..),
     Shape (..),
@@ -134,6 +140,7 @@ import Shared.Stored.StepArtifact (
     TaskId,
     pathWord,
     runFlowName,
+    shaText,
     shellPathText,
     shellWord,
     taskIdText,
@@ -415,7 +422,7 @@ takeOverRun steps run reopen here = do
             to <- Place.RunWorktree top <$> commonDirAt top
             pure (to <$ guard (Place.leavesBridge from to))
     broughtAlong stands placed to =
-        Place.heldBy run <$> heldAt (absPathText to.at) >>= \case
+        heldAt (absPathText to.at) >>= \there -> case Place.heldBy run there of
             -- 'relocate' refuses it, as the run has no other place.
             Just _ | not stands -> takenOverHere
             held -> runExceptT $ do
@@ -440,14 +447,18 @@ takeOverRun steps run reopen here = do
         lift (taken steps Handover.taking (Just (Move top repo)) loaded) >>= \case
             Left failure -> lift putBack *> except (Left failure)
             Right page -> pagesOut page
-    mainKept = "this is the repository's main checkout, and a takeover never switches its branch"
+    mainKept =
+        "this is the repository's main checkout, and a takeover never switches its branch"
     takenFromNew = "git worktree add --detach <dir>, then in <dir> " <> resumeInit run
     withoutBranch inMain (Unbrought why was) =
         "the run's work is not checked out here: "
             <> why
             <> "\nfix: "
             <> case inMain of
-                Just _ -> "git worktree add <dir> " <> maybe "<its branch>" headText was <> ", then state move <dir>"
+                Just _ ->
+                    "git worktree add <dir> "
+                        <> maybe "<its branch>" headText was
+                        <> ", then state move <dir>"
                 Nothing -> "clear that, then run git switch " <> maybe "<its branch>" switchText was
             <> "\n"
     headText = \case

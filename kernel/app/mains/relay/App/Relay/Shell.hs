@@ -443,7 +443,9 @@ runWait limits files run = go
         Waited end -> pure end
     -- By its id, as the run may leave its folder, and the folder go, while this waits.
     await what seconds =
-        stateExit "/" ["await", what, "--seconds", tshow seconds, "--run", runIdText run]
+        stateExit
+            "/"
+            ["await", what, "--seconds", tshow seconds, "--run", runIdText run]
 
 runEnd :: Limits -> Files -> EndOld -> IO Outcome
 runEnd limits files = go

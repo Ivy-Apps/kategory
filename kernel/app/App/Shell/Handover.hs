@@ -578,7 +578,8 @@ nothing. Each poll takes the run's lock and releases it before it sleeps:
 the sessions it waits on log meanwhile.
 -}
 relayAwait ::
-    (Shell es) => Relay.EndWait -> Natural -> Maybe RunId -> Eff es (Either Failure Told)
+    (Shell es) =>
+    Relay.EndWait -> Natural -> Maybe RunId -> Eff es (Either Failure Told)
 relayAwait wait seconds named =
     runExceptT . poll . addUTCTime (fromIntegral seconds) =<< Clock.now
   where
