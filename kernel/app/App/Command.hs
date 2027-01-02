@@ -2178,7 +2178,8 @@ explain g strict fuel at = \case
                    | seq' <- inForce
                    ]
             )
-    TierRefused n bound tier -> Notes.tierRefused n bound tier
+    TierRefused n bounds tier -> Notes.tierRefused n bounds tier
+    MergeRefused n target why -> Notes.mergeRefused n target why
     RoadmapRefused refusal -> roadmapFailure (Roadmap.editRefused refusal)
     NotChiefsRun ->
         refused
@@ -2408,6 +2409,7 @@ refusalCode =
                 NoOpenNeed {} -> "no_open_need"
                 UnknownItem {} -> "unknown_item"
                 TierRefused {} -> "tier_refused"
+                MergeRefused {} -> "merge_refused"
                 RoadmapRefused inner -> (Roadmap.editRefused inner).code
                 NotChiefsRun -> "not_chiefs_run"
                 RevivesMode {} -> "revives_mode"

@@ -349,6 +349,7 @@ foldReachableWhenStrict = \case
     NoOpenNeed {} -> True
     UnknownItem {} -> True
     TierRefused {} -> True
+    MergeRefused {} -> True
 
 {- | What is wrong with each fix line of a refusal, once its slots are
 filled: nothing for a line that runs as written. Read by the gate hook's own
@@ -582,7 +583,12 @@ tierVariants :: [CommandRefusal]
 tierVariants =
     map
         (StepRefused . Steps.ByFold)
-        [TierRefused 9 CurrentFleetGoal Useful, TierRefused 9 Rule Archive]
+        ( [ TierRefused 9 (pure CurrentFleetGoal) Useful
+          , TierRefused 9 (pure Rule) Archive
+          ]
+            <> [TierRefused 9 (pure bound) Archive | bound <- [Decided ..]]
+            <> [MergeRefused 9 4 why | why <- [succ minBound ..]]
+        )
 
 {- | One refusal per constructor, in declaration order, but a fan-out's in
 the order the golden first listed them, each new one after them. A constructor added
@@ -828,7 +834,8 @@ constructorSamples given =
         , NoActiveInstruction 7 GoalInstruction [3, 6]
         , NoOpenNeed 8 [EventRef run 2]
         , UnknownItem given.run 9 [3, 6]
-        , TierRefused 9 CurrentGoal Useful
+        , TierRefused 9 (pure CurrentGoal) Useful
+        , MergeRefused 9 4 minBound
         , NotChiefsRun
         , RevivesMode 6 4
         ]

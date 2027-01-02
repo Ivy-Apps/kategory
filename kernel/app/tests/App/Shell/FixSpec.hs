@@ -93,6 +93,12 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             [n] <- seqsOf world "instructed"
             fixedAfter world "tier_refused" ["retier", n, "--tier", "useful"]
 
+        it "tier_refused: a rule, which may be useful and no less" $ \world -> do
+            _ <- startedIn world []
+            succeeds world ["record", "instructed", "rule", "Use tabs."]
+            [n] <- seqsOf world "instructed"
+            fixedAfter world "tier_refused" ["retier", n, "--tier", "archive"]
+
         it "unknown_item: the instruction in force shown by its seq" $ \world -> do
             _ <- startedIn world []
             succeeds world ["record", "instructed", "rule", "Use tabs."]

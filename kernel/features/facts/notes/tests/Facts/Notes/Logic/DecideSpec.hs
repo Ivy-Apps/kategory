@@ -4,6 +4,7 @@ module Facts.Notes.Logic.DecideSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Facts.Notes.Data.Derived.State (
     Bound (..),
+    Memory (..),
     Movable (..),
     Notes (..),
     Refusal (..),
@@ -33,24 +34,24 @@ spec :: Spec
 spec = describe "a note's event" $ do
     it "archives a fleet run's current goal, and never moves it to useful" $
         map
-            ( decide (const (Just (Bound CurrentFleetGoal))) Map.empty
+            ( decide (const (Just (Bound (pure CurrentFleetGoal)))) (telling [])
                 . Retiered 2
                 . (`Ranked` BySorting)
             )
             [Archive, Useful, Core]
-            `shouldBe` [Right (), Left (TierRefused 2 CurrentFleetGoal Useful), Right ()]
+            `shouldBe` [Right (), Left (TierRefused 2 (pure CurrentFleetGoal) Useful), Right ()]
 
     it "names the instructions in force when a retier names no live line" $
         decide
             (const Nothing)
-            (Map.fromList [(3, goal), (6, rule)])
+            (telling [(3, goal), (6, rule)])
             (Retiered 2 (Ranked Useful BySorting))
             `shouldBe` Left (UnknownItem 2 [3, 6])
 
     it "names the new instruction's kind and those in force when it replaces none" $
         decide
             (const Nothing)
-            (Map.fromList [(3, goal), (6, goal)])
+            (telling [(3, goal), (6, goal)])
             (Instructed rule (Just 4))
             `shouldBe` Left (NoActiveInstruction 4 RuleInstruction [3, 6])
 
@@ -62,7 +63,10 @@ spec = describe "a note's event" $ do
         $ do
             notes <- forAll genNotes
             movables <- forAll genMovables
-            event <- forAll (Gen.frequency [(2, genNoteEvent), (1, genRetierOf movables)])
+            event <-
+                forAll
+                    . Gen.filter (not . mergesLive movables)
+                    $ Gen.frequency [(2, genNoteEvent), (1, genRetierOf movables)]
             let inForce =
                     [ n
                     | (n, instruction) <- Map.toList notes.instructions
@@ -78,7 +82,9 @@ spec = describe "a note's event" $ do
                 refused = case event of
                     Retiered n (Ranked tier _) -> ranked n tier
                     Retiered n (Fixed tier _) -> ranked n tier
-                    Retiered _ (MergedUnder _) -> Nothing
+                    Retiered n (MergedUnder _)
+                        | Map.member n movables -> Nothing
+                        | otherwise -> Just (UnknownItem n (Map.keys notes.instructions))
                     Instructed _ Nothing -> Nothing
                     Instructed instruction (Just n)
                         | n `elem` inForce -> Nothing
@@ -102,8 +108,17 @@ spec = describe "a note's event" $ do
             either
                 Just
                 (const Nothing)
-                (decide (`Map.lookup` movables) notes.instructions event)
+                (decide (`Map.lookup` movables) notes event)
                 === refused
   where
+    -- Which merges are taken: "Facts.Notes.Logic.PlacesSpec".
+    mergesLive movables = \case
+        Retiered n (MergedUnder _) -> Map.member n movables
+        _ -> False
+    telling instructions =
+        Notes
+            (Memory Map.empty Map.empty Map.empty)
+            (Map.fromList instructions)
+            Map.empty
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
