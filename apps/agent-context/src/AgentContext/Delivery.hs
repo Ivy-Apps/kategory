@@ -28,11 +28,13 @@ import AgentContext.Client (
     Listed (..),
     Start (..),
     ToolName (..),
+    asBuilt,
     description,
     expand,
+    fileRead,
     grantedTools,
+    isListedFor,
     isManualOnly,
-    listTool,
     listing,
     ownTools,
     skillDirIn,
@@ -55,11 +57,13 @@ import AgentContext.Manifest (
     Kind (..),
     Manifest (..),
     SourceText (..),
+    agentFile,
     installs,
     skillOf,
  )
 import AgentContext.Manifest qualified as Manifest
 import AgentContext.Section (SectionName (..))
+import Control.Arrow ((&&&))
 import Control.Monad (guard, unless)
 import Data.Aeson (
     FromJSON (..),
@@ -82,7 +86,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (isJust, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -229,23 +233,25 @@ one text can hold another. What nobody claims is the client's.
 A name with a deviation is given what that says, in place of what it holds.
 -}
 split :: Manifest Text -> Map Name Deviation -> Capture -> Either Refusal Split
-split manifest deviations capture = do
+split manifest deviations raw = do
     install <-
-        maybe (Left (NoSuchFlavor capture.flavor)) Right $
-            Map.lookup capture.flavor manifest.installed
+        maybe (Left (NoSuchFlavor raw.flavor)) Right $
+            Map.lookup raw.flavor manifest.installed
     held <-
         fmap (tally . concat) . for receives $ \name ->
             maybe (Left (NoSuchName name)) Right $
                 Manifest.held manifest.contexts install name
-    unless (installs install capture.name) $
-        Left (NotInstalled capture.flavor capture.name)
+    let notInstalled = NotInstalled raw.flavor raw.name
+    unless (installs install raw.name) (Left notInstalled)
+    agent <- maybe (Left notInstalled) Right (agentFile install raw.name)
+    let capture = unwrapped install.client agent.file raw
     roles <- rolesIn install
     known <-
         concat
             <$> traverse
-                (uncurry (knownIn install roles capture held))
+                (uncurry (knownIn install agent roles capture held))
                 (Map.toList manifest.texts)
-    badTools <- toolProblems install.client roles capture
+    badTools <- toolProblems install.client agent roles capture
     let spell = canonical install.configDir Nothing
         given =
             [Claim k.what k.copies k.forms | k <- known, k.copies > 0]
@@ -276,9 +282,25 @@ split manifest deviations capture = do
   where
     Deviation {receives, lacks} =
         Map.findWithDefault
-            Deviation {receives = [capture.name], lacks = Set.empty}
-            capture.name
+            Deviation {receives = [raw.name], lacks = Set.empty}
+            raw.name
             deviations
+
+{- | With our texts as we built them, where the client wraps them. Files read one
+after the other are one text: they are the parts of one skill.
+-}
+unwrapped :: Client.Client -> Text -> Capture -> Capture
+unwrapped client file capture =
+    capture
+        { system = map (asBuilt client file) capture.system
+        , messages =
+            map joined . NonEmpty.groupBy bothFiles . map (fileRead client . (.text) &&& id) $
+                capture.messages
+        }
+  where
+    bothFiles a b = isJust (fst a) && isJust (fst b)
+    joined results@((_, message) :| _) =
+        Message message.role (maybe message.text fold (traverse fst results))
 
 -- | How often each one occurs.
 tally :: (Ord a) => [a] -> Map a Int
@@ -303,23 +325,36 @@ rolesIn install =
             | installed@Installed {holds = InContext (Role role)} <- install.files
             ]
 
-{- | How the tools differ from those the role's file grants. No file of ours lists
-the tools of a session that runs no role. The order is the client's.
+{- | How the tools differ from those the agent's file grants. Only Antigravity has a
+file that lists the tools of a session that runs no role. The order is the
+client's.
 -}
 toolProblems ::
-    Client.Client -> Map RoleId [ToolName] -> Capture -> Either Refusal [Problem]
-toolProblems client roles capture = case capture.name of
+    Client.Client ->
+    Installed Text ->
+    Map RoleId [ToolName] ->
+    Capture ->
+    Either Refusal [Problem]
+toolProblems client agent roles capture = case capture.name of
     Role role -> unlike Spawned role
     RoleAsRoot _ role -> unlike AsRoot role
-    Lead _ -> Right []
-    Skill _ -> Right []
+    Lead _ -> ofLead
+    Skill _ -> ofLead
   where
-    unlike start role = do
-        granted <-
-            maybe (Left (NotInstalled capture.flavor (Role role))) Right $
-                Map.lookup role roles
-        let wanted = granted <> ownTools client start
-        pure $ map LostTool (wanted \\ arrived) <> map ForeignTool (arrived \\ wanted)
+    ofLead = case client of
+        Client.ClaudeCode -> Right []
+        Client.OpenCode -> Right []
+        Client.Antigravity ->
+            maybe (Left (NoToolsIn agent.path)) (Right . differing AsRoot) $
+                grantedTools client agent.file
+    unlike start role =
+        maybe (Left (NotInstalled capture.flavor (Role role))) (Right . differing start) $
+            Map.lookup role roles
+    differing start granted =
+        map LostTool (wanted \\ arrived) <> map ForeignTool (arrived \\ wanted)
+      where
+        -- A file may grant a tool the client gives anyway. It is sent once.
+        wanted = granted <> (ownTools client start \\ granted)
     arrived = map (.name) capture.tools
 
 -- | A piece of a block. No text of ours spans two.
@@ -382,32 +417,35 @@ partsIn = foldMap fold
 
 knownIn ::
     Install Text ->
+    Installed Text ->
     Map RoleId [ToolName] ->
     Capture ->
     Map Key Int ->
     Key ->
     SourceText Text ->
     Either Refusal [Known]
-knownIn install roles capture held key source = case source.kind of
+knownIn install agent roles capture held key source = case source.kind of
     Markdown _ -> Right [whole Client.OtherText Nothing]
     SkillFile skill -> do
         about <- first (BadDescription key) (description source.file)
         let dir = skillDirIn skill (foldMap (foldMap toList) (received capture))
             briefs = [sent.text | sent <- capture.sent, sent.owner == Brief]
             isListed = installs install (Skill skill) && not (isManualOnly source.file)
-        pure
-            [ whole Client.SkillFile {dir, briefs} . Just $
-                line (DescriptionIn key) (ListedSkill skill) isListed about
-            ]
+        listed <- line (DescriptionIn key) (ListedSkill skill) isListed about
+        pure [whole Client.SkillFile {dir, briefs} (Just listed)]
     Table ->
-        map entry . Map.toList <$> first BadManifest (Manifest.entries key source.file)
+        traverse entry . Map.toList
+            =<< first BadManifest (Manifest.entries key source.file)
   where
     whole kind = known (Whole key) kind source.file
     entry (name, text) =
-        known (Entry key name) Client.OtherText text $ do
+        known (Entry key name) Client.OtherText text
+            <$> traverse (\listed -> line (Entry key name) listed True text) listedRole
+      where
+        listedRole = do
             guard (copies == 0)
             (role, granted) <- find ((== name) . (.text) . fst) (Map.toList roles)
-            pure (line (Entry key name) (ListedRole role granted) True text)
+            pure (ListedRole role granted)
     known what kind text listed =
         Known
             { what
@@ -417,13 +455,17 @@ knownIn install roles capture held key source = case source.kind of
               forms = map spell . toList $ expand install.client kind text
             , listed
             }
-    -- Once for who has the list's tool, and never for anyone else.
-    line what listed isListed about =
-        Claim
-            { what
-            , wanted = fromEnum (isListed && listTool install.client listed `elem` tools)
-            , forms = [spell (listing install.client listed about)]
-            }
+    -- Once for who gets the list, and never for anyone else.
+    line what listed isListed about = do
+        isFor <-
+            maybe (Left (NoListsIn agent.path)) Right $
+                isListedFor install.client agent.file tools listed
+        pure
+            Claim
+                { what
+                , wanted = fromEnum (isListed && isFor)
+                , forms = [spell (listing install.client listed about)]
+                }
     tools = map (.name) capture.tools
     copies = Map.findWithDefault 0 key held
     spell = canonical install.configDir (skillOf source.kind)
@@ -569,6 +611,8 @@ data Refusal
     | NotInstalled Flavor Name
     | -- | A role's file whose tools cannot be read.
       NoToolsIn FilePath
+    | -- | An agent's file that does not say which roles and skills it is told of.
+      NoListsIn FilePath
     | BadDescription Key DescriptionRefusal
     | BadManifest Manifest.Refusal
     deriving stock (Eq, Show)
@@ -581,6 +625,7 @@ refusalText = \case
     NotInstalled flavor name ->
         flavorText flavor <> " does not install " <> nameText name
     NoToolsIn path -> "cannot read the tools that " <> Text.pack path <> " grants"
+    NoListsIn path -> "cannot read the roles and plugins that " <> Text.pack path <> " lists"
     BadDescription (Key key) NoDescription -> key <> " has no description"
     BadDescription (Key key) NotOnePlainLine ->
         "the description in " <> key <> " is not one plain line"
