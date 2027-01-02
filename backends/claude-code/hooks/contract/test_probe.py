@@ -534,24 +534,23 @@ def test_the_second_handback_in_either_request_gives_the_same_record() -> None:
     assert diff(record(after_the_wait), record(after_the_send)) == []
 
 
-@pytest.mark.parametrize(
-    "witnesses",
-    [
-        pytest.param(
-            ([SPAWN_TAG], [HANDBACK_TAG], [], []), id="second hand-back missing"
-        ),
-        pytest.param(
-            ([SPAWN_TAG], [HANDBACK_TAG], [HANDBACK_TAG], [HANDBACK_TAG]),
-            id="second hand-back doubled",
-        ),
-        pytest.param(
-            ([SPAWN_TAG], [], [HANDBACK_TAG], [HANDBACK_TAG]),
-            id="first hand-back missing from the spawn's result",
-        ),
+HANDBACK_FAULTS: dict[str, list[list[Json]]] = {
+    "second missing": [[SPAWN_TAG], [HANDBACK_TAG], [], []],
+    "second doubled": [[SPAWN_TAG], [HANDBACK_TAG], [HANDBACK_TAG], [HANDBACK_TAG]],
+    "first missing from the spawn's result": [
+        [SPAWN_TAG],
+        [],
+        [HANDBACK_TAG],
+        [HANDBACK_TAG],
     ],
+}
+
+
+@pytest.mark.parametrize(
+    "witnesses", HANDBACK_FAULTS.values(), ids=HANDBACK_FAULTS.keys()
 )
 def test_a_lost_or_doubled_handback_of_the_resumed_agent_fails_the_compare(
-    witnesses: tuple[list[Json], ...],
+    witnesses: list[list[Json]],
 ) -> None:
     healthy = sublead_run([SPAWN_TAG], [HANDBACK_TAG], [], [HANDBACK_TAG])
 
