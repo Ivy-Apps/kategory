@@ -31,15 +31,15 @@ done
 # hands_over <name> <launcher of the new session>: the turns of a lead at its
 # context limit, up to the relay. They leave its run and agy's pid in $work.
 hands_over() {
-  shell_turn "state init --notes $work/$1-notes --goal $1 | tee $work/$1-run"
+  shell_turn "state init --notes $work/$1-notes --goal $1"
   shell_turn "echo \$PPID | tee $work/$1-agy" | jq -c '. + {prompt_tokens: 300000}'
   shell_turn "state record title 'hand it over' && state handover --reviewed --reason context --summary half --next rest"
-  # Else the launcher the lead itself was started by.
-  shell_turn "export KATEGORY_LAUNCHER=$2; eval \"\$(state next | rg '^RUN ' | cut -c 5-)\" # relay"
+  # As `state next` says, but for the launcher, else the lead's own.
+  shell_turn "relay=\$(state next | rg '^RUN ' | cut -c 5-); rg -o 'resume (\w+)' -r '\$1' <<<\"\$relay\" >$work/$1-run; export KATEGORY_LAUNCHER=$2; eval \"\$relay\""
 }
 mapfile -t full < <(hands_over full "$kategory")
 mapfile -t dead < <(hands_over dead "$dead_kategory")
-take_over="state init --resume \$(rg '^run ' $work/full-run | cut -c 5-)"
+take_over="state init --resume \$(cat $work/full-run)"
 
 write_script \
   "$(agent FULL-LEAD "${full[@]}" '{"text": "HANDED-OVER"}')" \
@@ -113,7 +113,7 @@ within "the lead's agy writes its pid" test -s "$work/full-agy"
 agy_pid=$(<"$work/full-agy")
 alive "$agy_pid" || fail "$agy_pid is not the lead's agy"
 within "the old session ends" not open full
-run=$(sed -n 's/^run //p' "$work/full-run")
+run=$(<"$work/full-run")
 new=antigravity-relay-$run-1
 within "the end of the old session is in the run's log" logged "$run" predecessor_ended
 gives FULL-LEAD "echo \$PPID | tee $work/full-agy" "Context 300k: hand over now"
@@ -122,6 +122,7 @@ gives "/engineer resume" "$take_over" "resumed $run"
 ! alive "$agy_pid" || fail "the old agy still runs"
 within "the new session goes on" shows "$new" TAKEN-OVER
 one_lead "after the handover"
+! grep -F "so the end goes on" "$store/antigravity-relay/$new.log" || fail "the relay did not see the old lead's turn end"
 quits "$new"
 
 # ---- The new session has dead hooks: it is closed, the old one stays ----------
@@ -131,7 +132,7 @@ before=$(runs_of_agy)
 starts dead DEAD-LEAD
 # The new session's tmux server ends with it, and the end step ran there.
 within "the old lead is told" shows dead STILL-HERE
-run=$(sed -n 's/^run //p' "$work/dead-run")
+run=$(<"$work/dead-run")
 told=$(agent_requests DEAD-LEAD | tail -n 1 | jq -r '.contents[].parts[].text // empty')
 [[ $told == *"The relay failed"*"/engineer resume $run"* ]] || fail "the old lead was not given the resume line: $told"
 # The old one, and the launcher's four tries.
