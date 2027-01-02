@@ -34,7 +34,10 @@ let
   ghcCapped = shellCheck.writeShellApplication {
     name = "ghc-capped";
     runtimeInputs = [ ];
-    text = shellCheck.fragment ./ghc-capped.sh;
+    text = ''
+      startup_script=${./ghc-capped.ghci}
+    ''
+    + shellCheck.fragment ./ghc-capped.sh;
   };
 
   # A suite's environment as `export` lines: `env` verbatim, a path copied to

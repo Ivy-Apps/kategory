@@ -48,6 +48,7 @@ import Facts.Review.Data.Stored.Verification (
  )
 import Facts.Review.Logic.Clamp (capped, cappedSeverity, clamp)
 import Facts.Review.Logic.TestCode (Code)
+import Shared.Quoted (unescaped)
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (nonBlankText)
 
@@ -182,22 +183,9 @@ and needs no stripping. A quote an agent escaped as a JSON string body, a @"@
 written @\\"@, is also taken when its unescaped text is on the line.
 -}
 quotes :: Quote -> Text -> Bool
-quotes quote line = any (`Text.isInfixOf` line) [raw, unescapeJsonQuotes raw]
+quotes quote line = any (`Text.isInfixOf` line) [raw, unescaped raw]
   where
     raw = quoteText quote
-
-{- | Undoes the two escapes of a JSON string body (RFC 8259 section 7) a
-verifier writes around a quote, @\\\\@ and @\\"@, in one left-to-right pass.
-Every other backslash stays, so a line's own @\\n@ still matches.
--}
-unescapeJsonQuotes :: Text -> Text
-unescapeJsonQuotes = Text.pack . go . Text.unpack
-  where
-    go = \case
-        '\\' : '\\' : rest -> '\\' : go rest
-        '\\' : '"' : rest -> '"' : go rest
-        char : rest -> char : go rest
-        [] -> []
 
 -- | The quote with its outer spaces trimmed, as it is matched.
 quoteText :: Quote -> Text
