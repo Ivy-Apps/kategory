@@ -482,6 +482,7 @@ library facts-notes
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
     Facts.Notes.Logic.Mode
+    Facts.Notes.Logic.Places
     Facts.Notes.Logic.Tiers
     Facts.Notes.View.Command
     Facts.Notes.View.Lines

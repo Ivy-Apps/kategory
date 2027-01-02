@@ -40,12 +40,27 @@ module Facts.Notes.Api (
 
     -- * The run's notes
     Notes (..),
+    Memory (..),
+    Item (..),
+    Captured (..),
+    Place (..),
+    tiers,
+    tierAt,
+    standingUnder,
+    unsorted,
+    linked,
+    rest,
     Movable (..),
     Bound (..),
     Refusal (..),
+    NoMerge (..),
     tiersFor,
+    itemBound,
+    movable,
+    onReplay,
     decide,
     evolve,
+    decided,
     autonomousNow,
     besidesMode,
 
@@ -53,6 +68,7 @@ module Facts.Notes.Api (
     ijsonRefusalText,
     noActiveInstruction,
     tierRefused,
+    mergeRefused,
 
     -- * Artifact
     locatedArtifact,
@@ -69,8 +85,13 @@ module Facts.Notes.Api (
 
 import Facts.Notes.Data.Derived.State (
     Bound (..),
+    Captured (..),
+    Item (..),
+    Memory (..),
     Movable (..),
+    NoMerge (..),
     Notes (..),
+    Place (..),
     Refusal (..),
     Stopgap (..),
  )
@@ -102,9 +123,17 @@ import Facts.Notes.Data.Stored.Stopgap (
     stopgapKeyText,
  )
 import Facts.Notes.Logic.Decide (decide)
-import Facts.Notes.Logic.Evolve (evolve)
+import Facts.Notes.Logic.Evolve (decided, evolve)
 import Facts.Notes.Logic.Mode (autonomousNow, besidesMode)
-import Facts.Notes.Logic.Tiers (tiersFor)
+import Facts.Notes.Logic.Places (
+    linked,
+    rest,
+    standingUnder,
+    tierAt,
+    tiers,
+    unsorted,
+ )
+import Facts.Notes.Logic.Tiers (itemBound, movable, onReplay, tiersFor)
 import Facts.Notes.View.Command (
     Location (..),
     NewNote (..),
@@ -123,6 +152,7 @@ import Facts.Notes.View.Lines (
  )
 import Facts.Notes.View.Refusal (
     ijsonRefusalText,
+    mergeRefused,
     noActiveInstruction,
     tierRefused,
  )

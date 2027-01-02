@@ -4161,7 +4161,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 (after, latest) <-
                     foldM retier (state, Nothing) (take moves [(NonEmpty.last logged).seq + 1 ..])
                 after.tiers === maybe id (Map.insert n) latest state.tiers
-                after {tiers = state.tiers, seen = state.seen, refused = state.refused}
+                after {memory = state.memory, seen = state.seen, refused = state.refused}
                     === state
 
     it
@@ -4252,7 +4252,7 @@ userFacts = describe "the user's instructions and needs" $ do
             , OfNote (Retiered 1 (Ranked Core BySorting))
             , OfNote (Retiered 1 (Ranked Useful BySorting))
             ]
-            `shouldBe` Left (TierRefused 1 CurrentFleetGoal Useful)
+            `shouldBe` Left (TierRefused 1 (pure CurrentFleetGoal) Useful)
 
     it
         "a_retier_and_its_way_back_change_nothing: where both are accepted the run is as before, and the same tier twice equals once"
