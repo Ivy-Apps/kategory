@@ -210,8 +210,11 @@ recordedAs after alike recording written = case recording of
     HeadOf task sha ->
         printed
             ("task " <> taskIdText task <> " head " <> shaText sha <> "\n" <> nextLine)
-    Plain _ ->
-        requirementsEdited after written <> decisionsLogged written <> recorded written
+    Plain event ->
+        requirementsEdited after written
+            <> decisionsLogged written
+            <> factHeld event written
+            <> recorded written
     AddsRequirement _ -> requirementsEdited after written <> recorded written
     Judging _ _ -> recorded written
     JoinsFix _ -> recorded written
@@ -247,6 +250,15 @@ decisionsLogged written =
             | w <- written
             , Observed decision@(Hook.DecisionMade _) <- [w.envelope.event]
             ]
+
+-- | That the run holds this fact's words already, so nothing was written.
+factHeld :: Event -> [Written] -> Output
+factHeld event written =
+    printed
+        ( foldMap
+            (const "fact saved already: nothing written\n")
+            [() | null written, OfNote FactLogged {} <- [event]]
+        )
 
 -- | What a command appends and prints, from what it read and the run under its lock, or why not.
 planOf ::

@@ -1198,6 +1198,7 @@ commandInfo steps scope argv =
         , "- user_needed '<text>' the moment the user must act by hand. It tells no one: still ask or hand back. Then user_needed <run:seq> --done once done."
         , "- instructed <kind> '<words>' for the user's words verbatim. goal: what to build, only when the user changes it; scope: what is in or out; rule: a standing do or don't; permission: what the user allows. --replaces <seq> retires an earlier one."
         , "- decision '<words>' for what you decided without the user. --important: risky or hard to undo. An unfixed security hole is never logged: tell it in the session."
+        , "- fact '<words>' for one finding a later agent needs, --source <where> it was found. A research report's lines are saved for you: never record them again."
         , "- state note --topic <topic> " <> tierChoice <> " '<text>' for prose context."
         , "- stopgap <key> <json> --reason "
             <> slotName WhySlot

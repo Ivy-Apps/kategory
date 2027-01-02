@@ -84,6 +84,7 @@ import Facts.Notes.Api (
     parseStopgapKey,
     stopgapKeyRule,
  )
+import Facts.Notes.Api qualified as Notes
 import Facts.Planning.Api (Outcome (..), Sing (..), parseCorrection)
 import Facts.Questions.Api (Need (..), QuestionEvent (..))
 import Facts.Requirements.Api (requirementGroup, requirementVerdict)
@@ -166,6 +167,7 @@ import Shared.Stored.StepArtifact (
     judgementText,
     nonBlankText,
     parseNamesOrNone,
+    parseNonBlank,
     parsePrUrl,
     prUrlRule,
  )
@@ -608,6 +610,19 @@ recordables =
                     . Decision Lead (if switched "important" a then Important else Routine)
                 )
                 (parseVerbatim (Text.unwords a.positional))
+    , atRoot $
+        recordable "fact" "'<words>'" [] [Flag "source" "<where>" Optional] $
+            \a -> do
+                text <-
+                    maybe
+                        (Left "the fact's words")
+                        Right
+                        (parseVerbatim (Text.unwords a.positional))
+                source <-
+                    traverse
+                        (maybe (Left "where the fact was found") Right . parseNonBlank)
+                        (option "source" a)
+                Right (Plain (OfNote (FactLogged (Notes.Fact text source Notes.ByLead []))))
     , atRoot
         $ recordable
             "user_needed"

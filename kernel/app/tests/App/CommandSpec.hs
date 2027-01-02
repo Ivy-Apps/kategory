@@ -1787,7 +1787,7 @@ spec = describe "App.Command" $ do
         it "lists every event with no run, fixed by the help" $
             ( \failure ->
                 ( Text.isPrefixOf
-                    "the events are gap, instructed, decision, user_needed, title, research.spawned, "
+                    "the events are gap, instructed, decision, fact, user_needed, title, research.spawned, "
                     failure.why
                 , failure.fixes
                 )
