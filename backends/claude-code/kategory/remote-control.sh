@@ -25,16 +25,8 @@ esac
 repository=$(git rev-parse --show-toplevel) ||
   refuse "run this in a git repository: each agent you start from your phone gets its own worktree."
 
-"$claude_bin" auth status | jq -e '.authMethod == "claude.ai"' >/dev/null ||
-  refuse "Remote Control needs a claude.ai login. Run: claude-kategory auth login" \
-    "An API key or a provider such as Bedrock does not work here: unset it first."
-
-# Starting a server here is the user's yes to this repository. Claude Code would
-# ask for it in this tab, where nobody may sit. No write when nothing is
-# missing: Claude Code writes the same file.
-# shellcheck disable=SC2310 # a predicate, and a write that checks each step
-asks_nothing "$repository" || trust "$repository" ||
-  refuse "could not record in $CLAUDE_CONFIG_DIR/.claude.json that you trust $repository."
+need_login
+trust_folder "$repository"
 
 # Each agent gets its own worktree, unless the user chose with --spawn. A
 # user's --continue or --session-id clashes with it, on purpose:

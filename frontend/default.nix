@@ -436,6 +436,11 @@ let
     ) flowLeadRoles;
   flowLeadRoles = lib.getAttrs (lib.intersectLists (lib.attrValues flows.leads) (lib.attrNames roles)) roles;
 
+  homes = {
+    chief = ./instructions/homes/chief.md;
+    admin = ./instructions/homes/admin.md;
+  };
+
   manifestLib = import ./lib/manifest.nix {
     inherit pkgs lib roles;
     instructions = instructionsLib;
@@ -468,6 +473,12 @@ let
         kind = "markdown";
       }
     ]
+    # `homes`, which a backend's factory writes.
+    ++ map (text: {
+      source = text;
+      file = text;
+      kind = "markdown";
+    }) (lib.attrValues homes)
     # category-theorist/example.md names their folder.
     ++
       map
@@ -592,6 +603,8 @@ in
   # What an agent is told when its user drives it from a phone, a path. In no
   # profile: only the backend knows how the session was started.
   remote = ./instructions/remote.md;
+  # The instructions in the home of each of the product's own agents, as paths.
+  inherit homes;
 
   # What a role starts with, its texts then its preloaded skills, for a backend
   # that writes both into one file.

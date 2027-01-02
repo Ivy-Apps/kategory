@@ -11,7 +11,7 @@ load wrapper-test-helper
 # takes one of them away.
 setup() {
   wrapper_world
-  before_load=(../relay/trust.sh remote-control.sh)
+  before_load=(../relay/trust.sh may-serve.sh remote-control.sh)
   keep_awake=(keep-awake)
   serve_loop=(bash -euo pipefail "$BATS_TEST_DIRNAME/serve-loop.sh" 0)
   export GIT_CEILING_DIRECTORIES="$WORK"

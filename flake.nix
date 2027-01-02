@@ -295,6 +295,8 @@
         # kategory/check.nix. Where `llm-agents` has a Claude Code.
         // pkgs.lib.optionalAttrs (self.packages.${pkgs.stdenv.hostPlatform.system} ? claude-kategory) {
           kategory = (self.lib.claude-code { inherit pkgs; }).checkKategory;
+          # See kategory-factory/check.nix.
+          kategory-factory = (self.lib.claude-code { inherit pkgs; }).checkKategoryFactory;
           # harness-dry-run-harness's own PATH finds the fake gh first.
           harness-dry-run =
             (import ./adapters/harness-dry-run.nix {
@@ -619,6 +621,12 @@
           # The same as a Remote Control server, for work from the phone:
           # `nix run "github:Ivy-Apps/kategory#claude-kategory-rc"`.
           claude-kategory-rc = self.packages.${system}.claude-kategory.remoteControl;
+          # Serves repositories, chief and admin from HERDR's tabs, for the phone.
+          kategory-factory =
+            (import ./adapters/claude-code.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).kategoryFactory;
           # claude-kategory with a fake gh: what `harness-dry-run` builds from
           # the checkout under test.
           harness-dry-run-harness =
