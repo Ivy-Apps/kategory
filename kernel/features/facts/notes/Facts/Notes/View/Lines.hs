@@ -2,6 +2,7 @@
 module Facts.Notes.View.Lines (
     instructions,
     instructionLine,
+    editLine,
     aboutText,
     stopgaps,
     artifactLine,
@@ -41,20 +42,28 @@ import Shared.Stored.StepArtifact (nonBlankText, taskIdText)
 import Shared.Stored.Text (Verbatim, verbatimText)
 import Shared.Stored.Words (tshow)
 
+-- | The agent's larger edit of the words above it.
+editLine :: Verbatim -> Text
+editLine edit = "the agent wrote it as: " <> quoted (verbatimText edit)
+
 {- | These instructions, given newest first, each in the user's own words, by
 the bare seq @--replaces@ takes. Words chief relayed on a question name it and
 its reply, as other parts of them may answer other runs.
 -}
 instructions ::
+    -- | The words of the instruction at this seq, as the view quotes them.
+    (Natural -> Verbatim -> Text) ->
     -- | A reply's words alone.
     (Reply -> Text) ->
     [(Natural, Instruction)] ->
     [Section]
-instructions replyWords active =
+instructions quote replyWords active =
     titled
         ("instructions (" <> tshow (length active) <> ", newest first):")
         [ Text.unwords
-            ( [instructionLine n instruction.kind instruction.text]
+            ( [ Text.unwords
+                    [tshow n, instructionKindText instruction.kind, quote n instruction.text]
+              ]
                 <> foldMap (pure . aboutText replyWords) instruction.about
             )
         | (n, instruction) <- active

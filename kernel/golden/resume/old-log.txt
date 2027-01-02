@@ -1,0 +1,59 @@
+resume run r7f2 (engineer), active at gather, fuel balanced
+take over: state init --resume r7f2   (takes run r7f2 over, binds this session)
+
+handover r7f2:18 (context): half done
+next:
+  1. sort the rest
+where:
+  worktree: /work   repo: none
+  pr: none yet
+  notes dir: notes
+goal:
+  Ship the packet.
+  Never push to main, and keep the old flow.
+instructions (4, newest first):
+  13 rule "K52 B after all, it needs no server" (the reply to r7f2:10: "B")
+  6 scope words in instruction 5
+  5 rule "The store is SQLite. Ask before you add a table to it."
+  4 rule words in the goal
+decisions (2, oldest first):
+  r7f2:7 Design: Which? - words in instruction 5
+  r7f2:10 Design: Which? - "A" (the user, through chief: "K52 A: ask before you add a table to it")
+    the user also said, through chief: "B" ("K52 B after all, it needs no server")
+
+Your Fuel rows at Balanced:
+
+| Step | Balanced |
+|---|---|
+| Researchers | up to 10 |
+| Interview questions | up to 60 |
+| Derisk researchers | up to 5 |
+| Derisk questions | up to 10 |
+| Questions | up to 20 |
+| Plan rounds | up to 10 |
+| Re-reviews | up to 6 |
+| Derisk | always |
+| Refine | always |
+| Refactor | above about 100 changed lines |
+| Polish | always |
+| Skill dry run | new or rewritten skill |
+| Slices per plan | up to 48 |
+| Retries per slice | up to 2 |
+| Successors per slice | up to 6 |
+
+note "core trap" r7f2:14: The cache is cold on the first run.
+note "late trap" r7f2:19: The store is SQLite. Ask before you add a table to it.
+brief r7f2:3 /work/brief.md: the goal above, word for word
+
+useful [0.5]: load on demand
+  note "useful trap"  ~8  state show r7f2:15
+
+archive [0.0]: 1 items and 20 events, ~0 tok
+  state dump r7f2
+
+How to load:
+- Core is ~198 tok.
+- Load a core item now when only its load command or URL is above.
+- Load a useful item when your task touches its topic.
+- BIG = over ~10k tok: read its digest, or have a researcher make one
+  and register it with `state artifact <path> --kind research --label digest --from <seq> --tier useful`.

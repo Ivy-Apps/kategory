@@ -11,6 +11,7 @@ module Processes.Handover.Logic.Packet (
     big,
     spanTier,
     index,
+    fixedBy,
     coreTokens,
     digestLabel,
 ) where
@@ -22,7 +23,15 @@ import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Engine.Run.Stored.Span (SpanStart (..), closingText)
-import Facts.Notes.Api (Instruction (..), NoteEvent (..))
+import Facts.Notes.Api (
+    Fact (..),
+    Instruction (..),
+    Message (..),
+    NoteEvent (..),
+    Reading (..),
+    reading,
+    standing,
+ )
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Packet (
     Cost (..),
@@ -48,7 +57,7 @@ import Shared.Stored.Artifact (
     newest,
  )
 import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
-import Shared.Stored.Text (verbatimText)
+import Shared.Stored.Text (Verbatim, verbatimText)
 import Shared.Stored.Tier (Tier (..))
 
 {- | Every item of the run's kept lines (voided ones out), by tier, then by
@@ -61,7 +70,7 @@ index :: Map Natural Tier -> [Envelope] -> [Item]
 index tiers kept =
     sortOn
         (\item -> (item.tier, itemSeq item.ref))
-        (notes <> files <> urls <> instructions <> spans)
+        (notes <> files <> urls <> instructions <> spans <> captured)
   where
     tiered n = Map.lookup n tiers
     notes =
@@ -100,7 +109,40 @@ index tiers kept =
         [ Item (SpanItem s) (spanTier handedOver s) (Sized (cost s.bytes)) []
         | s <- spansIn kept
         ]
+    captured =
+        [ Item ref tier (Sized (textCost (verbatimText text))) []
+        | line <- kept
+        , Just (ref, text) <-
+            [ case line.event of
+                OfNote (UserMessage message) ->
+                    Just (MessageItem line.seq (Plainly message.text), message.text)
+                OfNote (FactLogged fact) -> Just (FactItem line.seq fact, fact.text)
+                _ -> Nothing
+            ]
+        , Just tier <- [tiered line.seq]
+        ]
     handedOver = lastMaybe [line.seq | line <- kept, HandedOver _ <- [line.event]]
+
+-- | The item as it reads with the newest fixed text of each line, by seq.
+fixedBy :: Map Natural Verbatim -> Item -> Item
+fixedBy fixes item = case Map.lookup (itemSeq item.ref) fixes of
+    Nothing -> item
+    Just fixed -> case item.ref of
+        NoteItem n note -> sized [fixed] (NoteItem n (Note note.topic (verbatimText fixed)))
+        FactItem n fact -> sized [fixed] (FactItem n (withText fixed fact))
+        MessageItem n said ->
+            let read' = reading (standing said) (Just fixed)
+             in sized
+                    (case read' of Plainly text -> [text]; Beside text edit -> [text, edit])
+                    (MessageItem n read')
+        -- The facts print an instruction; the rest hold no text of their own.
+        InstructionItem _ _ -> item
+        FileItem _ _ -> item
+        UrlItem {} -> item
+        SpanItem _ -> item
+  where
+    sized texts ref = item {ref, cost = Sized (textCost (foldMap verbatimText texts))}
+    withText text Fact {source, origin, cited} = Fact {text, source, origin, cited}
 
 {- | A span's tier, from the seq of the run's latest handover: useful if it
 ended after it, else archive. With no handover yet every span is useful,

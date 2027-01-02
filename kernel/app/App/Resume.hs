@@ -38,13 +38,13 @@ import App.Command (
  )
 import App.Render (fuelBlock)
 import App.Route qualified as Route
-import App.Show (answerLine, labelled)
+import App.Show (answerLine, editUnder, labelled)
 import App.ShowTarget (ShowTarget (LineOf))
 import Control.Applicative ((<|>))
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (find)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List (find, partition)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -58,18 +58,34 @@ import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Run.Stored.Decision (Decision (weight), decisionLine)
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (Principal (..))
-import Engine.Run.Stored.Span (Harness (..), SpanOrigin (..), SpanStart (..))
+import Engine.Run.Stored.Span (
+    HandoverReason (..),
+    Harness (..),
+    SpanOrigin (..),
+    SpanStart (..),
+ )
 import Engine.Run.Stored.Weight (byWeight)
 import Facts.Gaps.Api (openGaps)
 import Facts.Notes.Api (
     About (..),
+    Captured (..),
     Instruction (..),
     InstructionKind (GoalInstruction),
+    Memory (..),
+    Message (..),
     NoteEvent (..),
+    Place (..),
+    Reading (..),
+    editLine,
     instructionLine,
     instructions,
+    reading,
+    standing,
+    standingUnder,
     stopgaps,
+    unsorted,
  )
+import Facts.Notes.Api qualified as Note
 import Facts.Planning.Api (Outcome (..), PlanningEvent (..))
 import Facts.Questions.Api (
     Asking (..),
@@ -106,8 +122,10 @@ import Processes.Handover.Api (
     itemLoad,
     itemSeq,
     loadingRule,
+    mergedRows,
     newestOnes,
     resumeCommand,
+    unsortedItems,
     usefulTier,
  )
 import Processes.Handover.Api qualified as Packet
@@ -126,6 +144,7 @@ import Run.Event (
  )
 import Run.Fold (unvoided)
 import Run.Lifecycle (Standing (..))
+import Run.Said (answersRead, heard, rulingsRead, underQuestion)
 import Run.State (
     Answer (..),
     RunState (..),
@@ -150,7 +169,7 @@ import Shared.Layout (
     titled,
  )
 import Shared.List (lastMaybe)
-import Shared.Show (cut, sqlLoad, sqlText)
+import Shared.Show (cut, quoted, sqlLoad, sqlText, utf8Bytes)
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
@@ -164,13 +183,16 @@ import Shared.Stored.FlowName (LedFlow (Fleet), flowText)
 import Shared.Stored.Fuel (fuelName)
 import Shared.Stored.Id (
     AgentId (..),
+    EventRef (..),
     RunId,
     SessionId (..),
     SpanId (..),
     numberedText,
     runIdText,
+    storedLoad,
  )
-import Shared.Stored.QId (QId)
+import Shared.Stored.QId (QId (..), qidText)
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RunLabel (runLabelText)
 import Shared.Stored.StepArtifact (
     RunFlow (Leads),
@@ -179,7 +201,7 @@ import Shared.Stored.StepArtifact (
     runFlowName,
     urlText,
  )
-import Shared.Stored.Text (flattened, oneLineText, verbatimText)
+import Shared.Stored.Text (Verbatim, flattened, oneLineText, verbatimText)
 import Shared.Stored.Tier (Tier (..), tierFlag)
 import Shared.Stored.Words (timeText, tshow)
 
@@ -272,7 +294,7 @@ contextObserved steps session state logged called tokens = handedOverAt <> resum
         , item <- loadedItems steps state.run itemised called
         , Sized cost <- [item.cost]
         ]
-    itemised = apartFromFacts state (Packet.index state.tiers logged)
+    itemised = apartFromFacts state (allItems state logged)
     calls = contextCalls steps called
     own = [claim | Just claim <- [latestClaim logged], Just claim.session == session]
     since from = filter ((> from) . (.seq)) logged
@@ -345,7 +367,7 @@ plannedScope state logged = foldMap scope (latestPlan (keptOf logged))
             : foldMap
                 sectionLines
                 ( foldMap (pure . blocked "goal:" . verbatimText . snd) (goalOf state)
-                    <> decisions (const []) state logged
+                    <> decisions (const []) (const quoted) id state logged
                 )
 
 -- | Whether these lines hold a plan or design the user may change: one the plan step named, or one registered.
@@ -413,8 +435,12 @@ takeoverSections input = sectionsUnder [header input] input
 sectionsUnder :: [Text] -> Input -> NonEmpty Section
 sectionsUnder opening input =
     coreUnder opening input
-        `NonEmpty.appendList` ( usefulTier run items
-                                    <> archiveTier run (length input.logged) input.logBytes items
+        `NonEmpty.appendList` ( usefulTier run (mergedUnder input . itemSeq . (.ref)) items
+                                    <> archiveTier
+                                        run
+                                        (length input.logged)
+                                        input.logBytes
+                                        (apartFromFacts input.state (indexOf input))
                                     <> loadingRule (coreSize input)
                               )
   where
@@ -431,13 +457,57 @@ resumeOpening input = header input : takeOver input
 coreUnder :: [Text] -> Input -> NonEmpty Section
 coreUnder opening input =
     Section Nothing (opening <> [""])
-        :| factsOf input
+        :| unsortedItems run rushed pointer under waiting
+        <> factsOf input
         <> fuelRows input
-        <> coreItems input.state.run input.bodies (repeatsGoal input) (itemsOf input)
+        <> coreItems run input.bodies pointer under sorted
+  where
+    run = input.state.run
+    pointer = itemPointer input
+    under = mergedUnder input . itemSeq . (.ref)
+    (waiting, sorted) = partition (isWaiting . itemSeq . (.ref)) (itemsOf input)
+    isWaiting n = Map.member n (unsorted (memoryOf input))
+    -- These handovers wait for no one to sort.
+    rushed = case (.reason) . snd <$> lastHandover input of
+        Just Context -> False
+        Just User -> True
+        Just Crash -> True
+        Nothing -> False
 
--- | The items the packet prints or lists beside its facts.
+{- | The items the packet prints or lists beside its facts, each once: one
+merged under another is a line there.
+-}
 itemsOf :: Input -> [Item]
-itemsOf input = apartFromFacts input.state (indexOf input)
+itemsOf input = filter (not . merged) (apartFromFacts input.state (indexOf input))
+  where
+    merged item = isMerged (memoryOf input) (itemSeq item.ref)
+
+isMerged :: Memory -> Natural -> Bool
+isMerged memory n = case Map.lookup n memory.places of
+    Just (Under _) -> True
+    Just (Own _) -> False
+    Nothing -> False
+
+-- | The items merged under the line at this seq.
+mergedUnder :: Input -> Natural -> [Item]
+mergedUnder input n =
+    filter
+        ((`elem` standingUnder (memoryOf input) n) . itemSeq . (.ref))
+        (indexOf input)
+
+memoryOf :: Input -> Memory
+memoryOf input = heard input.state (kept input)
+
+{- | Every item of these lines as it reads now. An unsorted one weighs as core,
+as the packet prints it whole.
+-}
+allItems :: RunState -> [Envelope] -> [Item]
+allItems state lines' =
+    map
+        (Packet.fixedBy memory.fixes)
+        (Packet.index (Note.tiers memory <> (Core <$ memory.items)) lines')
+  where
+    memory = heard state lines'
 
 {- | Every item of the run, tiered ("Processes.Handover.Logic.Packet"), the
 instructions the facts print among them. A core file that repeats the goal
@@ -445,8 +515,10 @@ costs nothing: the packet prints its text once.
 -}
 indexOf :: Input -> [Item]
 indexOf input =
-    [ if repeatsGoal input item then item {cost = Sized (Tokens 0)} else item
-    | item <- Packet.index input.state.tiers (kept input)
+    [ case item.ref of
+        FileItem _ _ | isJust (itemPointer input item) -> item {cost = Sized (Tokens 0)}
+        _ -> item
+    | item <- allItems input.state (kept input)
     ]
 
 {- | These items without those the facts 'goal' and 'instructions' print: the
@@ -461,24 +533,91 @@ apartFromFacts state = filter (not . isFact)
         FileItem _ _ -> False
         UrlItem {} -> False
         SpanItem _ -> False
+        MessageItem _ _ -> False
+        FactItem _ _ -> False
 
--- | Whether a core item is a file whose stored text is the current goal's, outer blanks aside.
-repeatsGoal :: Input -> Item -> Bool
-repeatsGoal input item = case item.ref of
-    FileItem n _ -> case item.tier of
-        Core ->
-            any
-                ((`elem` body n) . Text.strip . verbatimText . snd)
-                (currentGoal input.state)
-        Useful -> False
-        Archive -> False
-    NoteItem _ _ -> False
-    UrlItem {} -> False
-    InstructionItem _ _ -> False
-    SpanItem _ -> False
+-- | What names a text the user gave, or a file, where the packet prints it.
+data Spoken
+    = TheGoal
+    | AnInstruction Natural
+    | AMessage Natural
+    | AnAnswer QId
+    | AFile Natural
+    deriving stock (Eq, Ord, Show)
+
+{- | The line that stands for this text, as the packet prints its words in
+another. One longer than the words themselves saves nothing, so they stay.
+-}
+pointerFor :: Input -> Spoken -> Text -> Maybe Text
+pointerFor input spoken text = case Map.lookup spoken (Packet.standsIn (spokenIn input)) of
+    Just TheGoal | AFile _ <- spoken -> Just "the goal above, word for word"
+    Just over | Text.length (named over) < Text.length text -> Just (named over)
+    _ -> Nothing
   where
-    body n = storedText <$> Map.lookup n input.bodies
-    storedText (Blob bytes) = Text.strip (decodeUtf8Lenient bytes)
+    named = \case
+        TheGoal -> "words in the goal"
+        AnInstruction n -> "words in instruction " <> tshow n
+        AMessage n -> "words in message " <> here input n
+        AnAnswer qid -> "words in answer " <> qidText qid
+        AFile n -> "words in file " <> here input n
+
+-- | Each text of the user's the packet prints in core, and each core file.
+spokenIn :: Input -> [Packet.Words Spoken]
+spokenIn input =
+    [ Packet.Words TheGoal n (readAs n text) Packet.OfGoal (not (isLong text))
+    | Just (n, text) <- [currentGoal state]
+    ]
+        <> [ Packet.Words (AnInstruction n) n (readAs n instruction.text) Packet.OfUser True
+           | (n, instruction) <- coreInstructions state
+           ]
+        <> [ Packet.Words (AMessage n) n (readAs n message.text) Packet.OfUser True
+           | (n, Note.Captured (Said message)) <- Map.toList memory.items
+           , n `elem` underAnswers
+                || ( Map.lookup n tiers' /= Just Useful
+                        && Map.lookup n tiers' /= Just Archive
+                        && not (isMerged memory n)
+                   )
+           ]
+        <> [ Packet.Words (AnAnswer qid) n (replyWords answer.given) Packet.OfAnswer True
+           | (answer, _) <- answersRead state (kept input)
+           , let qid@(QId _ n) = answer.about.qid
+           ]
+        <> [ Packet.Words (AFile n) n (decodeUtf8Lenient bytes) Packet.OfFile False
+           | (n, Blob bytes) <- Map.toList input.bodies
+           ]
+  where
+    state = input.state
+    memory = memoryOf input
+    tiers' = Note.tiers memory
+    underAnswers =
+        foldMap
+            (underQuestion state (kept input))
+            (map (.about.qid) state.answers <> map (.qid) state.rulings)
+    readAs n text = verbatimText (standing (readingOf state n text))
+
+readingOf :: RunState -> Natural -> Verbatim -> Reading
+readingOf state n text = reading text (Map.lookup n state.memory.fixes)
+
+-- | What a core item prints for its text where that stands in another.
+itemPointer :: Input -> Item -> Maybe Text
+itemPointer input item = case item.ref of
+    FileItem n _
+        | item.tier == Core ->
+            pointerFor input (AFile n) . decodeBlob =<< Map.lookup n input.bodies
+    MessageItem n said -> pointerFor input (AMessage n) (verbatimText (standing said))
+    _ -> Nothing
+  where
+    decodeBlob (Blob bytes) = decodeUtf8Lenient bytes
+
+-- | The words of a line of the user's in quotes, or where they stand.
+quoteOf :: Input -> Natural -> Text -> Text
+quoteOf input n text = fromMaybe (quoted text) (pointerFor input key text)
+  where
+    key = if Map.member n input.state.instructions then AnInstruction n else AMessage n
+
+-- | Over this a goal prints its start alone.
+isLong :: Verbatim -> Bool
+isLong = (> 32 * 1024) . utf8Bytes . verbatimText
 
 -- | The kernel's facts, the first of core.
 factsOf :: Input -> [Section]
@@ -500,11 +639,18 @@ kernelFacts =
     [ \input -> foldMap (handover input.state.run) (lastHandover input)
     , sinceHandover
     , place
+    , messagesSaved
     , \input -> openQuestions input.state.pending
     , goal
-    , \input -> instructions replyWords (coreInstructions input.state)
     , \input ->
-        decisions (replacedNote input.state.run input.logged) input.state input.logged
+        instructions (instructionWords input) replyWords (coreInstructions input.state)
+    , \input ->
+        decisions
+            (\qid -> replacedNote input.state.run input.logged qid <> mergedNotes input qid)
+            (quoteOf input)
+            (pointedAnswer input)
+            input.state
+            input.logged
     , withoutUser
     , owed
     , \input -> epics input.state.epics
@@ -565,11 +711,79 @@ goal input = case (currentGoal input.state, goalOf input.state) of
     (Just (n, text), _)
         | input.state.start.flow == Leads Fleet ->
             line ("goal: " <> instructionLine n GoalInstruction text)
-        | otherwise -> [blocked "goal:" (verbatimText text)]
+        | isLong text ->
+            [ blocked
+                ( "goal, its start alone. Load it whole with `"
+                    <> storedLoad (EventRef input.state.run n)
+                    <> "`:"
+                )
+                (Text.take goalStart (verbatimText text))
+            ]
+        | otherwise -> goalWords n text
     (Nothing, Just _) -> line "goal: none open, each is archived"
     (Nothing, Nothing) -> line ("goal: none - log it: " <> missingFix NoGoal)
   where
     line text = [Section Nothing [text]]
+    goalWords n text =
+        let said = readingOf input.state n text
+            words' = verbatimText (standing said)
+         in blocked "goal:" (fromMaybe words' (pointerFor input TheGoal words'))
+                : case said of
+                    Plainly _ -> []
+                    Beside _ edit -> [blocked "goal as the agent wrote it:" (verbatimText edit)]
+
+-- | The characters a goal too long to print starts with.
+goalStart :: Int
+goalStart = 4000
+
+-- | An instruction's words, and the agent's larger edit of them.
+instructionWords :: Input -> Natural -> Verbatim -> Text
+instructionWords input n text = case readingOf input.state n text of
+    Plainly words' -> quoteOf input n (verbatimText words') <> merged
+    Beside words' edit ->
+        quoteOf input n (verbatimText words')
+            <> " ("
+            <> editLine edit
+            <> ")"
+            <> merged
+  where
+    merged = foldMap ("\n  " <>) (mergedRows input.state.run (mergedUnder input n))
+
+-- | The answer, its words in another text pointed at.
+pointedAnswer :: Input -> Answer -> Answer
+pointedAnswer input answer =
+    answer
+        { given = case answer.given of
+            Chose text -> Chose (instead text)
+            Other text -> Other (instead text)
+        }
+  where
+    instead text = fromMaybe text (pointerFor input (AnAnswer answer.about.qid) text)
+
+-- | A line for each item but a message under a question's answers: messages print there.
+mergedNotes :: Input -> QId -> [Text]
+mergedNotes input qid =
+    mergedRows
+        input.state.run
+        [ item
+        | item <- indexOf input
+        , itemSeq item.ref `elem` underQuestion input.state (kept input) qid
+        , case item.ref of MessageItem _ _ -> False; _ -> True
+        ]
+
+-- | How many of the user's messages the log holds, and when the last was sent.
+messagesSaved :: Input -> [Section]
+messagesSaved input = case nonEmpty [m.sent | line <- kept input, OfNote (UserMessage m) <- [line.event]] of
+    Nothing -> []
+    Just sent ->
+        [ Section
+            Nothing
+            [ "messages saved: "
+                <> tshow (length sent)
+                <> ", last at "
+                <> timeText (maximum sent)
+            ]
+        ]
 
 {- | The user's core instructions in force, newest first. The goal the goal
 line shows is left out; an older goal still in force keeps its line and seq.
@@ -581,6 +795,7 @@ coreInstructions state =
     | (n, instruction) <- Map.toDescList state.instructions
     , Map.lookup n state.tiers == Just Core
     , not (isCurrentGoal state n)
+    , not (isMerged state.memory n)
     ]
 
 -- | Where the run works: its worktree and repo, its PR and its notes dir.
@@ -684,8 +899,15 @@ oldest first, so the decisions the later ones build on lead: each at the
 latest line that decided it, with this note on its answer and the user's
 later words under it.
 -}
-decisions :: (QId -> [Text]) -> RunState -> NonEmpty Envelope -> [Section]
-decisions noteOn state logged =
+decisions ::
+    (QId -> [Text]) ->
+    -- | The user's words of the line at this seq, as the packet quotes them.
+    (Natural -> Text -> Text) ->
+    (Answer -> Answer) ->
+    RunState ->
+    NonEmpty Envelope ->
+    [Section]
+decisions noteOn quote pointed state logged =
     titled
         ("decisions (" <> tshow (length decided) <> ", oldest first):")
         (concat decided)
@@ -697,15 +919,17 @@ decisions noteOn state logged =
                 -- The same answer logged again is no news: the newest line names it.
                 (nubOrd (reverse (foldMap decidedBy (keptOf logged))))
             )
-    later = laterWords state logged
+    later = laterWords quote state logged
     lines' =
         Map.fromList
             ( [(qid, [words']) | (qid, words') <- later.alone]
-                <> [ (ruling.qid, rulingLine ruling : later.under ruling.qid)
-                   | ruling <- state.rulings
+                <> [ (ruling.qid, rulingLine ruling : editUnder edit <> later.under ruling.qid)
+                   | (ruling, edit) <- rulingsRead state (keptOf logged)
                    ]
-                <> [ (qid, answerLine answer : noteOn qid <> later.under qid)
-                   | answer <- state.answers
+                <> [ ( qid
+                     , answerLine (pointed answer) : editUnder edit <> noteOn qid <> later.under qid
+                     )
+                   | (answer, edit) <- answersRead state (keptOf logged)
                    , let qid = answer.about.qid
                    ]
             )

@@ -31,6 +31,7 @@ module Facts.Notes.Api (
     instructionKindText,
     aboutText,
     instructionLine,
+    editLine,
     instructions,
 
     -- * Stopgap
@@ -51,6 +52,10 @@ module Facts.Notes.Api (
     tierAt,
     standingUnder,
     unsorted,
+    Reading (..),
+    reading,
+    readText,
+    standing,
     linked,
     rest,
     Movable (..),
@@ -150,6 +155,7 @@ import Facts.Notes.Logic.Places (
     tiers,
     unsorted,
  )
+import Facts.Notes.Logic.Reading (Reading (..), readText, reading, standing)
 import Facts.Notes.Logic.Report (reportFacts)
 import Facts.Notes.Logic.Tiers (itemBound, movable, onReplay, tiersFor)
 import Facts.Notes.View.Command (
@@ -164,6 +170,7 @@ import Facts.Notes.View.Command (
 import Facts.Notes.View.Lines (
     aboutText,
     artifactLine,
+    editLine,
     instructionLine,
     instructions,
     stopgaps,

@@ -225,6 +225,7 @@ library run
     Run.Place
     Run.Revisions
     Run.Role
+    Run.Said
     Run.Stall
     Run.State
     Run.Strictness
@@ -487,6 +488,7 @@ library facts-notes
     Facts.Notes.Logic.Evolve
     Facts.Notes.Logic.Mode
     Facts.Notes.Logic.Places
+    Facts.Notes.Logic.Reading
     Facts.Notes.Logic.Report
     Facts.Notes.Logic.Tiers
     Facts.Notes.View.Command
@@ -1077,6 +1079,7 @@ library processes-handover
     Processes.Handover.Logic.Marks
     Processes.Handover.Logic.Packet
     Processes.Handover.Logic.Relay
+    Processes.Handover.Logic.Repeated
     Processes.Handover.Logic.Spawn
     Processes.Handover.Logic.Title
     Processes.Handover.View.Command
@@ -2069,6 +2072,7 @@ library app-tests
     App.Render.MermaidSpec
     App.RenderSpec
     App.ReplaySpec
+    App.Resume.MemorySpec
     App.ResumeSpec
     App.ReviewReportSpec
     App.RouteSpec
@@ -2261,6 +2265,7 @@ library facts-notes-tests
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
     Facts.Notes.Logic.PlacesSpec
+    Facts.Notes.Logic.ReadingSpec
     Facts.Notes.Logic.ReportSpec
     Facts.Notes.Logic.TiersSpec
     Facts.Notes.View.TidySpec
@@ -2722,6 +2727,7 @@ library processes-handover-tests
     Processes.Handover.Logic.MarksSpec
     Processes.Handover.Logic.PacketSpec
     Processes.Handover.Logic.RelaySpec
+    Processes.Handover.Logic.RepeatedSpec
     Processes.Handover.Logic.SpawnSpec
     Processes.Handover.Logic.TitleSpec
     Processes.Handover.View.ContextSpec
