@@ -1,14 +1,10 @@
 -- | The backend's data file (RFC 8259).
-module Processes.Relay.View.Backend (readBackend, closed, commandOf, nameOf) where
+module Processes.Relay.View.Backend (readBackend, commandOf, nameOf) where
 
 import Control.Monad ((>=>))
-import Data.Aeson (Object, Value, decodeStrict, parseJSON, withObject, (.:))
-import Data.Aeson.Key (Key)
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson (Value, decodeStrict, parseJSON, (.:))
 import Data.Aeson.Types (Parser, parseMaybe)
 import Data.ByteString (ByteString)
-import Data.Foldable (traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -20,7 +16,14 @@ import Processes.Relay.Data.Derived.Backend (
  )
 import Processes.Relay.Data.Derived.Environment (Name, parseName)
 import Processes.Relay.Data.Derived.Limits (Limits, limitsOf)
-import Shared.Stored.Codec (keyed, named, nonBlankAt, pathOf, unknownCase)
+import Shared.Stored.Codec (
+    closed,
+    keyed,
+    named,
+    nonBlankAt,
+    pathOf,
+    unknownCase,
+ )
 import Shared.Stored.StepArtifact (NonBlank)
 
 {- | Nothing when it is no such file. The reason is not kept: the parser's words
@@ -76,13 +79,3 @@ limitsIn = closed "seconds" ["open", "answer", "idle", "end", "poll"] $ \obj -> 
 
 nameOf :: Text -> Parser Name
 nameOf = named "variable name" parseName
-
-{- | An object of these keys alone: another may be a typo, and the relay would
-run without what it was meant to say.
--}
-closed :: String -> [Key] -> (Object -> Parser a) -> Value -> Parser a
-closed what known parser = withObject what $ \obj -> do
-    traverse_
-        (fail . ("unknown key: " <>) . Key.toString)
-        (filter (`notElem` known) (KeyMap.keys obj))
-    parser obj

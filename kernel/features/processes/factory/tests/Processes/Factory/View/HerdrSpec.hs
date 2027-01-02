@@ -5,9 +5,10 @@ import Data.Foldable (for_)
 import Data.Text qualified as Text
 import Processes.Factory.Api
 import Processes.Factory.Testlib.FactoryGen (paneAt)
-import Processes.Relay.Api (Command (..), WorkspaceId (..), pidOf)
+import Processes.Relay.Api (Command (..), WorkspaceId (..))
+import Processes.Relay.Testlib.ProcessGen (knownPid)
 import Shared.Stored.StepArtifact (knownNonBlank)
-import Shared.Testlib.Spelled (absolutePath, spelled)
+import Shared.Testlib.Spelled (absolutePath)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 -- | The answers are HERDR 0.9.5's own, with our ids and without the keys nobody reads.
@@ -27,10 +28,10 @@ spec = describe "HERDR's command line" $ do
                 ( Just
                     Pane
                         { pane = paneAt 1
-                        , group = pid 7
+                        , group = knownPid 7
                         , programs =
-                            [ Program {pid = pid 8, argv = ["/bin/agent", "serve"], folder = Just "/r1"}
-                            , Program {pid = pid 9, argv = [], folder = Nothing}
+                            [ Program {pid = knownPid 8, argv = ["/bin/agent", "serve"], folder = Just "/r1"}
+                            , Program {pid = knownPid 9, argv = [], folder = Nothing}
                             ]
                         }
                 )
@@ -87,7 +88,6 @@ spec = describe "HERDR's command line" $ do
                        , Text.unwords ["'/bin/a b'", "'it'\\''s'", "'$(x) `y`; \"z\"'", "''", "&& exit"]
                        ]
   where
-    pid = spelled "no pid" pidOf
     workspace = WorkspaceId (knownNonBlank "w2")
 
 info :: ByteString -> ByteString

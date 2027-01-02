@@ -7,8 +7,8 @@ import Data.Aeson.Types (Parser, parseMaybe)
 import Data.ByteString (ByteString)
 import Processes.Factory.Data.Derived.Found (Names (..))
 import Processes.Factory.Data.Derived.Setup
-import Processes.Relay.Api (closed, commandOf)
-import Shared.Stored.Codec (pathOf)
+import Processes.Relay.Api (commandOf)
+import Shared.Stored.Codec (closed, pathOf)
 
 readSetup :: ByteString -> Maybe Setup
 readSetup = decodeStrict >=> parseMaybe setupOf

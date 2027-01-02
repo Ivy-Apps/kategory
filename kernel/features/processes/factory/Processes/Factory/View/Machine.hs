@@ -12,14 +12,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
 import Numeric.Natural (Natural)
+import Processes.Factory.View.Report (statusRow)
 import Shared.Stored.Words (tshow)
 import Text.Read (readMaybe)
 
 -- | From the answer of @df -Pk@ about one folder.
 freeText :: ByteString -> Text
-freeText answer =
-    Text.justifyLeft 22 ' ' "free disk space"
-        <> maybe "unknown" gigabytes (freeKibibytes answer)
+freeText =
+    statusRow "free disk space" . maybe "unknown" gigabytes . freeKibibytes
   where
     gigabytes free = tshow (free * 1024 `div` 1000000000) <> " GB"
 

@@ -11,7 +11,7 @@ import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
-import System.Directory (createDirectoryIfMissing, findExecutable)
+import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import Test.Hspec (
     Spec,
@@ -256,12 +256,11 @@ GitHub's, which the kernel reads the repo's name from.
 -}
 githubServed :: Repo -> IO Repo
 githubServed repo = do
-    sh <- maybe (fail "no sh on PATH") pure =<< findExecutable "sh"
     createDirectoryIfMissing True (githubOf repo)
     let ssh = repo.root </> "bin" </> "ssh"
-    writeExecutable ssh . unlines $
-        [ "#!" <> sh
-        , "for command; do :; done"
+    writeScript
+        ssh
+        [ "for command; do :; done"
         , "cd '" <> githubOf repo <> "' && eval \"$command\""
         ]
     pure (exporting "GIT_SSH_COMMAND" ssh repo)

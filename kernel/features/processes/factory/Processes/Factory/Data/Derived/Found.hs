@@ -1,10 +1,10 @@
 -- | What runs in the terminal app's panes, and beside them in tmux.
 module Processes.Factory.Data.Derived.Found (
     Names (..),
-    PaneId (..),
     Pane (..),
     Program (..),
     Kind (..),
+    isServing,
     Target (..),
     Found (..),
     Seen (..),
@@ -12,8 +12,7 @@ module Processes.Factory.Data.Derived.Found (
 
 import Data.Set (Set)
 import Data.Text (Text)
-import Processes.Relay.Api (Pid)
-import Shared.Stored.StepArtifact (NonBlank)
+import Processes.Relay.Api (PaneId, Pid)
 
 {- | How the agent's vendor spells its programs. The kernel names none, so the
 backend hands them in.
@@ -31,9 +30,6 @@ data Names = Names
     -- ^ The program that opens the next agent in a tab.
     }
     deriving stock (Eq, Show)
-
-newtype PaneId = PaneId NonBlank
-    deriving stock (Eq, Ord, Show)
 
 -- | A pane and the programs in its foreground.
 data Pane = Pane
@@ -60,6 +56,14 @@ data Kind
     | -- | An agent in tmux, outside every pane.
       Detached
     deriving stock (Bounded, Enum, Eq, Show)
+
+-- | Its folder needs no other server.
+isServing :: Kind -> Bool
+isServing = \case
+    Server -> True
+    Waiting -> True
+    Relayed -> False
+    Detached -> False
 
 data Target
     = -- | The server with its loop and its agents.

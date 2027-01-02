@@ -27,6 +27,7 @@ import Processes.Factory.Data.Derived.Found
 import Processes.Relay.Api (
     Command,
     ErrorCode (PaneNotFound),
+    PaneId (..),
     WorkspaceId (..),
     codeOf,
     commandWords,

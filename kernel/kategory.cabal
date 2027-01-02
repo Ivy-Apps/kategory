@@ -1870,6 +1870,7 @@ library processes-factory-testlib
     , hedgehog
     , kategory:processes-factory
     , kategory:processes-relay
+    , kategory:processes-relay-testlib
     , kategory:shared
     , kategory:shared-testlib
 
@@ -2880,6 +2881,7 @@ library processes-factory-tests
     , kategory:processes-factory
     , kategory:processes-factory-testlib
     , kategory:processes-relay
+    , kategory:processes-relay-testlib
     , kategory:shared
     , kategory:shared-testlib
     , text
@@ -3331,7 +3333,7 @@ executable claude-kategory-relay
     , time
     , unix
 
--- For the product's plugin alone (`agents.state.factory`).
+-- For the product's factory alone (`agents.state.factory`).
 executable kategory-factory
   import:         shared-properties
   hs-source-dirs: app/mains/factory

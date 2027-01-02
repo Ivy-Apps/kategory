@@ -80,9 +80,10 @@ import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads
-as approved then, or as ready where GitHub decides ('ChiefMerge.verdict'), and the roadmap does not hold it. A run
-of the user's handed it over, or an item of chief's roadmap where no run holds
-it. A change since the approval is written to a file first, for chief to judge.
+as approved then, or as ready where GitHub decides ('ChiefMerge.verdict'), and
+the roadmap does not hold it. A run of the user's handed it over, or an item of
+chief's roadmap where no run holds it. A change since the approval is written to
+a file first, for chief to judge.
 -}
 chiefMerge ::
     (Shell es) => PrAddress -> Maybe Judged -> Eff es (Either Failure Text)
@@ -136,7 +137,9 @@ itemsShowing handed found = case handed.by of
     ByRun root -> Inbox.pullKeys (PullRead root handed.url found)
     ByItem -> []
 
--- | Why the merge is right: the head approved, or merged where GitHub decides, the PR's item if it has one, and the mode's line if it is on.
+{- | Why the merge is right: the head approved, or merged where GitHub decides,
+the PR's item if it has one, and the mode's line if it is on.
+-}
 mergeRecord ::
     Artifact.Sha -> Maybe Roadmap.ItemId -> Maybe Natural -> ChiefEvent.MergeRecord
 mergeRecord approved item mode =

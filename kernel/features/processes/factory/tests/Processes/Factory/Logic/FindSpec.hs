@@ -5,8 +5,7 @@ module Processes.Factory.Logic.FindSpec (spec) where
 import Data.Text (Text)
 import Processes.Factory.Api
 import Processes.Factory.Testlib.FactoryGen (paneAt)
-import Processes.Relay.Api (Pid, pidOf)
-import Shared.Testlib.Spelled (spelled)
+import Processes.Relay.Testlib.ProcessGen (knownPid)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -17,11 +16,11 @@ spec = describe "seen" $ do
             , ["/x/agent", "--print"]
             , ["/x/agent", "serve", "--name", "a"]
             ]
-            `shouldBe` Just (Ours (found Server (Group (pid 99)) "/3"))
+            `shouldBe` Just (Ours (found Server (Group (knownPid 99)) "/3"))
 
     it "finds the loop that waits to start its server again" $
         look [["bash", "/x/agent-loop", "--name", "a"], ["sleep", "30"]]
-            `shouldBe` Just (Ours (found Waiting (Group (pid 99)) "/1"))
+            `shouldBe` Just (Ours (found Waiting (Group (knownPid 99)) "/1"))
 
     it "ends only the agent of a relayed tab, as the relay closes the tab" $
         look
@@ -29,7 +28,7 @@ spec = describe "seen" $ do
             , ["/x/agent-relay", "tab", "f", "t"]
             , ["/x/agent", "--remote", "a"]
             ]
-            `shouldBe` Just (Ours (found Relayed (Single (pid 3)) "/3"))
+            `shouldBe` Just (Ours (found Relayed (Single (knownPid 3)) "/3"))
 
     it "leaves an agent the user started by hand" $
         look [["/x/agent"]] `shouldBe` Just (Users (Just "/1"))
@@ -52,12 +51,16 @@ look commands =
         names
         Pane
             { pane = paneAt 1
-            , group = pid 99
+            , group = knownPid 99
             , programs = zipWith program [1 ..] commands
             }
   where
     program n argv =
-        Program {pid = pid n, argv, folder = lookup n [(1, "/1"), (2, "/2"), (3, "/3")]}
+        Program
+            { pid = knownPid n
+            , argv
+            , folder = lookup n [(1, "/1"), (2, "/2"), (3, "/3")]
+            }
     names =
         Names
             { agents = ["agent"]
@@ -66,6 +69,3 @@ look commands =
             , loop = "agent-loop"
             , relay = "agent-relay"
             }
-
-pid :: Int -> Pid
-pid = spelled "no pid" (pidOf . fromIntegral)

@@ -440,6 +440,7 @@ let
     chief = ./instructions/homes/chief.md;
     admin = ./instructions/homes/admin.md;
   };
+  remote = ./instructions/remote.md;
 
   manifestLib = import ./lib/manifest.nix {
     inherit pkgs lib roles;
@@ -468,8 +469,8 @@ let
       }
       {
         # `remote`, which a backend's hook prints.
-        source = ./instructions/remote.md;
-        file = ./instructions/remote.md;
+        source = remote;
+        file = remote;
         kind = "markdown";
       }
     ]
@@ -602,7 +603,7 @@ in
   inherit renderLeadByRole;
   # What an agent is told when its user drives it from a phone, a path. In no
   # profile: only the backend knows how the session was started.
-  remote = ./instructions/remote.md;
+  inherit remote;
   # The instructions in the home of each of the product's own agents, as paths.
   inherit homes;
 

@@ -1,9 +1,9 @@
 -- | What @kategory-factory@ tells the user.
 module Processes.Factory.View.Report (
+    statusRow,
     statusText,
     leftText,
     usersText,
-    stateText,
     nameOfFolder,
 ) where
 
@@ -13,10 +13,13 @@ import Processes.Factory.Data.Derived.Found
 import Processes.Factory.Data.Derived.Served (Served (..))
 import Shared.Stored.Artifact (AbsPath, pathText)
 
+-- | A line of @status@, the second word of each in one column.
+statusRow :: Text -> Text -> Text
+statusRow what = (Text.justifyLeft 22 ' ' what <>)
+
 -- | The kinds found in that folder, none when nothing runs there.
 statusText :: [Kind] -> Served -> Text
-statusText kinds served =
-    Text.justifyLeft 22 ' ' (stateText kinds) <> pathText served.folder
+statusText kinds served = statusRow (stateText kinds) (pathText served.folder)
 
 stateText :: [Kind] -> Text
 stateText kinds

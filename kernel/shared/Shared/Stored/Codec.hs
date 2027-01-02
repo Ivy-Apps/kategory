@@ -75,6 +75,7 @@ module Shared.Stored.Codec (
     unknownCase,
     tag,
     tagged,
+    closed,
     baseForms,
     IJson,
     ijsonValue,
@@ -707,6 +708,16 @@ tag = ("kind" .=)
 -- | The case of a union by its @kind@: each case reads the object's other keys.
 tagged :: String -> (Object -> Text -> Parser a) -> Value -> Parser a
 tagged what caseOf = withObject what (\obj -> obj .: "kind" >>= caseOf obj)
+
+{- | An object of these keys alone: another may be a typo, and the
+reader would go on without what it was meant to say.
+-}
+closed :: String -> [Key] -> (Object -> Parser a) -> Value -> Parser a
+closed what known parser = withObject what $ \obj -> do
+    traverse_
+        (fail . ("unknown key: " <>) . Key.toString)
+        (filter (`notElem` known) (KeyMap.keys obj))
+    parser obj
 
 -- | The three bases a refusal names, as a task file spells them.
 baseForms :: Text

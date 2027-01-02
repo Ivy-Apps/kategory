@@ -9,7 +9,7 @@ import Data.Set qualified as Set
 import Numeric.Natural (Natural)
 import Processes.Factory.Data.Derived.Found
 import Processes.Factory.Data.Derived.Request
-import Processes.Factory.Data.Derived.Served (Repository)
+import Processes.Factory.Data.Derived.Served (Repository, Served (..))
 import Processes.Relay.Api (Signal (..))
 
 {- | One stage after the other: chief first, so it starts nothing new, then the
@@ -20,27 +20,23 @@ ends ::
     Repository ->
     Caller ->
     Request ->
-    [Found (Maybe Repository)] ->
-    [[Found (Maybe Repository)]]
+    [Found (Maybe Served)] ->
+    [[Found (Maybe Served)]]
 ends chief caller request found = filter (not . null) [chiefs, agents, servers]
   where
-    (serving, agents) = partition ((`elem` [Server, Waiting]) . (.kind)) (filter ended found)
-    (chiefs, servers) = partition ((== Just chief) . (.place)) serving
+    (serving, agents) = partition (isServing . (.kind)) (filter ended found)
+    (chiefs, servers) = partition (any ((== chief) . (.repository)) . (.place)) serving
     ended program =
         program.pane /= Just caller.pane
             && any (asked program.kind) program.place
-    asked kind repository = case (request, kind) of
+    asked kind served = case (request, kind) of
         (Stop Everything, Detached) -> True
         (Stop (Only _), Detached) -> False
-        (Stop scope, _) -> within scope repository
-        (Restart scope, Server) -> within scope repository
-        (Restart scope, Waiting) -> within scope repository
-        (Restart _, Relayed) -> False
-        (Restart _, Detached) -> False
-    within scope repository = Set.notMember repository caller.repositories && inScope repository scope
-    inScope repository = \case
-        Everything -> True
-        Only named -> Set.member repository named
+        (Stop scope, _) -> within scope served
+        (Restart scope, _) -> isServing kind && within scope served
+    within scope served =
+        Set.notMember served.repository caller.repositories
+            && inScope scope (Just served)
 
 -- | The last signal each program got, and the second it got it.
 type Asked = Map Target (Signal, Natural)

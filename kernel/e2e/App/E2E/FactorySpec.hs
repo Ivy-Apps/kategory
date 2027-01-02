@@ -11,9 +11,9 @@ import App.E2E.Harness (
     exporting,
     git,
     ranToFile,
-    shPath,
     stateSpec,
-    writeExecutable,
+    withoutVariables,
+    writeScript,
  )
 import Control.Exception (finally)
 import Control.Monad (filterM, guard, unless)
@@ -393,7 +393,6 @@ inFactory factoryBin act repo = do
         [fakes </> "panes" </> "caller", bin fakes, sockets, from]
         (createDirectoryIfMissing True)
     for_ ["it's a", "b"] $ \name -> git repo ["init", "-q", from </> name]
-    sh <- shPath
     for_
         [ ("herdr", fakeHerdr)
         , ("agent", fakeAgent)
@@ -403,7 +402,7 @@ inFactory factoryBin act repo = do
         , ("inside", fakeInside)
         , ("prepare", fakePrepare)
         ]
-        $ \(name, script) -> writeExecutable (fakes </> name) (unlines (("#!" <> sh) : script))
+        $ \(name, script) -> writeScript (fakes </> name) script
     system at "df" ["printf 'head\\ndisk 100 50 41015626 54%% /\\n'"]
     system at "pmset" ["echo \"Now drawing from 'AC Power'\""]
     system at "defaults" ["exit 1"]
@@ -413,19 +412,14 @@ inFactory factoryBin act repo = do
 computer about itself.
 -}
 system :: At -> String -> [String] -> IO ()
-system at name script = do
-    sh <- shPath
-    writeExecutable (bin at.fakes </> name) (unlines (("#!" <> sh) : script))
+system at name = writeScript (bin at.fakes </> name)
 
 bin :: FilePath -> FilePath
 bin = (</> "bin")
 
 -- | No variable of a HERDR or tmux this spec may itself run in.
 outsideHerdr :: Repo -> Repo
-outsideHerdr Repo {root, work, notes, prJson, env} =
-    Repo {root, work, notes, prJson, env = filter (not . ours . fst) env}
-  where
-    ours name = "HERDR_" `isPrefixOf` name || "TMUX" `isPrefixOf` name
+outsideHerdr = withoutVariables ["HERDR_", "TMUX"]
 
 -- | The fake agents watch for this file, so none outlives its test.
 allEnd :: At -> IO ()
@@ -455,13 +449,12 @@ The program of each says its version, and is then the real one.
 -}
 inProfile :: At -> [FilePath] -> [FilePath] -> IO ()
 inProfile at now next = do
-    sh <- shPath
     writeData at (at.fakes </> "data.json")
     for_ ["old", "new"] $ \name -> do
         createDirectoryIfMissing True (takeDirectory (version at name))
-        writeExecutable (version at name) . unlines $
-            [ "#!" <> sh
-            , "echo \"" <> name <> " $*\" >>\"$FAKES/log\""
+        writeScript
+            (version at name)
+            [ "echo \"" <> name <> " $*\" >>\"$FAKES/log\""
             , "exec '"
                 <> at.factoryBin
                 <> "' --data \"$FAKES/data.json\" --self \"$0\" \"$@\""

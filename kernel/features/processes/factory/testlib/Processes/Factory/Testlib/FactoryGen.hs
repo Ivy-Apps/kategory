@@ -15,9 +15,9 @@ import Data.Set qualified as Set
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Numeric.Natural (Natural)
 import Processes.Factory.Api
-import Processes.Relay.Api (pidOf)
+import Processes.Relay.Api (PaneId (..))
+import Processes.Relay.Testlib.ProcessGen (knownPid)
 import Shared.Stored.Artifact (absPath)
 import Shared.Stored.StepArtifact (parseNonBlank)
 import Shared.Stored.Words (tshow)
@@ -47,25 +47,22 @@ genServed :: Gen [Served]
 genServed = map servedAt . Set.toList <$> Gen.set (Range.linear 0 4) genIndex
 
 -- | One pane per program, as 'seen' finds them.
-genFound :: Gen [Found (Maybe Repository)]
+genFound :: Gen [Found (Maybe Served)]
 genFound = Gen.list (Range.linear 0 8) Gen.enumBounded >>= traverse one . zip [1 ..]
   where
     one (n, kind) = do
-        place <- Gen.maybe (repositoryAt <$> genIndex)
+        place <- Gen.maybe (servedAt <$> genIndex)
         pure
             Found
                 { kind
                 , pane = paneOf kind n
-                , target = targetOf kind (fromIntegral n)
+                , target = targetOf kind (knownPid (fromIntegral n))
                 , place
                 }
     paneOf kind n = case kind of
         Detached -> Nothing
         _ -> Just (paneAt n)
-    targetOf :: Kind -> Natural -> Target
-    targetOf kind =
-        (if kind `elem` [Server, Waiting] then Group else Single)
-            . spelled "no pid" pidOf
+    targetOf kind = if isServing kind then Group else Single
 
 genCaller :: Gen Caller
 genCaller = Caller . paneAt <$> Gen.int (Range.constant 1 9) <*> genRepositories

@@ -15,7 +15,7 @@ import Data.ByteString qualified as ByteString
 import Data.Char (isControl)
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (partitionEithers)
-import Data.Foldable (find, for_, traverse_)
+import Data.Foldable (for_, toList, traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
@@ -29,6 +29,7 @@ import Data.Traversable (for)
 import Processes.Factory.Api
 import Processes.Relay.Api (
     Command (..),
+    PaneId,
     Pid,
     Signal (..),
     WorkspaceId,
@@ -145,8 +146,7 @@ alone world act = do
 start :: World -> [Served] -> IO Bool
 start world named = do
     (_, now) <- look world
-    saved <- readSaved world
-    (missing, placed) <- partitionEithers <$> traverse place saved
+    (missing, placed) <- readSaved world
     let wanted = afterStart now named placed
         opening = toOpen now (homesOf world <> wanted)
     for_ missing $ \gone ->
@@ -170,7 +170,7 @@ start world named = do
 stop :: World -> Scope -> IO Bool
 stop world scope = do
     (before, now) <- look world
-    (missing, placed) <- partitionEithers <$> (traverse place =<< readSaved world)
+    (missing, placed) <- readSaved world
     writeSaved world (afterStop now scope placed) missing
     ended <- end world now.caller (Stop scope)
     (seen', _) <- look world
@@ -190,12 +190,9 @@ restart world spare scope = do
     let spared = case spare of
             SpareNobody -> now.caller
             SpareAdmin -> Set.insert world.admin.repository now.caller
-        ours = [program | (_, Ours program) <- seen']
-        planned = concat (plan world spared (Restart scope) ours)
         servers =
-            nubOrdOn (.repository)
-                . mapMaybe (\program -> (.place) =<< findTarget program.target ours)
-                $ planned
+            nubOrdOn (.repository) . foldMap (mapMaybe (.place)) $
+                plan world spared (Restart scope) seen'
     tellSpared seen' spared scope
     ready <- prepared world servers
     done <- for (if ready then servers else []) $ \server -> do
@@ -203,29 +200,20 @@ restart world spare scope = do
         if ended then open world server *> allUp world [server] else pure False
     for_
         [ program
-        | program <- ours
-        , program.kind `elem` [Relayed, Detached]
+        | program <- oursIn seen'
+        , not (isServing program.kind)
         , inScope scope program.place
         ]
         $ say . (<> ", on the old version") . leftText
     pure (ready && and done)
-  where
-    findTarget target = find ((== target) . (.target))
 
 status :: World -> IO ()
 status world = do
     (seen', _) <- look world
-    saved <- partitionEithers <$> (traverse place =<< readSaved world)
-    let running =
-            [ (served, program.kind)
-            | (_, Ours program) <- seen'
-            , Just served <- [program.place]
-            ]
-        kindsIn served = [kind | (other, kind) <- running, other.repository == served.repository]
-        serving = [served | (served, kind) <- running, kind `elem` [Server, Waiting]]
-    for_ (nubOrdOn (.repository) (homesOf world <> serving <> snd saved)) $ \served ->
-        TextIO.putStrLn (statusText (kindsIn served) served)
-    for_ (fst saved) $ \gone -> TextIO.putStrLn ("no git repository     " <> gone)
+    (missing, placed) <- readSaved world
+    for_ (nubOrdOn (.repository) (homesOf world <> serversIn seen' <> placed)) $ \served ->
+        TextIO.putStrLn (statusText (kindsIn seen' served) served)
+    for_ missing (TextIO.putStrLn . statusRow "no git repository")
     free <- foundAnswer "df" ["-Pk", Text.pack (takeDirectory world.folder)]
     TextIO.putStrLn (freeText (fromMaybe "" free))
     -- Only macOS has these two.
@@ -301,20 +289,30 @@ tellSpared sights spared scope =
   where
     servers =
         [ served
-        | (_, Ours Found {kind, place = Just served}) <- sights
-        , kind `elem` [Server, Waiting]
+        | served <- serversIn sights
         , Set.member served.repository spared
         , inScope scope (Just served)
         ]
 
-inScope :: Scope -> Maybe Served -> Bool
-inScope scope served = case scope of
-    Everything -> True
-    Only named -> any ((`Set.member` named) . (.repository)) served
-
 -- Looking.
 
 type Sight = (Maybe PaneId, Seen (Maybe Served))
+
+oursIn :: [Sight] -> [Found (Maybe Served)]
+oursIn sights = [program | (_, Ours program) <- sights]
+
+-- | The folders that have a server.
+serversIn :: [Sight] -> [Served]
+serversIn sights =
+    [served | Found {kind, place = Just served} <- oursIn sights, isServing kind]
+
+-- | What runs in this folder's repository.
+kindsIn :: [Sight] -> Served -> [Kind]
+kindsIn sights served =
+    [ program.kind
+    | program <- oursIn sights
+    , fmap (.repository) program.place == Just served.repository
+    ]
 
 -- | All agents now, and what the sets of "Processes.Factory.Api" need of them.
 look :: World -> IO ([Sight], Now)
@@ -324,20 +322,19 @@ look world = do
     detached <- inTmux world.setup.tmux
     sights <- traverse (traverse (traverse placeMaybe)) (inPanes <> detached)
     own <- placeMaybe . Just . Text.pack =<< getCurrentDirectory
-    let repositoryOf = fmap (.repository)
-        here = [placeOfSeen seen' | (Just pane, seen') <- sights, pane == world.pane]
-        running =
-            Set.fromList
-                [ served.repository
-                | (_, Ours Found {kind, place = Just served}) <- sights
-                , kind `elem` [Server, Waiting]
-                ]
+    let repositoriesOf = Set.fromList . map (.repository)
+        here =
+            [ served
+            | (Just pane, seen') <- sights
+            , pane == world.pane
+            , Just served <- toList seen'
+            ]
     pure
         ( sights
         , Now
-            { homes = Set.fromList (map (.repository) (homesOf world))
-            , running
-            , caller = Set.fromList (mapMaybe repositoryOf (own : here))
+            { homes = repositoriesOf (homesOf world)
+            , running = repositoriesOf (serversIn sights)
+            , caller = repositoriesOf (toList own <> here)
             }
         )
   where
@@ -347,9 +344,6 @@ look world = do
             then pure Nothing
             else
                 fmap (Just pane,) . (seen world.setup.names =<<) <$> answerOf readPane answer
-    placeOfSeen = \case
-        Ours program -> program.place
-        Users place' -> place'
 
 -- | A socket that does not answer is an old file: tmux leaves it behind.
 inTmux :: Tmux -> IO [(Maybe PaneId, Seen (Maybe Text))]
@@ -468,26 +462,18 @@ allUp world servers = do
         pure
             [ (server, kinds)
             | server <- servers
-            , let kinds =
-                    [ program.kind
-                    | (_, Ours program) <- sights
-                    , fmap (.repository) program.place == Just server.repository
-                    ]
+            , let kinds = kindsIn sights server
             , Server `notElem` kinds
             ]
 
 plan ::
-    World ->
-    Set Repository ->
-    Request ->
-    [Found (Maybe Served)] ->
-    [[Found (Maybe Repository)]]
+    World -> Set Repository -> Request -> [Sight] -> [[Found (Maybe Served)]]
 plan world protected request =
     ends
         world.chief.repository
         Caller {pane = world.pane, repositories = protected}
         request
-        . map (fmap (fmap (.repository)))
+        . oursIn
 
 -- | Looks again after each signal: a handover can open a tab meanwhile.
 end :: World -> Set Repository -> Request -> IO Bool
@@ -495,14 +481,13 @@ end world protected request = go (0 :: Int) mempty
   where
     go ticks asked = do
         (sights, now) <- look world
-        let ours = [program | (_, Ours program) <- sights]
-            planned = plan world (protected <> now.caller) request ours
+        let planned = plan world (protected <> now.caller) request sights
         -- Two looks a second, or fewer: a slow HERDR only makes the waits longer.
         case step world.setup.seconds.end (fromIntegral (ticks `div` 2)) asked planned of
             Send due asked' -> traverse_ (uncurry send) due *> sleepIO 0.5 *> go (ticks + 1) asked'
             Done left -> do
-                let targets = map (.target) left
-                    still = filter ((`elem` targets) . (.target)) ours
+                -- In the order of the panes, not of the stages.
+                let still = filter (`elem` left) (oursIn sights)
                 null still <$ traverse_ (say . leftText) still
 
 -- | The whole group of a server: its loop alone would leave the server behind.
@@ -528,14 +513,13 @@ send signal target = case target of
 savedFile :: World -> FilePath
 savedFile world = world.folder </> "repos"
 
-readSaved :: World -> IO [Text]
+-- | The paths git does not know now, and the others.
+readSaved :: World -> IO ([Text], [Served])
 readSaved world = do
     there <- doesFileExist (savedFile world)
-    if there
-        then
-            filter (not . Text.null) . Text.lines . decodeUtf8Lenient
-                <$> ByteString.readFile (savedFile world)
-        else pure []
+    saved <- if there then ByteString.readFile (savedFile world) else pure mempty
+    partitionEithers
+        <$> traverse place (filter (not . Text.null) (Text.lines (decodeUtf8Lenient saved)))
 
 -- | Whole or not at all. The ones git does not know now stay: their disk may be away.
 writeSaved :: World -> [Served] -> [Text] -> IO ()

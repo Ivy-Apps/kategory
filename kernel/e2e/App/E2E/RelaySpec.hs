@@ -15,9 +15,9 @@ import App.E2E.Harness (
     ranToFile,
     resumedBy,
     runOf,
-    shPath,
     stateSpec,
-    writeExecutable,
+    withoutVariables,
+    writeScript,
  )
 import Control.Concurrent.Async (link, withAsync)
 import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
@@ -39,7 +39,7 @@ import Data.ByteString.Char8 qualified as BS8
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef, newIORef, readIORef)
-import Data.List (find, isPrefixOf, isSuffixOf)
+import Data.List (find, isSuffixOf)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
@@ -327,11 +327,9 @@ spec = stateSpec $ \bin hookBin -> describe "the product relay" $ do
                 `shouldBe` ["the relay crashed: look for a new tab before you resume the run by hand"]
 
         it "answers 2 when it crashes and cannot write its errors" $ \repo -> do
-            sh <- shPath
             let program = repo.root </> "mute"
             -- Open for reading only: each write to it fails.
-            writeExecutable program . unlines $
-                ["#!" <> sh, "exec '" <> relayBin <> "' \"$@\" 2</dev/null"]
+            writeScript program ["exec '" <> relayBin <> "' \"$@\" 2</dev/null"]
 
             insideCode program (inPane repo) (repo.root </> "missing.json") `shouldReturn` 2
 
@@ -447,10 +445,7 @@ inPane repo =
 
 -- | Without what a session that runs this suite in a HERDR tab has.
 outsideHerdr :: Repo -> Repo
-outsideHerdr Repo {root, work, notes, prJson, env} =
-    Repo {root, work, notes, prJson, env = filter (not . ofSession . fst) env}
-  where
-    ofSession name = any (`isPrefixOf` name) ["HERDR_", "HC_", "CLAUDE_"]
+outsideHerdr = withoutVariables ["HERDR_", "HC_", "CLAUDE_"]
 
 provider, token, serverOnly :: Text
 provider = "CLAUDE_CODE_USE_BEDROCK=1"
@@ -475,9 +470,8 @@ dataFile = dataFileOf 20 20
 
 dataFileOf :: Int -> Int -> Repo -> Int -> IO FilePath
 dataFileOf open end repo each = do
-    sh <- shPath
-    script sh "agent" (nextAgentScript repo.root)
-    script sh "trust" ["exit 0"]
+    writeScript (repo.root </> "agent") (nextAgentScript repo.root)
+    writeScript (repo.root </> "trust") ["exit 0"]
     encodeFile file $
         object
             [ "command" .= [repo.root </> "agent", "--settings", "s"]
@@ -504,18 +498,15 @@ dataFileOf open end repo each = do
     pure file
   where
     file = repo.root </> "relay.json"
-    script sh name body =
-        writeExecutable (repo.root </> name) (unlines (("#!" <> sh) : body))
 
 {- | @state@ on the PATH, as the relay calls it. Each call adds its process id
 and its arguments to the file @calls@.
 -}
 onPath :: Repo -> FilePath -> IO ()
-onPath repo bin = do
-    sh <- shPath
-    writeExecutable (repo.root </> "bin" </> "state") . unlines $
-        [ "#!" <> sh
-        , "echo \"$$ $*\" >>'" <> repo.root </> "calls" <> "'"
+onPath repo bin =
+    writeScript
+        (repo.root </> "bin" </> "state")
+        [ "echo \"$$ $*\" >>'" <> repo.root </> "calls" <> "'"
         , "exec '" <> bin <> "' --store-durability unsynced \"$@\""
         ]
 
@@ -524,10 +515,8 @@ SIGINT it writes down whether the run was taken by then.
 -}
 oldAgent :: FilePath -> Given -> Repo -> FilePath -> Text -> IO CreateProcess
 oldAgent relayBin start repo file run = do
-    sh <- shPath
-    writeExecutable (at "old") . unlines $
-        [ "#!" <> sh
-        , "exec </dev/null >'" <> at "old.out" <> "' 2>&1"
+    writeScript (at "old") $
+        [ "exec </dev/null >'" <> at "old.out" <> "' 2>&1"
         , "interrupted() {"
         , "    state relay await bound --seconds 0"
         , "    echo $? >'" <> at "interrupted" <> "'"

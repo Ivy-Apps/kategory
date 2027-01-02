@@ -7,8 +7,8 @@ import Hedgehog.Gen qualified as Gen
 import Numeric.Natural (Natural)
 import Processes.Factory.Api
 import Processes.Factory.Testlib.FactoryGen
-import Processes.Relay.Api (Pid, Signal (..), pidNumber, pidOf)
-import Shared.Testlib.Spelled (spelled)
+import Processes.Relay.Api (Pid, Signal (..), pidNumber)
+import Processes.Relay.Testlib.ProcessGen (knownPid)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -27,7 +27,7 @@ spec = do
                     assert (program.pane /= Just caller.pane)
                     assert
                         ( program.kind == Detached
-                            || any (`Set.notMember` caller.repositories) program.place
+                            || any ((`Set.notMember` caller.repositories) . (.repository)) program.place
                         )
 
         it "restarts servers only, and only the named" . hedgehog $ do
@@ -36,7 +36,7 @@ spec = do
             found <- forAll genFound
             for_ (concat (ends chief caller (Restart (Only named)) found)) $ \program -> do
                 assert (program.kind `elem` [Server, Waiting])
-                assert (any (`Set.member` named) program.place)
+                assert (any ((`Set.member` named) . (.repository)) program.place)
 
         it "stops chief, then the agents, then the other servers" $
             ends chief nobody (Stop Everything) [server 1, relayed 2, detached 3, server 0]
@@ -86,7 +86,7 @@ spec = do
             { kind
             , pane = pane n
             , target = target n
-            , place = Just (repositoryAt n)
+            , place = Just (servedAt n)
             }
 
 -- | One look a second: each signal with its second, and what is left if it is done.
@@ -107,4 +107,4 @@ signalsOf limit = go 0 mempty
 
 -- | Above 0 for each number of a case.
 pid :: Int -> Pid
-pid = spelled "no pid" (pidOf . fromIntegral . (+ 100))
+pid = knownPid . fromIntegral . (+ 100)
