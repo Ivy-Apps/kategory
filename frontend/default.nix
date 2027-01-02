@@ -461,6 +461,12 @@ let
         file = engineeringTests;
         kind = "markdown";
       }
+      {
+        # `remote`, which a backend's hook prints.
+        source = ./instructions/remote.md;
+        file = ./instructions/remote.md;
+        kind = "markdown";
+      }
     ]
     # category-theorist/example.md names their folder.
     ++
@@ -583,6 +589,10 @@ in
   inherit profiles;
   inherit (instructionsLib) renderLead renderRole;
   inherit renderLeadByRole;
+  # What an agent is told when its user drives it from a phone, a path. In no
+  # profile: only the backend knows how the session was started.
+  remote = ./instructions/remote.md;
+
   # What a role starts with, its texts then its preloaded skills, for a backend
   # that writes both into one file.
   inherit (instructionsLib) roleStart;

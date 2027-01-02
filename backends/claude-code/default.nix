@@ -571,7 +571,9 @@ rec {
       mkChief
       telemetryEnv
       ;
-    withListener = hookSettings.withListener (lib.getExe listener);
+    inherit (hookSettings) withEntry;
+    listener = lib.getExe listener;
+    remoteText = agents.remote;
   };
 
   # checks.claude-code: the codegen's unit tests, on synthetic input.
@@ -581,6 +583,7 @@ rec {
   checkKategory = import ./kategory/check.nix {
     inherit pkgs;
     claude-kategory = kategory;
+    remoteText = agents.remote;
   };
 
   # What every role, lead and skill receives from the real client (`captures`),
