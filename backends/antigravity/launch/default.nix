@@ -98,5 +98,5 @@ shellCheck.writeShellApplication {
     })
     (shellCheck.fragment ./launch.sh)
   ];
-  passthru = { inherit configDir watch; };
+  passthru = { inherit configDir watch relay; };
 }
