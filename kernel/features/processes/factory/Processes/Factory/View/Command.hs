@@ -10,6 +10,9 @@ data Asks
     | AskStop [Text]
     | AskRestart Spare [Text]
     | AskStatus
+    | -- | With the URL, or whatever else git clones.
+      AskAdd Text
+    | AskUpdate
     deriving stock (Eq, Show)
 
 -- | @update@ spares admin, who may be the only way in from the phone.
@@ -24,10 +27,12 @@ readAsks = \case
         | plain folders -> Just (AskRestart SpareAdmin folders)
     "restart" : folders | plain folders -> Just (AskRestart SpareNobody folders)
     ["status"] -> Just AskStatus
+    ["add", url] | plain [url] -> Just (AskAdd url)
+    ["update"] -> Just AskUpdate
     _ -> Nothing
   where
     plain = not . any (\word -> Text.null word || "-" `Text.isPrefixOf` word)
 
 usageText :: Text
 usageText =
-    "usage: kategory-factory start [folder...] | stop [folder...] | restart [--spare-admin] [folder...] | status"
+    "usage: kategory-factory start [folder...] | stop [folder...] | restart [--spare-admin] [folder...] | status | add <url> | update"

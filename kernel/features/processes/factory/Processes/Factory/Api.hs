@@ -12,6 +12,7 @@ module Processes.Factory.Api (
     module Processes.Factory.View.Command,
     module Processes.Factory.View.Herdr,
     module Processes.Factory.View.Machine,
+    module Processes.Factory.View.NixProfile,
     module Processes.Factory.View.Report,
     module Processes.Factory.View.Setup,
 ) where
@@ -26,5 +27,6 @@ import Processes.Factory.Logic.Saved
 import Processes.Factory.View.Command
 import Processes.Factory.View.Herdr
 import Processes.Factory.View.Machine
+import Processes.Factory.View.NixProfile
 import Processes.Factory.View.Report
 import Processes.Factory.View.Setup

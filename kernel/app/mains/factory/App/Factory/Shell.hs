@@ -1,20 +1,23 @@
 {- | The effects of @kategory-factory@. What to open, end and save is decided in
 "Processes.Factory.Api".
 
-@--data FILE start|stop|restart|status@, FILE being the backend's data file. It
-runs in a tab of HERDR only, and calls the running HERDR's own program.
+@--data FILE --self PROGRAM start|stop|restart|status|add|update@, FILE being the
+backend's data file and PROGRAM the one the user ran. All but @add@ run in a tab
+of HERDR only, and call the running HERDR's own program.
 
 Exit codes: 0 done or nothing to do, 1 refused or not all done, 2 wrong usage.
 -}
 module App.Factory.Shell (runFactory) where
 
-import Control.Monad (guard, unless, void, when)
+import Control.Monad (filterM, guard, unless, void, when)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isControl)
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.Foldable (find, for_, traverse_)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -56,6 +59,7 @@ import System.Exit (ExitCode (..), exitWith)
 import System.FilePath (takeDirectory, (</>))
 import System.IO (stderr)
 import System.IO.Error (catchIOError, isDoesNotExistError, isPermissionError)
+import System.Posix.Process (executeFile)
 import System.Posix.Signals (sigINT, sigTERM, signalProcess, signalProcessGroup)
 import System.Posix.Types (CPid (..))
 import System.Posix.User (getEffectiveUserID)
@@ -66,16 +70,27 @@ runFactory = do
     useUtf8
     arguments <- map Text.pack <$> getArgs
     case arguments of
-        "--data" : file : words' | Just asks <- readAsks words' -> do
-            setup <-
-                maybe (refuse "its data file cannot be read") pure . readSetup
-                    =<< ByteString.readFile (Text.unpack file)
-            world <- enter setup
-            done <- case asks of
-                AskStatus -> True <$ status world
-                _ -> alone world (change world asks)
+        "--data" : file : "--self" : self : words' | Just asks <- readAsks words' -> do
+            done <- obey (Text.unpack file) (Text.unpack self) asks
             exitWith (if done then ExitSuccess else ExitFailure 1)
         _ -> say usageText *> exitWith (ExitFailure 2)
+
+obey :: FilePath -> FilePath -> Asks -> IO Bool
+obey file self = \case
+    AskAdd url -> add url
+    AskStatus -> True <$ (status =<< entered)
+    AskUpdate -> changing (const (update self))
+    AskStart folders -> changing $ \world -> start world =<< traverse placeNamed folders
+    AskStop folders -> changing $ \world -> stop world =<< scopeOf folders
+    AskRestart spare folders -> changing $ \world -> restart world spare =<< scopeOf folders
+  where
+    entered =
+        enter
+            =<< maybe (refuse "its data file cannot be read") pure . readSetup
+            =<< ByteString.readFile file
+    changing act = entered >>= \world -> alone world (act world)
+    scopeOf [] = pure Everything
+    scopeOf named = Only . Set.fromList . map (.repository) <$> traverse placeNamed named
 
 -- | What stays the same while a command runs.
 data World = World
@@ -124,16 +139,6 @@ alone world act = do
         True -> act
         False ->
             refuse "another kategory-factory command runs now. Try again once it is done."
-
-change :: World -> Asks -> IO Bool
-change world asks = case asks of
-    AskStatus -> True <$ status world
-    AskStart folders -> start world =<< traverse placeNamed folders
-    AskStop folders -> stop world . scopeOf =<< traverse placeNamed folders
-    AskRestart spare folders -> restart world spare . scopeOf =<< traverse placeNamed folders
-  where
-    scopeOf [] = Everything
-    scopeOf named = Only (Set.fromList (map (.repository) named))
 
 -- The commands.
 
@@ -234,6 +239,57 @@ status world = do
             , "AutomaticallyInstallMacOSUpdates"
             ]
     when (any updatesItself updates) (say updatesText)
+
+-- | Git has the terminal: it may ask for a passphrase, and its errors are ours.
+add :: Text -> IO Bool
+add url = (== ExitSuccess) <$> runs (proc "git" ["clone", "--", Text.unpack url])
+
+{- | It comes back only when nothing is newer. Else this process becomes the new
+version's program, which frees the lock and restarts the servers.
+-}
+update :: FilePath -> IO Bool
+update self = do
+    running <- canonicalizePath self
+    before <- installed
+    case [name | (name, programs) <- Map.toList before, running `elem` programs] of
+        [name] -> do
+            code <- exitOf "nix" (nixWords ["profile", "upgrade", "--refresh", name.text])
+            unless (code == 0) $
+                refuse "Nix could not upgrade it, so nothing was restarted."
+            now <- Map.lookup name <$> installed
+            case now of
+                Just [program]
+                    | program == running ->
+                        True <$ say "no newer version, so nothing was restarted."
+                    | otherwise -> executeFile program False ["restart", "--spare-admin"] Nothing
+                _ -> refuse "the new version has no kategory-factory, so nothing was restarted."
+        _ ->
+            refuse
+                "no entry of your Nix profile holds this program, so it cannot update itself. \
+                \Update it where you installed it, such as in your NixOS configuration. \
+                \Then run: kategory-factory restart --spare-admin"
+
+-- | The @kategory-factory@ of each entry in the user's Nix profile.
+installed :: IO (Map EntryName [FilePath])
+installed = do
+    (code, out, errors) <- called "nix" (nixWords ["profile", "list", "--json"])
+    case readProfile out of
+        Just entries | code == 0 -> traverse programsIn entries
+        _ ->
+            refuse
+                ( "Nix gave no clear answer about your profile. It must be 2.20 or newer. "
+                    <> decodeUtf8Lenient errors
+                )
+  where
+    programsIn paths =
+        traverse canonicalizePath
+            =<< filterM
+                doesFileExist
+                [Text.unpack (pathText path) </> "bin/kategory-factory" | path <- paths]
+
+-- | The user's Nix may have neither feature on.
+nixWords :: [Text] -> [Text]
+nixWords = (["--extra-experimental-features", "nix-command flakes"] <>)
 
 tellSpared :: [Sight] -> Set Repository -> Scope -> IO ()
 tellSpared sights spared scope =

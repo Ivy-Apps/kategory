@@ -1264,6 +1264,7 @@ library processes-factory
     Processes.Factory.View.Command
     Processes.Factory.View.Herdr
     Processes.Factory.View.Machine
+    Processes.Factory.View.NixProfile
     Processes.Factory.View.Report
     Processes.Factory.View.Setup
 
@@ -2866,6 +2867,7 @@ library processes-factory-tests
     Processes.Factory.View.CommandSpec
     Processes.Factory.View.HerdrSpec
     Processes.Factory.View.MachineSpec
+    Processes.Factory.View.NixProfileSpec
     Processes.Factory.View.SetupSpec
 
   build-depends:

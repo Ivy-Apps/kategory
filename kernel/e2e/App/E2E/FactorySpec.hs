@@ -31,7 +31,7 @@ import System.Directory (
     listDirectory,
  )
 import System.Environment (getEnv)
-import System.FilePath ((</>))
+import System.FilePath (takeDirectory, (</>))
 import System.IO (hClose)
 import System.IO.Temp (withTempFile)
 import System.Posix.User (getEffectiveUserID)
@@ -279,9 +279,71 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
                            , "kategory-factory: warning: macOS install"
                            ]
 
+    describe "add" $ do
+        scenario
+            "clones into the folder it is called from, without HERDR, and starts nothing"
+            $ \at -> do
+                let new = at.from </> "new"
+                createDirectoryIfMissing True new
+
+                factory at {repo = outsideHerdr at.repo, from = new} ["add", at.from </> "b"]
+                    `endsWith` 0
+
+                doesFileExist (new </> "b" </> ".git" </> "HEAD") `shouldReturn` True
+                logged at `shouldReturn` []
+
+        scenario "fails with git's own words" $ \at -> do
+            ran <- factory at ["add", at.from </> "nowhere"]
+
+            ran.code `shouldBe` 1
+            take 1 ran.err `shouldSatisfy` all ("fatal: " `Text.isPrefixOf`)
+
+    describe "update" $ do
+        scenario "restarts all but admin with the new version's program" $ \at -> do
+            inProfile at ["old"] ["new"]
+            factory at ["start", "b"] `endsWith` 0
+
+            factory at ["update"] `endsWith` 0
+
+            upgrades at `shouldReturn` ["upgrade --refresh factory"]
+            filter ("new " `Text.isPrefixOf`)
+                <$> logged at
+                `shouldReturn` ["new restart --spare-admin"]
+            signals at `shouldReturnInAnyOrder` ["INT b", "INT chief"]
+
+        scenario "restarts nothing when nothing is newer" $ \at -> do
+            inProfile at ["old"] ["old"]
+            factory at ["start", "b"] `endsWith` 0
+
+            factory at ["update"] `endsWith` 0
+
+            upgrades at `shouldReturn` ["upgrade --refresh factory"]
+            signals at `shouldReturn` []
+
+        scenario "restarts nothing when Nix fails" $ \at -> do
+            inProfile at ["old"] ["new"]
+            factory at ["start", "b"] `endsWith` 0
+            writeFile (at.fakes </> "no-upgrade") ""
+
+            factory at ["update"] `endsWith` 1
+
+            signals at `shouldReturn` []
+
+        scenario
+            "refuses when the user's profile does not hold it, and says how to update"
+            $ \at -> do
+                inProfile at ["new"] ["new"]
+
+                ran <- factory at ["update"]
+
+                ran.code `shouldBe` 1
+                Text.unlines ran.err
+                    `shouldSatisfy` Text.isInfixOf "such as in your NixOS configuration"
+                upgrades at `shouldReturn` []
+
     describe "outside HERDR" $
-        scenario "refuses each command, and does nothing" $ \at ->
-            for_ [["start", "b"], ["stop"], ["restart"], ["status"]] $ \command -> do
+        scenario "refuses each command but add, and does nothing" $ \at ->
+            for_ [["start", "b"], ["stop"], ["restart"], ["status"], ["update"]] $ \command -> do
                 ran <- factory at {repo = outsideHerdr at.repo} command
 
                 ran.code `shouldBe` 1
@@ -381,7 +443,60 @@ factory :: At -> [String] -> IO Ran
 factory at command = withTempFile at.fakes "data.json" $ \file handle -> do
     hClose handle
     writeData at file
-    ranToFile at.from at.repo.env "" at.factoryBin (["--data", file] <> command)
+    ranToFile
+        at.from
+        at.repo.env
+        ""
+        at.factoryBin
+        (["--data", file, "--self", version at "old"] <> command)
+
+{- | The user's Nix profile holds these versions, and an upgrade puts those there.
+The program of each says its version, and is then the real one.
+-}
+inProfile :: At -> [FilePath] -> [FilePath] -> IO ()
+inProfile at now next = do
+    sh <- shPath
+    writeData at (at.fakes </> "data.json")
+    for_ ["old", "new"] $ \name -> do
+        createDirectoryIfMissing True (takeDirectory (version at name))
+        writeExecutable (version at name) . unlines $
+            [ "#!" <> sh
+            , "echo \"" <> name <> " $*\" >>\"$FAKES/log\""
+            , "exec '"
+                <> at.factoryBin
+                <> "' --data \"$FAKES/data.json\" --self \"$0\" \"$@\""
+            ]
+    for_ [("profile.json", now), ("upgraded.json", next)] $ \(file, names) ->
+        encodeFile (at.fakes </> file) $
+            object
+                [ "version" .= (3 :: Int)
+                , "elements"
+                    .= object
+                        [ "factory"
+                            .= object ["storePaths" .= map (takeDirectory . takeDirectory . version at) names]
+                        , "another" .= object ["storePaths" .= [at.fakes]]
+                        ]
+                ]
+    system
+        at
+        "nix"
+        [ "set -eu"
+        , "[ \"$1 $2 $3\" = '--extra-experimental-features nix-command flakes profile' ]; shift 3"
+        , "case \"$*\" in"
+        , "'list --json') cat \"$FAKES/profile.json\" ;;"
+        , "'upgrade '*)"
+        , "  echo \"$*\" >>\"$FAKES/upgrades\""
+        , "  [ ! -e \"$FAKES/no-upgrade\" ]"
+        , "  cp \"$FAKES/upgraded.json\" \"$FAKES/profile.json\" ;;"
+        , "*) exit 2 ;;"
+        , "esac"
+        ]
+
+version :: At -> FilePath -> FilePath
+version at name = at.fakes </> name </> "bin" </> "kategory-factory"
+
+upgrades :: At -> IO [Text]
+upgrades at = linesOf (at.fakes </> "upgrades")
 
 writeData :: At -> FilePath -> IO ()
 writeData at file =
@@ -455,8 +570,10 @@ savedList at = Text.lines <$> TextIO.readFile (home at </> "repos")
 
 -- | What the fakes were asked, in order.
 logged :: At -> IO [Text]
-logged at = do
-    let file = at.fakes </> "log"
+logged at = linesOf (at.fakes </> "log")
+
+linesOf :: FilePath -> IO [Text]
+linesOf file = do
     there <- doesFileExist file
     if there then Text.lines <$> TextIO.readFile file else pure []
 

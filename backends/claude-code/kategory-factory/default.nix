@@ -104,5 +104,6 @@ shellCheck.writeShellApplication {
   runtimeInputs = [ pkgs.git ];
   # For its check.
   passthru = { inherit data prepare; };
-  text = ''exec ${factory} --data ${data} "$@"'';
+  # `update` looks for the entry of the user's Nix profile that holds "$0".
+  text = ''exec ${factory} --data ${data} --self "$0" "$@"'';
 }
