@@ -70,6 +70,21 @@ spec = do
                 (allPlaced [servedAt 1])
                 `shouldBe` allPlaced [servedAt 1]
 
+        it "ignores a home it names" . hedgehog $ do
+            now <- forAll genNow
+            named <- forAll genServed
+            saved <- forAll genSaved
+            let others = filter ((`Set.notMember` now.homes) . (.repository)) named
+            cover 5 "names only homes" (null others && not (null named))
+            afterStart now named saved === afterStart now others saved
+
+        it "keeps the set from off when only a home is named" $
+            afterStart
+                off {homes = [repositoryAt 0]}
+                [servedAt 0]
+                Saved {missing = ["/gone"], placed = [servedAt 1]}
+                `shouldBe` Saved {missing = ["/gone"], placed = [servedAt 1]}
+
         it "keeps the set when nothing is named" $
             afterStart off [] (allPlaced [servedAt 1]) `shouldBe` allPlaced [servedAt 1]
 

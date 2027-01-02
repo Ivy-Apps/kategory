@@ -10,6 +10,7 @@ module Processes.Factory.Testlib.FactoryGen (
     genScope,
 ) where
 
+import Data.Function ((&))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Hedgehog (Gen)
@@ -48,21 +49,17 @@ genServed = map servedAt . Set.toList <$> Gen.set (Range.linear 0 4) genIndex
 
 -- | One pane per program, as 'seen' finds them.
 genFound :: Gen [Found (Maybe Served)]
-genFound = Gen.list (Range.linear 0 8) Gen.enumBounded >>= traverse one . zip [1 ..]
+genFound = Gen.list (Range.linear 0 8) genKindAt >>= traverse one . zipWith (&) [1 ..]
   where
-    one (n, kind) = do
-        place <- Gen.maybe (servedAt <$> genIndex)
-        pure
-            Found
-                { kind
-                , pane = paneOf kind n
-                , target = targetOf kind (knownPid (fromIntegral n))
-                , place
-                }
-    paneOf kind n = case kind of
-        Detached -> Nothing
-        _ -> Just (paneAt n)
-    targetOf kind = if isServing kind then Group else Single
+    one kind = Found kind <$> Gen.maybe (servedAt <$> genIndex)
+    genKindAt =
+        Gen.element
+            [ \n -> Server (paneAt n) (pidAt n)
+            , \n -> Waiting (paneAt n) (pidAt n)
+            , \n -> Relayed (paneAt n) (pidAt n)
+            , Detached . pidAt
+            ]
+    pidAt = knownPid . fromIntegral
 
 genCaller :: Gen Caller
 genCaller = Caller . paneAt <$> Gen.int (Range.constant 1 9) <*> genRepositories

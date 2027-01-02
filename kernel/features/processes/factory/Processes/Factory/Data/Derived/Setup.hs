@@ -1,5 +1,5 @@
 -- | What the backend tells the factory of the agents it serves.
-module Processes.Factory.Data.Derived.Setup (Setup (..), Tmux (..), Times (..)) where
+module Processes.Factory.Data.Derived.Setup (Setup (..), OwnFolders (..), Tmux (..), Times (..)) where
 
 import Data.Text (Text)
 import Numeric.Natural (Natural)
@@ -18,10 +18,20 @@ data Setup = Setup
     -}
     , launcher :: Command
     -- ^ Starts a server in the folder it runs in. @--name@ and a name go after it.
+    , ownFolders :: OwnFolders
     , homeFlags :: [Text]
     -- ^ For a server in a home of the factory's own.
     , tmux :: Tmux
     , seconds :: Times
+    }
+    deriving stock (Eq, Show)
+
+-- | The factory's own folder, and the homes it serves in there.
+data OwnFolders = OwnFolders
+    { folder :: Text
+    -- ^ Its name in the user's home.
+    , chief :: Text
+    , admin :: Text
     }
     deriving stock (Eq, Show)
 

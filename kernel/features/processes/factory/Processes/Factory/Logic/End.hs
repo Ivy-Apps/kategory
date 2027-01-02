@@ -4,7 +4,7 @@ module Processes.Factory.Logic.End (ends, isSpared, Asked, Step (..), step) wher
 import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (isJust, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Numeric.Natural (Natural)
@@ -28,20 +28,24 @@ ends chief caller request found = filter (not . null) [chiefs, agents, servers]
     (serving, agents) = partition (isServing . (.kind)) (filter ended found)
     (chiefs, servers) = partition (any ((== chief) . (.repository)) . (.place)) serving
     ended program =
-        program.pane /= Just caller.pane
+        paneOf program.kind /= Just caller.pane
             && not (isSpared caller.repositories program)
             && any (asked program.kind) program.place
-    asked kind served = case (request, kind) of
-        (Stop (Only _), Detached) -> False
-        (Stop scope, _) -> inScope scope (Just served)
-        (Restart scope, _) -> isServing kind && inScope scope (Just served)
+    asked kind served = case request of
+        Stop scope -> isStopped scope kind && inScope scope (Just served)
+        Restart scope -> isServing kind && inScope scope (Just served)
+    isStopped scope = \case
+        Server _ _ -> True
+        Waiting _ _ -> True
+        Relayed _ _ -> True
+        Detached _ -> scope == Everything
 
 {- | The user may reach this machine through what runs in the caller's
 repositories, but never through an agent in tmux.
 -}
 isSpared :: Set Repository -> Found (Maybe Served) -> Bool
 isSpared repositories program =
-    program.kind /= Detached
+    isJust (paneOf program.kind)
         && any ((`Set.member` repositories) . (.repository)) program.place
 
 -- | The last signal each program got, and the second it got it.
@@ -62,7 +66,7 @@ step :: Natural -> Natural -> Asked -> [[Found place]] -> Step place
 step limit now asked stages = case filter (not . all givenUp) stages of
     [] -> Done (concat stages)
     stage : _ ->
-        let due = mapMaybe (next . (.target)) stage
+        let due = mapMaybe (next . targetOf . (.kind)) stage
          in Send
                 due
                 (Map.fromList [(target, (signal, now)) | (signal, target) <- due] <> asked)
@@ -70,9 +74,11 @@ step limit now asked stages = case filter (not . all givenUp) stages of
     over since = now >= since + limit
     next target = case Map.lookup target asked of
         Nothing -> Just (Interrupt, target)
-        Just (Interrupt, since) | over since -> Just (Terminate, target)
-        Just _ -> Nothing
-    givenUp program = case Map.lookup program.target asked of
+        Just (Interrupt, since)
+            | over since -> Just (Terminate, target)
+            | otherwise -> Nothing
+        Just (Terminate, _) -> Nothing
+    givenUp program = case Map.lookup (targetOf program.kind) asked of
         Just (Terminate, since) -> over since
         Just (Interrupt, _) -> False
         Nothing -> False

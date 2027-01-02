@@ -2,6 +2,7 @@
 module Shared.Effects.Impl.FileSystem (
     procHere,
     keepDescriptors,
+    replaceWhole,
     runFileSystemIO,
 ) where
 

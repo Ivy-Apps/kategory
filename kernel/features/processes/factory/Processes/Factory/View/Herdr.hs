@@ -35,7 +35,7 @@ import Processes.Relay.Api (
  )
 import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.Codec (nonBlankAt)
-import Shared.Stored.StepArtifact (nonBlankText)
+import Shared.Stored.StepArtifact (nonBlankText, quotedWord)
 
 listPanes :: [Text]
 listPanes = ["pane", "list"]
@@ -67,10 +67,8 @@ runIn (PaneId pane) command =
     [ "pane"
     , "run"
     , nonBlankText pane
-    , Text.unwords (map quoted (commandWords command)) <> " && exit"
+    , Text.unwords (map quotedWord (commandWords command)) <> " && exit"
     ]
-  where
-    quoted word = "'" <> Text.replace "'" "'\\''" word <> "'"
 
 readPanes :: ByteString -> Maybe [PaneId]
 readPanes = readResult $ \result -> result .: "panes" >>= traverse (withObject "pane" idOf)

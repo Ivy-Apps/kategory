@@ -29,25 +29,23 @@ data Saved = Saved
     }
     deriving stock (Eq, Show)
 
-{- | The named ones join the set, and each replaces another folder of its
-repository unless that one runs. From off they replace the whole set. Off means
-that no repository runs but the caller's, which nothing can stop: it stays in
-the set.
+{- | A named home changes nothing. The other named ones join the set, and each
+replaces another folder of its repository unless that one runs. From off they
+replace the whole set. Off means that no repository runs but the caller's, which
+nothing can stop: it stays in the set.
 -}
 afterStart :: Now -> [Served] -> Saved -> Saved
 afterStart now named saved
-    | null named = saved
+    | null repositories = saved
     | off =
         Saved {missing = [], placed = join (filter (isIn now.running) saved.placed)}
     | otherwise = saved {placed = join saved.placed}
   where
+    repositories = filter (not . isIn now.homes) named
     off = (now.running `Set.difference` now.homes) `Set.isSubsetOf` now.caller
-    join kept =
-        nubOrdOn
-            (.repository)
-            (filter stays kept <> filter (not . isIn now.homes) named)
+    join kept = nubOrdOn (.repository) (filter stays kept <> repositories)
     stays served = isIn now.running served || not (isIn namedOnes served)
-    namedOnes = Set.fromList (map (.repository) named)
+    namedOnes = Set.fromList (map (.repository) repositories)
 
 -- | The caller's own goes on running, so it stays in the set.
 afterStop :: Now -> Scope -> Saved -> Saved

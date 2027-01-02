@@ -17,6 +17,7 @@ import Processes.Factory.Data.Derived.Found
 import Processes.Factory.Data.Derived.Request (Scope, inScope)
 import Processes.Factory.Data.Derived.Served (Repository, Served (..))
 import Processes.Factory.Logic.End (isSpared)
+import Processes.Factory.Logic.Find (fileName)
 import Shared.Stored.Artifact (AbsPath, pathText)
 
 -- | A line of @status@, the second word of each in one column.
@@ -29,8 +30,8 @@ statusText kinds served = statusRow (stateText kinds) (pathText served.folder)
 
 stateText :: [Kind] -> Text
 stateText kinds
-    | Server `elem` kinds = "runs"
-    | Waiting `elem` kinds = "waits to start again"
+    | any isServer kinds = "runs"
+    | any isServing kinds = "waits to start again"
     | otherwise = "off"
 
 {- | What still runs after a stop, and why. An agent whose folder is gone may be
@@ -56,10 +57,10 @@ sparedText program =
 
 kindText :: Kind -> Text
 kindText = \case
-    Server -> "a server"
-    Waiting -> "a server that waits to start again"
-    Relayed -> "an agent in a tab of its own"
-    Detached -> "an agent in tmux"
+    Server _ _ -> "a server"
+    Waiting _ _ -> "a server that waits to start again"
+    Relayed _ _ -> "an agent in a tab of its own"
+    Detached _ -> "an agent in tmux"
 
 usersText :: Maybe Served -> Text
 usersText place =
@@ -69,4 +70,4 @@ placeText :: Maybe Served -> Text
 placeText = maybe ", in a folder git does not know" ((" in " <>) . pathText . (.folder))
 
 nameOfFolder :: AbsPath -> Text
-nameOfFolder = Text.takeWhileEnd (/= '/') . pathText
+nameOfFolder = fileName . pathText
