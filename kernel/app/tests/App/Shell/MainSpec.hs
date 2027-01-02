@@ -304,7 +304,7 @@ spec = describe "state over the doubles" $ do
                     advice <- called world ["next"]
                     asked <-
                         called world ["ask", "--kind", "Confirm", "the", "new", "plan", "holds?"]
-                    _ <- succeeds world ["handover", "--next", "plan the change"]
+                    _ <- succeeds world ["handover", "--reason", "context", "--summary", "s", "--next", "plan", "--reviewed"]
                     packet <- called world ["resume"]
 
                     ( filter ("Re-plan for:" `Text.isInfixOf`) advice
@@ -661,6 +661,20 @@ spec = describe "state over the doubles" $ do
                     `shouldBe` [ "RUN state ask --kind <kind> --from implementer <question> - triage: BLOCKED no access"
                                ]
                 ruled `shouldSatisfy` (not . any ("triage: BLOCKED no access" `Text.isInfixOf`))
+
+            it "names state replan under a worker's finding that the plan is wrong, and no other stop" $ \world -> do
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                said <- for ["BLOCKED no access\n", "NEEDS_DECISION plan wrong: no such table\n"] $ \line -> do
+                    succeedsIn world line ["handback", "implementer", "--slice", "s1"]
+                    advice <- called world ["next"]
+                    succeeds world ["ask", "--kind", "Pick", "--from", "implementer", "what now?"]
+                    pure (filter ("state replan" `Text.isInfixOf`) advice)
+
+                said
+                    `shouldBe` [
+                               []
+                               , ["  once the user agrees that the plan is wrong: state replan <text>, in their words"]
+                               ]
 
             describe "in a fleet run" $ do
                 it

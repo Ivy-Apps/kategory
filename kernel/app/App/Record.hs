@@ -119,6 +119,7 @@ import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
 import Run.Commands (reviewPlanDone, triageDone)
 import Run.Event (Event (..), decisionEvent, tookIn)
+import Run.Fold (replanEdge)
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
@@ -317,9 +318,18 @@ data Starts
 commandOption :: Text -> Text -> Option
 commandOption command means = Option command means StartsNothing
 
--- | The record of an event along its edge, saying where the run goes.
+{- | The record of an event along its edge, saying where the run goes. An
+adjusted plan is a plan change, so @state replan@ stands for its record,
+which old logs alone hold.
+-}
 recordOption :: OpenGraph -> EventName -> Edge Node -> Option
-recordOption g event edge = commandOption (recordCommand event) (goes g edge)
+recordOption g event edge = case replanEdge g of
+    Just back
+        | event == Catalog.outcomeEvent (Catalog.outcome ConfirmAdjusted) ->
+            commandOption
+                ("state replan " <> slotName TextSlot)
+                ("the user's words for a change: " <> goes g back)
+    _ -> commandOption (recordCommand event) (goes g edge)
 
 -- | Where an edge takes the run, in words: the state it rests at ('landing').
 goes :: OpenGraph -> Edge Node -> Text

@@ -77,6 +77,7 @@ module Run.Fold (
     inScope,
     plantedBy,
     verifiersBy,
+    replanEdge,
     replantsBefore,
     Plants (..),
     gatheredBy,
@@ -1507,16 +1508,15 @@ movedOn g n edge state =
             , meters = kept g edge.to state.meters
             }
 
-{- | The run sent back to plan for the user's words, from any step: along the
-arrow out of its flow's @adjust@, the step's only one, so each flow lands
-where its own corrections do. Nothing is spent, as only the user's words
+{- | The run sent back to plan for the user's words, from any step: along
+'replanEdge', so each flow lands where its own corrections do. Nothing is spent, as only the user's words
 start it, and questions reach the user until the next confirm.
 -}
 replanned ::
     OpenGraph -> Natural -> Verbatim -> RunState -> Either Refusal RunState
 replanned g n words' state =
-    case [edge | ((place, _), edge) <- Map.toList g.edges, place.name == stepName Adjust] of
-        edge : _ ->
+    case replanEdge g of
+        Just edge ->
             Right $
                 movedOn
                     g
@@ -1526,7 +1526,13 @@ replanned g n words' state =
                         { corrections = Map.insert n (correctedTo words') state.corrections
                         , agreed = BriefAgreed
                         }
-        [] -> Left (NothingToReplan words')
+        Nothing -> Left (NothingToReplan words')
+
+-- | Where a plan change takes a run of this flow: the arrow out of its @adjust@, if it has that step.
+replanEdge :: OpenGraph -> Maybe (Edge Node)
+replanEdge g =
+    listToMaybe
+        [edge | ((place, _), edge) <- Map.toList g.edges, place.name == stepName Adjust]
 
 {- | An old run's own first review ('Facts.Review.Data.Stored.Step.Review.Review'), logged
 where the review block's fork of a child review run now stands: it moves

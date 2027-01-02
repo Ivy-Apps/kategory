@@ -288,9 +288,10 @@ import Facts.Workgraph.Api qualified as Task
 import Flows.Blocks.Api (deriskName, gatherName)
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (
-    Need (Asks),
+    Need (Asks, PlanWrong),
     Token (NeedsDecision),
     awaitedStep,
+    parseHandback,
     stopLine,
     tokenLine,
  )
@@ -2915,6 +2916,13 @@ explained tools start advice =
         <> listed "options:" (runOptions advice.action)
         <> listed "outcomes:" advice.leads
         <> callerAnswers
+        <> [ "once the user agrees that the plan is wrong: state replan "
+                <> slotName TextSlot
+                <> ", in their words"
+           | TriageHandback _ line <- [advice.action]
+           , Right handback <- [parseHandback (oneLineText line)]
+           , Just (NeedsDecision (PlanWrong _)) <- [handback.token]
+           ]
         <> [ "title the run: " <> titleCommand
            | Done _ <- [advice.action]
            , TheUser <- [Ask.deliver start.principal]
