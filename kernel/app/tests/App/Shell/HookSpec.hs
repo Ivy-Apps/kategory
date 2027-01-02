@@ -289,7 +289,7 @@ spec = describe "state-hook over the doubles" $ do
                     `shouldBe` Just
                         ( "run "
                             <> run
-                            <> ": state: recorded 26 slice_handed_back -> implementers\nstate: recorded 27 span_ended -> implementers\n"
+                            <> ": state: recorded 27 slice_handed_back -> implementers\nstate: recorded 28 span_ended -> implementers\n"
                         )
                 first.out `shouldSatisfy` not . any (Text.isInfixOf "updatedInput")
                 length once `shouldSatisfy` (> length before')
@@ -1221,10 +1221,11 @@ spec = describe "state-hook over the doubles" $ do
                 contextOf said
                     `shouldBe` Just
                         ( Text.unlines
-                            [ "run " <> run <> ": recorded event 11 gather/research.handed_back -> gather"
+                            [ "run " <> run <> ": state: saved fact 11 from the report: save none of it again"
+                            , "recorded event 12 gather/research.handed_back -> gather"
                             , "  researchers: 1 running, 8 of 10 left"
                             , "  next: end your turn until it hands back"
-                            , "state: recorded 12 span_ended -> gather"
+                            , "state: recorded 13 span_ended -> gather"
                             ]
                         )
 
@@ -1238,10 +1239,11 @@ spec = describe "state-hook over the doubles" $ do
                 contextOf said
                     `shouldBe` Just
                         ( Text.unlines
-                            [ "run " <> run <> ": recorded event 7 gather/research.handed_back -> gather"
+                            [ "run " <> run <> ": state: saved fact 7 from the report: save none of it again"
+                            , "recorded event 8 gather/research.handed_back -> gather"
                             , "  researchers: none running, 9 of 10 left"
                             , "  next: state next"
-                            , "state: recorded 8 span_ended -> gather"
+                            , "state: recorded 9 span_ended -> gather"
                             ]
                         )
 
@@ -1298,19 +1300,23 @@ spec = describe "state-hook over the doubles" $ do
                 shown <- called world ["show"]
                 (contextOf said, filter ("slice s1" `Text.isInfixOf`) shown)
                     `shouldBe` ( Just
-                                    "run 00010203: recorded 25 span_started -> implementers\nrecorded 26 slice_spawned -> implementers\n"
+                                    "run 00010203: recorded 26 span_started -> implementers\nrecorded 27 slice_spawned -> implementers\n"
                                , ["slice s1: running at brief v2"]
                                )
 
             it
-                "leaves a researcher's hand-back off the gather to the lead, logging only its span"
+                "leaves a researcher's hand-back off the gather to the lead, logging only its facts and its span"
                 $ \world -> do
                     _ <- drive world (Record ["fuel.set", "balanced"] : throughDerisk)
                     agentBound world "researcher" "a1"
 
                     said <- hook world "handback" (handedBack "researcher")
 
-                    (said.code, said.out) `shouldBe` (0, [])
+                    (said.code, contextOf said)
+                        `shouldBe` ( 0
+                                   , Just
+                                        "run 00010203: state: saved fact 10 from the report: save none of it again\n"
+                                   )
                     loggedEvents world
                         `shouldReturn` [ "started"
                                        , "fuel.set"
@@ -1321,6 +1327,7 @@ spec = describe "state-hook over the doubles" $ do
                                        , "derisk/notes.done"
                                        , "span_started"
                                        , "span_bound"
+                                       , "fact"
                                        , "span_ended"
                                        ]
 
@@ -1385,7 +1392,7 @@ spec = describe "state-hook over the doubles" $ do
                     (early.code, early.out, length unbound) `shouldBe` (0, [], length before')
                     contextOf bound
                         `shouldSatisfy` any
-                            ( "state: recorded 26 slice_handed_back -> implementers\nstate: recorded 27 span_ended -> implementers"
+                            ( "state: recorded 27 slice_handed_back -> implementers\nstate: recorded 28 span_ended -> implementers"
                                 `Text.isInfixOf`
                             )
                     (length once, length twice) `shouldBe` (length before' + 3, length once)
@@ -1503,7 +1510,7 @@ spec = describe "state-hook over the doubles" $ do
                     `shouldBe` Just
                         ( "run "
                             <> run
-                            <> ": state: recorded 26 slice_handed_back -> implementers\nstate: recorded 27 span_ended -> implementers\n"
+                            <> ": state: recorded 27 slice_handed_back -> implementers\nstate: recorded 28 span_ended -> implementers\n"
                         )
 
             it
@@ -2219,9 +2226,9 @@ gatherMovedOn :: (Maybe Text, Int, Maybe Text) -> Bool
 gatherMovedOn = \case
     (Just opened, 0, Just closed) ->
         "recorded event 4 gather/research.spawned -> gather" `Text.isInfixOf` opened
-            && "recorded event 8 gather/research.handed_back -> gather/researchers"
+            && "recorded event 9 gather/research.handed_back -> gather/researchers"
                 `Text.isInfixOf` closed
-            && "recorded 9 span_ended -> gather/notes" `Text.isInfixOf` closed
+            && "recorded 10 span_ended -> gather/notes" `Text.isInfixOf` closed
     _ -> False
 
 -- | 'childReviewed', but its own hand-back never comes.

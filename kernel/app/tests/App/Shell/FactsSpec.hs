@@ -9,10 +9,12 @@ import Data.IORef (IORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Data.Time (UTCTime (..), fromGregorian)
 import Facts.Notes.Api qualified as Notes
 import Run.Event (Event (..))
 import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Text (verbatimText)
+import Shared.Testlib.Spelled (titled, verbatim)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldContain, shouldSatisfy)
 
 spec :: Spec
@@ -28,20 +30,40 @@ spec = describe "a run's facts over the doubles" $ before newWorld $ do
                            , (Just Notes.Remainder, "READY looked\nAlso: it stops at 50\nGap: harness tool papercut slow grep", Nothing)
                            ]
             -- The lead reads the line the kernel took nothing of, and no other.
-            filter ("state:  " `Text.isInfixOf`) said
-                `shouldBe` ["state:   Also: it stops at 50"]
-            length (filter ("saved facts" `Text.isInfixOf`) said) `shouldBe` 1
+            drop 1 said
+                `shouldBe` [ "state: saved facts 5-7 from the report: save none of it again"
+                           , "state: not numbered, together in 7:"
+                           , "state:   Also: it stops at 50"
+                           ]
 
     it "keeps none of a worker that does no research" $ \world -> do
         _ <- startedRun world
         _ <- handsBack "implementer" report world
         factsOf world >>= (`shouldBe` [])
 
-    it "keeps a text once, whoever brings it again" $ \world -> do
+    it "keeps none in a review run" $ \world -> do
+        _ <- startedIn world ["--flow", "review", "--base", "main"]
+        _ <- handsBack "researcher" report world
+        factsOf world >>= (`shouldBe` [])
+
+    it "keeps a report once, handed back by its hook, then piped in" $ \world -> do
         _ <- startedRun world
         _ <- handsBack "researcher" report world
         once <- factsOf world
         _ <- stateIn world (encodeUtf8 report) ["handback", "researcher"]
+        length once `shouldBe` 3
+        factsOf world >>= (`shouldBe` once)
+
+    it "keeps a line once that a report says twice" $ \world -> do
+        _ <- startedRun world
+        _ <- handsBack "researcher" "1. Same\n1. Same\n" world
+        saved <- factsOf world
+        map (verbatimText . (.text)) saved `shouldBe` ["1. Same"]
+
+    it "tells a lead that the run holds its fact already, and writes nothing" $ \world -> do
+        _ <- startedRun world
+        _ <- handsBack "researcher" report world
+        once <- factsOf world
         again <- called world ["record", "fact", "2. No hook saves it"]
         twice <- factsOf world
         twice `shouldBe` once
@@ -52,16 +74,30 @@ spec = describe "a run's facts over the doubles" $ before newWorld $ do
         succeeds world ["record", "fact", "Two\nlines", "--source", "docs/a.md:3"]
         saved <- factsOf world
         map shape saved `shouldBe` [(Nothing, "Two\nlines", Just "docs/a.md:3")]
-        recorded <- length <$> eventsOf world
+        held <- length <$> eventsOf world
         run <- runOf world
-        shown <- called world ["show", run <> ":" <> Text.pack (show recorded)]
+        shown <- called world ["show", run <> ":" <> Text.pack (show held)]
         shown `shouldContain` ["Two", "lines", "source: docs/a.md:3"]
+
+    it "prints a user's message whole" $ \world -> do
+        run <- startedRun world
+        editLog world (appendEvent (OfNote (Notes.UserMessage message)))
+        shown <- called world ["show", run <> ":2"]
+        drop 1 shown `shouldBe` ["Fix it.", "", "  Keep the old API."]
 
     it "refuses a blank fact with a fix, logging nothing" $ \world -> do
         _ <- startedRun world
         refused <- state world ["record", "fact", " "]
         Text.unlines refused.err `shouldSatisfy` ("fix: " `Text.isInfixOf`)
         factsOf world >>= (`shouldBe` [])
+
+message :: Notes.Message
+message =
+    Notes.Message
+        { id = Notes.MessageId (titled "m1")
+        , text = verbatim "Fix it.\n\n  Keep the old API."
+        , sent = UTCTime (fromGregorian 2026 1 1) 0
+        }
 
 report :: Text
 report =
@@ -72,7 +108,7 @@ report =
 handsBack :: Text -> Text -> IORef World -> IO [Text]
 handsBack role text world = do
     spawnedAndBound world role "a1" "Topic: the store"
-    (.out) <$> hook world "handback" (handedBackBy role "a1" text)
+    foldMap Text.lines . contextOf <$> hook world "handback" (handedBackBy role "a1" text)
 
 factsOf :: IORef World -> IO [Notes.Fact]
 factsOf world = do
