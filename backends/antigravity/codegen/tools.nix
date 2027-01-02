@@ -7,8 +7,8 @@
 #
 # agy ends a run that lists an unknown tool or one tool twice, so no tool stands
 # under two names here. It adds `manage_task`, for background shell tasks, and
-# `send_message` to every agent by itself. It has no tool that lists or searches files: that is
-# `rg` in the shell.
+# `send_message` to every agent by itself. It has no tool that lists or searches
+# files: that is `rg` in the shell.
 {
   shell = [ "run_command" ];
   read = [ "read_file" ];
