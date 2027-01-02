@@ -99,6 +99,16 @@ spec = describe "Facts.Questions.Logic.Route" $ do
                     Up TheUser -> AnswerSelf
                     other -> other
 
+        it
+            "sends a Confirm up at any stage: only the user's words change a confirmed plan"
+            . hedgehog
+            $ do
+                (stage, above) <- forAll ((,) <$> Gen.enumBounded <*> genAbove)
+                kind <- forAll Gen.enumBounded
+                sendKindUp kind stage above === case kind of
+                    Confirm -> Up above
+                    _ -> sendUp stage above
+
     describe "route" $ do
         it "keeps a question put to the user with the run once its plan is confirmed" $
             route ToUser (upFrom Confirmed (ByUser OwnPr)) Lead (asking Pick)

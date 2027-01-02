@@ -34,6 +34,7 @@ module Run.Fold (
     addedTo,
     Triaging (..),
     triaging,
+    askedUpward,
     upward,
     forwardRefused,
     retagged,
@@ -96,7 +97,7 @@ module Run.Fold (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, guard, mfilter, void, when)
+import Control.Monad (foldM, guard, mfilter, unless, void, when)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Foldable (for_, maximumBy, toList, traverse_)
 import Data.Functor ((<&>))
@@ -280,6 +281,7 @@ import Facts.Workgraph.Api (
     startsRound,
  )
 import Facts.Workgraph.Api qualified as Epic
+import Facts.Workgraph.Api qualified as Fan
 import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Api qualified as TaskState
@@ -329,6 +331,7 @@ import Shared.Stored.Id (
     EventId (Numbered),
     EventRef (..),
     RunId,
+    SliceId,
     SpanId (..),
     TaskRef (..),
  )
@@ -664,6 +667,7 @@ begin g envelope = case runStart envelope.event of
                 , began = envelope.ts
                 , memory = Note.Memory Map.empty Map.empty Map.empty
                 , agreed = NothingAgreed
+                , planHolds = False
                 , roadmap = Roadmap.emptyRoadmap
                 }
 
@@ -1047,7 +1051,7 @@ applyArm g state n = \case
     OfWorkgraph (SliceChanged slice) -> going (inSlices (sliceChanged slice))
     OfWorkgraph (SliceDropped slice) -> going (inSlices (sliceDropped slice))
     OfWorkgraph (SliceMoved slice move) ->
-        going
+        going . (sliceHeld slice move state >>) $
             ( (\moved -> moved {endedUnreported = Map.delete slice moved.endedUnreported})
                 <$> inSlices (sliceMoved (fuelOf state) (Stamp n) slice move)
             )
@@ -1093,6 +1097,7 @@ unrefused state = state {refused = Nothing}
 taskSpawning ::
     OpenGraph -> Natural -> TaskId -> RunState -> Either Refusal RunState
 taskSpawning g n task state = do
+    taskHeld task state
     holder <- holderOf state task
     inFanAt holder.fan (Task.spawning (Stamp n) (askingChildren state) task) state
         >>= reopened g n holder.fan
@@ -1101,10 +1106,26 @@ childSpawned ::
     OpenGraph -> Natural -> Child -> RunState -> Either Refusal RunState
 childSpawned g n child state = case child.task of
     Tasked ref -> do
+        taskHeld ref.task state
         holder <- holderOf state ref.task
         standingAt holder.fan (atAwait g) state
         inFanAt holder.fan (Task.spawned (Stamp n) (askingChildren state) child) state
     Untasked -> forked g n state child
+
+-- | A plan change holds every task until the new breakdown is at work ('planHolds').
+taskHeld :: TaskId -> RunState -> Either Refusal ()
+taskHeld task state = when state.planHolds (Left (TaskHeld task))
+
+{- | A plan change holds a slice's next worker ('planHolds'), and no other
+move: a worker begun before it hands back, stops and merges as ever.
+-}
+sliceHeld :: SliceId -> SliceMove -> RunState -> Either Refusal ()
+sliceHeld slice move state = case move of
+    WorkerSent _ -> when state.planHolds (Left (SliceHeld slice))
+    WorkerStopped -> Right ()
+    WorkerEnded {} -> Right ()
+    SliceMerged _ _ -> Right ()
+    WorktreeCut _ -> Right ()
 
 -- | A resumed child runs again: at the fan-out's merge, it reopens the fan-out for its hand-back.
 childResumed ::
@@ -1115,13 +1136,17 @@ childResumed g n child state = case childHolder state child of
   where
     resumed = Task.resumed (fuelOf state) (Stamp n) child
 
--- | An untasked child hands back wherever the run is, as an agent child does.
+{- | An untasked child hands back wherever the run is, as an agent child does.
+So does a task's while a plan change holds the run ('planHolds'): the child
+began before it, and the new breakdown waits for its end.
+-}
 childHandedBack ::
     OpenGraph -> RunId -> Said -> RunState -> Either Refusal RunState
 childHandedBack g child said state = case (untaskedFan state child, childHolder state child) of
     (Just fan, _) -> inFanAt fan handedBack state
     (Nothing, Just holder) ->
-        standingAt holder.fan takesIt state >> inFanAt holder.fan handedBack state
+        unless state.planHolds (standingAt holder.fan takesIt state)
+            >> inFanAt holder.fan handedBack state
     (Nothing, Nothing) -> takesIt state.at >> inFanHere handedBack state
   where
     handedBack = Task.handedBack child said
@@ -1525,6 +1550,7 @@ movedOn g n edge state =
     moved =
         state
             { at = edge.to
+            , planHolds = heldAt edge.to state
             , rounds = enter g n edge.back state.at edge.to state.rounds
             , meters = kept g edge.to state.meters
             }
@@ -1546,8 +1572,18 @@ replanned g n words' state =
                     state
                         { corrections = Map.insert n (correctedTo words') state.corrections
                         , agreed = BriefAgreed
+                        , planHolds = True
                         }
         Nothing -> Left (NothingToReplan words')
+
+-- | Whether a plan change still holds the run once it is at this node: the await of its slices or tasks lets go.
+heldAt :: Node -> RunState -> Bool
+heldAt to state = state.planHolds && not worked
+  where
+    worked = case to of
+        At place -> isJust (Fan.awaitedNamed place.name)
+        Out -> False
+        Exit -> False
 
 -- | Where a plan change takes a run of this flow: the arrow out of its @adjust@, if it has that step.
 replanEdge :: OpenGraph -> Maybe (Edge Node)
@@ -3129,7 +3165,10 @@ forward would stay with the run ('Ask.sendUp'), every question is only ruled.
 -}
 triaging :: RunState -> Asking -> Triaging
 triaging state asking = case upward state asking.from of
-    Ask.AnswerSelf -> RulesOnly
+    -- An old log ruled on a Confirm here, so a ruling stays beside the forward.
+    Ask.AnswerSelf -> case askedUpward state asking.question.kind asking.from of
+        Ask.AnswerSelf -> RulesOnly
+        Ask.Up _ -> RulesOrForwards
     Ask.Up above -> byRow state above asking
 
 {- | 'triaging' where a forward goes up to this one: the moves 'Ask.rule' and
@@ -3181,6 +3220,16 @@ upward :: RunState -> Asker -> Ask.Delivery
 upward state asker =
     Ask.sendUp (stageFor state.agreed asker) (deliver state.start.principal)
 
+{- | 'upward' for a question of this kind asked or forwarded now: a Confirm
+reaches the user at any stage ('Ask.sendKindUp').
+-}
+askedUpward :: RunState -> Ask.Kind -> Asker -> Ask.Delivery
+askedUpward state kind asker =
+    Ask.sendKindUp
+        kind
+        (stageFor state.agreed asker)
+        (deliver state.start.principal)
+
 {- | A forward of a question in triage that 'Ask.pass' refuses: once
 confirmed, one bound for the user is ruled. The shell refuses it; the fold
 checks the row only ('forwarded'), so a log from before the after-confirm
@@ -3191,7 +3240,7 @@ forwardRefused state qid = do
     asking <- forTriage state qid
     void . Bifunctor.first NotAllowed $
         Ask.pass
-            (upward state asking.from)
+            (askedUpward state asking.question.kind asking.from)
             (rungOf state)
             asking.question.kind
             asking.question
@@ -3242,6 +3291,7 @@ movedTo :: OpenGraph -> Natural -> RunState -> Node -> RunState
 movedTo g n state to =
     state
         { at = to
+        , planHolds = heldAt to state
         , rounds = enter g n Nothing state.at to state.rounds
         , meters = kept g to state.meters
         , askedHere = []

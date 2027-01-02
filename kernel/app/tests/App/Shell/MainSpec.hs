@@ -272,7 +272,7 @@ spec = describe "state over the doubles" $ do
 
                     drop 6 transcript `shouldBe` refinedTranscript
 
-            -- No level leaves a skip to the agent. A Confirm asked once the plan is confirmed stays with the run.
+            -- No level leaves a skip to the agent. A Confirm reaches the user after the confirm too.
             for_
                 [ ("low", lowPlanned <> [OpenPr, Commit] <> oneSlice)
                 , ("balanced", toImplement)
@@ -287,11 +287,11 @@ spec = describe "state over the doubles" $ do
                         let said = concat outs
                         ( filter ("skip it" `Text.isInfixOf`) said
                             , filter ("ASK Confirm" `Text.isPrefixOf`) said
-                            , confirm
+                            , any ("ASK user: " `Text.isPrefixOf`) confirm
                             )
                             `shouldBe` ( []
                                        , ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
-                                       , ["ANSWER yourself"]
+                                       , True
                                        )
 
             -- Sequences 6 and 12: a late change, its questions, then a handover.
@@ -316,6 +316,60 @@ spec = describe "state over the doubles" $ do
                                    , []
                                    , ["  Re-plan for: make it read-only"]
                                    )
+
+            -- Sequence 13, before the new plan: a slice at work goes on, one not begun waits.
+            it "starts no old slice after a plan change until the new plan's slice.done" $ \world -> do
+                _ <-
+                    drive world $
+                        Record ["fuel.set", "balanced"]
+                            : toSliceStep
+                                <> [ Slicing ["add", "s1", "one"]
+                                   , Slicing ["add", "s2", "two"]
+                                   , Record ["slice.done"]
+                                   , Slicing ["spawned", "s1"]
+                                   ]
+                succeeds world ["requirement", "add", "--from", "user", "It writes."]
+                succeeds world ["replan", "make it read-only"]
+                refused <- state world ["slice", "spawned", "s2"]
+                advice <- called world ["next"]
+                succeedsIn
+                    world
+                    "READY built\nBrief: v1\n"
+                    ["handback", "implementer", "--slice", "s1"]
+                _ <- driveOn world throughDerisk
+                atPlan <- called world ["next"]
+                _ <-
+                    driveOn world $
+                        [Planned]
+                            <> refinePasses
+                            <> [Record ["confirm.confirmed"], Record ["slice.done"]]
+                sent <- state world ["slice", "spawned", "s2"]
+
+                (refused.code, take 1 refused.err)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state slice spawned: a worker for slice s2 - the user changed the plan: no work starts until the new plan's slice.done or breakdown.done"
+                                   ]
+                               )
+                filter
+                    (\l -> any (`Text.isInfixOf` l) ["still at work", "slice s2", "spawn it now"])
+                    advice
+                    `shouldBe` [ "  still at work: slice s1 - stop only those whose slice or task the change touches; the rest finish, and their hand-backs are taken"
+                               , "  slice s2: held until the new plan's slice.done; the plan keeps, reworks or drops it"
+                               ]
+                filter ("  requirement " `Text.isPrefixOf`) atPlan
+                    `shouldBe` ["  requirement R1: It writes."]
+                sent.code `shouldBe` 0
+
+            it "runs a held slice's fix line, which goes on with the new plan" $ \world -> do
+                _ <- drive world (Record ["fuel.set", "balanced"] : toImplement)
+                succeeds world ["replan", "make it read-only"]
+                refused <- state world ["slice", "spawned", "s1"]
+                advice <- called world ["next"]
+                map (Text.takeWhile (/= '#')) (drop 1 (take 2 refused.err))
+                    `shouldBe` ["fix: state next "]
+                filter ("Re-plan for:" `Text.isInfixOf`) advice
+                    `shouldBe` ["  Re-plan for: make it read-only"]
 
             -- Sequence 13: the change comes with one slice merged and one not started.
             it "builds only the new plan's slice once a plan change dropped the old one" $ \world -> do
@@ -698,7 +752,7 @@ spec = describe "state over the doubles" $ do
                 ,
                     ( "NEEDS_DECISION plan wrong: no such table\n"
                     ,
-                        [ "  once the user agrees that the plan is wrong: state replan <text>, in their words"
+                        [ "  is the plan wrong? ask first: state ask --kind Confirm <question>; once the user agrees: state replan <text>, in their words"
                         ]
                     )
                 ]

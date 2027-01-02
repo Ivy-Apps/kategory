@@ -12,6 +12,7 @@ module Facts.Questions.Logic.Route (
     route,
     ask,
     sendUp,
+    sendKindUp,
     deliver,
 ) where
 
@@ -27,7 +28,7 @@ import Facts.Questions.Data.Derived.Routing (
 import Facts.Questions.Data.Derived.Ruling (Refusal)
 import Facts.Questions.Data.Stored.Question (
     Above (..),
-    Kind,
+    Kind (..),
     Question (..),
  )
 import Facts.Questions.Logic.Authority (authority)
@@ -71,6 +72,22 @@ sendUp stage above = case stage of
         TheUser -> AnswerSelf
         ParentRun _ -> Up above
         TheCaller -> Up above
+
+{- | 'sendUp' for a question of this kind. A Confirm goes up at any stage:
+after the confirm it asks whether the plan itself still holds, and only the
+user's words change a confirmed plan.
+-}
+sendKindUp :: Kind -> PlanStage -> Above -> Delivery
+sendKindUp kind stage above = case kind of
+    Confirm -> Up above
+    Fact -> staged
+    Pick -> staged
+    Design -> staged
+    Scope -> staged
+    Security -> staged
+    Stuck -> staged
+  where
+    staged = sendUp stage above
 
 -- | Where a forwarded question goes: up to whoever started the run.
 deliver :: Principal -> Above

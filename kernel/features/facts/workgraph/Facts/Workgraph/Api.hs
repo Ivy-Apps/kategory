@@ -102,6 +102,7 @@ module Facts.Workgraph.Api (
     sliceText,
     sliceWorked,
     standing,
+    working,
     worktreeOf,
 
     -- * Slices, as text
@@ -109,6 +110,7 @@ module Facts.Workgraph.Api (
     capSpentText,
     closedOn,
     drawnSliceLine,
+    heldSliceLine,
     sliceLine,
 
     -- * A task, as text
@@ -321,6 +323,7 @@ import Facts.Workgraph.Logic.Slice (
     sliceText,
     sliceWorked,
     standing,
+    working,
     worktreeOf,
  )
 import Facts.Workgraph.Logic.Task (
@@ -400,6 +403,7 @@ import Facts.Workgraph.View.Slices (
     capSpentText,
     closedOn,
     drawnSliceLine,
+    heldSliceLine,
     sliceLine,
     sliceMoveText,
  )

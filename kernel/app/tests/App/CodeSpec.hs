@@ -324,6 +324,8 @@ foldReachableWhenStrict = \case
     StillOpen {} -> True
     NothingToExtend -> True
     NothingToReplan {} -> True
+    SliceHeld {} -> True
+    TaskHeld {} -> True
     AskedTwice {} -> True
     NotPending {} -> True
     AlreadyForwarded {} -> True
@@ -716,6 +718,8 @@ constructorSamples given =
         , StillOpen 2
         , NothingToExtend
         , NothingToReplan (verbatim "it's read-only")
+        , SliceHeld (sliceId "s1")
+        , TaskHeld (TaskId "t1")
         , NoSingleState (StateName "nowhere")
         , AskedTwice qid
         , NotPending qid

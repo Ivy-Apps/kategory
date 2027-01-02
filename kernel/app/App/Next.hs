@@ -275,6 +275,7 @@ import Facts.Workgraph.Api (
     fixSliceAddUsage,
     goneCommand,
     handbackMissing,
+    heldSliceLine,
     orphanedText,
     recordTask,
     sliceAddUsage,
@@ -318,6 +319,7 @@ import Run.Fold (
     Budget (..),
     Stuck (..),
     Triaging (..),
+    askedUpward,
     awaitedBy,
     awaitedOpen,
     budgets,
@@ -329,7 +331,6 @@ import Run.Fold (
     stuck,
     stuckExits,
     triaging,
-    upward,
     usedUp,
  )
 import Run.Role (RoleDef (..), SkipHere (..), fuelTakes, isPick, skipHere)
@@ -405,6 +406,7 @@ import Shared.Stored.StepArtifact (
     VerdictKey (..),
     epicOnBranch,
     judgementText,
+    nonBlankText,
     parseSha,
     runFlowName,
     taskIdText,
@@ -1374,7 +1376,10 @@ atOnce at ended state =
         , triage = childStops (fuelOf state) here
         , record = recordsFinished here
         , resume = take room resumes
-        , spawn = take (room - length resumes) (readySpawns (askingChildren state) here)
+        , spawn =
+            if state.planHolds
+                then []
+                else take (room - length resumes) (readySpawns (askingChildren state) here)
         }
   where
     -- A resume or a spawn starts a child lead: at most 'Processes.Handover.Logic.Spawn.maxChildLeads' work at once.
@@ -1919,6 +1924,8 @@ factLines g facts state =
             , place.name `elem` [namedState gatherName, namedState deriskName, stepName PlanS]
             , Just c <- [correction state]
             ]
+        <> atWorkLines state
+        <> liveRequirementLines state
         <> [ spentText budget
            | (metered, budget) <- shownBudgets g state
            , meterHere g state.at metered.place
@@ -1941,7 +1948,7 @@ factLines g facts state =
         <> [ if atState (stepName SliceS)
                 then drawnSliceLine slice
                 else
-                    sliceLine
+                    (if state.planHolds then heldSliceLine else sliceLine)
                         (pipeHandback slice)
                         (fuelOf state)
                         state.endedUnreported
@@ -1977,6 +1984,48 @@ factLines g facts state =
         IsReady -> " (ready)"
         IsMerged -> " (merged)"
         IsClosed -> " (closed)"
+
+-- | While a plan change holds the run: who works on, and whom to stop.
+atWorkLines :: RunState -> [Text]
+atWorkLines state =
+    [ "still at work: "
+        <> Text.intercalate ", " atWork
+        <> " - stop only those whose slice or task the change touches; the rest finish, and their hand-backs are taken"
+    | state.planHolds
+    , not (null atWork)
+    ]
+  where
+    atWork =
+        [ Slice.sliceText slice.id
+        | slice <- Work.nodesOf Slice.sliceKind state.slices
+        , Slice.working state.slices slice.id
+        ]
+            <> [ "task " <> taskIdText task.id <> " (child " <> runIdText child.child.run <> ")"
+               | fan <- Map.elems state.fans
+               , child <- Work.running fan
+               , Just task <- [Task.childTask fan child.child.run]
+               ]
+
+{- | The requirements the run still holds, at @plan@ and @confirm@ once the plan
+changed: one the change made old is changed or dropped there, so no review
+judges the new work by it.
+-}
+liveRequirementLines :: RunState -> [Text]
+liveRequirementLines state =
+    [ line
+    | At place <- [state.at]
+    , place.name `elem` [stepName PlanS, stepName Confirm]
+    , not (Map.null state.corrections)
+    , not (null live)
+    , line <-
+        "requirements in force; one the change made old: state requirement change <id> <text>, or state requirement drop <id>"
+            : live
+    ]
+  where
+    live =
+        [ "requirement " <> requirementIdText rid <> ": " <> nonBlankText text
+        | (rid, text) <- Requirement.liveTexts state.requirements
+        ]
 
 {- | Whether a run of this flow lists the hand-backs left to triage beside its
 step, not first as a question to ask: an open question stops chief's timer.
@@ -2574,7 +2623,7 @@ ownAsk state qid how kind text labels =
     sent
         <$> Ask.route
             how
-            (upward state Itself)
+            (askedUpward state kind Itself)
             (rungOf state)
             question
   where
@@ -2916,7 +2965,11 @@ explained tools start advice =
         <> listed "options:" (runOptions advice.action)
         <> listed "outcomes:" advice.leads
         <> callerAnswers
-        <> [ "once the user agrees that the plan is wrong: state replan "
+        <> [ "is the plan wrong? ask first: state ask --kind "
+                <> kindName Ask.Confirm
+                <> " "
+                <> slotName QuestionSlot
+                <> "; once the user agrees: state replan "
                 <> slotName TextSlot
                 <> ", in their words"
            | TriageHandback _ line <- [advice.action]

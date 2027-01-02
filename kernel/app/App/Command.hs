@@ -1896,6 +1896,14 @@ noteFixSeparator = "\nfix: "
 fixLines :: (Foldable t) => t Text -> [Text]
 fixLines = map ("fix: " <>) . toList
 
+-- | A worker refused while a plan change holds the work not begun: the new plan lets it start.
+heldByReplan :: Text -> Failure
+heldByReplan work =
+    refused
+        ("a worker for " <> work)
+        "the user changed the plan: no work starts until the new plan's slice.done or breakdown.done"
+        (goOn `commented` "go on with the new plan; it keeps, reworks or drops this")
+
 {- | A command's refusal, as the reader acts on it: what, why, and the
 commands to run instead, each one shell line with every value the kernel
 knows filled in, and only a 'Slot' for the agent's own.
@@ -2120,6 +2128,8 @@ explain g strict fuel at = \case
                 <> " "
                 <> shellWord (verbatimText words')
             )
+    SliceHeld slice -> heldByReplan (Slice.sliceText slice)
+    TaskHeld task -> heldByReplan ("task " <> taskIdText task)
     AskedTwice qid -> question (Ask.AskedTwice qid)
     NotPending qid -> question (Ask.NotPending qid)
     AlreadyForwarded qid -> question (Ask.AlreadyForwarded qid)
@@ -2356,6 +2366,8 @@ refusalCode =
                 NothingToExtend -> "nothing_to_extend"
                 NoSingleState {} -> "no_single_state"
                 NothingToReplan {} -> "nothing_to_replan"
+                SliceHeld {} -> "held_by_replan"
+                TaskHeld {} -> "held_by_replan"
                 AskedTwice {} -> "asked_twice"
                 NotPending {} -> "not_pending"
                 AlreadyForwarded {} -> "already_forwarded"

@@ -2,6 +2,7 @@
 module Facts.Workgraph.View.Slices (
     atSlicesLine,
     drawnSliceLine,
+    heldSliceLine,
     sliceLine,
     capSpentText,
     closedOn,
@@ -131,6 +132,26 @@ sliceLine pipeHandback fuel unreported work slice =
     version = "v" <> tshow live
     briefed = if live > 1 then " at brief " <> version else ""
     countText count = tshow count.nth <> " of " <> tshow count.cap
+
+{- | 'sliceLine' while a plan change holds the run back: a slice that could
+take a worker waits for the new plan.
+-}
+heldSliceLine ::
+    Text -> Fuel -> Map SliceId (Maybe Text) -> SliceWork -> Slice -> Text
+heldSliceLine pipeHandback fuel unreported work slice =
+    case Slice.standing fuel work slice of
+        Sendable _ -> held
+        Waits _ -> held
+        MergedAt _ -> asEver
+        Built -> asEver
+        RunsLive -> asEver
+        RunsStale -> asEver
+        Spent _ -> asEver
+  where
+    asEver = sliceLine pipeHandback fuel unreported work slice
+    held =
+        sliceText slice.id
+            <> ": held until the new plan's slice.done; the plan keeps, reworks or drops it"
 
 -- | Slices by their ids: @a, b and c@.
 sliceList :: NonEmpty SliceId -> Text

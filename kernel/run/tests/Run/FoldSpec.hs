@@ -3234,6 +3234,41 @@ proposeWalk = describe "the propose block" $ do
                     nameAt <$> replayRun on [changed]
                         `shouldBe` Left (NothingToReplan (verbatim "use Postgres\nkeep the rest"))
 
+        it
+            "holds an old 10x task until the new breakdown is at work, and takes the hand-back of one begun"
+            $ do
+                let task = OfWorkgraph . TaskAdded 1 . (`plainTask` [])
+                    spawned child = OfWorkgraph . Spawned . childOf child
+                    built = OfEngine . (`Overridden` "the plan is agreed") . StateName
+                    begun =
+                        [ built "breakdown"
+                        , brokenInto (plainTask "t1" [])
+                        , task "t2"
+                        , spawned "c1" "t1"
+                        , changed
+                        ]
+                    doneBy child =
+                        OfWorkgraph
+                            (HandedBack (runId child) Nothing (Finished (oneLine "PR #1") Routine))
+                    tried events = nameAt <$> replay tenXGraph (logOf (byUser TenX :| events))
+                map
+                    (tried . (begun <>))
+                    [ [spawned "c2" "t2"]
+                    , [OfWorkgraph (Spawning (refTo "t2"))]
+                    , [built "breakdown", doneBy "c1"]
+                    ,
+                        [ built "breakdown"
+                        , doneBy "c1"
+                        , brokenInto (plainTask "t3" [])
+                        , spawned "c3" "t3"
+                        ]
+                    ]
+                    `shouldBe` [ Left (TaskHeld (TaskId "t2"))
+                               , Left (TaskHeld (TaskId "t2"))
+                               , Right (Just "breakdown")
+                               , Right (Just "engineers")
+                               ]
+
         it "spends no plan round: an 11th round is refused, a plan change is not" $
             atName <$> afterTenAdjusts [changed]
                 `shouldBe` Right (Just (StateName "gather"))

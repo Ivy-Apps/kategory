@@ -40,6 +40,7 @@ module Facts.Workgraph.Logic.Slice (
     worktreeOf,
     revisionsIn,
     standing,
+    working,
     handbackMissing,
 ) where
 
@@ -49,7 +50,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -261,6 +262,10 @@ runningAt work slice =
         | attempt <- reverse (Work.attemptsOf work slice)
         , attempt.life == Runs
         ]
+
+-- | A worker of the slice runs, at whichever version of its brief.
+working :: SliceWork -> SliceId -> Bool
+working work = isJust . runningAt work
 
 {- | The lines an implementer's brief opens with: the slice it works and
 the version of the slice's brief, which its hand-back names on a @Brief:@

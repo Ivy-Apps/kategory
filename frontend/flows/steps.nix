@@ -442,7 +442,7 @@ in
     };
     plan = {
       runner = "inline";
-      task = "Propose: write the plan in the notes directory, as the skill's Propose block says.";
+      task = "Propose: write the plan in the notes directory, as the skill's Propose block says. After a plan change it says, for each slice or task built or at work: keep, rework or drop.";
       tools = [
         "read"
         "edit"

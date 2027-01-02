@@ -145,6 +145,7 @@ import Shared.Stored.StepArtifact (
     PlanCall (ParentDecided),
     RunFlow (Leads),
     Shape (..),
+    TaskId,
     Url,
     parsePrUrl,
     runFlowName,
@@ -277,6 +278,11 @@ data RunState = RunState
     -- ^ What the run may hand a fresh agent, and where each line of it stands.
     , agreed :: Agreed
     -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
+    , planHolds :: Bool
+    {- ^ A plan change (@plan_changed@) holds back every slice and task not
+    begun, until the run is at the await that works the new plan's. Work
+    begun before it goes on.
+    -}
     , roadmap :: Roadmap
     -- ^ The items chief builds, in order, and how far each came: none before the first is added.
     }
@@ -371,6 +377,10 @@ data Refusal
       flow has no @adjust@ step, or the run logged no plan or design yet.
       -}
       NothingToReplan Verbatim
+    | -- | A worker for a slice while a plan change holds it ('planHolds').
+      SliceHeld SliceId
+    | -- | An agent or child run for a task while a plan change holds it ('planHolds').
+      TaskHeld TaskId
     | -- | The question was asked already, whether pending or closed.
       AskedTwice QId
     | NotPending QId

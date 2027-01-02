@@ -23,6 +23,7 @@ module Facts.Requirements.Api (
     groupSize,
     judgedAgainst,
     live,
+    liveTexts,
     lowCeiling,
     markdown,
     nextId,
@@ -53,6 +54,7 @@ import Facts.Requirements.Data.Derived.State (
     Requirements,
     empty,
     live,
+    liveTexts,
     nextId,
  )
 import Facts.Requirements.Data.Stored.Codec (

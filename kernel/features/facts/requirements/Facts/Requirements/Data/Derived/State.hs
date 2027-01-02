@@ -8,14 +8,16 @@ module Facts.Requirements.Data.Derived.State (
     empty,
     nextId,
     live,
+    liveTexts,
     Refusal (..),
     liveAt,
 ) where
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Facts.Requirements.Data.Stored.Requirement (Requirement)
+import Facts.Requirements.Data.Stored.Requirement (Requirement (..))
 import Shared.Stored.RequirementId (RequirementId, Version, firstId, nextAfter)
+import Shared.Stored.StepArtifact (NonBlank)
 
 -- | A live requirement at its version.
 data Versioned = Versioned {version :: Version, requirement :: Requirement}
@@ -43,6 +45,11 @@ nextId (Requirements entries) = case Map.lookupMax entries of
 -- | The live requirements, by id.
 live :: Requirements -> [(RequirementId, Versioned)]
 live (Requirements entries) = [(rid, versioned) | (rid, Live versioned) <- Map.toAscList entries]
+
+-- | Each live requirement's text, by its id, oldest first.
+liveTexts :: Requirements -> [(RequirementId, NonBlank)]
+liveTexts requirements =
+    [(rid, versioned.requirement.text) | (rid, versioned) <- live requirements]
 
 -- | Why a requirement's event is refused.
 data Refusal

@@ -60,6 +60,7 @@ module Facts.Questions.Api (
     rule,
     ruleCommand,
     rulingLine,
+    sendKindUp,
     sendUp,
 
     -- * Pending
@@ -171,7 +172,7 @@ import Facts.Questions.Logic.Decide (
     fromAbove,
  )
 import Facts.Questions.Logic.Evolve (evolve, evolveNeeds)
-import Facts.Questions.Logic.Route (deliver, route, sendUp)
+import Facts.Questions.Logic.Route (deliver, route, sendKindUp, sendUp)
 import Facts.Questions.Logic.Triage (pass, passOn, rule)
 import Facts.Questions.View.Asked (
     answerLine,
