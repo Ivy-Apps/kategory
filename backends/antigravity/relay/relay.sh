@@ -100,7 +100,7 @@ start_session() (
   unset "${!ANTIGRAVITY_@}" STATE_SESSION KATEGORY_LAUNCH_ID
   # By cd, as tmux would expand a folder's name given to new-session's -c.
   # run-shell's -c is taken as it is, but for a last `;`, which ends a command.
-  cd "$dir"
+  cd "$dir" || exit
   # Without TMUX: else a bare `tmux kill-server` of an agent ends its own session.
   exec "${scope[@]}" tmux -L "$tmux_name" \
     new-session -d -s "$tmux_name" -x 200 -y 50 \
@@ -149,7 +149,9 @@ await_bound() {
   local waited answer=
   for ((waited = 0; waited < bind_seconds; waited += 5)); do
     answer=$(state relay await bound --seconds 5 2>&1) && break
-    tmux_runs "$1" && running "$2" || break
+    if ! tmux_runs "$1" || ! running "$2"; then
+      break
+    fi
   done
   say "$answer"
 }
