@@ -12,7 +12,7 @@ import Engine.Run.Rung (Rung (..))
 import Facts.Questions.Data.Derived.Routing (Cond (..), Rule (..))
 import Facts.Questions.Data.Stored.Question (Kind (..))
 
--- | #351's table of who answers, row for row as #360 writes it, keyed by rung.
+-- | #351's table of who answers, as #360 writes it but for a lead's 'PlanSettles' cells, keyed by rung.
 authority :: Rung -> Kind -> Rule
 authority = \case
     -- A worker never answers: it hands every question to its engineer.
@@ -20,8 +20,8 @@ authority = \case
     Lead -> \case
         Fact -> Answers
         Pick -> Answers
-        Design -> Forwards
-        Scope -> Forwards
+        Design -> AnswersIf PlanSettles
+        Scope -> AnswersIf PlanSettles
         Confirm -> Forwards
         Security -> Forwards
         Stuck -> Forwards

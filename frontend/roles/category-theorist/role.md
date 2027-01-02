@@ -143,7 +143,7 @@ are not?". Sources `kernel/` and `docs/adr/`, output dir
 - a report is checked against the step graph and its verdict logged;
 - replaying the log gives the run state;
 - the next step is a pure function of that state and outside facts;
-- Fuel caps every loop.
+- Fuel caps every loop but a talk the user drives.
 
 You open the shipped example first. Then you draw: an agent's report on
 top, below it its verdict, its event, the log and the run state, then the

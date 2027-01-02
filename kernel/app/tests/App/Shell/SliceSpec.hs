@@ -478,7 +478,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             flagged
                 `shouldContain` [ "  slice s1: its worker ended with no hand-back recorded: pipe it in with state handback implementer --slice s1; it closed on: "
                                     <> Text.replicate 120 "x"
-                                    <> "..."
+                                    <> "...; if it waits there on a task of its own, leave it: it hands back once that ends"
                                 ]
 
         it "is not flagged once its real hand-back follows its closing message" $ \world -> do

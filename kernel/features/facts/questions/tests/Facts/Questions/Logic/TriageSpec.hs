@@ -30,6 +30,7 @@ import Facts.Questions.Testlib.QuestionGen (
 import Hedgehog (Gen, PropertyT, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Shared.Stored.Id (EventId (Numbered))
 import Shared.Stored.QId (QId)
 import Shared.Testlib.Spelled (oneLine, runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -84,15 +85,15 @@ spec = describe "Facts.Questions.Logic.Triage" $ do
 
     describe "triage" $ do
         it "refuses a ruling where the row forwards" $
-            beforeConfirm Lead (Reading Design (RuleOn reversible)) (asking Design)
-                `shouldBe` Left (MayNotRule askedQid Lead Design)
+            beforeConfirm Lead (Reading Stuck (RuleOn reversible)) (asking Stuck)
+                `shouldBe` Left (MayNotRule askedQid Lead Stuck)
 
         it "refuses a Security ruling with no basis" $
             beforeConfirm
                 Orchestrator
                 (Reading Security (RuleOn reversible))
                 (asking Security)
-                `shouldBe` Left (NoBasis askedQid)
+                `shouldBe` Left (NoBasis askedQid Security)
 
         it "accepts a Security ruling that names its basis" $
             fmap
@@ -168,7 +169,7 @@ spec = describe "Facts.Questions.Logic.Triage" $ do
                 Lead
                 (Reading Security (RuleOn reversible))
                 (asking Security)
-                `shouldBe` Left (NoBasis askedQid)
+                `shouldBe` Left (NoBasis askedQid Security)
 
         it "refuses a forward to the user" $
             triage (sendUp Confirmed TheUser) Lead (Reading Design PassOn) (asking Design)
@@ -182,15 +183,37 @@ spec = describe "Facts.Questions.Logic.Triage" $ do
                 (asking Design)
                 `shouldBe` Right (Forward (asking Design))
 
-        it "still refuses a ruling the row forwards to a parent run" $
-            triage
-                (sendUp Confirmed (ParentRun (runId "p1")))
-                Lead
-                (Reading Design (RuleOn reversible))
-                (asking Design)
-                `shouldBe` Left (MayNotRule askedQid Lead Design)
+    describe "under a parent run" $ do
+        it "accepts a ruling on what the plan settles that names the event settling it" $
+            [ ruledQid <$> underParent kind (Just (AnsweredBy (Numbered (runId "r7f2") 2)))
+            | kind <- [Design, Scope]
+            ]
+                `shouldBe` replicate 2 (Right (Just askedQid))
+
+        it "refuses one with no basis, an obvious one or the question's own id" $
+            [ underParent kind basis
+            | kind <- [Design, Scope]
+            , basis <- [Nothing, based.basis, Just (AnsweredBy (Numbered (runId "r7f2") 3))]
+            ]
+                `shouldBe` [Left (NoBasis askedQid kind) | kind <- [Design, Scope], _ <- [1 .. 3 :: Int]]
+
+        it "refuses a ruling on what the row forwards, whatever its basis" $
+            [ underParent kind basis
+            | kind <- [Confirm, Security, Stuck]
+            , basis <- [Nothing, Just (AnsweredBy (Numbered (runId "r7f2") 2))]
+            ]
+                `shouldBe` [ Left (MayNotRule askedQid Lead kind)
+                           | kind <- [Confirm, Security, Stuck]
+                           , _ <- [1 .. 2 :: Int]
+                           ]
   where
     beforeConfirm = triage (sendUp Planning TheUser)
+    underParent kind basis =
+        triage
+            (sendUp Confirmed (ParentRun (runId "p1")))
+            Lead
+            (Reading kind (RuleOn reversible {basis}))
+            (asking kind)
 
 genSecurity :: Gen Question
 genSecurity = (\q -> Question q.qid Security q.text) <$> genQuestion

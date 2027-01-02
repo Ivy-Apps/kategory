@@ -428,6 +428,7 @@ arms =
     [ Spawn (AgentRole "implementer") (Just (ForSlice (sliceId "S1")))
     , Ask Design "which store?"
     , Triage question RulesOrForwards
+    , Triage question RulesSettledOrForwards
     , Triage question RulesOnly
     , Triage question ForwardsOnly
     , AwaitAnswer question
@@ -464,6 +465,7 @@ armOf = \case
     Spawn {} -> ("spawn", Engineer)
     Ask {} -> ("ask", Engineer)
     Triage _ RulesOrForwards -> ("triage, rules or forwards", Engineer)
+    Triage _ RulesSettledOrForwards -> ("triage, rules what its plan settles or forwards", Engineer)
     Triage _ RulesOnly -> ("triage, rules only", Engineer)
     Triage _ ForwardsOnly -> ("triage, forwards only", Engineer)
     AwaitAnswer {} -> ("await answer", Engineer)

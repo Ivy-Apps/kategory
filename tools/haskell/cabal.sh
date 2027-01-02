@@ -31,6 +31,7 @@ run_test_bins() {
 # Runs the suite $2 through the function $1, with the hspec options the
 # words after them make.
 test_run() {
+  refuse_unlisted "$cabal_file"
   local how=$1 suite=$2
   shift 2
   local -a options
@@ -53,6 +54,7 @@ hspec_options() {
 # module no spec links is in neither. Unoptimized and in its own build dir, so
 # dist-newstyle stays warm. A red suite is reported too, and fails the run.
 run_coverage() {
+  refuse_unlisted "$cabal_file"
   local suite=$1 dir=dist-coverage status=0 binary
   local -a options hpc_flags build=(-v1 "--builddir=$dir" --enable-coverage -O0)
   shift
@@ -163,26 +165,36 @@ run_lint() {
 # Fills the caller's hs and cabal with the files to lint. With `--full`, every .hs
 # under the source dirs and the cabal file. Else the source and cabal files changed since
 # the merge-base with origin/main, untracked ones too; with no merge-base,
-# every file. CI lints every file that way: its sandbox has no git.
+# every file. CI lints every file that way: its sandbox has no git. A base $1,
+# such as the epic branch a task was cut from, stands in for origin/main and has
+# no such fallback: linting other files would hide a mistyped one.
 lint_targets() {
+  local base status=0
   case "$#:${1-}" in
-    0:) ;;
+    0:)
+      if ! base=$(git merge-base origin/main HEAD 2>/dev/null); then
+        full_targets
+        return
+      fi
+      ;;
     1:--full)
       full_targets
       return
       ;;
+    1:[!-]*)
+      base=$(git merge-base "$1" HEAD) || {
+        status=$?
+        echo "lint: no merge-base with $1, so nothing was linted" >&2
+        return "$status"
+      }
+      ;;
     *)
-      echo "usage: lint [--full]" >&2
+      echo "usage: lint [--full | <base>]" >&2
       return 2
       ;;
   esac
-  local base
-  if ! base=$(git merge-base origin/main HEAD 2>/dev/null); then
-    full_targets
-    return
-  fi
   local -a specs=() files=()
-  local dir file list status=0
+  local dir file list
   # `glob` magic, so `**` reads the same under GIT_GLOB_PATHSPECS or not.
   for dir in "${source_dirs[@]}"; do
     specs+=(":(glob)$dir/**/*.hs")
@@ -203,6 +215,9 @@ lint_targets() {
       *) cabal+=("$file") ;;
     esac
   done
+  if [ "$#" -eq 1 ] && [ "${#files[@]}" -eq 0 ]; then
+    echo "lint: no file to lint since $1"
+  fi
 }
 
 full_targets() {
@@ -248,19 +263,6 @@ run_format() {
   fourmolu-fixpoint "${files[@]}" || status=1
   cabal-fmt --inplace "$cabal_file" || status=1
   return "$status"
-}
-
-# Sets the array named $1 to every `.hs` under source_dirs, hidden ones too, as
-# fourmolu's own walk of a directory finds them.
-hs_files() {
-  local -n into=$1
-  local dir
-  into=()
-  shopt -s globstar nullglob dotglob
-  for dir in "${source_dirs[@]}"; do
-    into+=("$dir"/**/*.hs)
-  done
-  shopt -u globstar nullglob dotglob
 }
 
 # The quick runners' GHCi session, every component in one multi-unit repl.

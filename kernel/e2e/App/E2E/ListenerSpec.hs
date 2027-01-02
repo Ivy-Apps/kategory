@@ -4,6 +4,7 @@ loopback, each scenario on its own free port and its own store.
 module App.E2E.ListenerSpec (spec) where
 
 import App.E2E.Harness (Ran (..), Repo (..), state, stateSpec, storeOf)
+import App.E2E.Testlib.StoreRows (othersProjections, projectionsOf)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BS8
@@ -85,19 +86,14 @@ spec = stateSpec $ \bin _ -> describe "state listener" $ do
         "stores each request, rebuilding nothing, when another kernel's projections took the store"
         $ \repo ->
             listening bin repo $ \port _ -> do
-                SQLite.withConnection (storeOf repo) $ \conn ->
-                    for_
-                        [ "UPDATE projection_versions SET version = version + 1"
-                        , "DROP TABLE round_problems"
-                        ]
-                        (SQLite.execute_ conn)
-                others <- projectionsOf repo
+                othersProjections (storeOf repo)
+                others <- projectionsOf (storeOf repo)
 
                 posted port exported `shouldReturn` 200
                 posted port exported `shouldReturn` 200
 
                 -- Before any state command: its open rebuilds the projections.
-                projectionsOf repo `shouldReturn` others
+                projectionsOf (storeOf repo) `shouldReturn` others
                 stored bin repo `shouldReturn` ["req_011CVe2e\totel"]
 
     it "answers 413 to a plain body past the wire cap" $ \repo ->
@@ -181,17 +177,6 @@ stored :: FilePath -> Repo -> IO [Text]
 stored bin repo =
     drop 1 . (.out)
         <$> state bin repo ["sql", "SELECT request_id, source FROM usage"]
-
--- | The store's projection versions and its tables, read raw: no open of the kernel's.
-projectionsOf :: Repo -> IO ([(Text, Int)], [Text])
-projectionsOf repo = SQLite.withConnection (storeOf repo) $ \conn ->
-    (,)
-        <$> SQLite.query_ conn "SELECT name, version FROM projection_versions ORDER BY name"
-        <*> ( map SQLite.fromOnly
-                <$> SQLite.query_
-                    conn
-                    "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name"
-            )
 
 -- | A batch of one api_request, as Claude Code 2.1.348 exports it.
 exported :: ByteString

@@ -933,7 +933,7 @@ Available options:
 
 $ state ask --help
 Usage: state ask --kind Fact|Pick|Design|Scope|Confirm|Security|Stuck
-                 [--from <role|run>] [--to user] [--label <l>] <question>
+                 [--from <role|run>] [--to user|self] [--label <l>] <question>
 
   Ask a question: the run's, a worker's or a child's
 
@@ -941,8 +941,9 @@ Available options:
   --kind Fact|Pick|Design|Scope|Confirm|Security|Stuck
                            the question's kind
   --from <role|run>        the worker or child run that asked it
-  --to user                the run's own question, sent up at once: asked of the
-                           user, or handed back by a child
+  --to user|self           the run's own question: user sends it up at once,
+                           asked of the user or handed back by a child; self
+                           keeps a Design or Scope one here, to rule on
   --label <l>              a label to select it by later, as state sql reads the
                            labels table; repeatable
   -h,--help                Show this help text

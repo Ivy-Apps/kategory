@@ -32,6 +32,7 @@ setup() {
   stub ghc-pkg '[ "$2 $3 $4" = "unregister --force --unit-id" ] || exit 2
     for unit in "${@:5}"; do rm "${1#--package-db=}/$unit.conf" || exit 1; done'
   cd "$BATS_TEST_TMPDIR" || return
+  touch state.cabal
 }
 
 # Sources the format and lint runners find, one hidden and nested, and a file
@@ -69,6 +70,29 @@ write_sources() {
   stub cabal 'last=${!#}; [ "$1" = list-bin ] && echo "/built/${last#exe:}"; [ "$1" != test ] || echo "$STATE_BIN" >>"$log"; exit 0'
   run_test_bins state-e2e
   grep -qx /built/state "$log"
+}
+
+@test "a test runner refuses a spec the cabal file does not list, before it seeds or builds" {
+  package_repo
+  warm_dist . warm '-1 minute'
+  worktree fresh
+  cd "$BATS_TEST_TMPDIR/fresh/pkg"
+  local runner
+  for runner in run_test run_test_bins; do
+    run "$runner" unit-test
+    [ "$status" -eq 2 ]
+    [ "${lines[-1]}" = test/Spec.hs ]
+    [ ! -e dist-newstyle ]
+    [ ! -e "$log" ] || fail_showing "$log" "a build ran"
+  done
+}
+
+@test "coverage refuses a spec the cabal file does not list, before it builds" {
+  write_sources
+  run run_coverage unit-test
+  [ "$status" -eq 2 ]
+  [ "${lines[-1]}" = test/ASpec.hs ]
+  [ ! -e "$log" ] || fail_showing "$log" "a build ran"
 }
 
 @test "coverage runs the examples the pattern selects, built in its own dir" {
@@ -182,6 +206,47 @@ write_sources() {
   grep -qx -- 'fourmolu -q --mode check -- src/Kept.hs' "$log"
 }
 
+@test "lint with a base checks only the files changed since that branch, untracked ones too" {
+  package_repo
+  echo sibling >>src/Kept.hs
+  git commit -q -am "a sibling's change"
+  git update-ref refs/remotes/origin/epic/x HEAD
+  echo changed >>test/Spec.hs
+  git commit -q -am "my change"
+  echo mine >src/Deep/New.hs
+  run_lint origin/epic/x
+  grep -qx 'hlint -j --hint=/hlint.yaml -XGHC2024 test/Spec.hs src/Deep/New.hs' "$log"
+}
+
+@test "lint with a base and no file changed since it says so, and passes" {
+  package_repo
+  run run_lint origin/main
+  [ "$status" -eq 0 ]
+  [ "$output" = 'lint: no file to lint since origin/main' ]
+  [ ! -e "$log" ] || fail_showing "$log" "a linter ran"
+}
+
+@test "lint fails on a base git does not know, before running a linter" {
+  package_repo
+  echo changed >>src/Kept.hs
+  run run_lint origin/epic/nope
+  [ "$status" -eq 128 ]
+  [[ "${lines[-1]}" == 'lint: no merge-base with origin/epic/nope'* ]]
+  [ ! -e "$log" ] || fail_showing "$log" "a linter ran"
+}
+
+@test "lint fails on a base that shares no commit, before running a linter" {
+  package_repo
+  local apart
+  apart=$(git commit-tree -m apart 'HEAD^{tree}')
+  git update-ref refs/remotes/origin/apart "$apart"
+  echo changed >>src/Kept.hs
+  run run_lint origin/apart
+  [ "$status" -eq 1 ]
+  [[ "${lines[-1]}" == 'lint: no merge-base with origin/apart'* ]]
+  [ ! -e "$log" ] || fail_showing "$log" "a linter ran"
+}
+
 @test "lint checks the cabal file only when it changed" {
   package_repo
   echo changed >>state.cabal
@@ -210,7 +275,7 @@ write_sources() {
 @test "lint rejects an unknown argument before running a linter" {
   run run_lint --fast
   [ "$status" -eq 2 ]
-  [[ "$output" == *"usage: lint [--full]"* ]]
+  [[ "$output" == *"usage: lint [--full | <base>]"* ]]
   [ ! -e "$log" ] || fail_showing "$log" "a linter ran"
 }
 

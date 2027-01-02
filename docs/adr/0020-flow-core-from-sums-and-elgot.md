@@ -77,8 +77,8 @@ fixReReview =
   | `Extend` | the user is asked whether to go on; `extend` grants the budget again |
 
   A step with no `Meter` cannot be capped (a compile error). `graph`
-  refuses a `Loop` whose body caps no step, so every loop is bounded between
-  overrides.
+  refuses a `Loop` whose body caps no step. Every loop but a talk the user
+  drives is bounded between overrides.
 - **A pick and its action are two steps, two events.** The agent records
   the pick, `gather.research`, then the action's own event. The fold, the
   advice and the graph need no special case.
@@ -122,9 +122,10 @@ fixReReview =
 - **Ask bubbles up.** A nested flow's question is the enclosing run's.
   `AskHandler` means the run's `Principal`, a runtime value: the user for a
   run of their own, the parent run for a linked child, which rules or
-  forwards it. A parent link is `InFan` (a fan-out's child, with or
-  without a task) or `Direct` (`state init --parent <run>` at no fan-out).
-  The answer goes down to that child only.
+  forwards it. The child's lead keeps a `Design` or `Scope` question that its
+  confirmed plan or brief settles, and rules it. A parent link is `InFan`
+  (a fan-out's child, with or without a task) or `Direct` (`state init
+  --parent <run>` at no fan-out). The answer goes down to that child only.
 - **One pure handler per effect, for live and replay.** `Fold.handle ::
   Handler eff -> OpenGraph -> RunState -> Answering eff -> Either Refusal
   RunState`. Live turns a command into an event and appends it through

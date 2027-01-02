@@ -13,11 +13,11 @@ spec = describe "Facts.Workgraph.View.Slices" $ do
     describe "a worker's closing message" $ do
         it "shows its first line with words, stripped" $
             closedOn (Just "\n  \n  READY the parser  \nmore")
-                `shouldBe` "; it closed on: READY the parser"
+                `shouldBe` "; it closed on: READY the parser" <> unlessWaiting
         it "is cut past 120 characters, with dots only then" $
             map (closedOn . Just . (`Text.replicate` "a")) [120, 121]
-                `shouldBe` [ "; it closed on: " <> Text.replicate 120 "a"
-                           , "; it closed on: " <> Text.replicate 120 "a" <> "..."
+                `shouldBe` [ "; it closed on: " <> Text.replicate 120 "a" <> unlessWaiting
+                           , "; it closed on: " <> Text.replicate 120 "a" <> "..." <> unlessWaiting
                            ]
         it "says nothing for a worker that left none" $
             closedOn Nothing `shouldBe` ""
@@ -32,3 +32,6 @@ spec = describe "Facts.Workgraph.View.Slices" $ do
     it "at the await with no slice, counts several workers still running" $
         atSlicesLine ("at x: " <>) [] (<>) "implementer" "s1" 2 Work.empty
             `shouldBe` ("at x: no slice in the plan, 2 slice workers still running" :| [], Nothing)
+  where
+    unlessWaiting =
+        "; if it waits there on a task of its own, leave it: it hands back once that ends"

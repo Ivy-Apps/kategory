@@ -146,10 +146,14 @@ capSpentText = \case
     AttemptsOut cap -> "out of attempts, all " <> tshow cap <> " used"
 
 {- | A worker's closing message, its first line cut short: the lead reads
-whether it is the report before it pipes it in.
+whether it is the report before it pipes it in, or the words of a worker that
+only waits on its own background task.
 -}
 closedOn :: Maybe Text -> Text
-closedOn = foldMap (("; it closed on: " <>) . clippedLine closingWidth)
+closedOn = foldMap $ \closing ->
+    "; it closed on: "
+        <> clippedLine closingWidth closing
+        <> "; if it waits there on a task of its own, leave it: it hands back once that ends"
 
 -- | The characters of a closing message 'closedOn' shows.
 closingWidth :: Int

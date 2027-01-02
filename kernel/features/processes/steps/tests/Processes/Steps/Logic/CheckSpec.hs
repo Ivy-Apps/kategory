@@ -12,11 +12,28 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (Name (..), scopePath)
 import Engine.Graph.Graph (OpenGraph)
+import Engine.Graph.Step (EventName (..), OutcomeName (..))
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Run.Stored.Child (
+    Stop (..),
+    StopCause (Gave),
+    StopReason (Failed),
+ )
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Engine.Run.Stored.Principal (Principal)
 import Engine.Run.Stored.Span (SpanEnding (..), unreported)
-import Facts.Planning.Api (Outcome (DeriskResearchSpawned))
+import Facts.Delivery.Api (Outcome (GapsDone))
+import Facts.Planning.Api (
+    Outcome (ConfirmConfirmed, DeriskResearchSpawned, NotesDone),
+ )
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (..),
+    Kind (Confirm, Design),
+    QuestionEvent (Forwarded, QuestionParked),
+    Waits (..),
+ )
 import Facts.Requirements.Api (RequirementEvent (..), Requirements)
 import Facts.Requirements.Testlib.Edits (Edit (Add), edited, plan)
 import Facts.Review.Api (
@@ -61,16 +78,18 @@ import Processes.Steps.Logic.Pick (
     fixSlicing,
     unmetWithReReviewLeft,
  )
+import Processes.Steps.View.Refusal (FixLines (..), explain)
 import Run.Commands (ownersDone, reviewPlanDone)
 import Run.Event (Envelope, Event (..), stepTook, tookIn)
 import Run.Fold (RequirementsAt (..))
 import Run.Fold qualified as Fold
 import Run.State (RunState)
 import Run.Strictness (Strictness (..))
-import Run.Testlib.EventGen (genEvent)
-import Run.Testlib.LogLines (fuelSet, logOf, start, started)
+import Run.Testlib.EventGen (asksWhich, genEvent, userAnswered)
+import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.Outcomes (pickOf, skipOf)
 import Run.Testlib.RunGen (
+    childLead,
     flowGraph,
     g,
     replayedOn,
@@ -79,10 +98,17 @@ import Run.Testlib.RunGen (
     toSlice,
  )
 import Run.Testlib.SpanLines (leadSpawn)
-import Shared.Stored.FlowName (FlowName (PrReviewFlow), ReviewedFlow (..))
+import Shared.Console (Failure (..))
+import Shared.Stored.FlowName (
+    FlowName (ArchitectFlow, PrReviewFlow),
+    LedFlow (Architect),
+    ReviewedFlow (..),
+ )
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Problem (Problem (..))
+import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -93,7 +119,14 @@ import Shared.Stored.StepArtifact (
     RunFlow (..),
     VerdictKey (..),
  )
-import Shared.Testlib.Spelled (requirementId, shardId, sliceId, titled)
+import Shared.Testlib.Spelled (
+    oneLine,
+    requirementId,
+    runId,
+    shardId,
+    sliceId,
+    titled,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
@@ -126,6 +159,95 @@ spec = describe "a step's checks" $ do
         it "a pr-review's owners that leave a cause with no owner" $
             refusalOf Lenient atOwners OwnLog (stepTook OwnersDone)
                 `shouldBe` Just (UnownedCauses ownersDone (NoOwner (causeId 1) :| []) [])
+
+    describe
+        "checked refuses a confirm while the run's own Confirm waits, and names the command that closes it"
+        $ for_
+            [
+                ( "for this run to rule"
+                , []
+                , ForTriage
+                , "state rule r1:3 --answer \"<answer>\" --why \"<why>\" --cost \"<cost>\""
+                )
+            , ("for its answer", [sentUp], ForAnswer, "state answer r1:3 \"<answer>\"")
+            ,
+                ( "for an answer later"
+                , [sentUp, OfQuestion (QuestionParked openQid later)]
+                , ForLater later
+                , "state answer r1:3 \"<answer>\""
+                )
+            ]
+        $ \(name, since, waits, fix) -> it name $ do
+            let refused = refusalOf Lenient (confirming (ownConfirm : since)) OwnLog confirmed
+            refused `shouldBe` Just (ConfirmUnanswered openQid waits)
+            map (Text.strip . Text.takeWhile (/= '#')) (foldMap fixesOf refused)
+                `shouldBe` [fix]
+
+    describe "checked takes a confirm"
+        $ for_
+            [ ("with no Confirm asked", [])
+            ,
+                ( "while a child's Confirm waits"
+                , [asksWhich openQid Confirm (ChildRun (runId "c1"))]
+                )
+            ,
+                ( "once its Confirm is answered"
+                , [ownConfirm, sentUp, userAnswered openQid (Chose "yes")]
+                )
+            ]
+        $ \(name, asked) ->
+            it name $
+                refusalOf Lenient (confirming asked) OwnLog confirmed `shouldBe` Nothing
+
+    describe
+        "checked refuses the outcome that ends the run while a question waits for triage"
+        $ for_
+            [ (run <> ", asked by " <> by, logged, asker)
+            | (run, logged) <-
+                [("a root run", atGaps), ("a child run", atGapsOf childLead.principal)]
+            , (by, asker) <-
+                [ ("the run", Itself)
+                , ("a worker", Subagent (AgentRole "researcher"))
+                , ("a child run", ChildRun (runId "c1"))
+                ]
+            ]
+        $ \(name, logged, asker) ->
+            it name $
+                refusalOf Lenient (logged [asksWhich openQid Design asker]) OwnLog gapsDone
+                    `shouldBe` Just (EndsInTriage (EventName (StateName "gaps") (OutcomeName "done")) openQid)
+
+    it
+        "checked refuses an architect's notes while a question waits for triage, its awaits all empty"
+        $ refusalOf Lenient (atNotes [ownDesign]) OwnLog notesDone
+            `shouldBe` Just
+                ( EndsInTriage
+                    (EventName (StateName "architect/notes") (OutcomeName "done"))
+                    openQid
+                )
+
+    describe "checked takes"
+        $ for_
+            [ ("the run's last outcome with no question asked", atGaps [], gapsDone)
+            , ("an architect's notes with no question asked", atNotes [], notesDone)
+            , ("it once the question is forwarded", atGaps [ownDesign, sentUp], gapsDone)
+            ,
+                ( "it once the question is parked"
+                , atGaps [ownDesign, sentUp, OfQuestion (QuestionParked openQid later)]
+                , gapsDone
+                )
+            ,
+                ( "an outcome that is not the last, a question in triage"
+                , confirming [ownDesign]
+                , confirmed
+                )
+            ]
+        $ \(name, logged, event) ->
+            it name $ refusalOf Lenient logged OwnLog event `shouldBe` Nothing
+
+    it
+        "checked leaves a stopped run's last outcome to the fold, a question in triage"
+        $ refusalOf Lenient (atGaps [ownDesign, stopped]) OwnLog gapsDone
+            `shouldBe` Nothing
 
     it "checked leaves a pick that lacks a verdict to the fold" $
         refusalOf Lenient judgedPick OwnLog finalPick `shouldBe` Nothing
@@ -179,6 +301,7 @@ spec = describe "a step's checks" $ do
                     , ("parent's requirements", reviewing /= OwnLog && not foldTakes)
                     , ("slice job", isJust (jobChanged state event))
                     , ("groups", isLeft (Fold.groupsWithinCap own state n event))
+                    , ("ends in triage", isJust (endsInTriage graph state n event))
                     , ("unmet", foldTakes && not (null (unmetWithReReviewLeft graph state event)))
                     , ("fix slices", foldTakes && isJust (fixSlicing graph state event))
                     ]
@@ -192,6 +315,17 @@ spec = describe "a step's checks" $ do
     duplicate = Dropped (Discarded (Discard (Duplicate kept) Nothing))
     noneLive = edited []
     blockers = OwnedBy (LaneSlot BlockersLane WholeDiff)
+    confirmed = stepTook ConfirmConfirmed
+    ownConfirm = asksWhich openQid Confirm Itself
+    stopped = OfEngine (Stopped (Stop (Gave Failed) "no access"))
+    sentUp = OfQuestion (Forwarded openQid TheUser)
+    later = oneLine "it can wait"
+    fixesOf = toList . (.fixes) . explain noFixLines (error "no fold refusal here")
+    noFixLines = FixLines "" "" "" id (const "")
+
+-- | The question 'confirming' or 'atGaps' logs first.
+openQid :: QId
+openQid = QId (runId "r1") 3
 
 -- | A run's graph and its log.
 type Logged = (OpenGraph, NonEmpty Envelope)
@@ -241,6 +375,7 @@ refusable =
     , (("a requirement in no group", judgedPick), planDone)
     , (("a Re-review left", judgedPick), finalNotMet)
     , (("a fix slice live", fixDrawn), finalPick)
+    , (("the last step, a question in triage", atGaps [ownDesign]), gapsDone)
     ]
 
 events :: [Event]
@@ -253,7 +388,20 @@ events =
     , finalPick
     , planDone
     , stepTook OwnersDone
+    , gapsDone
     ]
+
+-- | The run's own question, in triage.
+ownDesign :: Event
+ownDesign = asksWhich openQid Design Itself
+
+-- | The engineer flow's last outcome.
+gapsDone :: Event
+gapsDone = stepTook GapsDone
+
+-- | The outcome that ends an architect's talk, and the run where no child works.
+notesDone :: Event
+notesDone = tookIn (scopePath "architect") NotesDone
 
 enough, research, jobChange, reviewerSent :: Event
 enough = Took mempty (pickOf "risk" "enough")
@@ -322,8 +470,37 @@ judgedPick =
             <> [OfRequirement (RequirementAdded (requirementId 1) (plan "it builds"))]
 fixDrawn = engineer $ toPick <> [OfWorkgraph (SliceAdded (fixSlice "f1"))]
 
+-- | An engineer at its confirm, then these events, from seq 3.
+confirming :: [Event] -> Logged
+confirming = engineer . movedTo "confirm"
+
+-- | A root engineer at its last step, then these events, from seq 3.
+atGaps :: [Event] -> Logged
+atGaps = atGapsOf start.principal
+
+-- | 'atGaps' of a run this principal started.
+atGapsOf :: Principal -> [Event] -> Logged
+atGapsOf principal = engineerOf principal . movedTo "gaps"
+
+-- | An architect at its talk's notes, then these events, from seq 3.
+atNotes :: [Event] -> Logged
+atNotes events' =
+    ( flowGraph ArchitectFlow
+    , logOf $
+        OfEngine (Started start {flow = Leads Architect})
+            :| fuelSet Balanced
+            : movedTo "architect/notes" events'
+    )
+
+movedTo :: Text -> [Event] -> [Event]
+movedTo step = (OfEngine (Overridden (StateName step) "a test's move") :)
+
 engineer :: [Event] -> Logged
-engineer after = (g, logOf (started :| fuelSet Balanced : after))
+engineer = engineerOf start.principal
+
+engineerOf :: Principal -> [Event] -> Logged
+engineerOf principal after =
+    (g, logOf (OfEngine (Started start {principal}) :| fuelSet Balanced : after))
 
 fixSlice :: Text -> Slice
 fixSlice name = Slice (sliceId name) [] (titled "fix") (Fixes (Row (Label "A") :| []))

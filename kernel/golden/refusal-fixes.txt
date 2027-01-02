@@ -53,7 +53,7 @@ confirmed_rules
 not_above
   fix: state answer r7f2:2 "<answer>"  # with no --by: whoever started the run answers
 unknown_basis
-  fix: state rule r7f2:2 --answer "<answer>" --why "<why>" --cost "<cost>" --basis "obvious:<why>"  # or --basis with the id of the line that answered it
+  fix: state rule r7f2:2 --answer "<answer>" --why "<why>" --cost "<cost>" --basis "<event-id>"  # the id of the line that answered or settles it
 unknown_task
   fix: state task add t1 "<title>" --base on_default --branch "<branch>" --fuel balanced  # only if it is a new task
 still_running
@@ -311,6 +311,10 @@ re_review_left
   fix: state record pick.loop --verdict R2=not-met  # with the same --row flags: a fixer fixes them, then a re_review checks the fix
 no_requirement
   fix: state requirement add --source plan "<text>"  # one per thing the change must do, from the PR's text and linked issue
+confirm_unanswered
+  fix: state rule r7f2:2 --answer "<answer>" --why "<why>" --cost "<cost>"  # once the answer is yes, record confirm.confirmed again
+ends_in_triage
+  fix: state next
 reviewers_past_cap
   fix: state record review_plan.done "<tier>"  # with fewer requirement groups after it, and the switches it had
   fix: state shard drop "<id>"  # fewer shards, as each takes every lane; then record review_plan.done again
@@ -442,6 +446,16 @@ strict_hatch
 unowned_causes
   fix: state cause C2 --owner "<lane>"  # a lane state show lists, @shard after it on a planned shard; then record owners.done again
   fix: state cause C2 --settled --why "<why>"  # when no lane answers for it; then record owners.done again
+no_basis
+  fix: state rule r7f2:2 --answer "<answer>" --why "<why>" --cost "<cost>" --basis "<event-id>"  # the id of the line that answered or settles it
+  fix: state forward r7f2:2  # to send it up
+no_basis
+  fix: state rule r7f2:2 --answer "<answer>" --why "<why>" --cost "<cost>" --basis "<event-id>"  # the id of the line that answered or settles it
+  fix: state forward r7f2:2  # to send it up
+confirm_unanswered
+  fix: state answer r7f2:2 "<answer>"  # once the answer is yes, record confirm.confirmed again
+confirm_unanswered
+  fix: state answer r7f2:2 "<answer>"  # once the answer is yes, record confirm.confirmed again
 roadmap_item_cycle
   fix: state roadmap add lower --brief "<run>:<seq>" --role engineer  # to add it: leave it out of its own --after
   fix: state roadmap change lower --after "<id>"  # to change it: all it needs but itself, or none

@@ -30,6 +30,7 @@ import Effectful.Exception (catch, throwIO)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
 import Engine.Run.Stored.Event (EngineEvent (SessionStarted, Stopped))
+import Facts.Delivery.Api (Outcome (GapsDone))
 import Facts.Workgraph.Api (WorkgraphEvent (Spawned))
 import Processes.Chief.Api (
     ActCase (ArchivedCase),
@@ -51,6 +52,7 @@ import Processes.Hooks.Api (
 import Run.Event (
     Envelope (..),
     Event (Observed, OfEngine, OfWorkgraph, SelfResumed),
+    stepTook,
  )
 import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Effects.Git (Git (..), LockReason (..))
@@ -298,22 +300,24 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                            , 0
                            )
 
-        it "leaves only the user's hand once its run finished with it in triage" $ \world -> do
-            agent <- agentOf world []
-            agentRecords world [["override", "gaps", "the", "test", "ends", "here"]]
-            qid <- asAgent world (askedQId world picking)
-            asAgent world (succeeds world ["record", "gaps.done"])
+        it
+            "leaves only the user's hand once its run finished with it in triage, as an older kernel let it"
+            $ \world -> do
+                agent <- agentOf world []
+                agentRecords world [["override", "gaps", "the", "test", "ends", "here"]]
+                qid <- asAgent world (askedQId world picking)
+                editLogIn world agentNotes (appendEvent (stepTook GapsDone))
 
-            refused <- refusal world "" (archive agent)
+                refused <- refusal world "" (archive agent)
 
-            refused
-                `shouldBe` ( "state chief: question "
-                                <> qid
-                                <> " - run "
-                                <> agent
-                                <> " still asks it: which lib?"
-                           , [byHand]
-                           )
+                refused
+                    `shouldBe` ( "state chief: question "
+                                    <> qid
+                                    <> " - run "
+                                    <> agent
+                                    <> " still asks it: which lib?"
+                               , [byHand]
+                               )
 
     describe "the pass" $ do
         it "names the session of a finished run, nobody at work, and logs nothing" $ \world -> do

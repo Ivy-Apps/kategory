@@ -53,9 +53,11 @@ data Proposal = Proposal
     }
     deriving stock (Eq, Show)
 
--- | Why a ruling on a 'Security' question may stand without the user.
+{- | What a ruling rests on: why one on a 'Security' question may stand without
+the user, or the event that settles a 'Design' or 'Scope' one in a child run.
+-}
 data Basis
-    = -- | The user's earlier answer.
+    = -- | The event that answered it, such as the user's earlier answer, or that settles it.
       AnsweredBy EventId
     | -- | Why the answer is obvious.
       Obvious OneLine

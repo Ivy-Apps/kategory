@@ -98,7 +98,7 @@ def test_a_long_foreground_sleep_is_denied_with_the_wait_hint(tmp_path: Path) ->
 
 
 def test_a_large_cat_is_denied_with_the_read_hint(tmp_path: Path) -> None:
-    _ = (tmp_path / "huge").write_bytes(bytes(20_000))
+    _ = (tmp_path / "huge").write_bytes(bytes(26_000))
 
     told = answer(shell(tmp_path, "cat huge"))
 
@@ -109,7 +109,7 @@ def test_an_unbounded_read_of_a_large_file_is_denied_with_the_read_hint(
     tmp_path: Path,
 ) -> None:
     huge = tmp_path / "huge"
-    _ = huge.write_bytes(bytes(20_000))
+    _ = huge.write_bytes(bytes(26_000))
 
     told = answer(before("read", {"path": str(huge)}, directory=tmp_path))
 
@@ -118,7 +118,7 @@ def test_an_unbounded_read_of_a_large_file_is_denied_with_the_read_hint(
 
 def test_a_bounded_read_of_a_large_file_goes_on(tmp_path: Path) -> None:
     huge = tmp_path / "huge"
-    _ = huge.write_bytes(bytes(20_000))
+    _ = huge.write_bytes(bytes(26_000))
     args: JsonObject = {"path": str(huge), "offset": 1, "limit": 20}
 
     assert answer(before("read", args, directory=tmp_path)) == {}

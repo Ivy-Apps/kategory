@@ -11,7 +11,6 @@ import Facts.Questions.Testlib.QuestionGen (genQuestion)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Fold (Triaging (..))
 import Run.Testlib.SessionGen (genWorker)
 import Shared.Stored.StepArtifact (Url (..))
 import Shared.Testlib.IdGen (genRunId, genSliceId, genTaskId)
@@ -23,9 +22,7 @@ genAction =
     Gen.choice
         [ Advice.Spawn <$> genAgentRole <*> Gen.maybe genAssignment
         , Advice.Ask <$> Gen.enumBounded <*> genText
-        , Advice.Triage
-            <$> genQuestion
-            <*> Gen.element [RulesOrForwards, RulesOnly, ForwardsOnly]
+        , Advice.Triage <$> genQuestion <*> Gen.enumBounded
         , Advice.AwaitAnswer <$> genQuestion
         , Advice.OnHold <$> genQuestion <*> genOneLine
         , Advice.AwaitOn
