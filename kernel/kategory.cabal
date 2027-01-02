@@ -494,6 +494,7 @@ library facts-notes
     , kategory:shared
     , optparse-applicative
     , text
+    , time
 
 library facts-planning
   import:          shared-properties
@@ -1109,6 +1110,7 @@ library processes-handover-stored
 
   build-depends:
     , aeson
+    , containers
     , kategory:engine
     , kategory:shared
     , text
@@ -1552,6 +1554,7 @@ library facts-notes-testlib
     , containers
     , hedgehog
     , kategory:facts-notes
+    , kategory:shared
     , kategory:shared-testlib
     , text
 

@@ -12,6 +12,7 @@ import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (AutonomousInstruction),
  )
+import Facts.Notes.Data.Stored.Retier (Retier (..))
 import Facts.Notes.Logic.Evolve (evolve)
 import Facts.Notes.Testlib.NotesGen (genNoteEvent, genNotes, genSeq)
 import Hedgehog (cover, forAll, (===))
@@ -32,7 +33,9 @@ spec = describe "the notes after an event" $ do
             case event of
                 ArtifactLogged _ _ _ _ tier -> Map.lookup logged after.tiers === Just tier
                 Noted _ _ _ tier -> Map.lookup logged after.tiers === Just tier
-                Retiered target (Ranked tier BySorting) -> Map.lookup target after.tiers === Just tier
+                Retiered target (Ranked tier _) -> Map.lookup target after.tiers === Just tier
+                Retiered target (Fixed tier _) -> Map.lookup target after.tiers === Just tier
+                Retiered _ (MergedUnder _) -> after === before
                 -- Core whatever tier the one it replaces had.
                 Instructed instruction _ ->
                     (Map.lookup logged after.instructions, Map.lookup logged after.tiers)
@@ -40,6 +43,8 @@ spec = describe "the notes after an event" $ do
                 StopgapSet at value reason ->
                     Map.lookup at after.stopgaps === Just (Stopgap logged value reason)
                 StopgapUnset at _ -> Map.lookup at after.stopgaps === Nothing
+                UserMessage _ -> after === before
+                FactLogged _ -> after === before
 
     it "others: every entry the event does not name stays as it was"
         . hedgehog
@@ -60,6 +65,8 @@ spec = describe "the notes after an event" $ do
                                 }
                     StopgapSet at _ _ -> notes {stopgaps = Map.delete at notes.stopgaps}
                     StopgapUnset at _ -> notes {stopgaps = Map.delete at notes.stopgaps}
+                    UserMessage _ -> notes
+                    FactLogged _ -> notes
             rest after === rest before
 
     it "replace: the instruction replaced is gone, and its tier with it" . hedgehog $ do
@@ -73,6 +80,8 @@ spec = describe "the notes after an event" $ do
                 Retiered _ _ -> Nothing
                 StopgapSet {} -> Nothing
                 StopgapUnset _ _ -> Nothing
+                UserMessage _ -> Nothing
+                FactLogged _ -> Nothing
         cover 2 "an instruction replaced" (isJust replaced)
         fmap
             (\old -> (Map.lookup old after.instructions, Map.lookup old after.tiers))

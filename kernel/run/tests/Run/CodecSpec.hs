@@ -3,6 +3,7 @@ first event, and the payload's JSON: its bytes, its laws and its spellings.
 -}
 module Run.CodecSpec (spec) where
 
+import Control.Monad (join)
 import Data.Aeson (Object, Value (..), encode, toJSON, withObject, (.:))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
@@ -98,13 +99,22 @@ import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap, gapText)
 import Facts.Notes.Api (
     About (..),
+    Cited (..),
     Instruction (..),
     InstructionKind (..),
+    Message (..),
+    MessageId (..),
     NoteEvent (..),
+    Origin (..),
+    Piece (..),
+    RankedBy (..),
+    Retier (MergedUnder, Ranked),
     StopgapAt (..),
+    lineSpan,
  )
+import Facts.Notes.Api qualified as Note (Fact (..), Retier (Fixed))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
-import Facts.Planning.Api (Outcome (..))
+import Facts.Planning.Api (Outcome (..), PlanningEvent (..))
 import Facts.Questions.Api (
     Above (..),
     Asker (..),
@@ -326,6 +336,7 @@ import Shared.Stored.FlowName (
     flowText,
  )
 import Shared.Stored.Fuel (Fuel (..), fuelName)
+import Shared.Stored.FilePath (lineFrom, parsePath)
 import Shared.Stored.Id (
     AgentId (..),
     Digest (..),
@@ -387,6 +398,7 @@ import Shared.Testlib.Spelled (
     runId,
     shardId,
     sliceId,
+    spelled,
     titled,
     uri,
     verbatim,
@@ -571,10 +583,10 @@ spec = describe "Run.Codec" $ do
             , ("replan", Replan)
             , ("rounds", OutOfRounds)
             ]
-        $ \(spelled, reason) ->
-            it (Text.unpack spelled) $
+        $ \(word, reason) ->
+            it (Text.unpack word) $
                 eventOf
-                    (stored "stop" ("{\"reason\":\"" <> spelled <> "\",\"detail\":\"why\"}"))
+                    (stored "stop" ("{\"reason\":\"" <> word <> "\",\"detail\":\"why\"}"))
                     `shouldBe` Right (OfEngine (Stopped (Stop (Gave reason) "why")))
 
     it
@@ -1664,6 +1676,43 @@ spec = describe "Run.Codec" $ do
                 [("\"summary\":\"built\"", "\"summary\":\" \""), ("[\"ship\"]", "[\" \"]")]
                 `shouldSatisfy` all malformed
 
+    it "reads a tier stored before a retier could fix or merge as chosen by sorting" $
+        eventOf (stored "retiered" "{\"target\":12,\"tier\":\"useful\"}")
+            `shouldBe` Right (OfNote (Retiered 12 (Ranked Useful BySorting)))
+
+    it "refuses a retier whose keys mix a tier, a fix, a merge and the last resort" $
+        map
+            (eventOf . retieredTo)
+            [ ""
+            , ",\"text\":\"fixed\""
+            , ",\"rest\":true"
+            , ",\"tier\":\"core\",\"merged_into\":14"
+            , ",\"tier\":\"core\",\"text\":\"fixed\",\"rest\":true"
+            , ",\"text\":\"fixed\",\"merged_into\":14"
+            , ",\"merged_into\":14,\"rest\":true"
+            , ",\"tier\":\"core\",\"rest\":false"
+            , ",\"tier\":\"core\",\"text\":\" \""
+            ]
+            `shouldSatisfy` all malformed
+
+    it "refuses a fact that names a span or a piece alone, or a piece it does not know" $
+        map
+            (eventOf . factWith)
+            [ "\"span\":9"
+            , "\"piece\":\"line\""
+            , "\"span\":9,\"piece\":\"half\""
+            ]
+            `shouldSatisfy` all malformed
+
+    it "refuses a fact's cited lines that end before they start or count from 0" $
+        map
+            (eventOf . citing)
+            [(34, 33), (0, 3)]
+            `shouldSatisfy` all malformed
+
+    it "takes a fact's cited lines that are one line" $
+        eventOf (citing (33, 33)) `shouldSatisfy` isRight
+
     it "refuses picks naming a row twice" $
         decodeLine
             (encodeLine picked `replacing` ("\"rows\":[\"A\"]", "\"rows\":[\"A\",\"A\"]"))
@@ -1767,6 +1816,17 @@ spec = describe "Run.Codec" $ do
   where
     -- A row as stored under this type, its other columns those of @refused@.
     stored kind payload = (eventRow refused) {Row.eventType = kind, Row.payload = payload}
+    retieredTo keys =
+        (stored "retiered" ("{\"target\":12" <> keys <> "}")) {Row.schemaVersion = 2}
+    factWith keys = stored "fact" ("{\"text\":\"a find\"," <> keys <> "}")
+    citing :: (Int, Int) -> EventRow
+    citing (start, end) =
+        factWith $
+            "\"cited\":[{\"path\":\"a.hs\",\"start_line\":"
+                <> Text.pack (show start)
+                <> ",\"end_line\":"
+                <> Text.pack (show end)
+                <> ",\"text\":\"x\"}]"
     -- A session start that names no transcript and no directory.
     sessionOf harness origin model =
         OfEngine
@@ -2273,7 +2333,7 @@ eventGoldens =
             [ Ranked Useful BySorting
             , Ranked Archive BySorting
             , Ranked Core ByRest
-            , Fixed Core (verbatim "make it read only, dumb models too")
+            , Note.Fixed Core (verbatim "make it read only, dumb models too")
             , MergedUnder 14
             ]
     , OfNote
@@ -2281,19 +2341,23 @@ eventGoldens =
             ( Message
                 (MessageId (titled "3f1c5b1e-0d0a-4c43-9f0e-2b7f0a1f6a11"))
                 (verbatim "make it read only\n[image]")
-                (timeAt "2027-01-02T14:40:10.931Z")
+                (UTCTime (fromGregorian 2027 1 2) 52810.931)
             )
         )
         :| []
-    , OfNote (FactLogged (Fact (verbatim "Pages are 25,000 bytes") Nothing ByLead []))
+    , OfNote (FactLogged (Note.Fact (verbatim "Pages are 25,000 bytes") Nothing ByLead []))
         :| map
             (OfNote . FactLogged)
-            [ Fact
+            [ Note.Fact
                 (verbatim "1. No hook saves the prompt - hooks.nix:33 - verified")
                 (Just (titled "hooks.nix:33"))
                 (FromReport (SpanId 9) NumberedLine)
-                [Cited (pathAt "nix/hooks.nix") (linesAt 33 34) (verbatim "a = 1;\nb = 2;")]
-            , Fact (verbatim "## Notes") Nothing (FromReport (SpanId 9) Remainder) []
+                [ Cited
+                    (spelled "not a path" parsePath "nix/hooks.nix")
+                    (spelled "not a span" (\(from, to) -> join (lineSpan <$> lineFrom from <*> lineFrom to)) (33, 34))
+                    (verbatim "a = 1;\nb = 2;")
+                ]
+            , Note.Fact (verbatim "## Notes") Nothing (FromReport (SpanId 9) Remainder) []
             ]
     , OfPlanning (PlanChanged (verbatim "use Postgres instead\nkeep the rest")) :| []
     , HandedOver

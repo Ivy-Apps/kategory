@@ -44,6 +44,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Trigger (Trigger (..))
 import Shared.Testlib.IdGen (genTime)
+import Shared.Testlib.JsonGen (genIJsonNatural)
 import Shared.Testlib.PathGen (genAbsPath)
 import Shared.Testlib.Spelled (absolutePath, titled, verbatim)
 import Shared.Testlib.TaskGen (genRepo, genRunFlow)

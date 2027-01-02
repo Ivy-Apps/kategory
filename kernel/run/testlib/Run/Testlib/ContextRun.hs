@@ -52,6 +52,8 @@ import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, GapSourced, Gapped))
 import Facts.Gaps.Testlib.GapGen (genGap, genGapMove)
 import Facts.Notes.Api (
     NoteEvent (ArtifactLogged, Noted, Retiered, StopgapSet, StopgapUnset),
+    RankedBy (..),
+    Retier (..),
     StopgapAt (..),
     tiersFor,
  )

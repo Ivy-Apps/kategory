@@ -564,3 +564,15 @@ tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind"
 tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"denied"},"denial_reason":"no"}
 tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"no_verdict"},"denial_reason":"no"}
 tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"unavailable"},"denial_reason":"no"}
+fact	1	{"text":"Pages are 25,000 bytes"}
+fact	1	{"text":"1. No hook saves the prompt - hooks.nix:33 - verified","source":"hooks.nix:33","span":9,"piece":"line","cited":[{"path":"nix/hooks.nix","start_line":33,"end_line":34,"text":"a = 1;\nb = 2;"}]}
+fact	1	{"text":"## Notes","span":9,"piece":"remainder"}
+handover	1	{"reason":"context","summary":"slice A built","next_steps":["build slice B"],"changed":[7,12]}
+plan_changed	1	{"text":"use Postgres instead\nkeep the rest"}
+retiered	2	{"target":12,"tier":"core"}
+retiered	2	{"target":12,"tier":"useful"}
+retiered	2	{"target":12,"tier":"archive"}
+retiered	2	{"target":12,"tier":"core","rest":true}
+retiered	2	{"target":12,"tier":"core","text":"make it read only, dumb models too"}
+retiered	2	{"target":12,"merged_into":14}
+user_message	1	{"message_id":"3f1c5b1e-0d0a-4c43-9f0e-2b7f0a1f6a11","text":"make it read only\n[image]","sent":"2027-01-02T14:40:10.931Z"}

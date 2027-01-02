@@ -100,6 +100,8 @@ import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
     NoteEvent (..),
+    RankedBy (..),
+    Retier (..),
     tiersFor,
  )
 import Facts.Planning.Api (Outcome (..), Sing (PlanS))
@@ -2499,7 +2501,7 @@ spec = describe "Run.Fold" $ do
             before
                 <> [item]
                 <> between
-                <> [OfNote (Retiered (fromIntegral i + 1) tier)]
+                <> [OfNote (Retiered (fromIntegral i + 1) (Ranked tier BySorting))]
                 <> after
     -- The event, logged once the run walked its happy path to out.
     afterFinish event =

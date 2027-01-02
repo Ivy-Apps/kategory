@@ -66,6 +66,8 @@ import Facts.Notes.Api (
     InstructionKind (..),
     Location (..),
     NoteEvent (..),
+    RankedBy (..),
+    Retier (..),
     StopgapAt (..),
     stopgapKeyRule,
  )
@@ -990,7 +992,7 @@ spec = describe "App.Command" $ do
                     , "b"
                     ]
                 )
-                `shouldBe` Right (Handover Context (verbatim "half done") (verbatim "a" :| [verbatim "b"]))
+                `shouldBe` Right (Handover Context (verbatim "half done") (verbatim "a" :| [verbatim "b"]) mempty)
 
         it
             "takes --reviewed, else names the same command with it, a multi-line word one $'...' word"

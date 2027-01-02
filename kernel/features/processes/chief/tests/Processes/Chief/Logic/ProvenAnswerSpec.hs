@@ -22,6 +22,8 @@ import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
     NoteEvent (..),
+    RankedBy (..),
+    Retier (..),
  )
 import Facts.Questions.Api (
     Above (..),

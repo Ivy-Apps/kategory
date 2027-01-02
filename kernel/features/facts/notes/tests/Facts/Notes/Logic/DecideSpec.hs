@@ -13,6 +13,7 @@ import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (..),
  )
+import Facts.Notes.Data.Stored.Retier (RankedBy (..), Retier (..))
 import Facts.Notes.Logic.Decide (decide)
 import Facts.Notes.Logic.Tiers (tiersFor)
 import Facts.Notes.Testlib.NotesGen (
@@ -32,7 +33,7 @@ spec :: Spec
 spec = describe "a note's event" $ do
     it "archives a fleet run's current goal, and never moves it to useful" $
         map
-            (decide (const (Just (Bound CurrentFleetGoal))) Map.empty . Retiered 2)
+            (decide (const (Just (Bound CurrentFleetGoal))) Map.empty . Retiered 2 . (`Ranked` BySorting))
             [Archive, Useful, Core]
             `shouldBe` [Right (), Left (TierRefused 2 CurrentFleetGoal Useful), Right ()]
 
@@ -62,13 +63,16 @@ spec = describe "a note's event" $ do
                     , instruction.kind /= AutonomousInstruction
                     ]
                 endsMode kind = kind `elem` [AutonomousInstruction, RuleInstruction]
+                ranked n tier = case Map.lookup n movables of
+                    Nothing -> Just (UnknownItem n (Map.keys notes.instructions))
+                    Just Free -> Nothing
+                    Just (Bound bound)
+                        | tier `elem` tiersFor (Bound bound) -> Nothing
+                        | otherwise -> Just (TierRefused n bound tier)
                 refused = case event of
-                    Retiered n (Ranked tier BySorting) -> case Map.lookup n movables of
-                        Nothing -> Just (UnknownItem n (Map.keys notes.instructions))
-                        Just Free -> Nothing
-                        Just (Bound bound)
-                            | tier `elem` tiersFor (Bound bound) -> Nothing
-                            | otherwise -> Just (TierRefused n bound tier)
+                    Retiered n (Ranked tier _) -> ranked n tier
+                    Retiered n (Fixed tier _) -> ranked n tier
+                    Retiered _ (MergedUnder _) -> Nothing
                     Instructed _ Nothing -> Nothing
                     Instructed instruction (Just n)
                         | n `elem` inForce -> Nothing
@@ -80,6 +84,8 @@ spec = describe "a note's event" $ do
                     Noted {} -> Nothing
                     StopgapSet {} -> Nothing
                     StopgapUnset _ _ -> Nothing
+                    UserMessage _ -> Nothing
+                    FactLogged _ -> Nothing
             cover 3 "no item" (or [True | Just (UnknownItem _ _) <- [refused]])
             cover 1 "a tier it may not take" (or [True | Just TierRefused {} <- [refused]])
             cover
