@@ -9,8 +9,10 @@ module Processes.Handover.Data.Stored.Codec (
     tokensAt,
 ) where
 
+import Control.Monad ((>=>))
 import Data.Aeson (Object, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, Series)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Codec (handoverReasonText)
@@ -24,7 +26,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     relayRefusalText,
     spawnRefusalText,
  )
-import Shared.Stored.Codec (ijsonNatural, named, nonBlankAt, verbatimAt)
+import Shared.Stored.Codec (distinct, ijsonNatural, named, nonBlankAt, verbatimAt)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (parseVerbatim, verbatimText)
@@ -34,6 +36,7 @@ handoverData handover =
     "reason" .= handoverReasonText handover.reason
         <> "summary" .= verbatimText handover.summary
         <> "next_steps" .= fmap verbatimText handover.next
+        <> if Set.null handover.changed then mempty else "changed" .= handover.changed
 
 handoverReaders :: [(Text, Object -> Parser Handover)]
 handoverReaders =
@@ -44,6 +47,7 @@ handoverReaders =
                 <$> (obj .: "reason" >>= named "handover reason" (parseByName handoverReasonText))
                 <*> verbatimAt "summary" obj
                 <*> (obj .: "next_steps" >>= traverse (named "verbatim words" parseVerbatim))
+                <*> (obj .:? "changed" >>= maybe (pure mempty) (traverse ijsonNatural >=> distinct "changed fact"))
         )
     ]
 

@@ -6,18 +6,29 @@ module Facts.Notes.Data.Stored.Codec (
 
 import Control.Monad (when)
 import Data.Aeson (Object, Value, withObject, (.:), (.:?), (.=))
-import Data.Aeson.Encoding (Encoding, pair, pairs)
+import Data.Aeson.Encoding (Encoding, list, pair, pairs)
 import Data.Aeson.Types (Parser, Series)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
+import Facts.Notes.Data.Stored.Fact (
+    Cited (..),
+    Fact (..),
+    Origin (..),
+    firstLine,
+    lastLine,
+    lineSpan,
+    pieceText,
+ )
 import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
     InstructionKind (RuleInstruction),
     instructionKindText,
  )
+import Facts.Notes.Data.Stored.Message (Message (..), MessageId (..))
+import Facts.Notes.Data.Stored.Retier (RankedBy (..), Retier (..))
 import Facts.Notes.Data.Stored.Stopgap (
     StopgapAt (..),
     parseStopgapKey,
@@ -37,6 +48,7 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.Codec (
+    bothOrNeither,
     childTaskRefOf,
     ijsonNatural,
     ijsonOf,
@@ -45,6 +57,7 @@ import Shared.Stored.Codec (
     labelsOf,
     named,
     nonBlankAt,
+    pathNamed,
     pathOf,
     qidData,
     qidOf,
@@ -60,10 +73,12 @@ import Shared.Stored.Codec (
     unknownCase,
     verbatimAt,
  )
+import Shared.Stored.Field qualified as Field
+import Shared.Stored.FilePath (lineFrom, lineNumber, pathText)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.StepArtifact qualified as Artifact
-import Shared.Stored.Text (verbatimText)
+import Shared.Stored.Text (parseVerbatim, verbatimText)
 
 noteEventData :: NoteEvent -> Series
 noteEventData = \case
@@ -76,7 +91,7 @@ noteEventData = \case
     Noted topic text labels tier ->
         "topic" .= topic <> "text" .= text <> labelsData labels <> tierData tier
     -- The target is its line's seq in this run, as a void names its line.
-    Retiered n tier -> "target" .= n <> tierData tier
+    Retiered n retier -> "target" .= n <> retierData retier
     Instructed instruction replaces ->
         "instruction_kind" .= instructionKindText instruction.kind
             <> "text" .= verbatimText instruction.text
@@ -87,6 +102,8 @@ noteEventData = \case
             <> "value" .= ijsonValue value
             <> "reason" .= Artifact.nonBlankText reason
     StopgapUnset at reason -> stopgapAtData at <> "reason" .= Artifact.nonBlankText reason
+    UserMessage message -> messageData message
+    FactLogged fact -> factData fact
 
 noteEventReaders :: [(Text, Object -> Parser NoteEvent)]
 noteEventReaders =
@@ -114,7 +131,7 @@ noteEventReaders =
         , \obj ->
             Retiered
                 <$> (obj .: "target" >>= ijsonNatural)
-                <*> (obj .: "tier" >>= tierNamed)
+                <*> retierOf obj
         )
     ,
         ( "instructed"
@@ -138,7 +155,99 @@ noteEventReaders =
                 <$> stopgapAtOf obj
                 <*> nonBlankAt "reason" obj
         )
+    , ("user_message", fmap UserMessage . messageOf)
+    , ("fact", fmap FactLogged . factOf)
     ]
+
+{- | A tier, with a @text@ when it fixes the line and @rest@ when the last
+resort ranked it, or a @merged_into@ alone. A merged line has the tier of the
+one it stands under, so it names none.
+-}
+retierData :: Retier -> Series
+retierData = \case
+    Ranked tier by ->
+        tierData tier <> case by of
+            BySorting -> mempty
+            ByRest -> "rest" .= True
+    Fixed tier text -> tierData tier <> "text" .= verbatimText text
+    MergedUnder under -> "merged_into" .= under
+
+-- | Any other mix of the keys is refused: it has no one reading.
+retierOf :: Object -> Parser Retier
+retierOf obj = do
+    tier <- obj .:? "tier" >>= traverse tierNamed
+    text <- obj .:? "text" >>= traverse (named "verbatim words" parseVerbatim)
+    under <- obj .:? "merged_into" >>= traverse ijsonNatural
+    rest <- obj .:? "rest"
+    case (tier, text, under, rest) of
+        (Just to, Nothing, Nothing, Nothing) -> pure (Ranked to BySorting)
+        (Just to, Nothing, Nothing, Just True) -> pure (Ranked to ByRest)
+        (Just to, Just fixed, Nothing, Nothing) -> pure (Fixed to fixed)
+        (Nothing, Nothing, Just n, Nothing) -> pure (MergedUnder n)
+        _ -> fail "a retiered line holds a tier, with a text or rest: true or neither, or merged_into alone"
+
+messageData :: Message -> Series
+messageData message =
+    "message_id" .= Artifact.nonBlankText messageId
+        <> "text" .= verbatimText message.text
+        <> "sent" .= Field.encode Field.time message.sent
+  where
+    MessageId messageId = message.id
+
+messageOf :: Object -> Parser Message
+messageOf obj =
+    Message . MessageId
+        <$> nonBlankAt "message_id" obj
+        <*> verbatimAt "text" obj
+        <*> (obj .: "sent" >>= named "time" (Field.decode Field.time))
+
+-- | A report's fact names its span and piece, the lead's own neither.
+factData :: Fact -> Series
+factData fact =
+    "text" .= verbatimText fact.text
+        <> foldMap (("source" .=) . Artifact.nonBlankText) fact.source
+        <> originData fact.origin
+        <> case fact.cited of
+            [] -> mempty
+            places -> pair "cited" (list (pairs . citedData) places)
+  where
+    originData = \case
+        ByLead -> mempty
+        FromReport by piece -> "span" .= by.spanSeq <> "piece" .= pieceText piece
+
+factOf :: Object -> Parser Fact
+factOf obj =
+    Fact
+        <$> verbatimAt "text" obj
+        <*> (obj .:? "source" >>= traverse (named "source" Artifact.parseNonBlank))
+        <*> originOf
+        <*> (obj .:? "cited" >>= maybe (pure []) (traverse citedOf))
+  where
+    originOf = do
+        by <- obj .:? "span" >>= traverse spanIdOf
+        piece <- obj .:? "piece" >>= traverse (named "piece" (parseByName pieceText))
+        maybe ByLead (uncurry FromReport) <$> bothOrNeither "span" "piece" (by, piece)
+
+citedData :: Cited -> Series
+citedData place =
+    "path" .= pathText place.path
+        <> "start_line" .= lineNumber (firstLine place.lines)
+        <> "end_line" .= lineNumber (lastLine place.lines)
+        <> "text" .= verbatimText place.text
+
+citedOf :: Value -> Parser Cited
+citedOf = withObject "cited" $ \obj ->
+    Cited
+        <$> (obj .: "path" >>= pathNamed)
+        <*> ( (lineSpan <$> lineAt "start_line" obj <*> lineAt "end_line" obj)
+                >>= maybe (fail "end_line comes before start_line") pure
+            )
+        <*> verbatimAt "text" obj
+  where
+    lineAt key obj =
+        obj .: key
+            >>= ijsonNatural
+            >>= maybe (fail "a line counts from 1") pure . lineFrom
 
 -- | A stopgap's key, and its task when it is a task's, as a child's task is written.
 stopgapAtData :: StopgapAt -> Series

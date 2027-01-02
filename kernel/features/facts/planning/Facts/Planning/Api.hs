@@ -2,6 +2,12 @@
 and its ticket, and settle them with the user.
 -}
 module Facts.Planning.Api (
+    -- * Events
+    PlanningEvent (..),
+    planningEventType,
+    planningEventData,
+    planningEventReaders,
+
     -- * Gather
     GatherStep (..),
     Outcome (..),
@@ -23,6 +29,11 @@ module Facts.Planning.Api (
     ticketOf,
 ) where
 
+import Facts.Planning.Data.Stored.Codec (
+    planningEventData,
+    planningEventReaders,
+ )
+import Facts.Planning.Data.Stored.Event (PlanningEvent (..), planningEventType)
 import Facts.Planning.Data.Stored.Step.Gather (
     GatherStep (..),
     Outcome (..),

@@ -55,10 +55,11 @@ genHandover =
         <$> Gen.enumBounded
         <*> genVerbatim
         <*> Gen.nonEmpty (Range.linear 1 3) genVerbatim
+        <*> Gen.set (Range.linear 0 3) genIJsonNatural
 
 -- | A hand-over for this reason, with these next steps.
 handoverOf :: HandoverReason -> NonEmpty Text -> Handover
-handoverOf reason = Handover reason (verbatim "s") . fmap verbatim
+handoverOf reason next = Handover reason (verbatim "s") (fmap verbatim next) mempty
 
 genSession :: Gen Session
 genSession =

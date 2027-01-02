@@ -1658,7 +1658,7 @@ spec = describe "Run.Codec" $ do
     it "refuses a handover whose summary or a next step is blank" $
         let handedOver =
                 dumped . HandedOver $
-                    Handover Context (verbatim "built") (verbatim "ship" :| [])
+                    Handover Context (verbatim "built") (verbatim "ship" :| []) mempty
          in map
                 (decodeLine . replacing handedOver)
                 [("\"summary\":\"built\"", "\"summary\":\" \""), ("[\"ship\"]", "[\" \"]")]
@@ -2267,15 +2267,50 @@ eventGoldens =
         :| [ OfNote
                 (Noted "decisions" "the cap stays at 1 MiB" (runLabels ["design"]) Useful)
            ]
-    , OfNote (Retiered 12 Core)
-        :| [OfNote (Retiered 12 Useful), OfNote (Retiered 12 Archive)]
+    , OfNote (Retiered 12 (Ranked Core BySorting))
+        :| map
+            (OfNote . Retiered 12)
+            [ Ranked Useful BySorting
+            , Ranked Archive BySorting
+            , Ranked Core ByRest
+            , Fixed Core (verbatim "make it read only, dumb models too")
+            , MergedUnder 14
+            ]
+    , OfNote
+        ( UserMessage
+            ( Message
+                (MessageId (titled "3f1c5b1e-0d0a-4c43-9f0e-2b7f0a1f6a11"))
+                (verbatim "make it read only\n[image]")
+                (timeAt "2027-01-02T14:40:10.931Z")
+            )
+        )
+        :| []
+    , OfNote (FactLogged (Fact (verbatim "Pages are 25,000 bytes") Nothing ByLead []))
+        :| map
+            (OfNote . FactLogged)
+            [ Fact
+                (verbatim "1. No hook saves the prompt - hooks.nix:33 - verified")
+                (Just (titled "hooks.nix:33"))
+                (FromReport (SpanId 9) NumberedLine)
+                [Cited (pathAt "nix/hooks.nix") (linesAt 33 34) (verbatim "a = 1;\nb = 2;")]
+            , Fact (verbatim "## Notes") Nothing (FromReport (SpanId 9) Remainder) []
+            ]
+    , OfPlanning (PlanChanged (verbatim "use Postgres instead\nkeep the rest")) :| []
     , HandedOver
         ( Handover
             Context
             (verbatim "slice A built")
             (verbatim "build slice B" :| [verbatim "open the PR"])
+            mempty
         )
-        :| []
+        :| [ HandedOver
+                ( Handover
+                    Context
+                    (verbatim "slice A built")
+                    (verbatim "build slice B" :| [])
+                    (Set.fromList [7, 12])
+                )
+           ]
     , OfEngine
         ( SessionStarted
             ( Session

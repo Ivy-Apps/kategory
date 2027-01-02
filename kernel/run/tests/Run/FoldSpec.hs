@@ -4112,10 +4112,10 @@ userFacts = describe "the user's instructions and needs" $ do
             <$> replayed
                 [ OfNote (Noted "traps" "cold cache" mempty Core)
                 , OfNote (ArtifactLogged doc Nothing Nothing mempty Archive)
-                , OfNote (Retiered 1 Archive)
+                , OfNote (Retiered 1 (Ranked Archive BySorting))
                 , OfEngine (Stopped halt)
-                , OfNote (Retiered 1 Useful)
-                , OfNote (Retiered 2 Archive)
+                , OfNote (Retiered 1 (Ranked Useful BySorting))
+                , OfNote (Retiered 2 (Ranked Archive BySorting))
                 ]
             `shouldBe` Right (Map.fromList [(1, Useful), (2, Archive)])
 
@@ -4124,12 +4124,12 @@ userFacts = describe "the user's instructions and needs" $ do
             ( either (\case UnknownItem _ n _ -> Just n; _ -> Nothing) (const Nothing)
                 . replayed
             )
-            [ [OfNote (Retiered 1 Core)]
-            , [OfQuestion (UserNeeded need), OfNote (Retiered 1 Core)]
+            [ [OfNote (Retiered 1 (Ranked Core BySorting))]
+            , [OfQuestion (UserNeeded need), OfNote (Retiered 1 (Ranked Core BySorting))]
             ,
                 [ OfNote (Noted "traps" "cold cache" mempty Core)
                 , OfEngine (Voided 1 "wrong run")
-                , OfNote (Retiered 1 Core)
+                , OfNote (Retiered 1 (Ranked Core BySorting))
                 ]
             ]
             `shouldBe` [Just 1, Just 1, Just 1]
@@ -4150,7 +4150,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 let retier (before, _) seq' = do
                         movable <- evalMaybe (movableAt before n)
                         tier <- forAll (Gen.element (tiersFor movable))
-                        after <- evalEither (append g before (line seq' (OfNote (Retiered n tier))))
+                        after <- evalEither (append g before (line seq' (OfNote (Retiered n (Ranked tier BySorting)))))
                         case after of
                             Appended moved -> pure (moved, Just tier)
                             AlreadyLogged -> failure
@@ -4173,7 +4173,7 @@ userFacts = describe "the user's instructions and needs" $ do
             append
                 g
                 state
-                (line ((NonEmpty.last logged).seq + 1) (OfNote (Retiered n tier)))
+                (line ((NonEmpty.last logged).seq + 1) (OfNote (Retiered n (Ranked tier BySorting))))
                 === Left (UnknownItem state.run n (Map.keys state.instructions))
 
     it
@@ -4198,7 +4198,7 @@ userFacts = describe "the user's instructions and needs" $ do
             cover 3 "a fleet goal archived" (taken && tier == Archive)
             cover 3 "a current goal refused useful" (isCurrent && tier == Useful)
             before <- evalEither (replayedAs flow (instructed (toList told)))
-            case replayedAs flow (instructed (toList told) <> [OfNote (Retiered n tier)]) of
+            case replayedAs flow (instructed (toList told) <> [OfNote (Retiered n (Ranked tier BySorting))]) of
                 Right after -> do
                     taken === True
                     after.instructions === before.instructions
@@ -4211,12 +4211,12 @@ userFacts = describe "the user's instructions and needs" $ do
             (fmap (.tiers) . replayedAs (Leads Fleet))
             [
                 [ OfNote (Instructed goal Nothing)
-                , OfNote (Retiered 1 Archive)
-                , OfNote (Retiered 1 Core)
+                , OfNote (Retiered 1 (Ranked Archive BySorting))
+                , OfNote (Retiered 1 (Ranked Core BySorting))
                 ]
             ,
                 [ OfNote (Instructed goal Nothing)
-                , OfNote (Retiered 1 Archive)
+                , OfNote (Retiered 1 (Ranked Archive BySorting))
                 , OfNote (Instructed goal (Just 1))
                 ]
             ]
@@ -4227,9 +4227,9 @@ userFacts = describe "the user's instructions and needs" $ do
             <$> replayedAs
                 (Leads Fleet)
                 [ OfNote (Instructed goal Nothing)
-                , OfNote (Retiered 1 Archive)
-                , OfNote (Retiered 1 Useful)
-                , OfNote (Retiered 1 Core)
+                , OfNote (Retiered 1 (Ranked Archive BySorting))
+                , OfNote (Retiered 1 (Ranked Useful BySorting))
+                , OfNote (Retiered 1 (Ranked Core BySorting))
                 ]
             `shouldBe` Right (Map.singleton 1 Core)
 
@@ -4238,10 +4238,10 @@ userFacts = describe "the user's instructions and needs" $ do
             (Leads Fleet)
             [ OfNote (Instructed goal Nothing)
             , OfNote (Instructed goal Nothing)
-            , OfNote (Retiered 1 Useful)
-            , OfNote (Retiered 2 Archive)
-            , OfNote (Retiered 1 Core)
-            , OfNote (Retiered 1 Useful)
+            , OfNote (Retiered 1 (Ranked Useful BySorting))
+            , OfNote (Retiered 2 (Ranked Archive BySorting))
+            , OfNote (Retiered 1 (Ranked Core BySorting))
+            , OfNote (Retiered 1 (Ranked Useful BySorting))
             ]
             `shouldBe` Left (TierRefused 1 CurrentFleetGoal Useful)
 
@@ -4254,11 +4254,11 @@ userFacts = describe "the user's instructions and needs" $ do
             for_ (nonEmpty (ContextRun.movesIn before)) $ \moves -> do
                 move <- forAll (Gen.element moves)
                 (n, tier) <- case move of
-                    OfNote (Retiered n tier) -> pure (n, tier)
+                    OfNote (Retiered n (Ranked tier BySorting)) -> pure (n, tier)
                     other -> annotateShow other >> failure
                 was <- evalMaybe (Map.lookup n before.tiers)
                 once <- evalEither (replayedAs flow (events <> [move]))
-                let back = replayedAs flow (events <> [move, OfNote (Retiered n was)])
+                let back = replayedAs flow (events <> [move, OfNote (Retiered n (Ranked was BySorting))])
                     twice = replayedAs flow (events <> [move, move])
                 cover 20 "a tier changed, then changed back" (tier /= was && isRight back)
                 for_ back $ \after -> unseen after === unseen before
@@ -4299,8 +4299,8 @@ userFacts = describe "the user's instructions and needs" $ do
                 ( ownFlow
                 ,
                     [ OfNote (Instructed rule Nothing)
-                    , OfNote (Retiered 1 Useful)
-                    , OfNote (Retiered 1 Core)
+                    , OfNote (Retiered 1 (Ranked Useful BySorting))
+                    , OfNote (Retiered 1 (Ranked Core BySorting))
                     ]
                 , 1
                 )
@@ -4309,7 +4309,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 ( ownFlow
                 ,
                     [ OfNote (Instructed rule Nothing)
-                    , OfNote (Retiered 1 Useful)
+                    , OfNote (Retiered 1 (Ranked Useful BySorting))
                     , OfNote (Instructed rule (Just 1))
                     ]
                 , 1
@@ -4320,7 +4320,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 ,
                     [ OfNote (Instructed rule Nothing)
                     , OfNote (Instructed rule (Just 1))
-                    , OfNote (Retiered 2 Useful)
+                    , OfNote (Retiered 2 (Ranked Useful BySorting))
                     ]
                 , 1
                 )
@@ -4330,7 +4330,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 ,
                     [ OfNote (Instructed goal Nothing)
                     , OfNote (Instructed goal Nothing)
-                    , OfNote (Retiered 1 Useful)
+                    , OfNote (Retiered 1 (Ranked Useful BySorting))
                     ]
                 , 2
                 )
@@ -4407,9 +4407,9 @@ userFacts = describe "the user's instructions and needs" $ do
     chained =
         [ OfNote (Instructed goal Nothing)
         , OfNote (Instructed goal Nothing)
-        , OfNote (Retiered 2 Archive)
-        , OfNote (Retiered 2 Useful)
-        , OfNote (Retiered 1 Useful)
+        , OfNote (Retiered 2 (Ranked Archive BySorting))
+        , OfNote (Retiered 2 (Ranked Useful BySorting))
+        , OfNote (Retiered 1 (Ranked Useful BySorting))
         ]
     {- No line of the autonomous mode: only chief's run takes one, and once a rule
     replaced it, the void of a later line may be refused as 'RevivesMode', so

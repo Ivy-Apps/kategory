@@ -58,6 +58,7 @@ import Engine.Store.Upcast (
 import Facts.Feedback.Api (feedbackEventData, feedbackEventReaders)
 import Facts.Gaps.Api (gapEventData, gapEventReaders)
 import Facts.Notes.Api (noteEventData, noteEventReaders)
+import Facts.Planning.Api (planningEventData, planningEventReaders)
 import Facts.Questions.Api (questionEventData, questionEventReaders)
 import Facts.Requirements.Api (requirementEventData, requirementEventReaders)
 import Facts.Review.Api (
@@ -225,6 +226,7 @@ eventData = \case
     OfFeedback event -> feedbackEventData event
     OfGap event -> gapEventData event
     OfNote event -> noteEventData event
+    OfPlanning event -> planningEventData event
     OfQuestion event -> questionEventData event
     OfRequirement event -> requirementEventData event
     OfReview event -> reviewEventData render event
@@ -268,6 +270,7 @@ eventReaders =
         , owned OfFeedback feedbackEventReaders
         , owned OfGap gapEventReaders
         , owned OfNote noteEventReaders
+        , owned OfPlanning planningEventReaders
         , owned OfQuestion questionEventReaders
         , owned OfRequirement requirementEventReaders
         , owned OfReview (reviewEventReaders threadOwner)

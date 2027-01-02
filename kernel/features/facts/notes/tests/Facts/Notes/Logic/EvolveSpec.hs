@@ -32,7 +32,7 @@ spec = describe "the notes after an event" $ do
             case event of
                 ArtifactLogged _ _ _ _ tier -> Map.lookup logged after.tiers === Just tier
                 Noted _ _ _ tier -> Map.lookup logged after.tiers === Just tier
-                Retiered target tier -> Map.lookup target after.tiers === Just tier
+                Retiered target (Ranked tier BySorting) -> Map.lookup target after.tiers === Just tier
                 -- Core whatever tier the one it replaces had.
                 Instructed instruction _ ->
                     (Map.lookup logged after.instructions, Map.lookup logged after.tiers)

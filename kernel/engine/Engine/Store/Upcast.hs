@@ -63,6 +63,10 @@ data Upcaster
       trivial review tier, so a Low review seats as a Balanced one.
       -}
       TrivialRetired
+    | {- | @retiered@ v1 to v2: every v1 payload reads as it is. The version
+      keeps out a kernel that would show a fixed or merged line as it was.
+      -}
+      RetierFixesOrMerges
     | {- | The version at this place in the chain is no longer read, nor any
       below it. The step is never removed: its place holds the version number.
       -}
@@ -88,8 +92,8 @@ only one that wrote them; @tier.done@, @group.done@ and @judge.done@ retired
 with the review run's steps that wrote them, which @review_plan@ and
 @triage@ replace; @cleanup.done@ retired with the engineer's cleaner step
 (#810), which the review's unasked-scope duty replaces; the picks',
-@triaged@'s, the gathered diff's, the shards' and planted reviewers', and
-the review plan's upcasters.
+@triaged@'s, the gathered diff's, the shards' and planted reviewers',
+the retiers', and the review plan's upcasters.
 -}
 shipped :: Upcasts
 shipped =
@@ -111,6 +115,7 @@ shipped =
                 [ ("gathered", [FilesFiltered])
                 , ("pick.final", [PickVerdictsByText])
                 , ("pick.loop", [PickVerdictsByText])
+                , ("retiered", [RetierFixesOrMerges])
                 , ("review_plan.done", [TrivialRetired])
                 , ("reviewer_planted", [AfterRetired])
                 , ("shard", [AfterRetired])
@@ -166,6 +171,7 @@ upcast = \case
     FilesFiltered -> Right . overKey "files" (overArray filtered)
     AfterRetired -> Right . KeyMap.delete "after"
     TrivialRetired -> Right . KeyMap.delete "trivial"
+    RetierFixesOrMerges -> Right
     Dropped why -> const (Left why)
   where
     overArray f = \case

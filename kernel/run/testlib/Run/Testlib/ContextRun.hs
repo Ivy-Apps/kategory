@@ -282,6 +282,7 @@ contextOn state before =
             <$> Gen.enumBounded
             <*> genVerbatim
             <*> Gen.nonEmpty (Range.linear 1 3) genVerbatim
+            <*> pure mempty
     spanStart =
         SpanStart
             (AgentRole "researcher")
@@ -306,7 +307,7 @@ contextOn state before =
 -- | Every retier the run takes.
 movesIn :: RunState -> [Event]
 movesIn state =
-    [ OfNote (Retiered n tier)
+    [ OfNote (Retiered n (Ranked tier BySorting))
     | n <- Map.keys state.tiers
     , Just movable <- [State.movableAt state n]
     , tier <- NonEmpty.toList (tiersFor movable)
@@ -423,11 +424,12 @@ contextRun =
                             Context
                             (verbatim "half done")
                             (verbatim "state next" :| [verbatim "state resume"])
+                            mempty
                         )
                    )
                , (Nothing, OfEngine (Overridden (StateName "plan") "the research is in"))
                , (Nothing, OfEngine (Stopped (Stop (Gave Blocked) "out of options")))
-               , (Nothing, OfNote (Retiered 5 Archive))
+               , (Nothing, OfNote (Retiered 5 (Ranked Archive BySorting)))
                , (Nothing, OfEngine (SpanBound (SpanId 3) (AgentId "a-rebound")))
                , (Nothing, OfEngine (SpanBound (SpanId 3) (AgentId "a0123456789abcdef")))
                ]

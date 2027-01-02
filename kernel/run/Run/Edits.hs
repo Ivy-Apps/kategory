@@ -8,6 +8,7 @@ import Engine.Run.Stored.Event (EngineEvent (..))
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Notes.Api (NoteEvent (..))
+import Facts.Planning.Api (PlanningEvent (..))
 import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (
@@ -107,6 +108,9 @@ editOf = \case
     OfQuestion UserNeededDone {} -> NoEdit
     OfNote StopgapSet {} -> NoEdit
     OfNote StopgapUnset {} -> NoEdit
+    OfNote UserMessage {} -> NoEdit
+    OfNote FactLogged {} -> NoEdit
+    OfPlanning PlanChanged {} -> NoEdit
     OfWorkgraph SliceAdded {} -> NoEdit
     OfWorkgraph SliceChanged {} -> NoEdit
     OfWorkgraph SliceDropped {} -> NoEdit

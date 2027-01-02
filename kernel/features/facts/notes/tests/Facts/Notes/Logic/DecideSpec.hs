@@ -37,7 +37,7 @@ spec = describe "a note's event" $ do
             `shouldBe` [Right (), Left (TierRefused 2 CurrentFleetGoal Useful), Right ()]
 
     it "names the instructions in force when a retier names no live line" $
-        decide (const Nothing) (Map.fromList [(3, goal), (6, rule)]) (Retiered 2 Useful)
+        decide (const Nothing) (Map.fromList [(3, goal), (6, rule)]) (Retiered 2 (Ranked Useful BySorting))
             `shouldBe` Left (UnknownItem 2 [3, 6])
 
     it "names the new instruction's kind and those in force when it replaces none" $
@@ -63,7 +63,7 @@ spec = describe "a note's event" $ do
                     ]
                 endsMode kind = kind `elem` [AutonomousInstruction, RuleInstruction]
                 refused = case event of
-                    Retiered n tier -> case Map.lookup n movables of
+                    Retiered n (Ranked tier BySorting) -> case Map.lookup n movables of
                         Nothing -> Just (UnknownItem n (Map.keys notes.instructions))
                         Just Free -> Nothing
                         Just (Bound bound)

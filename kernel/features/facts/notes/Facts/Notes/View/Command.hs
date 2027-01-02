@@ -71,7 +71,7 @@ retierInfo :: [Text] -> ParserInfo (Either Failure NoteEvent)
 retierInfo argv =
     Optparse.info
         ( ( \n tier ->
-                Retiered <$> seqOf n <*> tierOf argv tier
+                Retiered <$> seqOf n <*> (flip Ranked BySorting <$> tierOf argv tier)
           )
             <$> textArgument "<seq>"
             <*> tierOption

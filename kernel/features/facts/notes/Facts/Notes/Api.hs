@@ -4,6 +4,19 @@ notes, its artifacts, its stopgaps and what the user told it to keep to.
 module Facts.Notes.Api (
     -- * Events
     NoteEvent (..),
+    Retier (..),
+    RankedBy (..),
+    Message (..),
+    MessageId (..),
+    Fact (..),
+    Origin (..),
+    Piece (..),
+    pieceText,
+    Cited (..),
+    LineSpan,
+    lineSpan,
+    firstLine,
+    lastLine,
     noteEventType,
     noteEventData,
     noteEventReaders,
@@ -63,6 +76,19 @@ import Facts.Notes.Data.Derived.State (
  )
 import Facts.Notes.Data.Stored.Codec (noteEventData, noteEventReaders)
 import Facts.Notes.Data.Stored.Event (NoteEvent (..), noteEventType)
+import Facts.Notes.Data.Stored.Fact (
+    Cited (..),
+    Fact (..),
+    LineSpan,
+    Origin (..),
+    Piece (..),
+    firstLine,
+    lastLine,
+    lineSpan,
+    pieceText,
+ )
+import Facts.Notes.Data.Stored.Message (Message (..), MessageId (..))
+import Facts.Notes.Data.Stored.Retier (RankedBy (..), Retier (..))
 import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
