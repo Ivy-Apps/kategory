@@ -153,6 +153,11 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
             | time <- [99, 100, 101]
             ]
                 `shouldBe` [True, False, False]
+        it "never counts where GitHub decides, whoever's account the agents use" $
+            [ settled NobodyAtWork GitHubDecides repo {viewer} (pull (UpForMerge approvable))
+            | viewer <- [agent, approver]
+            ]
+                `shouldBe` [Ready, Ready]
         it "never counts with no approver, or when the approver is the agents' account" $ do
             let named who =
                     settled NobodyAtWork who repo {viewer = approver} (pull (UpForMerge approvable))
@@ -167,9 +172,11 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
                 (parseApprover . Just)
                 ["ana", " ana\n", "ana\r\n", "Ana-1_corp\n"]
                 `shouldBe` map (Approver . Login) ["ana", "ana", "ana", "Ana-1_corp"]
-        it "names nobody when it is missing or blank" $
-            map parseApprover [Nothing, Just "", Just " \n\t"]
-                `shouldBe` replicate 3 (NoApprover NotNamed)
+        it "leaves the merge to GitHub only when it is missing" $
+            parseApprover Nothing `shouldBe` GitHubDecides
+        it "names nobody when it is blank" $
+            map (parseApprover . Just) ["", " \n\t"]
+                `shouldBe` replicate 2 (NoApprover NotNamed)
         it "names nobody when it holds anything but one login" $
             map
                 (parseApprover . Just)

@@ -80,7 +80,7 @@ import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads
-as approved then ('ChiefMerge.verdict') and the roadmap does not hold it. A run
+as approved then, or as ready where GitHub decides ('ChiefMerge.verdict'), and the roadmap does not hold it. A run
 of the user's handed it over, or an item of chief's roadmap where no run holds
 it. A change since the approval is written to a file first, for chief to judge.
 -}
@@ -106,7 +106,7 @@ chiefMerge pr judged = runErrorNoCallStack $ do
     url = Artifact.prUrl pr
     mergeBy verdict runs handed = do
         now' <- handedPullNow url runs handed
-        case verdict (foundIn now') of
+        case verdict now'.approver (foundIn now') of
             ChiefMerge.Refuse why -> throwError . mergeRefused url . mergeRefusedText $ why
             ChiefMerge.AlreadyMerged head' -> pure (mergedLine url head')
             ChiefMerge.MayMerge mergeable -> do
@@ -136,7 +136,7 @@ itemsShowing handed found = case handed.by of
     ByRun root -> Inbox.pullKeys (PullRead root handed.url found)
     ByItem -> []
 
--- | Why the merge is right: the head approved, the PR's item if it has one, and the mode's line if it is on.
+-- | Why the merge is right: the head approved, or merged where GitHub decides, the PR's item if it has one, and the mode's line if it is on.
 mergeRecord ::
     Artifact.Sha -> Maybe Roadmap.ItemId -> Maybe Natural -> ChiefEvent.MergeRecord
 mergeRecord approved item mode =
@@ -172,7 +172,7 @@ mergeNow ::
 mergeNow url runs handed mergeable why approved = do
     gh <- Gh.prMerge handed.url head'
     after' <- handedPullNow url runs handed
-    case ChiefMerge.landed head' (foundIn after') of
+    case ChiefMerge.landed after'.approver head' (foundIn after') of
         ChiefMerge.Landed ->
             (wordsText mergeable.words <> mergedLine url head')
                 <$ noteActed (ChiefEvent.Merged url head' (ChiefEvent.Recorded why)) approved

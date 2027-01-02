@@ -794,6 +794,7 @@ itemWords flag parse = parsedOr flag "its text is not blank" . parse
 mergeFooter :: [Text]
 mergeFooter =
     [ "It also takes the PR of a live roadmap item that no run holds."
+    , "With no approver file on this machine, GitHub alone decides: it takes a PR that reads as ready, which nobody approved on GitHub. Run it on the user's word."
     , "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`."
     , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
     , "Exit 1 with `it is not merged`: run it once more. If it is still not merged, show the user. Any other exit 1 is an outage, safe to run again: it reads where the PR stands first."

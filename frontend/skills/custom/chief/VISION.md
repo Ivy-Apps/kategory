@@ -35,5 +35,5 @@ For the agents, chief is their supervisor and guardian. Its job is to make their
 How it works.
 - The kernel is its memory: every act is an event that can be seen, replayed and resumed.
 - Two budgets decide each choice: chief's context and the user's attention.
-- The user approves every pull request, and chief never widens its own powers.
+- The user approves every pull request: on GitHub, or by their word where one account cannot. Chief never widens its own powers.
 - One exception: in autonomous mode it merges an approved roadmap PR that widens them. The user approves the designed issue, not the code. Its report names such changes first.

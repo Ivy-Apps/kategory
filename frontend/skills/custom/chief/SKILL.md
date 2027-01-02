@@ -168,6 +168,8 @@ Reply like: `K52 A`
 - **An approved PR:** the approval is the go: `chief merge <url>`. `with words`:
   read them first. A change they ask for goes to the agent, and nothing merges.
   On a roadmap item also run `chief roadmap leave-open <item> "<why>"`.
+- **No approver file here:** a PR only reads as ready. The user's word is the go:
+  `pull-requests.md`, No approver.
 - **A PR its agent must fix:** send the fact with the command the item prints. A
   conflict takes the Both sides line. The user's words on a PR: answer them there.
   Red or conflicting, but approved (`gh pr view <url> --json latestReviews`): say
