@@ -40,7 +40,7 @@ import Processes.Relay.Logic.Inside
 import Processes.Relay.Logic.Launch
 import Processes.Relay.Logic.Process
 import Processes.Relay.Logic.Tab
-import Processes.Relay.View.Backend (readBackend)
+import Processes.Relay.View.Backend (closed, commandOf, readBackend)
 import Processes.Relay.View.Desktop
 import Processes.Relay.View.Herdr
 import Processes.Relay.View.Host

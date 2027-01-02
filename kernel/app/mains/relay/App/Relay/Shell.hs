@@ -15,7 +15,6 @@ for a tab its agent's own. 2 for bad arguments and for a crash.
 module App.Relay.Shell (runRelay) where
 
 import Control.Concurrent.Async (
-    concurrently,
     mapConcurrently,
     wait,
     waitCatch,
@@ -47,7 +46,6 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Text.IO qualified as TextIO
 import Data.Time (defaultTimeLocale, formatTime, getCurrentTime)
 import GHC.IO.Exception (ioe_errno)
-import GHC.IO.Handle.Lock (LockMode (ExclusiveLock), hTryLock)
 import Network.Socket (
     Family (AF_UNIX),
     SockAddr (SockAddrUnix),
@@ -61,8 +59,10 @@ import Network.Socket (
 import Network.Socket.ByteString (recv, sendAll)
 import Numeric.Natural (Natural)
 import Processes.Relay.Api
+import Shared.Effects.Impl.Child (apart, captured, numberOf, pollUntil, runs, within)
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Effects.Impl.Console (useUtf8)
+import Shared.Effects.Impl.Lock (ownFile, withLock)
 import Shared.Effects.Impl.PrivateDirectory (createPrivateDirectory)
 import Shared.Stored.Artifact (AbsPath, absPath, absPathText, pathText)
 import Shared.Stored.Id (RunId, parseRunId, runIdText)
@@ -71,7 +71,7 @@ import System.Directory (XdgDirectory (XdgState), getXdgDirectory)
 import System.Environment (getExecutablePath)
 import System.Exit (ExitCode (..), exitSuccess, exitWith)
 import System.FilePath (takeBaseName, takeDirectory, (</>))
-import System.IO (IOMode (ReadWriteMode), hClose, openFile, stderr)
+import System.IO (hClose, stderr)
 import System.IO.Error (isDoesNotExistError)
 import System.Info (os)
 import System.Posix.Directory (changeWorkingDirectory)
@@ -79,16 +79,12 @@ import System.Posix.Directory.ByteString (getWorkingDirectory)
 import System.Posix.Env.ByteString (getArgs, getEnvironment, setEnvironment)
 import System.Posix.Files (
     getSymbolicLinkStatus,
-    ownerReadMode,
-    ownerWriteMode,
     removeLink,
     rename,
-    unionFileModes,
  )
 import System.Posix.IO (
     OpenFileFlags (..),
-    OpenMode (ReadWrite, WriteOnly),
-    defaultFileFlags,
+    OpenMode (WriteOnly),
     fdToHandle,
     openFd,
  )
@@ -110,7 +106,6 @@ import System.Process (
     waitForProcess,
     withCreateProcess,
  )
-import System.Timeout (timeout)
 
 {- | A crash prints one fixed line, as an exception's own text could hold a
 value. An 'ExitCode' is an exception too, and is no crash.
@@ -163,11 +158,6 @@ exitNumber = \case
     0 -> exitSuccess
     n -> exitWith (ExitFailure n)
 
-numberOf :: ExitCode -> Int
-numberOf = \case
-    ExitSuccess -> 0
-    ExitFailure n -> n
-
 -- The files of one launch.
 
 data Files = Files {ticket, taken, lock, log :: FilePath}
@@ -198,22 +188,6 @@ writeTicket path bytes =
             (fdToHandle =<< openFd path WriteOnly ownFile {exclusive = True})
             hClose
             (`ByteString.hPut` bytes)
-
-{- | Runs the rest with the lock, or with False when another process has it. The
-system releases it when this process ends, however it does.
--}
-withLock :: FilePath -> (Bool -> IO a) -> IO a
-withLock path act =
-    bracket (fdToHandle =<< openFd path ReadWrite ownFile) hClose $ \file ->
-        act =<< hTryLock file ExclusiveLock
-
--- | Closed in each child: one that outlives the relay would keep the lock.
-ownFile :: OpenFileFlags
-ownFile =
-    defaultFileFlags
-        { creat = Just (unionFileModes ownerReadMode ownerWriteMode)
-        , cloexec = True
-        }
 
 deleteTicket :: Files -> IO ()
 deleteTicket files = void (found (removeLink files.ticket))
@@ -490,31 +464,6 @@ stateExit folder arguments = do
 stateProcess :: [Text] -> CreateProcess
 stateProcess arguments = proc "state" (map Text.unpack ("relay" : arguments))
 
--- | It reads no key and draws nothing over the agent that has the terminal.
-apart :: CreateProcess -> IO CreateProcess
-apart process = do
-    nothing <- openFile "/dev/null" ReadWriteMode
-    pure
-        process
-            { std_in = UseHandle nothing
-            , std_out = UseHandle nothing
-            , std_err = UseHandle nothing
-            }
-
-runs :: CreateProcess -> IO ExitCode
-runs process = withCreateProcess process $ \_ _ _ child -> waitForProcess child
-
--- | Its exit code, output and errors.
-captured :: CreateProcess -> IO (ExitCode, ByteString, ByteString)
-captured process = do
-    quiet <- apart process
-    withCreateProcess quiet {std_out = CreatePipe, std_err = CreatePipe} $ \_ out err child -> do
-        (output, errors) <- concurrently (contents out) (contents err)
-        code <- waitForProcess child
-        pure (code, output, errors)
-  where
-    contents = foldMap ByteString.hGetContents
-
 observe :: Pid -> IO Observed
 observe pid
     | os == "darwin" =
@@ -576,14 +525,3 @@ readLine connection = go ""
                 | ByteString.null chunk || not (ByteString.null rest) -> pure (Line line)
                 | otherwise -> go line
     mostBytes = 1024 * 1024
-
--- Time.
-
--- | Looks every fifth of a second, until it holds or the time is over.
-pollUntil :: Natural -> IO Bool -> IO ()
-pollUntil seconds holds = void (within seconds go)
-  where
-    go = holds >>= \done -> unless done (sleepIO 0.2 *> go)
-
-within :: Natural -> IO a -> IO (Maybe a)
-within seconds = timeout (fromIntegral seconds * 1000000)

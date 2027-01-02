@@ -5,14 +5,24 @@ module Processes.Factory.Api (
     module Processes.Factory.Data.Derived.Found,
     module Processes.Factory.Data.Derived.Request,
     module Processes.Factory.Data.Derived.Served,
+    module Processes.Factory.Data.Derived.Setup,
     module Processes.Factory.Logic.End,
     module Processes.Factory.Logic.Find,
     module Processes.Factory.Logic.Saved,
+    module Processes.Factory.View.Command,
+    module Processes.Factory.View.Herdr,
+    module Processes.Factory.View.Report,
+    module Processes.Factory.View.Setup,
 ) where
 
 import Processes.Factory.Data.Derived.Found
 import Processes.Factory.Data.Derived.Request
 import Processes.Factory.Data.Derived.Served
+import Processes.Factory.Data.Derived.Setup
 import Processes.Factory.Logic.End
 import Processes.Factory.Logic.Find
 import Processes.Factory.Logic.Saved
+import Processes.Factory.View.Command
+import Processes.Factory.View.Herdr
+import Processes.Factory.View.Report
+import Processes.Factory.View.Setup

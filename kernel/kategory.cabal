@@ -68,12 +68,14 @@ library shared
     Shared.Effects.FileSystem
     Shared.Effects.Git
     Shared.Effects.Github
+    Shared.Effects.Impl.Child
     Shared.Effects.Impl.Clock
     Shared.Effects.Impl.Console
     Shared.Effects.Impl.Environment
     Shared.Effects.Impl.FileSystem
     Shared.Effects.Impl.Git
     Shared.Effects.Impl.Github
+    Shared.Effects.Impl.Lock
     Shared.Effects.Impl.PrivateDirectory
     Shared.Effects.Impl.Random
     Shared.Effects.Random
@@ -120,6 +122,7 @@ library shared
 
   build-depends:
     , aeson
+    , async
     , bytestring
     , containers
     , cryptohash-sha256
@@ -1254,11 +1257,18 @@ library processes-factory
     Processes.Factory.Data.Derived.Found
     Processes.Factory.Data.Derived.Request
     Processes.Factory.Data.Derived.Served
+    Processes.Factory.Data.Derived.Setup
     Processes.Factory.Logic.End
     Processes.Factory.Logic.Find
     Processes.Factory.Logic.Saved
+    Processes.Factory.View.Command
+    Processes.Factory.View.Herdr
+    Processes.Factory.View.Report
+    Processes.Factory.View.Setup
 
   build-depends:
+    , aeson
+    , bytestring
     , containers
     , kategory:processes-relay
     , kategory:shared
@@ -3308,6 +3318,25 @@ executable claude-kategory-relay
     , process
     , text
     , time
+    , unix
+
+-- For the product's plugin alone (`agents.state.factory`).
+executable kategory-factory
+  import:         shared-properties
+  hs-source-dirs: app/mains/factory
+  main-is:        Main.hs
+  other-modules:  App.Factory.Shell
+  ghc-options:    -threaded
+  build-depends:
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , kategory:processes-factory
+    , kategory:processes-relay
+    , kategory:shared
+    , process
+    , text
     , unix
 
 -- Check-only: `just architecture` runs it; no profile installs it.

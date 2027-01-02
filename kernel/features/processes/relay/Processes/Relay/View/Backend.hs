@@ -1,5 +1,5 @@
 -- | The backend's data file (RFC 8259).
-module Processes.Relay.View.Backend (readBackend, commandOf, nameOf) where
+module Processes.Relay.View.Backend (readBackend, closed, commandOf, nameOf) where
 
 import Control.Monad ((>=>))
 import Data.Aeson (Object, Value, decodeStrict, parseJSON, withObject, (.:))
