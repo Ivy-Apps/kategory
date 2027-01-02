@@ -49,6 +49,9 @@ long-term design.**
     `Processes.Relay.Logic.Carried` names the variables of both, to open the next
     agent's tab. Only `claude-kategory-relay` holds them. What it needs of Claude Code
     comes as data (`backends/claude-code/kategory-relay/`).
+  - `Processes.Factory.View.Herdr` speaks HERDR's command line, to find, open
+    and end the factory's tabs (ADR 0033). Only `kategory-factory` holds it. The
+    names of Claude Code's programs come as data, in the file of `--data`.
 - **The Haskell `state` code is the source of truth for the flow.** Nix
   holds only data that Haskell lacks: `frontend/flows/steps.nix` names
   no step's types or outcomes, which the kernel's layers already state.

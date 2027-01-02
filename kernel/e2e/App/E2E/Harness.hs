@@ -94,6 +94,7 @@ module App.E2E.Harness (
     exporting,
     writeExecutable,
     shPath,
+    eventually,
     ranToFile,
     liveJson,
     commitLine,
@@ -118,6 +119,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as TextIO
 import Processes.Chief.Api (Activity (..), LiveSession (..), LiveSessions (..))
+import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Id (SessionId (..))
@@ -135,6 +137,7 @@ import System.FilePath ((</>))
 import System.IO (hClose)
 import System.IO.Temp (withSystemTempDirectory, withSystemTempFile)
 import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
+import System.Timeout (timeout)
 import Test.Hspec (
     Spec,
     SpecWith,
@@ -903,6 +906,13 @@ scriptedGh sh prJson =
         , "if [ -f '" <> prJson <> "' ]; then cat '" <> prJson <> "'"
         , "else echo 'no pull requests found for branch \"feat\"' >&2; exit 1; fi"
         ]
+
+-- | Looks until there is one. The bound is far above any wait, for a busy machine.
+eventually :: String -> IO (Maybe a) -> IO a
+eventually what look =
+    timeout (60 * 1000000) go >>= maybe (fail ("not in 60 seconds: " <> what)) pure
+  where
+    go = look >>= maybe (sleepIO 0.05 *> go) pure
 
 shPath :: IO FilePath
 shPath = fromMaybe (error "no sh on PATH") <$> findExecutable "sh"

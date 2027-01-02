@@ -3402,6 +3402,7 @@ test-suite state-e2e
     App.E2E.Effects.TempRepo
     App.E2E.Evals.HarnessEvalSpec
     App.E2E.Evals.ReviewsSpec
+    App.E2E.FactorySpec
     App.E2E.FlowSpec
     App.E2E.GapsReviewSpec
     App.E2E.Harness
