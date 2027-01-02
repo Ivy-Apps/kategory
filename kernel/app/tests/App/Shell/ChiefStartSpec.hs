@@ -994,10 +994,10 @@ spec = describe "state chief start over the doubles" $ do
                     run <- deadLaunchedFrom world "10x" "/launch"
                     revivesIn world run "/launch"
                     exported world "STATE_SESSION" "s8"
-                    cdInto world "/launch"
+                    -- There, as the doubles' one repo makes 'ownRepo' a bridge a takeover leaves.
+                    cdInto world ownRepo
                     resumed <- called world ["init", "--resume", run]
                     boundIn world "s8" "/launch" (Text.unlines resumed)
-                    cdInto world ownRepo
                     succeeds world ["stop", "failed", "no access"]
                     exported world "STATE_SESSION" "s1"
                     cdInto world "/work"
