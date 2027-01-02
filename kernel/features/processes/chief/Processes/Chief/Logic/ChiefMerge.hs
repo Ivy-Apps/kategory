@@ -33,7 +33,12 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (AgentLaunch (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..), everyRun)
-import Processes.Chief.Logic.Pull (Approval (..), Approver (..), PullState (..), Said)
+import Processes.Chief.Logic.Pull (
+    Approval (..),
+    Approver (..),
+    PullState (..),
+    Said,
+ )
 import Processes.Chief.Logic.Snapshot (Found (..))
 import Run.Event (Envelope (..), launches, placeOf)
 import Run.State (RunState (..))

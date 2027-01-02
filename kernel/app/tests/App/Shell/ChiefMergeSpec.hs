@@ -246,7 +246,8 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
             ran <- merge world []
 
-            (ran.code, ran.out) `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText newHead])
+            (ran.code, ran.out)
+                `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText newHead])
             deeds world
                 `shouldReturn` [ mergedAt
                                     newHead
@@ -270,11 +271,13 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             ran `complainsOf` "gh said"
 
         beforeWith (\world -> world <$ unapproved world)
-            . it "merges exactly when watch prints it as ready, never as approved"
+            . it
+                "merges exactly when watch prints it as ready and GitHub takes it, never as approved"
             $ \world -> hedgehog $ do
                 unapprovedWorld <- evalIO (readIORef world)
                 (facts, open) <- forAll genApprovable
-                (_, changed) <- forAllWith (show . fst) (Gen.element (("nothing", id) : obstacles))
+                (_, changed) <-
+                    forAllWith (show . fst) (Gen.element (("nothing", id) : obstaclesOfPr))
                 let given =
                         changed
                             unapprovedWorld
@@ -292,13 +295,17 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                     (\line -> any (`Text.isPrefixOf` line) ["a PR is approved", "nobody is set"])
                     watched.out
                     === []
-                merged === any ("a PR is ready for review" `Text.isPrefixOf`) watched.out
+                let printed = any ("a PR is ready for review" `Text.isPrefixOf`) watched.out
+                merged === (printed && any takenByGitHub given.github.pulls)
 
         for_
             [ ("is blank", \world -> putFile world approverFile "\n")
             , ("names two logins", \world -> putFile world approverFile "ana bob\n")
             , ("is a folder", \world -> putFile world (approverFile <> "/ana") "ana\n")
-            , ("is named by nothing", \world -> modifyIORef' world $ \w -> w {env = Map.delete "STATE_APPROVER_FILE" w.env})
+            ,
+                ( "is named by nothing"
+                , \world -> modifyIORef' world $ \w -> w {env = Map.delete "STATE_APPROVER_FILE" w.env}
+                )
             ]
             $ \(name, broken) -> it ("is refused once that file " <> name) $ \world -> do
                 unapproved world
@@ -805,6 +812,14 @@ unapproved world = do
     removeFile world approverFile
     change world (onHead newHead . onOpen (\o -> o {opinions = []}))
 
+takenByGitHub :: PullFacts -> Bool
+takenByGitHub given = case given.stage of
+    UpForMerge open -> open.mergeability == Mergeable
+    MergedAt _ -> False
+    ClosedUnmerged -> False
+    BasedOn _ _ -> False
+    InDraft -> False
+
 -- | 'handedOver', the PR's head being the very commit approved.
 approvedAsIs :: IORef World -> IO ()
 approvedAsIs world = handedOver world *> change world (onHead approvedSha)
@@ -1002,6 +1017,14 @@ pushedOnto tree w =
 -- | What may stand in the way of a merge, each on its own.
 obstacles :: [(Text, World -> World)]
 obstacles =
+    ( "another approver"
+    , \w -> w {env = Map.insert "STATE_APPROVER_FILE" "/etc/steps.json" w.env}
+    )
+        : obstaclesOfPr
+
+-- | The 'obstacles' that leave the approver as it is.
+obstaclesOfPr :: [(Text, World -> World)]
+obstaclesOfPr =
     [ ("draft", hub (onPull InDraft))
     , ("closed", hub (onPull ClosedUnmerged))
     , ("other base", hub (onPull (BasedOn (Branch "epic/x") OpenThere)))
@@ -1019,10 +1042,6 @@ obstacles =
     , ("no approval", open (\o -> o {opinions = []}))
     , ("base changed", open (\o -> o {baseChanged = Just (at 400)}))
     , ("behind main", open (gitHubSays (Barred BehindMain)))
-    ,
-        ( "another approver"
-        , \w -> w {env = Map.insert "STATE_APPROVER_FILE" "/etc/steps.json" w.env}
-        )
     , ("busy session", session (AtWork "busy"))
     , ("unreadable session", session (CannotTell "gone"))
     ]

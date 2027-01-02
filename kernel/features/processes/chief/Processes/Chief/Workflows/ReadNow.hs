@@ -16,7 +16,11 @@ import Effectful.Error.Static (runErrorNoCallStack)
 import Effectful.Exception (try)
 import Processes.Chief.Effects.Sessions (Sessions)
 import Processes.Chief.Logic.ChiefArchive qualified as ChiefArchive
-import Processes.Chief.Logic.Pull (Approver (..), WhyNoApprover (..), parseApprover)
+import Processes.Chief.Logic.Pull (
+    Approver (..),
+    WhyNoApprover (..),
+    parseApprover,
+ )
 import Processes.Chief.Logic.Pull.Query (PullsQuery (..))
 import Processes.Chief.Logic.Pull.Reads qualified as Reads
 import Processes.Chief.Logic.PullNow (HandedPr (..), foundBy)
