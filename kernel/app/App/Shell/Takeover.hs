@@ -5,6 +5,9 @@ module App.Shell.Takeover (
     nextStep,
     afterPages,
     firstPage,
+    Move (..),
+    taken,
+    pageOut,
     everyPageRead,
 ) where
 
@@ -25,27 +28,29 @@ import App.Shell.Commit (
     now,
  )
 import App.Shell.Here (nextAt)
-import App.Shell.OnRun (Ran (..), loadedThen, onLog, onRun, orNoRun)
+import App.Shell.OnRun (Ran (..), holds, loadedThen, onLog, onLogAt, onRun, orNoRun)
 import App.Shell.PlanOf (untaken)
 import App.Shell.Program (Shell)
 import App.Shell.Reading (resumeInput, stepHere)
 import App.Shell.Replay (worktreeOf)
+import Control.Monad ((<=<))
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Foldable (traverse_)
 import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, maybeToList)
 import Data.Text (Text)
 import Effectful (Eff, (:>))
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (WorktreeMoved), Start (..))
 import Numeric.Natural (Natural)
 import Processes.Handover.Api (Handout (..), LogPoint (..))
 import Processes.Handover.Api qualified as Handover
 import Processes.Hooks.Api (restartAtBind)
-import Run.Event (Source (..))
+import Run.Commands (resumeInit)
+import Run.Event (Envelope, Source (..))
 import Run.Event qualified as Event (Event (..))
+import Run.Place (heldBy)
 import Run.State (RunState (..))
 import Run.Table (Steps)
 import Shared.Artifact (Blob (..))
@@ -57,11 +62,13 @@ import Shared.Effects.Environment (Environment)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Stored.Artifact (
+    AbsPath,
     FileArtifact (..),
     FileRef (..),
     absPathText,
  )
-import Shared.Stored.Id (RunId, runIdText)
+import Shared.Stored.Id (RunId, SessionId, runIdText)
+import Shared.Stored.StepArtifact (Repo)
 import System.FilePath (equalFilePath, takeDirectory)
 
 {- | @state next@: records what is due, then prints the next step's advice,
@@ -115,46 +122,90 @@ laterPage run command owed =
         lift (Console.out (Handover.nextText command page))
         "" <$ ExceptT (handedOut run owed (Handover.handoutOf page))
 
-{- | The registered files the run's notes dir lost put back ('restored'), then
-the run logged as taken over by the caller, with the restart of the agents
+{- | The run logged as taken over by the caller, whoever it is, with the restart of the agents
 its last lead lost ('restartAtBind'), then page 1 of its packet printed with
-init's lines and logged. A caller of no known session may be the one that led
+init's lines and logged ('pageOut'). A caller of no known session may be the one that led
 before, its agents alive, so its restart is left to its bind ('sessionBound'),
 which looks past this takeover to the last one that names its session.
 On a pipe the page is not logged, so @state next@ prints it again.
 -}
 firstPage ::
     (Shell es) => Steps -> Loaded -> Eff es (Either Failure Text)
-firstPage steps found = runExceptT $ do
-    files <- lift (restored found)
-    owed <- ExceptT (onLog taking run)
-    (around, cut) <- ExceptT (takeoverAt run owed)
-    let page = NonEmpty.head cut
-    lift (Console.out (Handover.initText around files page))
-    lift Console.stdoutKind >>= \case
-        Fifo -> pure ""
-        NotFifo -> "" <$ ExceptT (handedOut run owed (Handover.handoutOf page))
+firstPage steps =
+    runExceptT . (ExceptT . pageOut <=< ExceptT . taken steps (\_ _ -> Handover.Anew) Nothing)
+
+-- | A run's move to the worktree its taker is in, and that one's GitHub repo.
+data Move = Move {to :: AbsPath, repo :: Maybe Repo}
+
+{- | The run taken over as this says, its move logged in the same append, so
+every page names the new worktree. With a move it is refused, nothing logged,
+where another live run came to that worktree. The run after it, and the page due.
+-}
+taken ::
+    (Shell es) =>
+    Steps ->
+    (Maybe SessionId -> [Envelope] -> Handover.Taking) ->
+    Maybe Move ->
+    Loaded ->
+    Eff es (Either Failure (Loaded, Maybe Handover.PageDue))
+taken steps takes move found = case move of
+    Nothing -> onLog (logging []) run
+    Just (Move to repo) ->
+        orNoRun
+            <$> onLogAt
+                to
+                ( \held -> case heldBy run held of
+                    Just other -> \_ _ -> ([], Left (cameFirst other))
+                    Nothing -> logging [Event.OfEngine (WorktreeMoved to repo)]
+                )
+                run
   where
     run = found.state.run
-    taking stamp loaded =
-        fmap (dueFrom . snd)
-            <$> loggedAll
-                stamp
-                loaded
-                ( map
-                    (Cli,)
-                    ( maybeToList (restart stamp.session loaded)
-                        <> [Event.HandedOut TakenOver]
-                    )
-                )
+    cameFirst other =
+        Failure
+            BadInput
+            ("run " <> runIdText run)
+            (holds other)
+            (pure (resumeInit run <> " takes it over where it is"))
+    logging moved stamp loaded =
+        let taking = takes stamp.session (keptLines loaded)
+            events = case taking of
+                Handover.Anew ->
+                    maybeToList (restart stamp.session loaded) <> [Event.HandedOut TakenOver]
+                Handover.Again _ -> []
+         in fmap (owedOf taking . snd)
+                <$> loggedAll stamp loaded (map (Cli,) (moved <> events))
+    owedOf taking after = case taking of
+        Handover.Anew -> (after, Just (dueFrom after))
+        Handover.Again page -> (after, page)
     restart caller loaded =
         caller *> restartAtBind steps caller (keptLines loaded) loaded.state
-    dueFrom taken =
+    dueFrom after =
         Handover.PageDue
-            { Handover.takenAt = taken.rows
+            { Handover.takenAt = after.rows
             , Handover.number = 1
             , Handover.refused = False
             }
+
+{- | The files the notes dir lost put back, then the page due printed and
+logged, or only the next step where the taker has every page.
+-}
+pageOut ::
+    (Shell es) => (Loaded, Maybe Handover.PageDue) -> Eff es (Either Failure Text)
+pageOut (loaded, page) = runExceptT $ do
+    files <- lift (restored loaded)
+    case page of
+        Nothing -> pure (Handover.readText (Handover.Around run (nextAt at)) files)
+        Just owed -> do
+            (around, cut) <- ExceptT (takeoverAt run owed)
+            let printed = Handover.pageNumbered owed.number cut
+            lift (Console.out (Handover.initText around files printed))
+            lift Console.stdoutKind >>= \case
+                Fifo -> pure ""
+                NotFifo -> "" <$ ExceptT (handedOut run owed (Handover.handoutOf printed))
+  where
+    run = loaded.state.run
+    at = worktreeOf loaded.state.start loaded.logged
 
 {- | The lines around a takeover's pages and the pages, all from the log up to
 its @taken_over@ line, so each call cuts the same pages.

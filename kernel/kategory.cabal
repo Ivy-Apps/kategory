@@ -314,6 +314,7 @@ library app
     App.Search
     App.Shell
     App.Shell.Artifacts
+    App.Shell.Bridge
     App.Shell.Autonomous
     App.Shell.ChiefArchive
     App.Shell.ChiefGitHub

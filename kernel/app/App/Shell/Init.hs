@@ -16,6 +16,7 @@ import App.Command (
  )
 import App.Effects.Log (Log, eventsOnly)
 import App.Effects.Log qualified as Log
+import App.Shell.Bridge (broughtFrom, broughtFromGone)
 import App.Shell.Commit (
     Loaded (..),
     Plan (..),
@@ -33,6 +34,8 @@ import App.Shell.Commit (
  )
 import App.Shell.Here (
     cdLine,
+    commonDirAt,
+    gitAt,
     isWorktree,
     newRunId,
     noStateHome,
@@ -55,8 +58,8 @@ import App.Shell.OnRun (
  )
 import App.Shell.PlanOf (retryPlan)
 import App.Shell.Program (Shell)
-import App.Shell.Replay (heldIn, logsOf, placedStates, runAt, worktreeOf)
-import App.Shell.Takeover (firstPage)
+import App.Shell.Replay (heldAt, heldIn, logsOf, placedStates, runAt, worktreeOf)
+import App.Shell.Takeover (Move (..), firstPage, pageOut, taken)
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
@@ -107,6 +110,7 @@ import Run.State (RunState (..))
 import Run.State qualified as State
 import Run.Table (Steps)
 import Shared.Console (Exit (..), Failure (..))
+import Shared.Effects.Console qualified as Console
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (originRepoHere)
 import Shared.Stored.Artifact (
@@ -365,7 +369,8 @@ placeRefused what = \case
 when @--reopen@ says why ('relocated'). It stays at the worktree its log
 places it in while that still is one, which the @cd@ line names, whichever
 worktree the caller is in: only @state move@ moves a run whose worktree
-stands. A run whose worktree is gone moves to this one, but a child's own
+stands. But one in a bridge its server removes comes along to this one with its
+branch ('Place.leavesBridge'), or stays and says why. A run whose worktree is gone moves to this one, but a child's own
 worktree under the state home is told how to add it back. Then page 1 of its
 packet is printed, with the run line that binds the caller ('Hook.bindOf');
 @state next@ prints the other pages ('firstPage').
@@ -380,18 +385,65 @@ takeOverRun steps run reopen here = do
             (\_ loaded -> ([], Right (worktreeOf loaded.state.start loaded.logged)))
             run
     case at of
-        Right placed ->
-            isWorktree placed >>= \case
-                True -> takenOver (Right placed)
-                False | Just placed == own -> pure (Left (ownGone placed))
-                False -> takenOverHere
+        Right placed -> do
+            stands <- isWorktree placed
+            outOf <- bridgeLeft placed
+            case outOf of
+                Just top -> broughtAlong stands placed top
+                Nothing
+                    | stands -> takenOver (Right placed)
+                    | Just placed == own -> pure (Left (ownGone placed))
+                    | otherwise -> takenOverHere
         Left _ -> takenOverHere
   where
     takenOverHere = takenOver (topPath here)
     takenOver top = runExceptT $ do
-        loaded <-
-            ExceptT . relocated ("run " <> runIdText run) run reopen =<< except top
-        ExceptT (firstPage steps loaded)
+        loaded <- ExceptT . placedAt =<< except top
+        pagesOut =<< ExceptT (taken steps Handover.taking Nothing loaded)
+    placedAt = relocated ("run " <> runIdText run) run reopen
+    pagesOut = ExceptT . pageOut
+    bridgeLeft placed = case topPath here of
+        Left _ -> pure Nothing
+        Right top -> do
+            from <- Place.RunWorktree placed <$> commonDirAt placed
+            to <- Place.RunWorktree top <$> commonDirAt top
+            pure (if Place.leavesBridge from to then Just top else Nothing)
+    broughtAlong stands placed top =
+        Place.heldBy run <$> heldAt (absPathText top) >>= \case
+            -- 'relocate' refuses it, as the run has no other place.
+            Just _ | not stands -> takenOverHere
+            held -> runExceptT $ do
+                -- Reopened, or refused, before git changes anything.
+                loaded <- ExceptT (placedAt placed)
+                if stands
+                    then
+                        lift (maybe (broughtFrom placed top) (pure . Left . holds) held)
+                            >>= either (staysIn placed loaded) (comesTo top loaded)
+                    else do
+                        brought <-
+                            lift (broughtFromGone placed top ((.branch) <$> loaded.state.drafted))
+                        -- It moves all the same: no command of the run works in a folder that is gone.
+                        for_ (either Just (const Nothing) brought) (lift . Console.out . withoutBranch)
+                        comesTo top loaded (pure ())
+    comesTo top loaded putBack = do
+        repo <- lift (FileSystem.inDirectory (absPathText top) originRepoHere)
+        lift (taken steps Handover.taking (Just (Move top repo)) loaded) >>= \case
+            Left failure -> lift putBack *> except (Left failure)
+            Right page -> pagesOut page
+    withoutBranch why =
+        "the run's branch is not checked out here: "
+            <> why
+            <> "\nfix: git switch <its branch>\n"
+    staysIn placed loaded why = do
+        lift . Console.out $
+            "the run stays in "
+                <> pathText placed
+                <> ", which goes with its session: "
+                <> why
+                <> "\nfix: clear that, then run "
+                <> resumeInit run
+                <> "\n"
+        pagesOut =<< ExceptT (taken steps Handover.taking Nothing loaded)
     ownGone path =
         Failure
             BadInput
@@ -430,7 +482,8 @@ relocatedIf ::
     AbsPath ->
     Eff es (Either Failure (Either refusal Loaded))
 relocatedIf check what run reopen top = do
-    repo <- FileSystem.inDirectory (absPathText top) originRepoHere
+    -- A bridge a run leaves may be gone.
+    repo <- Monad.join <$> gitAt (absPathText top) (Just <$> originRepoHere)
     onLogAt
         top
         ( \held stamp loaded -> case check loaded of

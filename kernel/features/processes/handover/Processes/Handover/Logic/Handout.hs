@@ -1,6 +1,7 @@
 -- | Which page of a handover is due, and to whom, from a run's kept lines, oldest first.
 module Processes.Handover.Logic.Handout (
     due,
+    taking,
     takeoverOf,
     lastTaker,
     takesOver,
@@ -9,7 +10,8 @@ module Processes.Handover.Logic.Handout (
 
 import Control.Monad ((<=<))
 import Data.List (find, genericLength)
-import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..))
+import Data.Maybe (isJust)
+import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..), Taking (..))
 import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Run.Claim (claims)
 import Run.Event (Envelope (..), Event (..))
@@ -25,6 +27,18 @@ due caller logged = case takeoverOf logged of
         | taker == caller -> Just page
         | otherwise -> Nothing
     NothingDue -> Nothing
+
+{- | What this session's @state init --resume@ does. It goes on only where its own
+@taken_over@ is the newest since the last handover, and no other session bound
+the run after it. A caller of no known session may be anyone, so it starts over.
+-}
+taking :: Maybe SessionId -> [Envelope] -> Taking
+taking caller logged
+    | isJust caller && lastTaker logged == caller && (newest >>= (.session)) == caller =
+        Again (due caller logged)
+    | otherwise = Anew
+  where
+    newest = find (handsOut TakenOver) . takeWhile (not . handsOver) . reverse $ logged
 
 {- | Where the run's takeover stands. A handover ends the pages of the takeover
 before it, and a new takeover starts them again.

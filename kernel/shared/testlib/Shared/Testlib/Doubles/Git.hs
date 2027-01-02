@@ -205,6 +205,7 @@ runGitFetching worktree = reinterpret (runState (Fetched [])) $ \_ -> \case
             here $> do
                 guard $ top `elem` tops || isMainTop worktree top
                 placedOn <|> sharedHead worktree
+    SwitchTo target -> switchHere worktree target
     FindBranch branch -> findBranchIn worktree branch
     DefaultBranch ->
         pure $ case (worktree.origin, worktree.originBranches) of
@@ -268,6 +269,24 @@ numstat worktree since head' =
             <> ": fatal: ambiguous argument '"
             <> range
             <> "': unknown revision or path not in the working tree."
+
+switchHere ::
+    (State Disk :> es, State OtherTops :> es, State Checkouts :> es) =>
+    Worktree -> HeadAt -> Eff es (Either Text ())
+switchHere worktree target =
+    gitDirHere worktree >>= \case
+        Left why -> pure (Left why)
+        Right at -> do
+            let top = takeDirectory at
+            holder <- case target of
+                OnBranch branch -> branchIn worktree branch
+                Detached _ -> pure (Just NotCheckedOut)
+            case holder of
+                Just (InWorktree other)
+                    | other /= top ->
+                        pure (Left ("git switch: fatal: already used by worktree at '" <> Text.pack other <> "'"))
+                Nothing -> pure (Left "git switch: fatal: invalid reference")
+                _ -> Right () <$ modify (\c -> c {heads = Map.insert top target c.heads})
 
 addWorktree ::
     (State Disk :> es, State OtherTops :> es) =>

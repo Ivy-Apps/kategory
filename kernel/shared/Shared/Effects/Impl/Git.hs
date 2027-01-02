@@ -92,6 +92,10 @@ runGitWithin limit = interpret $ \_ -> \case
     WorktreePlace reason path start -> placeWorktree reason path start
     WorktreeLock reason path -> lockWorktree reason path
     WorktreeRecord path -> fmap ((.at) =<<) <$> recordAt path
+    SwitchTo target ->
+        void <$> git ("switch" : case target of
+            OnBranch (Branch name) -> ["--no-guess", name]
+            Detached sha -> ["--detach", shaText sha])
     FindBranch branch -> branchAt branch
     DefaultBranch -> branchOfOriginHead
     OriginTip branch -> tipOnOrigin branch

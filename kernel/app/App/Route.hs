@@ -119,7 +119,7 @@ stateCalls steps cwd command =
         RelaySuccessor _ -> True
         -- It names its run, whatever directory it runs in, as a gap move does.
         RelayEnded _ -> False
-        RelayAwait _ _ -> True
+        RelayAwait {} -> True
         Wake _ -> True
         -- It finds the run its session leads in the store, whatever directory it runs in.
         Chief _ -> False

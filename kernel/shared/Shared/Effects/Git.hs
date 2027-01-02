@@ -25,6 +25,7 @@ module Shared.Effects.Git (
     worktreePlace,
     worktreeLock,
     worktreeRecord,
+    switchTo,
     BranchAt (..),
     findBranch,
     defaultBranch,
@@ -89,6 +90,7 @@ data Git :: Effect where
     WorktreePlace :: LockReason -> FilePath -> StartPoint -> Git m (Either Text ())
     WorktreeLock :: LockReason -> FilePath -> Git m (Either Text ())
     WorktreeRecord :: FilePath -> Git m (Either Text (Maybe HeadAt))
+    SwitchTo :: HeadAt -> Git m (Either Text ())
     FindBranch :: Branch -> Git m (Either Text BranchAt)
     DefaultBranch :: Git m (Either Text Branch)
     OriginTip :: Branch -> Git m (Either Text Sha)
@@ -249,6 +251,14 @@ recorded detached.
 -}
 worktreeRecord :: (Git :> es) => FilePath -> Eff es (Either Text (Maybe HeadAt))
 worktreeRecord = send . WorktreeRecord
+
+{- | The worktree here switched to the branch or the commit, its local changes
+kept; or why git refused, as for a branch another worktree holds, a file in
+the way, or a rebase under way. Then nothing changed. A branch only origin has
+is refused too: none is made here.
+-}
+switchTo :: (Git :> es) => HeadAt -> Eff es (Either Text ())
+switchTo = send . SwitchTo
 
 -- | Where a branch is.
 data BranchAt
