@@ -13,7 +13,7 @@
 # - the check: the committed records against `record`.
 { pkgs, agent-context }:
 {
-  # Names the check: `claude` or `opencode`.
+  # Names the check: `claude`, `opencode` or `antigravity`.
   client,
   # `agents.manifest`'s value, over every flavor.
   manifest,

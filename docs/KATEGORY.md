@@ -898,14 +898,15 @@ Limits of the launcher and its hooks:
   `~/.config/antigravity/credential-user-scope`, in some runs.
 - **macOS: no CI.** Nothing runs the Antigravity checks there. `antigravity-e2e`,
   `antigravity-launcher` and `probe-antigravity-hooks` exist on Linux only. Run
-  the other four that start the launcher or `agy` by hand:
+  the other five that start the launcher or `agy` by hand:
 
   ```sh
   nix build --no-link \
     .#checks.aarch64-darwin.antigravity-launch \
     .#checks.aarch64-darwin.antigravity-validate \
     .#checks.aarch64-darwin.antigravity-hooks \
-    .#checks.aarch64-darwin.antigravity-dead-hooks
+    .#checks.aarch64-darwin.antigravity-dead-hooks \
+    .#checks.aarch64-darwin.antigravity-delivery
   ```
 - **macOS: your own `!command` is not guarded.** It runs even when our hooks do
   not. An agent's command does not.
