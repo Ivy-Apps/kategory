@@ -1,6 +1,7 @@
 -- | What the person said to a run's lead that the run does not hold yet.
 module Processes.Hooks.Logic.Said (
     Elsewhere (..),
+    elsewhere,
     unsaved,
 ) where
 
@@ -25,6 +26,11 @@ and the messages they logged.
 data Elsewhere = Elsewhere {began :: [UTCTime], held :: [MessageId]}
     deriving stock (Eq, Show)
 
+-- | What these logs, of the session's other runs, hold.
+elsewhere :: SessionId -> [NonEmpty Envelope] -> Elsewhere
+elsewhere session logs =
+    Elsewhere (mapMaybe (firstStart session) logs) (foldMap heldBy logs)
+
 {- | The session's messages, oldest first, this run lacks, as it logs them;
 none when the session never started on the run.
 
@@ -35,12 +41,17 @@ that one when they were said. A line that resumes this run by name is this
 run's, wherever it was typed.
 -}
 unsaved ::
-    SessionId -> Elsewhere -> Maybe Verbatim -> NonEmpty Envelope -> [Message] -> [Message]
-unsaved session elsewhere goal logged messages = case firstStart session logged of
+    SessionId ->
+    Elsewhere ->
+    Maybe Verbatim ->
+    NonEmpty Envelope ->
+    [Message] ->
+    [Message]
+unsaved session others goal logged messages = case firstStart session logged of
     Nothing -> []
     Just start ->
         let (before, after) = span ((<= start) . (.sent)) messages
-            led = filter (\m -> named m || m.id `notElem` elsewhere.held) after
+            led = filter (\m -> named m || m.id `notElem` others.held) after
          in mapMaybe (kept run goal) (filter new (opening start before <> led))
   where
     run = (NonEmpty.head logged).run
@@ -49,7 +60,7 @@ unsaved session elsewhere goal logged messages = case firstStart session logged 
         Just args | Just (Just word, _) <- resumed args -> word == runIdText run
         _ -> False
     opening start before =
-        let since = maximum (Nothing : [Just at | at <- elsewhere.began, at < start])
+        let since = maximum (Nothing : [Just at | at <- others.began, at < start])
             begins message =
                 isJust (skillArgs (verbatimText message.text))
                     && Just message.sent > since

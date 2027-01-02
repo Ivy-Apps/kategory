@@ -168,11 +168,12 @@ handbackAsked steps event =
         Ends _ -> Nothing
         Sends _ -> Nothing
         Records _ -> Nothing
+        Saves _ -> Nothing
 
 -- | A stashed stop's closing message and usage: none for an event that is no stop.
 stopTold :: Hook.HookEvent -> Maybe (Maybe Text, Event.Response)
 stopTold = \case
-    Hook.AgentStop _ _ usage message _ _ -> Just (message, usage)
+    Hook.AgentStop _ _ usage message _ _ _ -> Just (message, usage)
     -- A failed agent's stashed error ends its span as a stop with no message.
     Hook.AgentError {} -> Just (Nothing, Event.unreported)
     Hook.SessionStart _ _ -> Nothing

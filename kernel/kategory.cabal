@@ -330,6 +330,7 @@ library app
     App.Shell.HookStart
     App.Shell.Init
     App.Shell.Links
+    App.Shell.Messages
     App.Shell.OnRun
     App.Shell.PlanOf
     App.Shell.Plans
@@ -2093,6 +2094,7 @@ library app-tests
     App.Shell.GatherSpec
     App.Shell.HookSpec
     App.Shell.MainSpec
+    App.Shell.MessagesSpec
     App.Shell.OfferSpec
     App.Shell.OpenSpec
     App.Shell.OwnerAtWorkSpec

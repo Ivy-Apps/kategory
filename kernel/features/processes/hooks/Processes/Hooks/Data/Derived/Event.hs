@@ -13,6 +13,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Engine.Run.Stored.Span (Model, Response)
+import Facts.Notes.Api (Message)
 import Facts.Usage.Api (Reported)
 import Numeric.Natural (Natural)
 import Processes.Handover.Api (Tokens)
@@ -33,7 +34,9 @@ import Shared.Stored.Id (AgentId)
 
 {- | One event of the neutral contract. @history@ and @context@ are required,
 never read. A tool's call carries the harness's id of it, when it gives one; a
-hand-back and a stop what the agent's own requests got back.
+hand-back and a stop what the agent's own requests got back. A tool's call, a
+stop and a session's end carry what the person said to the lead so far, oldest
+first: none when a subagent made the event.
 -}
 data HookEvent
     = SessionStart Call Opened
@@ -51,6 +54,7 @@ data HookEvent
         Response
         Origin
         Earlier
+        [Message]
     | {- | The tool's call, its input, its output as the client gave it, and
       the context the agent's newest model call sent, when the client knows it.
       -}
@@ -69,7 +73,7 @@ data HookEvent
       harness's watchdog waits in its last turn, oldest first. Then the
       model requests the harness reports it made, each by its counts.
       -}
-      AgentStop Call [AgentId] Response (Maybe Text) [WatchdogWait] Requests
+      AgentStop Call [AgentId] Response (Maybe Text) [WatchdogWait] Requests [Message]
     | {- | The caller's request failed for good, of this kind, with the
       harness's error text: it stops with no hand-back, and no 'AgentStop'
       follows.
@@ -78,7 +82,7 @@ data HookEvent
     | {- | The caller's session ended, and why, with the most context one of
       its main agent's requests sent, when the harness reports it.
       -}
-      SessionEnd Call SessionEndReason (Maybe Natural)
+      SessionEnd Call SessionEndReason (Maybe Natural) [Message]
     | {- | The caller's tool call was blocked: the call as the agent asked for
       it, one of its blockers, and that blocker's own text. A call several
       block is one event for each.
@@ -89,13 +93,13 @@ data HookEvent
 callOf :: HookEvent -> Call
 callOf = \case
     SessionStart call _ -> call
-    BeforeTool call _ _ _ _ _ _ _ -> call
+    BeforeTool call _ _ _ _ _ _ _ _ -> call
     AfterTool call _ _ _ _ _ -> call
     AgentStart call -> call
     PromptExpansion call _ _ -> call
-    AgentStop call _ _ _ _ _ -> call
+    AgentStop call _ _ _ _ _ _ -> call
     AgentError call _ _ -> call
-    SessionEnd call _ _ -> call
+    SessionEnd call _ _ _ -> call
     ToolDenied call _ _ _ _ -> call
 
 {- | The model requests an agent's stop reported, and how many of its items

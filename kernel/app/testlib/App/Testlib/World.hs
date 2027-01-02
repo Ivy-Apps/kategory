@@ -224,6 +224,7 @@ module App.Testlib.World (
     initPrinted,
     typedSkill,
     agentStop,
+    stopFields,
     agentStopAnsweredBy,
     agentStopSaying,
     agentStopRequesting,

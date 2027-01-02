@@ -27,19 +27,32 @@ spec = describe "unsaved" $ do
         saved nowhere Nothing ["old talk", "/engineer X", "a reply"] ["later"]
             `shouldBe` ["/engineer X", "a reply", "later"]
     it "starts at the newest message before it, when no lead skill was typed" $
-        saved nowhere Nothing ["old talk", "fix it"] ["later"] `shouldBe` ["fix it", "later"]
+        saved nowhere Nothing ["old talk", "fix it"] ["later"]
+            `shouldBe` ["fix it", "later"]
     it "starts at the file's start, when the session started before any message" $
         saved nowhere Nothing [] ["one", "two"] `shouldBe` ["one", "two"]
     it "takes no skill line typed for a run the session led before" $
-        saved (Elsewhere [(said 1 "").sent] []) Nothing ["/engineer A", "about A", "start B"] []
+        saved
+            (Elsewhere [(said 1 "").sent] [])
+            Nothing
+            ["/engineer A", "about A", "start B"]
+            []
             `shouldBe` ["start B"]
     it "leaves out what another run holds since the start, as back from B to A" $
-        saved (Elsewhere [] [(said 11 "").id]) Nothing ["/engineer A"] ["about A", "about B", "again A"]
+        saved
+            (Elsewhere [] [(said 11 "").id])
+            Nothing
+            ["/engineer A"]
+            ["about A", "about B", "again A"]
             `shouldBe` ["/engineer A", "about A", "again A"]
     it "leaves out the run's goal, typed bare or after its skill" $
         saved nowhere (Just "X") ["/engineer X"] ["X", "Y"] `shouldBe` ["Y"]
     it "keeps only the words after a resume of this run" $
-        saved nowhere Nothing [resume] [resume <> " and do Y", "/engineer resume the fix"]
+        saved
+            nowhere
+            Nothing
+            [resume]
+            [resume <> " and do Y", "/engineer resume the fix"]
             `shouldBe` ["and do Y", "the fix"]
     it "saves nothing of a session that never started on the run" $
         map (.text) (unsaved (SessionId "other") nowhere Nothing started [said 1 "hi"])
@@ -51,7 +64,10 @@ spec = describe "unsaved" $ do
             hook logged upTo = foldl' append logged (fresh logged (take upTo messages))
             fresh = unsaved session nowhere Nothing
             append logged m = logged <> pure (line (fromIntegral (length logged)) (OfNote (UserMessage m)))
-        [m | e <- NonEmpty.toList (foldl' hook started (seen <> [count])), OfNote (UserMessage m) <- [e.event]]
+        [ m
+          | e <- NonEmpty.toList (foldl' hook started (seen <> [count]))
+          , OfNote (UserMessage m) <- [e.event]
+          ]
             === messages
   where
     nowhere = Elsewhere [] []
@@ -60,8 +76,9 @@ spec = describe "unsaved" $ do
 -- | What is saved of these texts, said before the session's start on the run and after it.
 saved :: Elsewhere -> Maybe Text -> [Text] -> [Text] -> [Text]
 saved elsewhere goal before after =
-    map (verbatimText . (.text)) . unsaved session elsewhere (goal >>= parseVerbatim) started $
-        zipWith said [0 ..] before <> zipWith said [10 ..] after
+    map (verbatimText . (.text))
+        . unsaved session elsewhere (goal >>= parseVerbatim) started
+        $ zipWith said [0 ..] before <> zipWith said [10 ..] after
 
 -- | A message said at this second, its id that second's.
 said :: Int -> Text -> Message
@@ -76,7 +93,17 @@ started :: NonEmpty Envelope
 started = inSession session (line 9 start) :| []
 
 start :: Event
-start = OfEngine (SessionStarted (Session (fromJust (parseHarness "claude-code")) Nothing Nothing (ByInit Nothing) Nothing))
+start =
+    OfEngine
+        ( SessionStarted
+            ( Session
+                (fromJust (parseHarness "claude-code"))
+                Nothing
+                Nothing
+                (ByInit Nothing)
+                Nothing
+            )
+        )
 
 session :: SessionId
 session = SessionId "s"

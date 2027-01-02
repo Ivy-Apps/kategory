@@ -65,6 +65,8 @@ toldOf job said = case job of
     Sends _ -> NoReply
     -- The harness drops what a hook says at a blocked call.
     Records _ -> NoReply
+    -- Context at a stop would keep the agent going. Stderr tells a failure; the next hook saves again.
+    Saves _ -> NoReply
 
 -- | @agent_hook.py@'s @emit_result@: nothing when there is nothing to say.
 encodeReply :: Reply -> Maybe LBS.ByteString
