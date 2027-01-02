@@ -17,6 +17,8 @@ import Engine.Run.Stored.Span (SpanStart (..), closingText)
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Notes.Api (Instruction (..), NoteEvent (..), aboutText)
+import Facts.Notes.Api qualified as Notes
+import Facts.Planning.Api (PlanningEvent (..))
 import Facts.Questions.Api (QuestionEvent (..), replyWords)
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
@@ -31,7 +33,9 @@ import Shared.Stored.Id (
     SpanId (..),
     eventRefText,
     runIdText,
+    storedLoad,
  )
+import Shared.Stored.StepArtifact (nonBlankText, shaText)
 import Shared.Stored.Text (verbatimText)
 
 data LineText
@@ -97,6 +101,9 @@ lineText line = case line.event of
     OfQuestion UserNeededDone {} -> AsRow
     OfNote StopgapSet {} -> AsRow
     OfNote StopgapUnset {} -> AsRow
+    OfNote (UserMessage message) -> InWords (ended (verbatimText message.text))
+    OfNote (FactLogged fact) -> InWords (factText line fact)
+    OfPlanning PlanChanged {} -> AsRow
     OfWorkgraph SliceAdded {} -> AsRow
     OfWorkgraph SliceChanged {} -> AsRow
     OfWorkgraph SliceDropped {} -> AsRow
@@ -137,6 +144,23 @@ instructionText :: Instruction -> Text
 instructionText instruction =
     ended (verbatimText instruction.text)
         <> foldMap (ended . aboutText replyWords) instruction.about
+
+{- | A fact whole, then where it was found: its source, the agent whose report
+held it, and the commit the run was at when it was saved.
+-}
+factText :: Envelope -> Notes.Fact -> Text
+factText line fact =
+    ended (verbatimText fact.text)
+        <> foldMap (named "source: " . nonBlankText) fact.source
+        <> foldMap
+            (named "report: " . storedLoad . EventRef line.run . (.spanSeq))
+            reporter
+        <> foldMap (named "commit: " . shaText) line.head
+  where
+    named label value = label <> value <> "\n"
+    reporter = case fact.origin of
+        Notes.ByLead -> Nothing
+        Notes.FromReport spanId _ -> Just spanId
 
 {- | A blocked call without its command and reason: either may hold a secret,
 so only @state dump@ and @state sql@ print them.

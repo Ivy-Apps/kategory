@@ -109,6 +109,7 @@ spec = describe "the hooks" $ do
                     unreported
                     ByAgentCall
                     EarlierAllowed
+                    []
                 )
             | (toolCall, input, model) <-
                 [ (Nothing, implementerInput, Nothing)
@@ -182,11 +183,12 @@ spec = describe "the hooks" $ do
                         (Just "done")
                         []
                         madeOne
+                        []
                     )
               , wants
                     steps
                     StopHook
-                    (AgentStop (called Nothing) [] unreported Nothing [rateLimited] noRequests)
+                    (AgentStop (called Nothing) [] unreported Nothing [rateLimited] noRequests [])
               ]
                 `shouldBe` map
                     (Right . Just . Ends)
@@ -243,8 +245,8 @@ spec = describe "the hooks" $ do
                            ]
 
         it "ends the session, and runs no other hook at an error or a session's end" $
-            ( wants steps StopHook (SessionEnd (called Nothing) EndedByExit (Just 7))
-            , wants steps ResumeHook (SessionEnd (called Nothing) EndedByExit Nothing)
+            ( wants steps StopHook (SessionEnd (called Nothing) EndedByExit (Just 7) [])
+            , wants steps ResumeHook (SessionEnd (called Nothing) EndedByExit Nothing [])
             , wants steps BindHook (AgentError (called Nothing) UnknownError "")
             )
                 `shouldBe` ( Right (Just (Ends (EndsSession EndedByExit (Just 7))))
@@ -487,12 +489,22 @@ callsTool agent tool input =
         unreported
         ByAgentCall
         EarlierAllowed
+        []
 
 -- | This agent about to spawn, naming no model.
 spawns ::
     Maybe Agent -> Maybe ToolCallId -> Object -> Origin -> Earlier -> HookEvent
-spawns agent toolCall input =
-    BeforeTool (called agent) Delegate toolCall (textsOf input) Nothing unreported
+spawns agent toolCall input origin earlier =
+    BeforeTool
+        (called agent)
+        Delegate
+        toolCall
+        (textsOf input)
+        Nothing
+        unreported
+        origin
+        earlier
+        []
 
 -- | This agent about to hand back, after these 'tokens'.
 handsBack :: Maybe Agent -> Object -> HookEvent
@@ -506,6 +518,7 @@ handsBack agent input =
         tokens
         ByAgentCall
         EarlierAllowed
+        []
 
 -- | One event of each kind, the lead's, in 'HookEvent''s order.
 oneOfEach :: [HookEvent]
@@ -515,9 +528,9 @@ oneOfEach =
     , AfterTool lead Other Nothing (textsOf KeyMap.empty) (gave Null) Nothing
     , AgentStart lead
     , PromptExpansion lead "qa" Nothing
-    , AgentStop lead [] unreported Nothing [] noRequests
+    , AgentStop lead [] unreported Nothing [] noRequests []
     , AgentError lead UnknownError ""
-    , SessionEnd lead EndedByExit Nothing
+    , SessionEnd lead EndedByExit Nothing []
     , ToolDenied lead Nothing (ShellCall "") (Reviewer NoVerdict) ""
     ]
   where
@@ -552,6 +565,10 @@ undeclaredAt =
         ( "denied"
         , ["sessionStart", "beforeTool", "afterTool"]
             <> filter (/= "toolDenied") agentEvents
+        )
+    ,
+        ( "messages"
+        , ["sessionStart", "afterTool", "agentStart", "promptExpansion", "agentError", "toolDenied"]
         )
     ]
   where

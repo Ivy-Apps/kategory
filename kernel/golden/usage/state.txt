@@ -20,6 +20,8 @@ Available commands:
                            3 when a file's bytes were not stored, 4 when there
                            is no such line; with --find, the past runs by words
   override                 Move the run to a state by hand, saying why
+  replan                   Send the run back to plan for the user's change, in
+                           their words
   void                     Void a line logged in error, by its seq, saying why
   move                     Move the run to another worktree; its notes stay
   dump                     Print a run's events, one JSON envelope per line

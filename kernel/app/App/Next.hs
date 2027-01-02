@@ -288,9 +288,10 @@ import Facts.Workgraph.Api qualified as Task
 import Flows.Blocks.Api (deriskName, gatherName)
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (
-    Need (Asks),
+    Need (Asks, PlanWrong),
     Token (NeedsDecision),
     awaitedStep,
+    parseHandback,
     stopLine,
     tokenLine,
  )
@@ -364,6 +365,7 @@ import Run.Table (
 import Run.Title (titleCommand)
 import Shared.FixLine (Slot (..), slotName)
 import Shared.Github.PrView (PrRef (..), PrView (..))
+import Shared.Layout (blocked, sectionLines)
 import Shared.Show (firstLine)
 import Shared.Stored.Codec (named)
 import Shared.Stored.FilePath (Path)
@@ -1911,11 +1913,12 @@ stuckText found =
 factLines :: OpenGraph -> Facts -> RunState -> [Text]
 factLines g facts state =
     ["fuel: " <> fuelName (fuelOf state)]
-        <> [ "Re-plan for: " <> correctionText c
-           | At place <- [state.at]
-           , place.name `elem` [namedState gatherName, namedState deriskName, stepName PlanS]
-           , Just c <- [correction state]
-           ]
+        <> concat
+            [ sectionLines (blocked "Re-plan for:" (correctionText c))
+            | At place <- [state.at]
+            , place.name `elem` [namedState gatherName, namedState deriskName, stepName PlanS]
+            , Just c <- [correction state]
+            ]
         <> [ spentText budget
            | (metered, budget) <- shownBudgets g state
            , meterHere g state.at metered.place
@@ -2913,6 +2916,13 @@ explained tools start advice =
         <> listed "options:" (runOptions advice.action)
         <> listed "outcomes:" advice.leads
         <> callerAnswers
+        <> [ "once the user agrees that the plan is wrong: state replan "
+                <> slotName TextSlot
+                <> ", in their words"
+           | TriageHandback _ line <- [advice.action]
+           , Right handback <- [parseHandback (oneLineText line)]
+           , Just (NeedsDecision (PlanWrong _)) <- [handback.token]
+           ]
         <> [ "title the run: " <> titleCommand
            | Done _ <- [advice.action]
            , TheUser <- [Ask.deliver start.principal]

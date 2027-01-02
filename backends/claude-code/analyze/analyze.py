@@ -3067,7 +3067,7 @@ def state_ctx_row(name: str, outcomes: list[Outcome]) -> list[str]:
 # A 10x holds a child's question too, under the child's identity, so a question
 # counts once, in the run that first asked it.
 
-REPLAN = "replan"  # the stop reason that ends a run for a new plan
+REPLAN = "replan"  # how a run ended for a new plan before `state replan`
 STUCK = "stuck"  # the question kind the stuck guard asks
 
 
@@ -3119,6 +3119,7 @@ class RunLog:
     ruled: set[str]  # qids this run ruled on
     answered: set[str]  # qids answered from above, by the user or a parent run
     stop: RunStop | None  # a stop ends a run, so it has one at most
+    plan_changes: int  # its `plan_changed` events: each sent it back to plan
 
 
 def load_logs(store: Path | None) -> list[RunLog]:
@@ -3166,6 +3167,21 @@ def read_store(store: Path) -> list[RunLog]:
                 JOIN questions AS q ON q.run_id = d.run_id AND q.id = d.question_id
             """).fetchall(),
         )
+        # No projection holds a plan change, so this counts its events, each voided one left out.
+        plan_changes = dict(
+            cast(
+                "list[tuple[str, int]]",
+                db.execute("""
+                    SELECT run_id, count(*) FROM events AS e
+                    WHERE type = 'plan_changed' AND NOT EXISTS (
+                        SELECT 1 FROM events AS v
+                        WHERE v.run_id = e.run_id AND v.type = 'voided'
+                            AND v.data ->> 'seq' = e.seq
+                    )
+                    GROUP BY run_id
+                """).fetchall(),
+            )
+        )
     asked: dict[str, list[Question]] = defaultdict(list)
     for run, qid, kind, step, text in questions:
         asked[run].append(Question(qid, kind, step, text))
@@ -3181,6 +3197,7 @@ def read_store(store: Path) -> list[RunLog]:
             by["ruled", run],
             by["answered", run],
             stop_of(reason, detail),
+            plan_changes.get(run, 0),
         )
         for run, created, notes, reason, detail in runs
     ]
@@ -3248,9 +3265,10 @@ def state_log(runs: list[RunLog]) -> Section:
         for reason, details in sorted(stops.items(), key=lambda kv: -len(kv[1]))
     ]
     stuck_rows = [[r.run, q.step, clip(q.text, 80)] for r, q in stuck[-TOP:]]
+    replans = len(stops.get(REPLAN, [])) + sum(r.plan_changes for r in runs)
     fact = (
         f"{len(runs)} runs, {len(asked)} questions, {len(ruled)} rulings, "
-        f"{len(stuck)} stuck rounds, {len(stops.get(REPLAN, []))} re-plans"
+        f"{len(stuck)} stuck rounds, {replans} re-plans"
     )
     return Section(
         "state-log",

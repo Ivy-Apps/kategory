@@ -21,6 +21,7 @@ let
       ./probe.py
       ./capture.py
       ./client.py
+      ./interactive.py
       ./live.py
       ./model.py
     ];
@@ -68,6 +69,8 @@ in
           claude-code
           state
           pkgs.libfaketime
+          # Types the interactive case.
+          pkgs.tmux
         ];
         env = probeEnv // {
           settings = "${settings}";

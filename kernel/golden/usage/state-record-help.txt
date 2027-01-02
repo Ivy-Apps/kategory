@@ -13,6 +13,7 @@ Available commands:
   instructed               <goal|scope|rule|permission> <verbatim> [--replaces
                            <seq>]
   decision                 '<words>' [--important]
+  fact                     '<words>' [--source <where>]
   user_needed              <text> | <run:seq> [--blocks <task>,...] [--url
                            <url>] [--done] [--note <text>]
   title                    <words>
@@ -129,6 +130,8 @@ A commit event records HEAD. Record a fact by the first row that fits:
 - decision '<words>' for what you decided without the user. --important: risky
   or hard to undo. An unfixed security hole is never logged: tell it in the
   session.
+- fact '<words>' for one finding a later agent needs, --source <where> it was
+  found. A research report's lines are saved for you: never record them again.
 - state note --topic <topic> --tier core|useful|archive '<text>' for prose
   context.
 - stopgap <key> <json> --reason <why> for a keyed value read back later, only

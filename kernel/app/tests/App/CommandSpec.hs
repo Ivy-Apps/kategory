@@ -66,6 +66,8 @@ import Facts.Notes.Api (
     InstructionKind (..),
     Location (..),
     NoteEvent (..),
+    RankedBy (..),
+    Retier (..),
     StopgapAt (..),
     stopgapKeyRule,
  )
@@ -990,7 +992,8 @@ spec = describe "App.Command" $ do
                     , "b"
                     ]
                 )
-                `shouldBe` Right (Handover Context (verbatim "half done") (verbatim "a" :| [verbatim "b"]))
+                `shouldBe` Right
+                    (Handover Context (verbatim "half done") (verbatim "a" :| [verbatim "b"]) mempty)
 
         it
             "takes --reviewed, else names the same command with it, a multi-line word one $'...' word"
@@ -1702,7 +1705,7 @@ spec = describe "App.Command" $ do
         it "fixes a question past the cap by extending, confirming or adjusting" $
             (explainedAt planned (OutOfBudget (capOf "Questions") 10)).fixes
                 `shouldBe` ( "state record extend \"<why>\""
-                                :| ["state record confirm.adjusted", "state record confirm.confirmed"]
+                                :| ["state replan \"<text>\"", "state record confirm.confirmed"]
                            )
 
         it "fixes a re-review past the cap by the loop's exit alone" $
@@ -1784,7 +1787,7 @@ spec = describe "App.Command" $ do
         it "lists every event with no run, fixed by the help" $
             ( \failure ->
                 ( Text.isPrefixOf
-                    "the events are gap, instructed, decision, user_needed, title, research.spawned, "
+                    "the events are gap, instructed, decision, fact, user_needed, title, research.spawned, "
                     failure.why
                 , failure.fixes
                 )
@@ -2164,7 +2167,7 @@ spec = describe "App.Command" $ do
     tieredText = \case
         OnRun (NoteOn _ text _ tier) -> (Just tier, Just text)
         Register _ _ _ _ tier -> (Just tier, Nothing)
-        OnRun (Record (Plain (OfNote (Retiered 7 tier)))) -> (Just tier, Nothing)
+        OnRun (Record (Plain (OfNote (Retiered 7 (Ranked tier BySorting))))) -> (Just tier, Nothing)
         _ -> (Nothing, Nothing)
     -- A fix line's argv: its words past @state@, its comment cut. Holds for
     -- words printed bare, as these tests' are.

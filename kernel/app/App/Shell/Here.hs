@@ -15,6 +15,7 @@ module App.Shell.Here (
     ownWorktree,
     noStateHome,
     cdLine,
+    commonDirAt,
     nextAt,
     ownWorktreeAdded,
     whyNotAdded,
@@ -170,6 +171,11 @@ gitAt dir read' =
             Right (Right found) -> pure found
             Right (Left (e :: IOException)) -> throwIO e
             Left () -> pure Nothing
+
+-- | The common dir of the repo a directory is in, as 'gitAt' reads it.
+commonDirAt ::
+    (Git :> es, RoFileSystem :> es) => AbsPath -> Eff es (Maybe Place.CommonDir)
+commonDirAt dir = fmap Place.CommonDir <$> gitAt (absPathText dir) Git.commonDir
 
 {- | The checkout a directory is in, as 'gitAt' reads it: its worktree's top
 and HEAD, or none in no worktree, or one with no commit yet.

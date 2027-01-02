@@ -41,7 +41,7 @@ import App.Shell.Commit (
     recordedLines,
  )
 import App.Shell.Here (
-    gitAt,
+    commonDirAt,
     isWorktree,
     launchFolder,
     relayLauncher,
@@ -375,6 +375,8 @@ leavingName ref = flattened $ case ref of
     UrlItem _ kind uri -> urlKindText kind <> " " <> shortName (uriText uri)
     InstructionItem _ _ -> itemName ref
     SpanItem _ -> itemName ref
+    MessageItem _ _ -> itemName ref
+    FactItem _ _ -> itemName ref
 
 {- | What a handover says to run next. A context handover whose launcher
 starts the successor ends with the launch line @state next@ prints, so the
@@ -523,7 +525,6 @@ successorFolder run launched worktree = do
         isWorktree root >>= \case
             False -> pure Nothing
             True -> fmap (Place.Repo root) <$> commonDirAt root
-    commonDirAt dir = fmap Place.CommonDir <$> gitAt (absPathText dir) Git.commonDir
 
 {- | The relay's own worktree added at this path, in the repo here, at the
 latest of origin's default branch. Best effort: where the fetch fails, it
@@ -572,19 +573,20 @@ relayEnded named = orNoSuchRun named <$> onRunLog end named
         [] -> "no successor launched since the last predecessor ended: nothing recorded\n"
         written -> recordedLines written
 
-{- | @state relay await bound|idle --seconds N@: polls the worktree's run
-every 'relayPoll' until what the relay's end step waits for holds
+{- | @state relay await bound|idle --seconds N [--run <run>]@: polls the run,
+else the worktree's, every 'relayPoll' until what the relay's end step waits for holds
 ('Relay.endWaitHolds'), exit 0, or the seconds run out, exit 1. It logs
 nothing. Each poll takes the run's lock and releases it before it sleeps:
 the sessions it waits on log meanwhile.
 -}
 relayAwait ::
-    (Shell es) => Relay.EndWait -> Natural -> Eff es (Either Failure Told)
-relayAwait wait seconds =
+    (Shell es) =>
+    Relay.EndWait -> Natural -> Maybe RunId -> Eff es (Either Failure Told)
+relayAwait wait seconds named =
     runExceptT . poll . addUTCTime (fromIntegral seconds) =<< Clock.now
   where
     poll ends =
-        ExceptT (orNoRun <$> onRun holding) >>= \case
+        ExceptT (maybe (orNoRun <$> onRun holding) (onLog holding) named) >>= \case
             True -> pure (Said (held <> "\n"))
             False -> do
                 at <- lift Clock.now

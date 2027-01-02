@@ -3,6 +3,7 @@ module Processes.Hooks.Logic.Source (
     hookSources,
     handbackRefusedSource,
     lineSource,
+    factSource,
     unheldLines,
     spanStartedSource,
     spanEndedSource,
@@ -28,13 +29,14 @@ module Processes.Hooks.Logic.Source (
     spanContinuedSource,
     loggedAlready,
     plannedSource,
+    messageSource,
 ) where
 
 import Control.Applicative ((<|>))
 import Data.Foldable (toList)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -49,6 +51,8 @@ import Facts.Gaps.Api (
     GapLine (WellFormed),
     gapLineText,
  )
+import Facts.Notes.Api (MessageId (..))
+import Facts.Notes.Api qualified as Notes
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (LoggedLine (..), lineEvent)
 import Processes.Handover.Api (SelfResume, selfResumeType)
@@ -71,6 +75,7 @@ import Shared.Stored.Id (
     sessionText,
  )
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Text (OneLine, oneLineText, verbatimText)
 import Shared.Stored.Words (tshow)
 
@@ -110,6 +115,10 @@ keyed on the line, not the message, so a retry in other words logs it once.
 lineSource :: RunId -> Maybe AgentId -> LoggedLine -> Source
 lineSource run agent line =
     hookId ([runIdText run, maybe "" (.agentIdText) agent] <> lineKey line)
+
+-- | The id of a fact: its text alone, so a run keeps the same words once, whoever brings them.
+factSource :: RunId -> Notes.Fact -> Source
+factSource run fact = hookId [runIdText run, verbatimText fact.text, "fact"]
 
 {- | The lines the log does not hold yet from another caller. A lead pipes a
 hand-back in with no agent id, so there a role's line equals the same line
@@ -197,6 +206,11 @@ observedSource run toolCall seen = case toolCall of
 chiefSentSource :: RunId -> ToolCallId -> Source
 chiefSentSource run (ToolCallId toolCall) =
     hookId [runIdText run, toolCall, "chief_acted"]
+
+-- | The id of what the person said, in this run: logged once, whichever hook reads it first.
+messageSource :: RunId -> MessageId -> Source
+messageSource run (MessageId message) =
+    hookId [runIdText run, nonBlankText message, "user_message"]
 
 -- | The id of a slice's worker sent by a spawn call: logged once, however often the spawn hook fires.
 sliceSentSource :: RunId -> ToolCallId -> Source
@@ -319,11 +333,11 @@ loggedAlready envelopes = \case
 {- | Who writes an event a command planned: the CLI, but a span's end is
 keyed on its span as the hook keys it ('spanEndedSource'), so the store
 logs it once, whoever ends the span first. A command ends only an open span
-('Fold.returnOf'), never one a hand-back replaces.
+('Fold.returnOf'), never one a hand-back replaces. A fact is keyed on its
+text ('factSource').
 -}
 plannedSource :: RunId -> Event -> Source
 plannedSource run event =
-    maybe
-        Cli
-        (spanEndedSource run)
-        (listToMaybe [ended | OfEngine (SpanEnded ended _ _ _) <- [event]])
+    fromMaybe Cli . listToMaybe $
+        [spanEndedSource run ended | OfEngine (SpanEnded ended _ _ _) <- [event]]
+            <> [factSource run fact | OfNote (Notes.FactLogged fact) <- [event]]

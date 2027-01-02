@@ -22,6 +22,8 @@ import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
     NoteEvent (..),
+    RankedBy (..),
+    Retier (..),
  )
 import Facts.Questions.Api (
     Above (..),
@@ -299,7 +301,9 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
         it "still proves the answer once moved out of the core" $
             permitted
                 planned
-                    { chief = permitting [saying PermissionInstruction, OfNote (Retiered 5 Useful)]
+                    { chief =
+                        permitting
+                            [saying PermissionInstruction, OfNote (Retiered 5 (Ranked Useful BySorting))]
                     }
                 `shouldBe` permitted planned
 

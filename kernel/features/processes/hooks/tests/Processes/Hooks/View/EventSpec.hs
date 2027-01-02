@@ -102,6 +102,7 @@ spec = do
                             unreported
                             ByAgentCall
                             EarlierAllowed
+                            []
                         )
 
             it "reads a spawn's model, its input.model with the provider of it" $
@@ -121,6 +122,7 @@ spec = do
                             unreported
                             ByAgentCall
                             EarlierAllowed
+                            []
                         )
 
             it "reads a beforeTool's provider left out or null as none" $
@@ -318,8 +320,9 @@ spec = do
                                         Nothing
                                         []
                                         noRequests
+                                        []
                                     )
-                               , Right (AgentStop (called Nothing) [] unreported Nothing [] noRequests)
+                               , Right (AgentStop (called Nothing) [] unreported Nothing [] noRequests [])
                                ]
 
             it "reads an agent's stop with the closing message it left" $
@@ -332,6 +335,7 @@ spec = do
                             (Just "Done: the build passes")
                             []
                             noRequests
+                            []
                         )
 
             it
@@ -376,6 +380,7 @@ spec = do
                             Nothing
                             [rateLimited, overloaded]
                             noRequests
+                            []
                         )
 
             it
@@ -443,7 +448,7 @@ spec = do
 
             it "reads a session's end and why" $
                 parseHookEvent (sessionEnded "cleared")
-                    `shouldBe` Right (SessionEnd (called Nothing) EndedByClear Nothing)
+                    `shouldBe` Right (SessionEnd (called Nothing) EndedByClear Nothing [])
 
             it "reads a session's end with its main agent's context peak" $
                 parseHookEvent
@@ -451,7 +456,7 @@ spec = do
                         (KeyMap.insert "context_peak_tokens" (Number 180000))
                         (sessionEnded "exited")
                     )
-                    `shouldBe` Right (SessionEnd (called Nothing) EndedByExit (Just 180000))
+                    `shouldBe` Right (SessionEnd (called Nothing) EndedByExit (Just 180000) [])
 
             it "refuses a session end that leaves its context peak out" $
                 parseHookEvent (without "context_peak_tokens" (sessionEnded "exited"))
@@ -780,7 +785,7 @@ agentStopRequesting requests = edited (KeyMap.insert "requests" requests) (agent
 -- | The requests a stop event reports, if it reads as a stop.
 requestsIn :: LBS.ByteString -> Maybe Requests
 requestsIn input = case parseHookEvent input of
-    Right (AgentStop _ _ _ _ _ requests) -> Just requests
+    Right (AgentStop _ _ _ _ _ requests _) -> Just requests
     _ -> Nothing
 
 {- | A Claude Code request as a hook reports it: 10 input tokens past the
@@ -908,8 +913,8 @@ withModel model = edited (KeyMap.insert "response_model" model)
 -- | The model a hand-back or stop names as the one that answered; none for any other event.
 answeredBy :: HookEvent -> Maybe (Maybe ModelId)
 answeredBy = \case
-    BeforeTool _ _ _ _ _ response _ _ -> Just response.responseModel
-    AgentStop _ _ response _ _ _ -> Just response.responseModel
+    BeforeTool _ _ _ _ _ response _ _ _ -> Just response.responseModel
+    AgentStop _ _ response _ _ _ _ -> Just response.responseModel
     SessionStart {} -> Nothing
     AfterTool {} -> Nothing
     AgentStart {} -> Nothing
@@ -947,7 +952,7 @@ eventOf = \case
 
 providerOf :: HookEvent -> Maybe Provider
 providerOf = \case
-    BeforeTool _ _ _ _ model _ _ _ -> (.provider) =<< model
+    BeforeTool _ _ _ _ model _ _ _ _ -> (.provider) =<< model
     SessionStart _ _ -> Nothing
     AfterTool {} -> Nothing
     AgentStart _ -> Nothing
@@ -959,7 +964,7 @@ providerOf = \case
 
 originOf :: HookEvent -> Maybe Origin
 originOf = \case
-    BeforeTool _ _ _ _ _ _ origin _ -> Just origin
+    BeforeTool _ _ _ _ _ _ origin _ _ -> Just origin
     SessionStart _ _ -> Nothing
     AfterTool {} -> Nothing
     AgentStart _ -> Nothing
@@ -971,7 +976,7 @@ originOf = \case
 
 earlierOf :: HookEvent -> Maybe Earlier
 earlierOf = \case
-    BeforeTool _ _ _ _ _ _ _ earlier -> Just earlier
+    BeforeTool _ _ _ _ _ _ _ earlier _ -> Just earlier
     SessionStart _ _ -> Nothing
     AfterTool {} -> Nothing
     AgentStart _ -> Nothing
@@ -983,7 +988,7 @@ earlierOf = \case
 
 toolOf :: HookEvent -> Maybe Tool
 toolOf = \case
-    BeforeTool _ tool _ _ _ _ _ _ -> Just tool
+    BeforeTool _ tool _ _ _ _ _ _ _ -> Just tool
     AfterTool _ tool _ _ _ _ -> Just tool
     SessionStart _ _ -> Nothing
     AgentStart _ -> Nothing
@@ -1019,7 +1024,7 @@ errorOf = \case
 
 reasonOf :: HookEvent -> Maybe SessionEndReason
 reasonOf = \case
-    SessionEnd _ reason _ -> Just reason
+    SessionEnd _ reason _ _ -> Just reason
     SessionStart _ _ -> Nothing
     BeforeTool {} -> Nothing
     AfterTool {} -> Nothing

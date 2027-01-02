@@ -58,6 +58,7 @@ import Facts.Notes.Api (
     NoteEvent (..),
     noteEventType,
  )
+import Facts.Planning.Api (PlanningEvent (..), planningEventType)
 import Facts.Questions.Api (
     Decider (..),
     QuestionEvent (..),
@@ -127,6 +128,7 @@ data Event
     | OfFeedback FeedbackEvent
     | OfGap GapEvent
     | OfNote NoteEvent
+    | OfPlanning PlanningEvent
     | OfQuestion QuestionEvent
     | OfRequirement RequirementEvent
     | OfReview ReviewEvent
@@ -156,6 +158,7 @@ eventType = \case
     OfFeedback event -> feedbackEventType event
     OfGap event -> gapEventType event
     OfNote event -> noteEventType event
+    OfPlanning event -> planningEventType event
     OfQuestion event -> questionEventType event
     OfRequirement event -> requirementEventType event
     OfReview event -> reviewEventType event
@@ -234,6 +237,9 @@ labelsOf = \case
     OfQuestion UserNeededDone {} -> mempty
     OfNote StopgapSet {} -> mempty
     OfNote StopgapUnset {} -> mempty
+    OfNote UserMessage {} -> mempty
+    OfNote FactLogged {} -> mempty
+    OfPlanning PlanChanged {} -> mempty
     OfWorkgraph SliceAdded {} -> mempty
     OfWorkgraph SliceChanged {} -> mempty
     OfWorkgraph SliceDropped {} -> mempty
@@ -324,6 +330,9 @@ isObservation = \case
     OfQuestion UserNeededDone {} -> False
     OfNote StopgapSet {} -> False
     OfNote StopgapUnset {} -> False
+    OfNote UserMessage {} -> False
+    OfNote FactLogged {} -> False
+    OfPlanning PlanChanged {} -> False
     OfWorkgraph SliceAdded {} -> False
     OfWorkgraph SliceChanged {} -> False
     OfWorkgraph SliceDropped {} -> False

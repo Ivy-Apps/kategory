@@ -49,6 +49,20 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             succeeds world ["override", "breakdown", "the", "plan", "is", "agreed"]
             fixedAfter world "no_task_added" ["record", "breakdown.done"]
 
+        for_
+            [ ("an engineer", (`startedIn` []))
+            , ("a review", \world -> startedIn world ["--flow", "review", "--pr", prUrl])
+            , ("a chief", startedFleet)
+            ]
+            $ \(whose, started') ->
+                it
+                    ("nothing_to_replan: the words of " <> whose <> "'s user kept as an instruction")
+                    $ \world -> do
+                        _ <- started' world
+                        fixedAfter world "nothing_to_replan" ["replan", "it's read-only\nfor guests"]
+                        shown <- called world ["resume"]
+                        shown `shouldSatisfy` any ("it's read-only" `Text.isInfixOf`)
+
         it "task_needed: the task built on it moved off, then it dropped" $ \world -> do
             _ <- tenXAtFanOut world
             fixedAfter world "task_needed" ["task", "drop", "t1"]
@@ -92,6 +106,12 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             succeeds world ["record", "instructed", "goal", "Ship it."]
             [n] <- seqsOf world "instructed"
             fixedAfter world "tier_refused" ["retier", n, "--tier", "useful"]
+
+        it "tier_refused: a rule, which may be useful and no less" $ \world -> do
+            _ <- startedIn world []
+            succeeds world ["record", "instructed", "rule", "Use tabs."]
+            [n] <- seqsOf world "instructed"
+            fixedAfter world "tier_refused" ["retier", n, "--tier", "archive"]
 
         it "unknown_item: the instruction in force shown by its seq" $ \world -> do
             _ <- startedIn world []

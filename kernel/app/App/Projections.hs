@@ -22,6 +22,7 @@ import Facts.Feedback.Api qualified as Feedback
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Api qualified as Gaps
 import Facts.Notes.Api (NoteEvent (..))
+import Facts.Planning.Api (PlanningEvent (..))
 import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Api qualified as Questions
 import Facts.Requirements.Api (RequirementEvent (..))
@@ -181,6 +182,9 @@ lineOf = \case
     OfQuestion UserNeededDone {} -> NoLine
     OfNote StopgapSet {} -> NoLine
     OfNote StopgapUnset {} -> NoLine
+    OfNote UserMessage {} -> NoLine
+    OfNote FactLogged {} -> NoLine
+    OfPlanning PlanChanged {} -> NoLine
     OfWorkgraph SliceAdded {} -> NoLine
     OfWorkgraph SliceChanged {} -> NoLine
     OfWorkgraph SliceDropped {} -> NoLine

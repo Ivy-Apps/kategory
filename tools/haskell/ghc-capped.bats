@@ -4,13 +4,15 @@
 
 load ../shell-check/test_helper.bash
 
+setup() {
+  export startup_script="$BATS_TEST_DIRNAME/ghc-capped.ghci"
+}
+
 @test "ghc runs with its heap capped, parallel, the caller's arguments last" {
-  # Reads the startup script, as GHC does: unread, the script's echo can fail
-  # with "Broken pipe" on stderr, which `run` puts in $output.
-  stub ghc 'cat "$7" >/dev/null; echo "$*"'
+  stub ghc 'echo "$*"'
   run bash "$BATS_TEST_DIRNAME/ghc-capped.sh" --interactive -e 'main'
   [ "$status" -eq 0 ]
-  [[ "$output" == '+RTS -M12g -A64m -RTS -j -ghci-script '*' --interactive -e main' ]]
+  [ "$output" = "+RTS -M12g -A64m -RTS -j -ghci-script $startup_script --interactive -e main" ]
 }
 
 @test "the prompt takes ghcid's own import qualified" {

@@ -73,7 +73,6 @@ crashText = "the relay crashed: look for a new tab before you resume the run by 
 whyNotText :: WhyNot -> Text
 whyNotText = \case
     RunUnfit -> "the run's id fits no file name"
-    FolderNotUtf8 -> "this folder's path is not UTF-8"
     NoOldAgent -> "the relay does not run under the agent it should end"
     NotInside -> "this is no HERDR tab"
     InsideUnclear doubt -> "HERDR gave no clear answer (" <> doubtText doubt <> ")"

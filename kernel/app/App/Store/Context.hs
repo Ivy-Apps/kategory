@@ -111,7 +111,7 @@ rows trace =
         [ labelInsert (LabelRow e.run e.seq label)
         | label <- Set.toList (labelsOf e.event)
         ]
-    -- The line's latest tier in the final state, else the one it was logged at.
+    -- The line's tier in the final state, its target's when merged, else the one it was logged at.
     tierAt n logged = fromMaybe logged (Map.lookup n final.tiers)
     -- A void drops the line an artifact names as its source or span: the row names none.
     registered = Set.fromList [e.seq | e <- lines', OfNote ArtifactLogged {} <- [e.event]]
@@ -251,7 +251,7 @@ notes =
             , "  topic  TEXT    NOT NULL,"
             , "  -- The note itself."
             , "  text   TEXT    NOT NULL,"
-            , "  -- How much it matters to a fresh agent, its latest retiered. One written before tiers reads useful."
+            , "  -- How much it matters to a fresh agent, as last sorted: a merged one has the tier of the item it stands under. One written before tiers reads useful."
             , "  tier   TEXT    NOT NULL"
             , "         CONSTRAINT notes_tier_enum CHECK (tier IN "
                 <> spellings tierText
@@ -293,7 +293,7 @@ artifacts =
             , "  span_id            INTEGER,"
             , "  -- The artifact this one was made from. prov:wasDerivedFrom. Optional: most have no source."
             , "  source_artifact_id INTEGER,"
-            , "  -- How much it matters to a fresh agent, its latest retiered. One written before tiers reads useful."
+            , "  -- How much it matters to a fresh agent, as last sorted: a merged one has the tier of the item it stands under. One written before tiers reads useful."
             , "  tier               TEXT    NOT NULL"
             , "                     CONSTRAINT artifacts_tier_enum CHECK (tier IN "
                 <> spellings tierText

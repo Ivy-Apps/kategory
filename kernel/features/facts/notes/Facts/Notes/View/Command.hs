@@ -17,6 +17,7 @@ import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
+import Facts.Notes.Data.Stored.Retier (RankedBy (..), Retier (..))
 import Numeric.Natural (Natural)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
@@ -71,7 +72,7 @@ retierInfo :: [Text] -> ParserInfo (Either Failure NoteEvent)
 retierInfo argv =
     Optparse.info
         ( ( \n tier ->
-                Retiered <$> seqOf n <*> tierOf argv tier
+                Retiered <$> seqOf n <*> (flip Ranked BySorting <$> tierOf argv tier)
           )
             <$> textArgument "<seq>"
             <*> tierOption

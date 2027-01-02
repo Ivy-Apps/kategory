@@ -26,7 +26,7 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Either (partitionEithers)
 import Data.List (find, genericLength)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
@@ -40,6 +40,7 @@ import Engine.Run.Stored.Span (
     noTokens,
     parseHarness,
  )
+import Facts.Notes.Api (Message (..), MessageId (..))
 import Facts.Usage.Api (Reported (..))
 import Facts.Usage.Api qualified as Usage
 import Processes.Handover.Api (Tokens (..))
@@ -79,6 +80,8 @@ import Processes.Hooks.Data.Stored.Observation (
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.Codec (ijsonNatural)
 import Shared.Stored.Id (AgentId (..), parseSessionId)
+import Shared.Stored.StepArtifact (parseNonBlank)
+import Shared.Stored.Text (parseVerbatim)
 import Shared.Stored.Trigger (startSourceName)
 
 -- | The event on stdin; an unknown event, tool or source is an error, as in @agent_hook.py@.
@@ -106,6 +109,7 @@ eventFrom o = do
             SessionEnd call
                 <$> (namedAt "reason" sessionEndReasonText o >>= byHarness)
                 <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
+                <*> pure (messagesOf o)
         "toolDenied" ->
             ToolDenied call
                 <$> toolCallFrom o
@@ -168,6 +172,7 @@ beforeToolFrom call o = do
         -- Left out or null is the agent's own, as @agent_hook.py@ reads it.
         <*> (o .:? "origin" >>= maybe (pure ByAgentCall) (named "origin" originName))
         <*> (earlierFrom <$> o .:? "denied")
+        <*> pure (messagesOf o)
 
 afterToolFrom :: Call -> Object -> Parser HookEvent
 afterToolFrom call o =
@@ -188,6 +193,7 @@ agentStopFrom call o =
         <*> o .: "final_message"
         <*> (o .: "waits" >>= traverse (withObject "watchdog wait" watchdogWaitOf))
         <*> requestsOf o
+        <*> pure (messagesOf o)
 
 -- | A tool's input: an object, or the event is refused.
 inputFrom :: Object -> Parser Fields
@@ -281,6 +287,20 @@ requestsOf o = do
     items <- fromMaybe [] <$> o .:? "requests"
     let (bad, good) = partitionEithers (map (parseEither (withObject "request" reportedOf)) items)
     pure (Requests good (genericLength bad))
+
+{- | What the person said, a key left out none. An item that is no message is
+left out, as is a value that is no list: saving their words never fails the event.
+-}
+messagesOf :: Object -> [Message]
+messagesOf =
+    fromMaybe []
+        . parseMaybe (fmap (mapMaybe (parseMaybe message)) . (.: "messages"))
+  where
+    message = withObject "message" $ \m ->
+        Message
+            <$> (m .: "id" >>= maybe (fail "a blank id") (pure . MessageId) . parseNonBlank)
+            <*> (m .: "text" >>= maybe (fail "a blank text") pure . parseVerbatim)
+            <*> m .: "sent"
 
 {- | One request's counts in its harness's own kinds ('Reported'): a hook's
 are Claude Code's, a plugin's OpenCode's, which names no effort. A count left

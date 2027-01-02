@@ -80,7 +80,7 @@ import Engine.Run.Stored.Event (
     Start (..),
  )
 import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, GapSourced))
-import Facts.Planning.Api qualified as Plan (Sing (Confirm))
+import Facts.Planning.Api qualified as Plan (PlanningEvent (..), Sing (Confirm))
 import Facts.Questions.Api (
     Above (TheUser),
     Asking (..),
@@ -122,7 +122,7 @@ import Processes.Hooks.Data.Stored.Observation (
 import Run.Claim (Claim (..), latestClaim)
 import Run.Event (
     Envelope (..),
-    Event (Chief, Observed, OfEngine, OfGap, OfQuestion, Roadmap, Took),
+    Event (Chief, Observed, OfEngine, OfGap, OfPlanning, OfQuestion, Roadmap, Took),
     placeOf,
  )
 import Run.Lifecycle (Standing (..))
@@ -506,10 +506,11 @@ unaskedConfirm lineage =
         && null [() | OfQuestion (Asked _ _) <- takeWhile (not . moved) newestFirst]
   where
     newestFirst = map (.event) (reverse (keptLines lineage))
-    -- Only these two events change the step: any other, a new one too, does not.
+    -- Only these events change the step: any other, a new one too, does not.
     moved = \case
         Took _ _ -> True
         OfEngine (Overridden _ _) -> True
+        OfPlanning (Plan.PlanChanged _) -> True
         _ -> False
 
 usersRoots :: [Member] -> [Lineage]

@@ -146,8 +146,8 @@ spec = stateSpec $ \bin hookBin -> do
                                    , ("span_bound", [Just (Number 3), Nothing])
                                    , ("span_ended", [Just (Number 3), Nothing])
                                    , ("span_started", [Nothing, Just (Number 3)])
-                                   , ("span_bound", [Just (Number 6), Nothing])
-                                   , ("span_ended", [Just (Number 6), Nothing])
+                                   , ("span_bound", [Just (Number 8), Nothing])
+                                   , ("span_ended", [Just (Number 8), Nothing])
                                    ]
 
             it "log nothing of a spawn an earlier hook denied, the lead's or a subagent's" $ \repo -> do
@@ -760,7 +760,7 @@ spec = stateSpec $ \bin hookBin -> do
 
                     said <- workerAt hookBin repo Null "w1"
 
-                    said `shouldSatisfy` mentions ("run " <> run <> ": recorded event")
+                    said `shouldSatisfy` mentions ("run " <> run <> ": state: saved facts 8-9")
                     loggedTypes bin repo
                         `shouldReturnContaining` ["gather/research.spawned", "gather/research.handed_back"]
 
@@ -780,7 +780,7 @@ spec = stateSpec $ \bin hookBin -> do
 
                 said <- workerAt hookBin repo Null "w1"
 
-                said `shouldSatisfy` mentions ("run " <> run <> ": recorded event")
+                said `shouldSatisfy` mentions ("run " <> run <> ": state: saved facts 8-9")
                 loggedTypes bin repo {work = tenX}
                     `shouldReturnContaining` ["gather/research.spawned", "gather/research.handed_back"]
 

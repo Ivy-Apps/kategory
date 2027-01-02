@@ -199,3 +199,48 @@ if CLAUDE_PID=$gen1 "$relay" "$run" 2 "/10x-engineer resume"; then
   fail "a second relay of one handover started"
 fi
 tmux -L "claude-relay-$run-2" kill-server
+
+# Given: an engineer's run on branch task, in a worktree a Remote Control
+# server made for its lead, and a successor that takes the run over.
+bridge=$phone/.claude/worktrees/bridge-cse_y
+git -C "$phone" worktree add -q -b task "$bridge"
+git -C "$bridge" commit -q --allow-empty -m "the run's work"
+work_done=$(git -C "$bridge" rev-parse HEAD)
+cd "$bridge"
+initialized=$("$STATE" init --notes "$root/engineer-some-org-some-app-moves-title")
+run=$(run-id <<<"$initialized")
+[ -n "$run" ] || fail "state init named no run"
+bind_payload m0 "$bridge" "$bridge" "$initialized" | state-hook bind >/dev/null
+relay_dir=$phone/.claude/worktrees/relay-$run
+bind_payload m1 "$relay_dir" "$relay_dir" "$initialized" >"$started/bind.json"
+echo "m1 $run" >"$started/takes"
+"$STATE" record instructed goal "build it" >/dev/null
+STATE_SESSION=m0 "$STATE" handover --reason user --summary "where it stands" --next "go on" >/dev/null
+session_started "$phone" "$bridge"
+
+# When: the lead relays, and its turn ends only once its successor took the
+# run over, so it lives while the run moves.
+STATE_SESSION=m0 CLAUDE_PID=$session "$relay" "$run" 1 "/engineer resume $run"
+for _ in $(seq 1 100); do
+  moved=$("$STATE" dump "$run" | jq -s 'any(.[]; .type == "taken_over")')
+  [ "$moved" = false ] || break
+  sleep 0.1
+done
+[ "$moved" = true ] || fail "the successor took nothing over: $(<"$started/taken")"
+kill -0 "$session" 2>/dev/null || fail "the predecessor ended before its turn did"
+STATE_SESSION=m0 "$STATE" wake arm >/dev/null
+cd "$root"
+
+# Then: the predecessor ended on time and its worktree went with it. The
+# run, its branch and its commit are in the successor's.
+predecessors_ended 1
+ended_on_time "claude-relay-$run-1"
+[ ! -e "$bridge" ] || fail "the predecessor's worktree still stands"
+[ "$(<"$started/cwd")" = "$relay_dir" ] || fail "the successor started in $(<"$started/cwd"), not $relay_dir"
+branch=$(git -C "$relay_dir" branch --show-current)
+[ "$branch" = task ] || fail "the run's branch did not come along"
+commit=$(git -C "$relay_dir" rev-parse HEAD)
+[ "$commit" = "$work_done" ] || fail "the run's commit did not come along"
+there=$(cd "$relay_dir" && "$STATE" show)
+[[ $there == *"$run"* ]] || fail "the successor's worktree does not hold the run: $there"
+tmux -L "claude-relay-$run-1" kill-server

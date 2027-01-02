@@ -747,6 +747,7 @@ unreadByHook name unread = case name of
     SentHook -> ""
     ContextHook -> ""
     DeniedHook -> ""
+    MessagesHook -> ""
   where
     byHand =
         "state hook "

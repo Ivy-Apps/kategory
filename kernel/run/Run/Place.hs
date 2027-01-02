@@ -39,6 +39,8 @@ module Run.Place (
     CommonDir (..),
     Repo (..),
     RunWorktree (..),
+    leavesBridge,
+    isMainCheckout,
     SuccessorDir (..),
     successorDir,
     relayWorktree,
@@ -285,6 +287,21 @@ data Repo = Repo {root :: AbsPath, common :: CommonDir}
 -- | The worktree the log places the run at, and its common dir: none where git finds no worktree there.
 data RunWorktree = RunWorktree {at :: AbsPath, common :: Maybe CommonDir}
     deriving stock (Eq, Show)
+
+{- | Whether a takeover from the second worktree moves a run out of the first: a
+bridge of the same repo, which its server removes once its session ends. One
+already gone names no common dir, and the run leaves it all the same.
+-}
+leavesBridge :: RunWorktree -> RunWorktree -> Bool
+leavesBridge from to =
+    isBridge from.at
+        && from.at /= to.at
+        && all ((== to.common) . Just) from.common
+
+-- | Whether a worktree is its repo's main checkout: that one holds the common dir.
+isMainCheckout :: RunWorktree -> Bool
+isMainCheckout worktree =
+    worktree.common == Just (CommonDir (absPathText worktree.at </> ".git"))
 
 {- | Where a relayed successor starts: where the run's lead was launched, or
 the worktree top above that; the run's worktree; or a worktree the relay

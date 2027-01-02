@@ -5,6 +5,8 @@ loading them. And the latest handover, core's own fact of this feature.
 -}
 module Processes.Handover.View.Packet (
     coreItems,
+    unsortedItems,
+    mergedRows,
     usefulTier,
     archiveTier,
     loadingRule,
@@ -18,16 +20,19 @@ import Data.Foldable (toList)
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
 import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Run.Codec (handoverReasonText)
 import Facts.Notes.Api (
+    Fact (..),
     Instruction (..),
     InstructionKind (PermissionInstruction),
+    Reading (..),
     instructionKindText,
+    standing,
  )
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Packet (
@@ -73,6 +78,7 @@ import Shared.Stored.Artifact (
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Id (RunId, SpanId (..), numberedText, runIdText)
 import Shared.Stored.RunLabel (runLabelText)
+import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Tier (Tier (..), tierFlag, tierPriority, tierText)
 import Shared.Stored.Words (tshow)
@@ -82,14 +88,50 @@ coreItems ::
     RunId ->
     -- | The stored bytes of each core file, by its seq.
     Map Natural Blob ->
-    -- | Whether a file repeats the goal, which the packet prints once.
-    (Item -> Bool) ->
+    -- | What the packet prints for an item's text where that stands in another.
+    (Item -> Maybe Text) ->
+    -- | The items merged under one.
+    (Item -> [Item]) ->
     [Item] ->
     [Section]
-coreItems run bodies repeatsGoal items =
-    spaced (map (coreItem run bodies repeatsGoal) (sortOn (coreRank . (.ref)) core))
+coreItems run bodies pointer under items =
+    spaced
+        (map (coreItem run bodies pointer under) (sortOn (coreRank . (.ref)) core))
   where
     core = [item | item <- items, item.tier == Core]
+
+{- | The messages and facts nobody gave a place, each in full, before the rest
+of the packet.
+-}
+unsortedItems ::
+    RunId ->
+    -- | Whether the last agent had no time to sort them.
+    Bool ->
+    (Item -> Maybe Text) ->
+    (Item -> [Item]) ->
+    [Item] ->
+    [Section]
+unsortedItems run first pointer under = \case
+    [] -> []
+    items ->
+        Section
+            Nothing
+            [ "unsorted ("
+                <> tshow (length items)
+                <> ")"
+                <> (if first then ", sort these first:" else ", in full:")
+            ]
+            : map (marked . coreItem run Map.empty pointer under) items
+  where
+    marked (Section title rows) = case title of
+        Just text -> Section (Just ("unsorted " <> text)) rows
+        Nothing -> Section Nothing (zipWith (<>) ("unsorted " : repeat "") rows)
+
+-- | A line for each item merged under another, with the command that loads it.
+mergedRows :: RunId -> [Item] -> [Text]
+mergedRows run =
+    map
+        (\item -> Text.unwords ["  under it:", itemName item.ref, itemLoad run item.ref])
 
 -- | Where core prints an item: the notes, then the plan, then the rest.
 coreRank :: ItemRef -> Int
@@ -100,27 +142,38 @@ coreRank = \case
     UrlItem {} -> 2
     InstructionItem _ _ -> 2
     SpanItem _ -> 2
+    MessageItem _ _ -> 2
+    FactItem _ _ -> 2
 
 {- | A core item in full: a note's text, a file's stored bytes, a URL. A file
 whose bytes the run never stored prints its line and the command that loads it.
-One that repeats the goal prints its line alone. Its digests follow, a line
+One whose text stands in another prints its line alone. Its digests follow, a line
 each, in its section, titled by the item's first line: a page that starts at a
 digest names the item.
 -}
-coreItem :: RunId -> Map Natural Blob -> (Item -> Bool) -> Item -> Section
-coreItem run bodies repeatsGoal item
-    | null item.digests = printed
+coreItem ::
+    RunId ->
+    Map Natural Blob ->
+    (Item -> Maybe Text) ->
+    (Item -> [Item]) ->
+    Item ->
+    Section
+coreItem run bodies pointer under item
+    | null item.digests && null (under item) = printed
     | otherwise =
         Section
             (listToMaybe shown)
-            (drop 1 shown <> table (map (digestRow run) item.digests))
+            ( drop 1 shown
+                <> table (map (digestRow run) item.digests)
+                <> mergedRows run (under item)
+            )
   where
-    printed = coreBody run bodies repeatsGoal item
+    printed = coreBody run bodies pointer item
     shown = sectionLines printed
 
 -- | The item alone, without its digests.
-coreBody :: RunId -> Map Natural Blob -> (Item -> Bool) -> Item -> Section
-coreBody run bodies repeatsGoal item = case item.ref of
+coreBody :: RunId -> Map Natural Blob -> (Item -> Maybe Text) -> Item -> Section
+coreBody run bodies pointer item = case item.ref of
     NoteItem n note ->
         blocked
             ( "note "
@@ -132,14 +185,14 @@ coreBody run bodies repeatsGoal item = case item.ref of
             )
             note.text
     FileItem n file
-        | repeatsGoal item ->
+        | Just instead <- pointer item ->
             Section
                 Nothing
                 [ Text.unwords
                     [ fileKindText file.kind
                     , numberedText run n
                     , Text.pack (absPathText file.ref.path) <> ":"
-                    , "the goal above, word for word"
+                    , instead
                     ]
                 ]
     FileItem n file -> case Map.lookup n bodies of
@@ -161,19 +214,43 @@ coreBody run bodies repeatsGoal item = case item.ref of
             [Text.unwords [urlKindText kind, numberedText run n, uriText uri]]
     InstructionItem _ _ -> row
     SpanItem _ -> row
+    MessageItem n said ->
+        let printed = blocked ("message " <> numberedText run n <> ":") (words' (standing said))
+         in case said of
+                Plainly _ -> printed
+                Beside _ edit ->
+                    Section
+                        Nothing
+                        ( sectionLines printed
+                            <> sectionLines (blocked "  the agent wrote it as:" (verbatimText edit))
+                        )
+    FactItem n fact ->
+        blocked
+            ( "fact "
+                <> numberedText run n
+                <> foldMap (\source -> " (" <> nonBlankText source <> ")") fact.source
+                <> ":"
+            )
+            (verbatimText fact.text)
   where
+    words' text = fromMaybe (verbatimText text) (pointer item)
     row = Section Nothing (table [itemRow run item])
 
 {- | Each useful item, one line each, with its cost and the command that
 loads it, and its digests indented under it.
 -}
-usefulTier :: RunId -> [Item] -> [Section]
-usefulTier run items =
+usefulTier :: RunId -> (Item -> [Item]) -> [Item] -> [Section]
+usefulTier run under items =
     spaced $ case foldMap rowsOf (filter ((== Useful) . (.tier)) items) of
         [] -> [Section Nothing [tierTitle Useful <> ": none"]]
         rows -> titled (tierTitle Useful <> ": load on demand") (table rows)
   where
-    rowsOf item = itemRow run item : map (digestRow run) item.digests
+    rowsOf item =
+        itemRow run item
+            : map (digestRow run) item.digests <> map (indented . itemRow run) (under item)
+    indented = \case
+        [] -> []
+        name : cells -> ("  under it: " <> name) : cells
 
 {- | The archive: how many items and log lines, what they cost and the one
 command that loads the log. Archived notes and spans are in the log; an
@@ -258,6 +335,8 @@ stillHolds = \case
     FileItem _ _ -> ""
     UrlItem {} -> ""
     SpanItem _ -> ""
+    MessageItem _ _ -> ""
+    FactItem _ _ -> ""
 
 {- | A digest's line under its item: BIG when it is, stale when its source
 has a newer snapshot.
@@ -294,6 +373,8 @@ itemName = \case
             <> " "
             <> shortName (verbatimText instruction.text)
     SpanItem s -> "span " <> roleText s.role <> " " <> tshow s.spanId.spanSeq
+    MessageItem _ said -> "message " <> shortName (verbatimText (standing said))
+    FactItem _ fact -> "fact " <> shortName (verbatimText fact.text)
 
 {- | A text cut to a short name and quoted, on one line whatever it holds: no
 line break or terminal escape in it can fake a line.

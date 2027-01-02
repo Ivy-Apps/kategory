@@ -83,9 +83,11 @@ module Processes.Hooks.Api (
     restartAtBind,
     drainOf,
     loggedAlready,
+    messageSource,
 
     -- * Event source
     lineSource,
+    factSource,
     unheldLines,
     spanStartedSource,
     spanContinuedSource,
@@ -95,6 +97,8 @@ module Processes.Hooks.Api (
     sliceSentSource,
     sliceStoppedSource,
     selfResumeSource,
+    elsewhere,
+    unsaved,
     plannedSource,
     observedSource,
     observedInputSources,
@@ -149,6 +153,7 @@ module Processes.Hooks.Api (
     ledFile,
     goalFile,
     modelFile,
+    savedFile,
 
     -- * Listener port
     Port,
@@ -277,6 +282,7 @@ import Processes.Hooks.Logic.Binding (
     renderSpanLink,
     resolve,
     runLines,
+    savedFile,
     sessionDir,
     slotOf,
     slottedAgents,
@@ -312,6 +318,7 @@ import Processes.Hooks.Logic.Role (
     runsNoStep,
     spawnedBegin,
  )
+import Processes.Hooks.Logic.Said (elsewhere, unsaved)
 import Processes.Hooks.Logic.Session (
     atWork,
     awaitsTakeOver,
@@ -332,12 +339,14 @@ import Processes.Hooks.Logic.Source (
     chiefSentSource,
     childReopenedSource,
     childSpawnedSource,
+    factSource,
     goneSource,
     handbackRefusedSource,
     handedUpSources,
     hookSources,
     lineSource,
     loggedAlready,
+    messageSource,
     observedInputSources,
     observedSource,
     parkedDownSource,

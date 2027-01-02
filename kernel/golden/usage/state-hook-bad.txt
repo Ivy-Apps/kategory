@@ -22,3 +22,5 @@ Available commands:
   context                  After a tool: shows a lead its context under a state
                            call, records it past its limits
   denied                   At a blocked call: records what was blocked, by whom
+  messages                 At a tool, stop or session end: saves what the person
+                           said

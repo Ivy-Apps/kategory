@@ -9,7 +9,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -38,9 +38,11 @@ from agent_hook import (
     ErrorKind,
     ExitCode,
     Harness,
+    HumanMessage,
     Interrupted,
     Json,
     JsonObject,
+    MessageId,
     Model,
     ModelId,
     Note,
@@ -89,6 +91,7 @@ from claude_adapter import (
     answering_model,
     classify_error,
     hold_sibling,
+    human_lines,
     launched_in,
     lines_backwards,
     note_to_claude,
@@ -113,10 +116,12 @@ from transcript_fixtures import (
     api_error,
     assistant,
     bash,
+    human,
     logged_call,
     meta,
     model_call,
     prompt,
+    queued,
     read,
     reply,
     tool_result,
@@ -233,7 +238,7 @@ def transcripts(by_path: dict[Path, list[JsonObject]]) -> Reads:
 def on_disk(read: ReadLines) -> Reads:
     """Files small enough that their tail is the whole file; their head reads
     every line, of which the adapter takes the first."""
-    return Reads(read, read, lambda path: reversed(read(path)), read)
+    return Reads(read, read, lambda path: reversed(read(path)), read, read)
 
 
 NO_TRANSCRIPT = transcripts({})
@@ -1803,6 +1808,7 @@ def test_the_built_adapter_runs_an_agent_stops_hook_and_lets_the_agent_stop(
         "final_message": None,
         "waits": [],
         "requests": [],
+        "messages": [],
     }
 
 
@@ -1993,6 +1999,7 @@ def test_each_session_end_reason_is_its_neutral_reason(
                 "lead_role": None,
                 "reason": "other",
                 "context_peak_tokens": None,
+                "messages": [],
             },
             id="a session's end",
         ),
@@ -2455,6 +2462,234 @@ def test_the_built_adapter_refuses_a_failed_call_it_cannot_read(tmp_path: Path) 
     assert done.returncode == 1
     assert done.stderr.startswith("agent-hook-claude: a PostToolUseFailure lacks")
     assert not (tmp_path / "state").exists()
+
+
+# ---- What the person said to the lead ----------------------------------------------
+
+LEAD_CALL: JsonObject = {k: v for k, v in SHELL_CALL.items() if k not in WORKER}
+
+
+def messages_of(payload: JsonObject, disk: Reads) -> tuple[HumanMessage, ...]:
+    match parse_claude(payload, TOOLS, disk):
+        case (
+            BeforeTool(messages=messages)
+            | AgentStop(messages=messages)
+            | SessionEnded(messages=messages)
+        ):
+            return messages
+        case other:
+            pytest.fail(f"carries no messages: {other!r}")
+
+
+def message(message_id: str, at: str, text: str) -> HumanMessage:
+    return HumanMessage(MessageId(message_id), text, utc(at))
+
+
+NINE, TEN = "2027-01-02T09:00:00.000Z", "2027-01-02T10:00:00.000Z"
+TWO_SAID = [
+    human("u1", NINE, "Fix the build."),
+    *model_call("m1", 1_000, bash("toolu_01", "make")),
+    queued("u2", TEN, "Skip the cache."),
+]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(LEAD_CALL, id="a tool call"),
+        pytest.param(LEAD_STOP, id="a stop"),
+        pytest.param(
+            COMMON | {"hook_event_name": "SessionEnd", "reason": "other"},
+            id="a session's end",
+        ),
+    ],
+)
+def test_the_leads_event_carries_what_the_person_said_oldest_first(
+    payload: JsonObject,
+) -> None:
+    disk = transcripts({MAIN_TRANSCRIPT: TWO_SAID})
+
+    assert messages_of(payload, disk) == (
+        message("u1", NINE, "Fix the build."),
+        message("u2", TEN, "Skip the cache."),
+    )
+
+
+@pytest.mark.parametrize("payload", [SHELL_CALL, WORKER_STOP])
+def test_a_subagents_event_carries_no_message_though_it_names_the_leads_transcript(
+    payload: JsonObject,
+) -> None:
+    disk = transcripts({MAIN_TRANSCRIPT: TWO_SAID, WORKER_TRANSCRIPT: TWO_SAID})
+
+    assert messages_of(payload, disk) == ()
+
+
+@pytest.mark.parametrize(
+    ("content", "text"),
+    [
+        pytest.param("  As\n typed. ", "  As\n typed. ", id="a string"),
+        pytest.param(
+            [{"type": "text", "text": "One."}, {"type": "text", "text": "Two."}],
+            "One.\nTwo.",
+            id="a list of texts",
+        ),
+        pytest.param(
+            [
+                {"type": "text", "text": "Like this:"},
+                {"type": "image", "source": {"type": "base64", "data": "iVBOR"}},
+            ],
+            "Like this:\n[image]",
+            id="a text and an image",
+        ),
+        pytest.param([{"type": "image"}], "[image]", id="an image alone"),
+        pytest.param(
+            """<command-message>engineer</command-message>
+<command-name>/engineer</command-name>
+<command-args>Fix it.
+Keep <b>tags</b>.</command-args>""",
+            "/engineer Fix it.\nKeep <b>tags</b>.",
+            id="a typed skill",
+        ),
+        pytest.param(
+            "<command-message>qa</command-message>\n<command-name>/qa</command-name>",
+            "/qa",
+            id="a typed skill with no words",
+        ),
+        pytest.param(
+            "Why is <command-name>/qa</command-name> here?",
+            "Why is <command-name>/qa</command-name> here?",
+            id="a question about the tags",
+        ),
+    ],
+)
+@pytest.mark.parametrize("logged_as", [human, queued])
+def test_a_message_reads_as_typed(
+    logged_as: Callable[[str, str, Json], JsonObject], content: Json, text: str
+) -> None:
+    disk = transcripts({MAIN_TRANSCRIPT: [logged_as("u1", NINE, content)]})
+
+    assert messages_of(LEAD_CALL, disk) == (message("u1", NINE, text),)
+
+
+# Lines that are no person's words, though they hold them or the mark.
+NOT_SAID: dict[str, JsonObject | bytes] = {
+    "a task notification": human(
+        "n1", NINE, "<task-notification>done", origin="task-notification"
+    ),
+    "a peer's message": human("n2", NINE, "A peer says hi.", origin="peer"),
+    "a queued notification": queued(
+        "n3", NINE, "<task-notification>done", origin="task-notification"
+    ),
+    "a hook's text": meta(NINE),
+    "a scheduled prompt": prompt(NINE, "Check the build.") | {"uuid": "n4"},
+    "a tool's result": tool_result("toolu_01"),
+    "a call whose input holds the mark": assistant(
+        "m1",
+        {"input_tokens": 3},
+        {"type": "tool_use", "name": "x", "input": {"origin": {"kind": "human"}}},
+    ),
+    "an empty message": human("n5", NINE, " \n"),
+    "a message with no time": human("n6", "yesterday", "Hi."),
+    "a message with no id": human("", NINE, "Hi."),
+    "a broken line": json.dumps(human("n7", NINE, "Hi.")).encode()[:-5],
+    "bytes that are no text": b'{"kind":"human"}\xff',
+}
+
+
+@pytest.mark.parametrize(
+    "line", [pytest.param(line, id=name) for name, line in NOT_SAID.items()]
+)
+def test_a_line_the_person_did_not_say_is_skipped(line: JsonObject | bytes) -> None:
+    disk = on_disk(
+        lambda _: [raw(line), raw(human("u1", TEN, "Go on."))],
+    )
+
+    assert messages_of(LEAD_CALL, disk) == (message("u1", TEN, "Go on."),)
+
+
+def raw(line: JsonObject | bytes) -> bytes:
+    """A line as Claude writes it: compact, and not escaped to ASCII."""
+    match line:
+        case bytes():
+            return line
+        case _:
+            return json.dumps(line, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def no_line(_: Path) -> list[bytes]:
+    return []
+
+
+# The person's words read from a real file, and nothing else of it.
+REAL_FILE = Reads(no_line, no_line, no_line, no_line, human_lines)
+
+
+def test_no_transcript_gives_no_message(tmp_path: Path) -> None:
+    assert messages_of(at(tmp_path, LEAD_CALL), REAL_FILE) == ()
+    assert messages_of(without_key(LEAD_CALL, "transcript_path"), REAL_FILE) == ()
+
+
+def test_a_message_whose_line_holds_the_mark_twice_is_carried_once(
+    tmp_path: Path,
+) -> None:
+    line = human("u1", NINE, "Go on.") | {"also": "human"}
+    _ = (tmp_path / "abc123.jsonl").write_bytes(raw(line))
+
+    assert messages_of(at(tmp_path, LEAD_CALL), REAL_FILE) == (
+        message("u1", NINE, "Go on."),
+    )
+
+
+# Any text a file can hold, its first character one that is typed.
+typed_words = st.text(st.characters(exclude_categories=["Cs"])).map(lambda s: "." + s)
+
+
+@given(
+    st.lists(
+        st.tuples(st.sampled_from((human, queued)), typed_words)
+        | st.sampled_from([*NOT_SAID.values()])
+    ),
+    st.booleans(),
+)
+def test_a_file_gives_every_message_once_in_order_and_nothing_else(
+    tmp_path_factory: pytest.TempPathFactory,
+    steps: list[
+        tuple[Callable[[str, str, Json], JsonObject], str] | JsonObject | bytes
+    ],
+    ended: bool,  # noqa: FBT001 - hypothesis passes it by position
+) -> None:
+    written_lines = [
+        raw(step[0](f"u{n}", NINE, step[1]) if isinstance(step, tuple) else step)
+        for n, step in enumerate(steps)
+    ]
+    folder = tmp_path_factory.mktemp("said")
+    _ = (folder / "abc123.jsonl").write_bytes(
+        b"\n".join(written_lines) + (b"\n" if ended else b"")
+    )
+
+    assert messages_of(at(folder, LEAD_CALL), REAL_FILE) == tuple(
+        message(f"u{n}", NINE, step[1])
+        for n, step in enumerate(steps)
+        if isinstance(step, tuple)
+    )
+
+
+def test_the_built_adapter_hands_a_hook_every_message_of_a_long_session(
+    tmp_path: Path,
+) -> None:
+    # Both lie before the last TAIL_BYTES: only a read past the tail finds them.
+    write_transcript(
+        tmp_path / "abc123.jsonl", WORKER_SO_FAR, filler=TAIL_BYTES, head=TWO_SAID
+    )
+
+    done = adapter(
+        tmp_path, {"beforeTool": [echo("messages")]}, at(tmp_path, LEAD_CALL)
+    )
+
+    assert echoed(done) == [
+        {"id": "u1", "text": "Fix the build.", "sent": NINE},
+        {"id": "u2", "text": "Skip the cache.", "sent": TEN},
+    ]
 
 
 # ---- Watchdog waits: the lead's stop reads them from its last turn --------------

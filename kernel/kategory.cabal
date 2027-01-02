@@ -88,6 +88,7 @@ library shared
     Shared.Layout
     Shared.List
     Shared.MarkdownTable
+    Shared.Quoted
     Shared.Repaired
     Shared.ShellCommand
     Shared.Show
@@ -224,6 +225,7 @@ library run
     Run.Place
     Run.Revisions
     Run.Role
+    Run.Said
     Run.Stall
     Run.State
     Run.Strictness
@@ -315,6 +317,7 @@ library app
     App.Shell
     App.Shell.Artifacts
     App.Shell.Autonomous
+    App.Shell.Bridge
     App.Shell.ChiefArchive
     App.Shell.ChiefGitHub
     App.Shell.ChiefInbox
@@ -329,6 +332,7 @@ library app
     App.Shell.HookStart
     App.Shell.Init
     App.Shell.Links
+    App.Shell.Messages
     App.Shell.OnRun
     App.Shell.PlanOf
     App.Shell.Plans
@@ -472,17 +476,25 @@ library facts-notes
   exposed-modules:
     Facts.Notes.Api
     Facts.Notes.Data.Derived.State
+    Facts.Notes.Data.Derived.Tidy
     Facts.Notes.Data.Stored.Codec
     Facts.Notes.Data.Stored.Event
+    Facts.Notes.Data.Stored.Fact
     Facts.Notes.Data.Stored.Instruction
+    Facts.Notes.Data.Stored.Message
+    Facts.Notes.Data.Stored.Retier
     Facts.Notes.Data.Stored.Stopgap
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
     Facts.Notes.Logic.Mode
+    Facts.Notes.Logic.Places
+    Facts.Notes.Logic.Reading
+    Facts.Notes.Logic.Report
     Facts.Notes.Logic.Tiers
     Facts.Notes.View.Command
     Facts.Notes.View.Lines
     Facts.Notes.View.Refusal
+    Facts.Notes.View.Tidy
 
   build-depends:
     , aeson
@@ -491,12 +503,15 @@ library facts-notes
     , kategory:shared
     , optparse-applicative
     , text
+    , time
 
 library facts-planning
   import:          shared-properties
   hs-source-dirs:  features/facts/planning
   exposed-modules:
     Facts.Planning.Api
+    Facts.Planning.Data.Stored.Codec
+    Facts.Planning.Data.Stored.Event
     Facts.Planning.Data.Stored.Step.Gather
     Facts.Planning.Data.Stored.Step.Plan
     Facts.Planning.Data.Stored.Step.Ticket
@@ -1064,6 +1079,7 @@ library processes-handover
     Processes.Handover.Logic.Marks
     Processes.Handover.Logic.Packet
     Processes.Handover.Logic.Relay
+    Processes.Handover.Logic.Repeated
     Processes.Handover.Logic.Spawn
     Processes.Handover.Logic.Title
     Processes.Handover.View.Command
@@ -1104,6 +1120,7 @@ library processes-handover-stored
 
   build-depends:
     , aeson
+    , containers
     , kategory:engine
     , kategory:shared
     , text
@@ -1127,6 +1144,7 @@ library processes-hooks
     Processes.Hooks.Logic.LeadSkill
     Processes.Hooks.Logic.Listener
     Processes.Hooks.Logic.Role
+    Processes.Hooks.Logic.Said
     Processes.Hooks.Logic.Session
     Processes.Hooks.Logic.Slice
     Processes.Hooks.Logic.Source
@@ -1151,6 +1169,7 @@ library processes-hooks
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-gaps
+    , kategory:facts-notes
     , kategory:facts-planning
     , kategory:facts-review
     , kategory:facts-usage
@@ -1547,6 +1566,7 @@ library facts-notes-testlib
     , containers
     , hedgehog
     , kategory:facts-notes
+    , kategory:shared
     , kategory:shared-testlib
     , text
 
@@ -2052,6 +2072,7 @@ library app-tests
     App.Render.MermaidSpec
     App.RenderSpec
     App.ReplaySpec
+    App.Resume.MemorySpec
     App.ResumeSpec
     App.ReviewReportSpec
     App.RouteSpec
@@ -2074,12 +2095,14 @@ library app-tests
     App.Shell.CloseIssueSpec
     App.Shell.ContextSpec
     App.Shell.DeniedSpec
+    App.Shell.FactsSpec
     App.Shell.FeedbackSpec
     App.Shell.FixSpec
     App.Shell.GapSameSpec
     App.Shell.GatherSpec
     App.Shell.HookSpec
     App.Shell.MainSpec
+    App.Shell.MessagesSpec
     App.Shell.OfferSpec
     App.Shell.OpenSpec
     App.Shell.OwnerAtWorkSpec
@@ -2241,7 +2264,11 @@ library facts-notes-tests
     Facts.Notes.Data.Stored.StopgapSpec
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
+    Facts.Notes.Logic.PlacesSpec
+    Facts.Notes.Logic.ReadingSpec
+    Facts.Notes.Logic.ReportSpec
     Facts.Notes.Logic.TiersSpec
+    Facts.Notes.View.TidySpec
 
   build-depends:
     , containers
@@ -2252,7 +2279,9 @@ library facts-notes-tests
     , kategory:facts-notes-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , optparse-applicative
     , text
+    , time
 
 library facts-planning-tests
   import:             shared-properties, test-code
@@ -2698,6 +2727,7 @@ library processes-handover-tests
     Processes.Handover.Logic.MarksSpec
     Processes.Handover.Logic.PacketSpec
     Processes.Handover.Logic.RelaySpec
+    Processes.Handover.Logic.RepeatedSpec
     Processes.Handover.Logic.SpawnSpec
     Processes.Handover.Logic.TitleSpec
     Processes.Handover.View.ContextSpec
@@ -2743,6 +2773,7 @@ library processes-hooks-tests
     Processes.Hooks.Logic.LeadSkillSpec
     Processes.Hooks.Logic.ListenerSpec
     Processes.Hooks.Logic.RoleSpec
+    Processes.Hooks.Logic.SaidSpec
     Processes.Hooks.Logic.SessionSpec
     Processes.Hooks.Logic.SourceSpec
     Processes.Hooks.Logic.SpawnSpec
@@ -2764,6 +2795,7 @@ library processes-hooks-tests
     , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-gaps
+    , kategory:facts-notes
     , kategory:facts-review
     , kategory:facts-usage
     , kategory:facts-workgraph
@@ -3331,6 +3363,7 @@ test-suite state-e2e
     App.E2E.ShowRunSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
+    App.E2E.TakeoverPlaceSpec
     App.E2E.TakeoverSpec
     App.E2E.TenXSpec
     App.E2E.Testlib.HarnessEval

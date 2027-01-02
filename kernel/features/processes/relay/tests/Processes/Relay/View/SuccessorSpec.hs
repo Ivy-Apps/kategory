@@ -4,7 +4,7 @@ import Data.ByteString (ByteString)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Processes.Relay.Data.Derived.Successor
-import Processes.Relay.View.Successor (readAsked, utf8Path)
+import Processes.Relay.View.Successor (readAsked)
 import Shared.Stored.Artifact (absPath)
 import Shared.Stored.StepArtifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -31,9 +31,6 @@ spec = describe "the answer of state relay successor" $ do
             , name <> "successor dir: /\xff\n"
             ]
         $ \output -> went output `shouldBe` NoAnswer
-
-    it "names no other folder for one that is not UTF-8" $
-        utf8Path "/\xff" `shouldBe` Nothing
   where
     went output = readAsked 0 output ""
     start, name, resume, folder :: ByteString

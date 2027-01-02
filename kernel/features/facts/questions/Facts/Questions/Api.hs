@@ -39,6 +39,7 @@ module Facts.Questions.Api (
     Route (..),
     Rule (..),
     Ruling,
+    reworded,
     answerCommand,
     answerLine,
     authority,
@@ -133,6 +134,7 @@ import Facts.Questions.Data.Derived.Ruling (
     Reading (..),
     Refusal (..),
     Ruling,
+    reworded,
  )
 import Facts.Questions.Data.Derived.State (
     EventRefusal (..),
