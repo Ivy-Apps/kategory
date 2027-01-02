@@ -31,11 +31,9 @@ case "$*" in
     [ ! -e "$WORK/refuses" ] || { echo "no handover to relay" >&2; exit 2; }
     echo "session name: a title"
     [ -e "$WORK/names-no-dir" ] || echo "successor dir: $successor" ;;
-  "relay await bound --seconds "*)
-    if [ "$5" != 0 ]; then
-      echo poll >>"$WORK/polls"
-      [ "$(grep -c . "$WORK/polls")" != "$at" ] || eval "$do"
-    fi
+  "relay await bound --seconds 0")
+    echo poll >>"$WORK/polls"
+    [ "$(grep -c . "$WORK/polls")" != "$at" ] || eval "$do"
     [ ! -e "$WORK/broken" ] || { echo "not a state store" >&2; exit 2; }
     [ -e "$WORK/bound" ] ;;
   "relay await idle --seconds 8")
@@ -285,7 +283,8 @@ assert_resumes_by_hand() {
   old_session
   end_step
   assert_old_one_left
-  [ ! -e "$WORK/slept" ] || fail "it slept on top of the checks' own wait"
+  # All of bind_seconds.
+  [ "$(paste -sd , "$WORK/slept")" = 5,5,5,5 ]
 }
 
 @test "not bound, the new one closed, the old one runs: the old one is left" {
@@ -301,12 +300,12 @@ assert_resumes_by_hand() {
   assert_new_one_left
 }
 
-@test "not bound, the new one open, the old one gone: the new one is left, with no more polls" {
+@test "not bound, the new one open, the old one gone: the new one is left, with no wait" {
   touch "$WORK/open"
   old_session_gone
   end_step
   assert_new_one_left
-  [ "$(grep -c . "$WORK/polls")" -eq 1 ]
+  [ ! -e "$WORK/slept" ] || fail "it waited"
 }
 
 # ---- the end step: what changes while it waits --------------------------------
@@ -327,17 +326,7 @@ assert_resumes_by_hand() {
   at=2 do='rm "${WORK:?}/open"' end_step
 
   assert_old_one_left
-  [ "$(grep -c . "$WORK/polls")" -eq 2 ]
-}
-
-@test "a check that fails at once does not cut the wait short" {
-  old_session
-  touch "$WORK/open" "$WORK/broken"
-
-  end_step
-
-  assert_old_one_left
-  [ "$(paste -sd , "$WORK/slept")" = 5,5,5,5 ]
+  [ "$(cat "$WORK/slept")" = 5 ]
 }
 
 @test "a new session that bound the run stays, though a later check fails" {

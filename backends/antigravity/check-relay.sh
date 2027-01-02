@@ -141,7 +141,8 @@ after=$(agy_runs "$home/state/log")
 ! open "antigravity-relay-$run-1" || fail "the new session is still open"
 alive "$pid" || fail "the old supervisor has ended"
 ! logged "$run" predecessor_ended || fail "the run's log says the old session ended"
-one_lead "after the failed handover"
+no_address() { [ -z "$(find "$addresses" -type f)" ]; }
+within "no wake can reach the old lead" no_address
 quits dead
 
 # ---- A lead that stopped too early -------------------------------------------

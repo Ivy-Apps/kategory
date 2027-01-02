@@ -168,25 +168,20 @@ Do not run \`state next\`, and start no relay."; then
 
 # await_bound <tmux name> <old pid>: until the new session bound the run, one of
 # the two is gone, or bind_seconds are over. 1 when it did not see it bound.
-# Counted in polls, so a machine that slept does not cut the wait short.
+# Counted in sleeps, so a machine that slept does not cut the wait short. The sleep
+# is ours, as a check that waits by itself can also fail at once.
 # shellcheck disable=SC2310 # predicates
 await_bound() {
-  local waited status answer=
+  local waited answer=
   for ((waited = 0; waited < bind_seconds; waited += 5)); do
-    status=0
-    answer=$(state relay await bound --seconds 5 2>&1) || status=$?
-    if [[ $status -eq 0 ]]; then
+    if answer=$(state relay await bound --seconds 0 2>&1); then
       say "$answer"
       return 0
     fi
     if ! tmux_runs "$1" || ! running "$2"; then
       break
     fi
-    # 1 is a check that waited its 5 seconds. The others fail at once. So can an
-    # outage, a 1 too, which then still cuts the wait short.
-    if [[ $status -ne 1 ]]; then
-      sleep 5
-    fi
+    sleep 5
   done
   say "$answer"
   return 1
