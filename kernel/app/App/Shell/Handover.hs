@@ -375,6 +375,8 @@ leavingName ref = flattened $ case ref of
     UrlItem _ kind uri -> urlKindText kind <> " " <> shortName (uriText uri)
     InstructionItem _ _ -> itemName ref
     SpanItem _ -> itemName ref
+    MessageItem _ _ -> itemName ref
+    FactItem _ _ -> itemName ref
 
 {- | What a handover says to run next. A context handover whose launcher
 starts the successor ends with the launch line @state next@ prints, so the

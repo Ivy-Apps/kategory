@@ -1,0 +1,57 @@
+resume run r7f2 (engineer), active at gather, fuel balanced
+take over: state init --resume r7f2   (takes run r7f2 over, binds this session)
+
+unsorted (1), sort these first:
+unsorted message r7f2:16: One more. Ask me before you delete a branch. And push often.
+handover r7f2:15 (crash): half done
+next:
+  1. sort the rest
+where:
+  worktree: /work   repo: none
+  pr: none yet
+  notes dir: notes
+messages saved: 6, last at 2027-01-02T00:00:00.000Z
+goal: Ship it
+instructions (1, newest first):
+  14 rule words in message r7f2:16
+decisions (1, oldest first):
+  r7f2:3 Design: Which? - Use SQLite, and never a server of our own.
+    message r7f2:5: "How long does this take?"
+    message r7f2:6: words in answer r7f2:3
+    message r7f2:8: "No wait, a server is fine for the tests."
+
+Your Fuel rows at Balanced:
+
+| Step | Balanced |
+|---|---|
+| Researchers | up to 10 |
+| Interview questions | up to 60 |
+| Derisk researchers | up to 5 |
+| Derisk questions | up to 10 |
+| Questions | up to 20 |
+| Plan rounds | up to 10 |
+| Re-reviews | up to 6 |
+| Derisk | always |
+| Refine | always |
+| Refactor | above about 100 changed lines |
+| Polish | always |
+| Skill dry run | new or rewritten skill |
+| Slices per plan | up to 48 |
+| Retries per slice | up to 2 |
+| Successors per slice | up to 6 |
+
+message r7f2:10: Keep the old flow as it is.
+message r7f2:12: The list is hard to read on my phone in the morning.
+  the agent wrote it as: Print lists under 45 characters.
+
+useful [0.5]: none
+
+archive [0.0]: 0 items and 17 events, ~0 tok
+  state dump r7f2
+
+How to load:
+- Core is ~173 tok.
+- Load a core item now when only its load command or URL is above.
+- Load a useful item when your task touches its topic.
+- BIG = over ~10k tok: read its digest, or have a researcher make one
+  and register it with `state artifact <path> --kind research --label digest --from <seq> --tier useful`.

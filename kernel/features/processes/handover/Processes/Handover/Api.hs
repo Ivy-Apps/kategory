@@ -92,9 +92,14 @@ module Processes.Handover.Api (
     big,
     tokensText,
     index,
+    fixedBy,
+    Words (..),
+    standsIn,
     coreTokens,
     digestLabel,
     coreItems,
+    unsortedItems,
+    mergedRows,
     usefulTier,
     archiveTier,
     loadingRule,
@@ -232,6 +237,7 @@ import Processes.Handover.Logic.Packet (
     cost,
     digestLabel,
     fileCost,
+    fixedBy,
     index,
     textCost,
  )
@@ -244,6 +250,7 @@ import Processes.Handover.Logic.Relay (
     relayLogged,
     relayPoll,
  )
+import Processes.Handover.Logic.Repeated (Words (..), standsIn)
 import Processes.Handover.Logic.Spawn (
     childLeadRoom,
     childLeadTasks,
@@ -300,7 +307,9 @@ import Processes.Handover.View.Packet (
     handover,
     itemName,
     loadingRule,
+    mergedRows,
     shortName,
+    unsortedItems,
     usefulTier,
  )
 import Processes.Handover.View.Page (

@@ -48,6 +48,9 @@ module Facts.Notes.Api (
     tierAt,
     standingUnder,
     unsorted,
+    Reading (..),
+    reading,
+    standing,
     linked,
     rest,
     Movable (..),
@@ -147,6 +150,7 @@ import Facts.Notes.Logic.Places (
     tiers,
     unsorted,
  )
+import Facts.Notes.Logic.Reading (Reading (..), reading, standing)
 import Facts.Notes.Logic.Tiers (itemBound, movable, onReplay, tiersFor)
 import Facts.Notes.View.Command (
     Location (..),

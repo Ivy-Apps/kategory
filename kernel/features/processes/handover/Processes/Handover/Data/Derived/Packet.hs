@@ -13,7 +13,7 @@ module Processes.Handover.Data.Derived.Packet (
 
 import Data.Text (Text)
 import Engine.Graph.Stored.AgentRole (AgentRole)
-import Facts.Notes.Api (Instruction)
+import Facts.Notes.Api (Fact, Instruction, Reading)
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Shared.Stored.Artifact (FileArtifact, Uri, UrlKind)
@@ -40,6 +40,8 @@ data ItemRef
     | UrlItem Natural UrlKind Uri
     | InstructionItem Natural Instruction
     | SpanItem Span
+    | MessageItem Natural Reading
+    | FactItem Natural Fact
     deriving stock (Eq, Show)
 
 data Note = Note {topic :: Text, text :: Text}
@@ -70,6 +72,8 @@ itemSeq = \case
     UrlItem n _ _ -> n
     InstructionItem n _ -> n
     SpanItem s -> s.spanId.spanSeq
+    MessageItem n _ -> n
+    FactItem n _ -> n
 
 -- | An item's tokens, none for an unsized one.
 costTokens :: Cost -> Natural

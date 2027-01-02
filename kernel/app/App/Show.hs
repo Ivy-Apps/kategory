@@ -127,7 +127,7 @@ import Run.Table (
     stepsRunBy,
  )
 import Shared.Layout (section)
-import Shared.Show (cut)
+import Shared.Show (cut, quoted)
 import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (
     FlowName (..),
@@ -234,7 +234,7 @@ showRun steps g state logged =
         CallDenied _ -> whole
       where
         whole = observationLine seen
-    later = laterWords state logged
+    later = laterWords (const quoted) state logged
     missed = missedShown (strictness state.start) (Just (missedStepHook id))
     ruled ruling = rulingLine ruling : later.under ruling.qid
     answered answer =

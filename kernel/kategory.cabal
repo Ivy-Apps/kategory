@@ -225,6 +225,7 @@ library run
     Run.Place
     Run.Revisions
     Run.Role
+    Run.Said
     Run.Stall
     Run.State
     Run.Strictness
@@ -485,6 +486,7 @@ library facts-notes
     Facts.Notes.Logic.Evolve
     Facts.Notes.Logic.Mode
     Facts.Notes.Logic.Places
+    Facts.Notes.Logic.Reading
     Facts.Notes.Logic.Tiers
     Facts.Notes.View.Command
     Facts.Notes.View.Lines
@@ -1074,6 +1076,7 @@ library processes-handover
     Processes.Handover.Logic.Marks
     Processes.Handover.Logic.Packet
     Processes.Handover.Logic.Relay
+    Processes.Handover.Logic.Repeated
     Processes.Handover.Logic.Spawn
     Processes.Handover.Logic.Title
     Processes.Handover.View.Command
@@ -2064,6 +2067,7 @@ library app-tests
     App.Render.MermaidSpec
     App.RenderSpec
     App.ReplaySpec
+    App.Resume.MemorySpec
     App.ResumeSpec
     App.ReviewReportSpec
     App.RouteSpec
