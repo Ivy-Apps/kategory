@@ -7,6 +7,9 @@
 # more lead. That lead waits for each role's report before it spawns the next, so
 # no request is lost when it ends. $kernel_lines: name -> the line our hook adds.
 #
+# Bash and jq, not Haskell: they only pick each request and pass its rows on raw,
+# and fail on a part they do not know. Delivery.hs does all parsing of our texts.
+#
 # On PATH: what the prelude needs, and `state`.
 set -euo pipefail
 # shellcheck source=/dev/null # the prelude, default.nix names it

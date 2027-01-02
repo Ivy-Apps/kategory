@@ -161,6 +161,7 @@ spec = describe "agent-context's split" $ do
 data Client = Client
     { flavor :: Text
     , clientName :: Text
+    -- ^ What the manifest calls the client. Another flavor of it keeps this.
     , roleFront :: Text
     -- ^ The line of a role's file that grants 'tools'.
     , leadFront :: Text

@@ -97,10 +97,9 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
    `python-tests` and `shell-embedded` for `backends/claude-code`,
    `shell-script-tests` for a `.bats` suite, but `agent-context` for the one in
    `apps/agent-context` and for any edit that changes what an agent is given,
-   such as in `frontend/`, `antigravity-delivery`, `claude-delivery` and
-   `opencode-delivery` (the last two Linux only) for `backends/` and the kernel's
-   hook lines, `playwright`, `qa` (Linux only)
-   and `just tech ts` for `apps/playwright`,
+   such as in `frontend/`, `antigravity-delivery` and Linux-only
+   `{claude,opencode}-delivery` for `backends/` and kernel hook lines,
+   `playwright`, `qa` (Linux only) and `just tech ts` for `apps/playwright`,
    `.claude/rules/haskell.md` for Haskell, `ologs` for `apps/olog` or
    `docs/ologs`, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).

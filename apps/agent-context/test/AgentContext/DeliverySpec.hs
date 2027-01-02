@@ -476,7 +476,12 @@ spec = do
     isTool = \case
         LostTool _ -> True
         ForeignTool _ -> True
-        _ -> False
+        Lost _ -> False
+        ArrivedTimes {} -> False
+        TwiceInBlock _ -> False
+        ForeignText _ -> False
+        ForeignLines {} -> False
+        LacksInVain _ -> False
     agySystem = "<Agent>\na\n</Agent>\n<Role>\nr\n</Role>\n<user_information>\n"
     agent = Whole (Key "agent.md")
     role = Whole (Key "role.md")
