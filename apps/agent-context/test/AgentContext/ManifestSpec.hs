@@ -23,7 +23,7 @@ spec = do
     describe "parse" $ do
         for_
             [ ("kind", "\"table\"", "\"picture\"")
-            , ("way to preload", "\"message\"", "\"mail\"")
+            , ("client", "\"client\": \"claude\"", "\"client\": \"gone\"")
             , ("config dir", "\"~/.claude\"", "\"claude\"")
             , ("name", "\"skill/qa\": [", "\"tool/qa\": [")
             ]
@@ -369,14 +369,14 @@ manifestJson =
         , "  \"role/r\": [\"agent.md\", \"role.md\", \"skills/qa/SKILL.md\"],"
         , "  \"skill/qa\": [\"skills/qa/SKILL.md\"]"
         , "}, \"installed\": {"
-        , "  \"claude\": {\"configDir\": \"~/.claude\", \"everyAgent\": [], \"preloads\": \"message\", \"files\": {"
+        , "  \"claude\": {\"configDir\": \"~/.claude\", \"everyAgent\": [], \"client\": \"claude\", \"files\": {"
         , "    \"claude/lead.md\": {\"context\": \"lead/plain\"},"
         , "    \"claude/role.md\": {\"context\": \"role/r\"},"
         , "    \"claude/qa/SKILL.md\": {\"context\": \"skill/qa\"},"
         , "    \"claude/qa/ref.md\": {\"text\": \"skills/qa/ref.md\"}}},"
         , "  \"oc\": {\"configDir\": \""
             <> config
-            <> "\", \"everyAgent\": [\"glossary.nix\"], \"preloads\": \"file\", \"files\": {"
+            <> "\", \"everyAgent\": [\"glossary.nix\"], \"client\": \"opencode\", \"files\": {"
         , "    \"oc/glossary.md\": {\"text\": \"glossary.nix\"},"
         , "    \"oc/lead.md\": {\"context\": \"lead/headless\"},"
         , "    \"oc/role.md\": {\"context\": \"role/r\"},"

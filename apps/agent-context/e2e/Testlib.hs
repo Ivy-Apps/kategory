@@ -79,7 +79,7 @@ manifest dir withNote =
         object
             [ "configDir" .= text "~/.claude"
             , "everyAgent" .= ([] :: [Text])
-            , "preloads" .= text "message"
+            , "client" .= flavor
             , "files" .= object (files <> [note | flavor `elem` withNote])
             ]
     note = at "note.md" ["text" .= text "note.md"]

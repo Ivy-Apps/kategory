@@ -160,7 +160,7 @@ spec = describe "agent-context's split" $ do
 -- | What differs between the clients.
 data Client = Client
     { flavor :: Text
-    , preloads :: Text
+    , clientName :: Text
     , roleFront :: Text
     -- ^ The line of a role's file that grants 'tools'.
     , tools :: [Text]
@@ -176,7 +176,7 @@ claude :: Client
 claude =
     Client
         { flavor = "claude"
-        , preloads = "message"
+        , clientName = "claude"
         , roleFront = "tools: Read, Bash"
         , tools = ["Read", "Bash", "SubagentHandback"]
         , roleLine = \name about -> "- " <> name <> ": " <> about <> " (Tools: Read, Bash)"
@@ -190,7 +190,7 @@ opencode :: Client
 opencode =
     Client
         { flavor = "opencode"
-        , preloads = "file"
+        , clientName = "opencode"
         , roleFront =
             "permission: {\"*\":\"deny\",\"edit\":\"allow\",\"external_directory\":{\"/tmp/**\":\"allow\"},\
             \\"glob\":\"deny\",\"read\":{\"*\":\"allow\",\"*.env\":\"ask\"}}"
@@ -347,7 +347,7 @@ manifest dir clients =
         object
             [ "configDir" .= ("~/.claude" :: Text)
             , "everyAgent" .= ([] :: [Text])
-            , "preloads" .= client.preloads
+            , "client" .= client.clientName
             , "files"
                 .= object
                     [ at "lead.md" "lead/plain"

@@ -120,7 +120,7 @@ parse bytes = do
         Install
             <$> (dirIn =<< o .: "configDir")
             <*> o .: "everyAgent"
-            <*> (clientIn =<< o .: "preloads")
+            <*> (clientIn =<< o .: "client")
             <*> (traverse installedAt . Map.toList =<< o .: "files")
     installedAt (path, value) = do
         holds <- holdsIn value
@@ -147,12 +147,12 @@ kindIn key = \case
 folderOf :: Key -> Text
 folderOf (Key key) = fst (Text.breakOnEnd "/" key)
 
--- | Claude Code sends a role's skills as messages, OpenCode in the role's file.
+-- | By its name in @adapters/agent-context.nix@.
 clientIn :: Text -> Parser Client
 clientIn = \case
-    "message" -> pure ClaudeCode
-    "file" -> pure OpenCode
-    other -> fail ("no such preloads: " <> show other)
+    "claude" -> pure ClaudeCode
+    "opencode" -> pure OpenCode
+    other -> fail ("no such client: " <> show other)
 
 -- | A file belongs to the skill whose @SKILL.md@ is in a folder above it.
 withSkills :: Map Key (SourceText file) -> Map Key (SourceText file)
