@@ -29,7 +29,12 @@ let
   flavorFor =
     secrets:
     import ./flavor.nix {
-      inherit pkgs lib agy;
+      inherit
+        pkgs
+        lib
+        agy
+        wake
+        ;
       agents = agentsFor secrets;
       secretPaths = import ./secret-paths.nix {
         inherit lib otherFlavors;
@@ -37,6 +42,14 @@ let
       };
     };
   inherit (flavorFor { }) mkFlavor refusals;
+
+  # It sleeps a minute past the kernel's stall threshold, as Claude Code's does:
+  # an event logged just after the turn's end must not make its check fall short.
+  wake = import ./relay/wake.nix {
+    inherit pkgs lib;
+    inherit (agents) state;
+    sleepSeconds = (lib.importJSON agents.state.stall).seconds + 60;
+  };
 
   localProfiles = [
     agents.profiles.base

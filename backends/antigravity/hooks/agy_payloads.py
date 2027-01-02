@@ -5,6 +5,7 @@ draws on these."""
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import cast
@@ -184,13 +185,22 @@ def limit(field: str) -> int:
 
 
 def config(
-    folder: Path, manifest: JsonObject | None = None, *, project_rules: bool = True
+    folder: Path,
+    manifest: JsonObject | None = None,
+    *,
+    project_rules: bool = True,
+    wake: Path | None = None,
 ) -> Path:
     """The profile's config.json with skills of the test's own: the profile's
-    hooks, unless `manifest` holds others."""
+    hooks, unless `manifest` holds others. Its wake would outlive the test, so
+    there is none but the test's `wake`."""
     skills = folder / "skills"
     (skills / "engineer").mkdir(parents=True, exist_ok=True)
-    own: JsonObject = {"skillsDir": str(skills), "projectRules": project_rules}
+    own: JsonObject = {
+        "skillsDir": str(skills),
+        "projectRules": project_rules,
+        "wake": str(wake or shutil.which("true")),
+    }
     if manifest is not None:
         manifest_file = folder / "manifest.json"
         _ = manifest_file.write_text(json.dumps(manifest))

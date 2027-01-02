@@ -27,6 +27,8 @@
   agents,
   # What secret-paths.nix gives.
   secretPaths,
+  # The program that wakes a lead: relay/wake.nix.
+  wake,
 }:
 
 let
@@ -95,6 +97,7 @@ let
           agents
           secretPaths
           projectRules
+          wake
           ;
         inherit (profile) hooks;
         rostersFile = ownFiles."rosters.json";

@@ -3,7 +3,9 @@ agy is answered and what waits for the next model request."""
 
 import json
 import os
+import select
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,6 +16,7 @@ from agent_hook import Json, JsonObject
 from agy_payloads import (
     CHILD_ID,
     CWD,
+    LAUNCH,
     LEAD_ID,
     SHELL,
     SIBLING_ID,
@@ -620,6 +623,73 @@ def test_a_refused_hand_back_continues_once(
     told_to = answered(config_file, end, "reviewer")
 
     assert told_to == ({} if continuing else {"decision": "continue", "reason": "no"})
+
+
+# ---- The wake ----------------------------------------------------------------
+
+
+def turn_over(folder: Path, end: JsonObject, text: str = "done") -> JsonObject:
+    """`end` in `folder`, after an answer of `text`."""
+    log = folder / "log.jsonl"
+    _ = log.write_bytes(transcript_log(answer_row(text=text)))
+    return end | {"cwd": str(folder), "transcriptPath": str(log)}
+
+
+def test_a_leads_stop_starts_its_wake_detached_in_its_folder(tmp_path: Path) -> None:
+    started, wake = tmp_path / "started", tmp_path / "wake"
+    os.mkfifo(started)
+    _ = wake.write_text(f"""#!{sys.executable}
+import json, os, sys
+leads_session = os.getsid(0) == os.getpid()
+facts = [sys.argv[1:], os.getcwd(), sys.stdin.read(), leads_session]
+open({str(started)!r}, "w").write(json.dumps(facts))
+""")
+    wake.chmod(0o755)
+    config_file = config(tmp_path, {}, wake=wake)
+
+    _ = answered(config_file, turn_over(tmp_path, stop()))
+
+    # For writing too, so the open waits for nobody.
+    pipe = os.open(started, os.O_RDWR)
+    assert select.select([pipe], [], [], 30)[0], "no wake was started"
+    facts = cast("list[Json]", json.loads(os.read(pipe, 4096)))
+    os.close(pipe)
+    assert facts == [[LAUNCH, LEAD_ID], str(tmp_path.resolve()), "", True]
+
+
+@pytest.mark.parametrize(
+    ("end", "text", "starts"),
+    [
+        (stop(), "done", True),
+        (stop(idle=False), "done", True),
+        (stop(reason="USER_CANCELED"), "done", True),
+        (stop(reason="ERROR", error="quota"), "done", True),
+        # A blank answer: the lead is told to go on.
+        (stop(), "", False),
+        (stop(continuing=True), "", True),
+        (stop(CHILD_ID), "done", False),
+    ],
+)
+def test_only_a_lead_whose_turn_is_over_gets_a_wake(
+    tmp_path: Path, end: JsonObject, text: str, *, starts: bool
+) -> None:
+    # One that cannot start: the hook says so at once, so there is no wait for a
+    # wake that must not come.
+    config_file = config(tmp_path, {}, wake=tmp_path / "missing")
+
+    done = run_hook(config_file, "Stop", json.dumps(turn_over(tmp_path, end, text)))
+
+    assert ("FileNotFoundError" in done.stderr) == starts, done.stderr
+
+
+def test_a_stop_in_a_folder_that_is_gone_is_answered_and_starts_no_wake(
+    tmp_path: Path,
+) -> None:
+    config_file = config(tmp_path, {}, wake=tmp_path / "missing")
+
+    end = turn_over(tmp_path, stop()) | {"cwd": str(tmp_path / "gone")}
+
+    assert answered(config_file, end) == {}
 
 
 @pytest.mark.parametrize("start_was_told", [True, False])
