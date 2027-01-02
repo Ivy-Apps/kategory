@@ -2001,7 +2001,7 @@
     "frontend/skills/custom/engineer/SKILL.md": [
       ["(start)", 669, "00a87db5a055"],
       ["Engineer", 834, "81fbdd6970ba"],
-      ["Rules", 6633, "ae48fa274789"],
+      ["Rules", 6912, "7d0eab90f626"],
       ["Fuel rows", 255, "a9c6a341c135"],
       ["States", 2752, "812b0330c296"],
       ["State hooks", 1231, "751e633de9f1"],
@@ -2010,9 +2010,9 @@
     "frontend/skills/custom/engineer/references/blockers.md": [
       ["Questions and blockers", 334, "6c4b2a8886a7"],
       ["The stop rule", 1274, "1a2d35338a28"],
-      ["Who answers", 1538, "5f87c1ea056d"],
-      ["Answers", 644, "2d21dc4062c7"],
-      ["Triage", 3107, "e22a77a1af43"],
+      ["Who answers", 2316, "e55b01592dcb"],
+      ["Answers", 928, "f2862c9ed5b8"],
+      ["Triage", 3194, "a0e85fca8849"],
       ["Stops", 396, "f9135eb84b3e"]
     ],
     "frontend/skills/custom/engineer/references/present.md": [

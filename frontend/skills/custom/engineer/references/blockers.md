@@ -55,13 +55,31 @@ ask` prints `ANSWER yourself` and a forward to the user is refused
 (`confirmed_rules`). Decide it with `state rule`, its why and its cost. A
 Security ruling still takes `--basis`: the confirm event's id or
 `obvious:<why>`. Add `--important` to a dangerous one: an irreversible data
-or stored-format change, auth, secrets or deploy. It never blocks a merge. A question for a parent run or your caller still goes up.
+or stored-format change, auth, secrets or deploy. It never blocks a merge.
+
+A question for your caller still goes up. So does one for a parent run, except
+one your plan settles.
+
+**What your plan settles.** This is for a child run: one with a parent run above
+it. Check your confirmed plan and your brief before you ask. When one of them
+settles a `Design` or `Scope` question, yours or a worker's, you rule it:
+
+- Your own: ask it with `--to self`, which keeps it in this run. A worker's is
+  here already.
+- Then `state rule` with `--basis <event-id>`: the plan or brief event that
+  settles it. The id is `<run>:<n>`, `<n>` the number of its line in that run's
+  log. No basis, `obvious:<why>` or the question's own id is refused.
+- Your hand-back prints the ruling and its basis, so the parent sees both.
+
+When neither settles it, it goes up: plain `state ask` for your own, `state
+forward` for a worker's.
 
 ## Answers
 
 | You have | Run |
 |---|---|
-| A question your row forwards | `state ask --kind <K> --to user "<q>"`: asks and forwards in one; refused where your row answers the kind |
+| Your own `Design` or `Scope` question that your plan or brief settles, in a child run | `state ask --kind <K> --to self "<q>"`: it stays here for your `state rule --basis <event-id>`; refused for any other kind |
+| A question your row forwards, or a `Design` or `Scope` one that your plan and brief do not settle | `state ask --kind <K> --to user "<q>"`: asks and forwards in one; refused where your row answers the kind |
 | The user's pick | `state answer <qid> <answer>`; on a question still in triage it forwards and answers in one |
 | A reply no option covers, or a new request | `state answer <qid> --other <text>` |
 | No answer yet, on purpose | `state answer <qid> --park <why>`: the question stays open, the asker's `state next` prints `PARKED`, a later `state answer` closes it |
@@ -77,7 +95,7 @@ its evidence, give it one kind, run that line, then the Ask rule:
 
 | You find | Kind | Then |
 |---|---|---|
-| The plan, the notes or an answer already settle it | its own | `state rule`, the source as `--why`, then resume |
+| The plan, the notes or an answer already settle it | its own | `state rule` where Who answers lets you, the source as `--why` and its `--basis` where one is needed; else `state forward`; then resume |
 | A fact nobody has looked up | `Fact` | the fact path |
 | Work the plan does not hold | `Scope` | in this PR is a re-plan; a follow-up is a `gh issue create` issue (`--label harness` where the repo has it), linked in the PR body's Follow-ups; either of the last two resumes without it |
 | A choice the plan does not settle | `Design`, `Confirm` or `Security` | the answer that changes the plan is a re-plan; else resume |

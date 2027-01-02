@@ -100,7 +100,7 @@ With no page due it prints the step:
 | `SPAWN <role> [--task <id>\|--slice <id>\|--reviewer <id>] background: yes\|no` | the step is a subagent's; a 10x names the task, an engineer the slice, a review the reviewer | spawns that role with `state brief`'s text |
 | `ASK <Kind> <question>` | the run must ask a question of its own | asks it with `state ask --kind <Kind>` |
 | `ASK <question> - <how>` | a forwarded question waits on the user | asks the user, then records `state answer` |
-| `RUN state rule <qid> ... \| state forward <qid> - <question>` | a question from a worker or child waits on this run | rules on it, or forwards it up |
+| `RUN state rule <qid> ... \| state forward <qid> - <question>` | a question waits on this run: a worker's, a child's, or its own kept with `state ask --to self` | rules on it, or forwards it up |
 | `RUN state retry <task> ... \| state retry <task> --reopen ... \| state ask ... --from <who> ...` | a stopped child or a worker's hand-back waits on triage | retries the task with a new child, reopens the stopped child, or asks about it |
 | `RUN <command>` | one command to run | runs it |
 | `RUN one option below` | several options, listed below | picks one |
