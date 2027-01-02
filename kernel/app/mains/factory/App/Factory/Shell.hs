@@ -176,7 +176,7 @@ stop world scope = do
     writeSaved world.folder . afterStop now scope =<< readSaved world.folder
     (sights, left) <- end world now.caller (Stop scope)
     traverse_ say (leftByStop now.caller scope (map snd sights))
-    pure (null left)
+    pure (null left && not (leavesLost scope (oursIn sights)))
 
 {- | One after the other, so a command that is cut leaves most of them running.
 The new server starts only once the old one is gone: two in one folder refuse
@@ -204,8 +204,10 @@ restart world spare scope = do
         if null left
             then traverse_ (open world) folders *> allUp world folders
             else pure False
-    traverse_ (say . (<> ", on the old version") . leftText) agents
-    pure (ready && and done)
+    traverse_
+        (say . (<> ", on the old version") . leftText)
+        (filter isLost (oursIn seen') <> agents)
+    pure (ready && and done && not (leavesLost scope (oursIn seen')))
 
 status :: World -> IO ()
 status world = do
@@ -305,8 +307,7 @@ look world = do
     detached <- inTmux world.setup.tmux
     sights <- traverse (traverse (traverse placeMaybe)) (inPanes <> detached)
     own <- placeMaybe . Just . Text.pack =<< getCurrentDirectory
-    let repositoriesOf = Set.fromList . map (.repository)
-        here =
+    let here =
             [ served
             | (Just pane, seen') <- sights
             , pane == world.pane
@@ -316,7 +317,7 @@ look world = do
         ( sights
         , Now
             { homes = repositoriesOf (homesOf world)
-            , running = repositoriesOf (serversIn sights)
+            , running = Set.fromList (serversIn sights)
             , caller = repositoriesOf (toList own <> here)
             }
         )

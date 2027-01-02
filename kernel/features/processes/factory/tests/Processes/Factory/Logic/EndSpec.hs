@@ -52,7 +52,19 @@ spec = do
                 `shouldBe` [[relayed 1], [server 1]]
 
         it "leaves a program whose folder is gone" $
-            ends chief nobody (Stop Everything) [(server 1) {place = Nothing}] `shouldBe` []
+            ends chief nobody (Stop Everything) [lost (server 1)] `shouldBe` []
+
+    describe "a program whose folder is gone" $ do
+        it "fails a command for all when it is a server" $
+            leavesLost Everything [lost (server 1)] `shouldBe` True
+
+        it "does not fail one for named folders, as nothing tells that it is of theirs" $
+            leavesLost (Only (Set.singleton (repositoryAt 1))) [lost (server 1)]
+                `shouldBe` False
+
+        it "does not fail a command for all when it is an agent" $
+            leavesLost Everything [lost (relayed 1), lost (detached 1), server 1]
+                `shouldBe` False
 
     describe "step" $ do
         it "interrupts, then terminates, then gives up on a program that never ends" $
@@ -82,6 +94,7 @@ spec = do
     relayed n = runs (Relayed (paneAt n) (pid n)) n
     detached n = runs (Detached (pid n)) n
     runs kind n = Found {kind, place = Just (servedAt n)}
+    lost program = program {place = Nothing}
 
 -- | One look a second: each signal with its second, and what is left if it is done.
 signalsOf ::

@@ -173,6 +173,16 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             filter (== "b-tree") <$> started at `shouldReturn` ["b-tree"]
             savedNames at `shouldReturn` ["b-tree"]
 
+        scenario "remembers the worktree the user serves by hand, not the saved one" $ \at -> do
+            worktree at "b" "b-tree"
+            factory at ["start", "b"] `endsWith` 0
+            factory at ["stop"] `endsWith` 0
+            byHand at "b-tree" "agent" ["serve"]
+
+            factory at ["start", "b-tree"] `endsWith` 0
+
+            savedNames at `shouldReturn` ["b-tree"]
+
         scenario "remembers each named folder when HERDR fails half way" $ \at -> do
             writeFile (at.fakes </> "tabless-b") ""
 
@@ -283,6 +293,16 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
             Text.unlines ran.err
                 `shouldSatisfy` Text.isInfixOf "an agent in tmux still runs, in a folder git does not know"
 
+        scenario "fails for a server whose folder is gone, and names it" $ \at -> do
+            servesGoneFolder at
+
+            ran <- factory at ["stop"]
+
+            ran.code `shouldBe` 1
+            signals at `shouldReturn` []
+            Text.unlines ran.err
+                `shouldSatisfy` Text.isInfixOf "a server still runs, in a folder git does not know\n"
+
         scenario "names a relayed agent it keeps in the folder it is called from" $ \at -> do
             byHand at "b" "agent-relay" ["tab", "file", "ticket"]
 
@@ -328,12 +348,24 @@ spec = stateSpec $ \_ _ -> describe "kategory-factory" $ do
 
         scenario "tells which folder of a repository did not come up" $ \at -> do
             servesTwice at
-            writeFile (at.fakes </> "broken-b-tree") ""
+            -- Not a broken one: the healthy one would share its short limit.
+            writeFile (at.fakes </> "brief-b-tree") ""
 
-            ran <- factory at {upSeconds = 1} ["restart"]
+            ran <- factory at ["restart"]
 
             ran.code `shouldBe` 1
             notUp ran `shouldBe` ["b-tree"]
+
+        scenario "fails for a server whose folder is gone, and names it" $ \at -> do
+            servesGoneFolder at
+
+            ran <- factory at ["restart"]
+
+            ran.code `shouldBe` 1
+            signals at `shouldReturn` []
+            Text.unlines ran.err
+                `shouldSatisfy` Text.isInfixOf
+                    "a server still runs, in a folder git does not know, on the old version\n"
 
         scenario "names a relayed agent it leaves on the old version" $ \at -> do
             byHand at "b" "agent-relay" ["tab", "file", "ticket"]
@@ -668,6 +700,12 @@ servesTwice :: At -> IO ()
 servesTwice at = do
     worktree at "b" "b-tree"
     for_ ["b", "b-tree"] $ \name -> byHand at name "agent" ["serve"]
+
+-- | The user serves @b@, whose folder is deleted meanwhile.
+servesGoneFolder :: At -> IO ()
+servesGoneFolder at = do
+    byHand at "b" "agent" ["serve"]
+    removeDirectoryRecursive (at.from </> "b")
 
 -- | In a tab of the user's own, whose folder is this repository.
 byHand :: At -> FilePath -> FilePath -> [String] -> IO ()

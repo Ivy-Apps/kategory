@@ -12,12 +12,17 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Processes.Factory.Data.Derived.Request (Scope (..))
-import Processes.Factory.Data.Derived.Served (Repository, Served (..))
+import Processes.Factory.Data.Derived.Served (
+    Repository,
+    Served (..),
+    repositoriesOf,
+ )
 
 data Now = Now
     { homes :: Set Repository
     -- ^ Always wanted, so never saved.
-    , running :: Set Repository
+    , running :: Set Served
+    -- ^ The folders that have a server.
     , caller :: Set Repository
     }
     deriving stock (Eq, Show)
@@ -30,22 +35,24 @@ data Saved = Saved
     deriving stock (Eq, Show)
 
 {- | A named home changes nothing. The other named ones join the set, and each
-replaces another folder of its repository unless that one runs. From off they
-replace the whole set. Off means that no repository runs but the caller's, which
+replaces another folder of its repository unless that very folder runs. From off
+they replace the whole set. Off means that no repository runs but the caller's, which
 nothing can stop: it stays in the set.
 -}
 afterStart :: Now -> [Served] -> Saved -> Saved
 afterStart now named saved
     | null repositories = saved
     | off =
-        Saved {missing = [], placed = join (filter (isIn now.running) saved.placed)}
+        Saved {missing = [], placed = join (filter (isIn running) saved.placed)}
     | otherwise = saved {placed = join saved.placed}
   where
     repositories = filter (not . isIn now.homes) named
-    off = (now.running `Set.difference` now.homes) `Set.isSubsetOf` now.caller
+    running = repositoriesOf now.running
+    off = (running `Set.difference` now.homes) `Set.isSubsetOf` now.caller
     join kept = nubOrdOn (.repository) (filter stays kept <> repositories)
-    stays served = isIn now.running served || not (isIn namedOnes served)
-    namedOnes = Set.fromList (map (.repository) repositories)
+    stays served =
+        served `Set.member` (now.running <> Set.fromList repositories)
+            || not (isIn (repositoriesOf repositories) served)
 
 -- | The caller's own goes on running, so it stays in the set.
 afterStop :: Now -> Scope -> Saved -> Saved
@@ -57,7 +64,7 @@ afterStop now scope saved = case scope of
             }
 
 toOpen :: Now -> [Served] -> [Served]
-toOpen now = filter (not . isIn now.running) . nubOrdOn (.repository)
+toOpen now = filter (not . isIn (repositoriesOf now.running)) . nubOrdOn (.repository)
 
 isIn :: Set Repository -> Served -> Bool
 isIn repositories = (`Set.member` repositories) . (.repository)
