@@ -111,6 +111,7 @@ no_active_instruction
 no_open_need
 unknown_item
 tier_refused
+merge_refused
 not_chiefs_run
 revives_mode
 unknown_roadmap_item
