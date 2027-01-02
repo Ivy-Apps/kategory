@@ -745,6 +745,18 @@ spec = describe "state chief start over the doubles" $ do
                     `shouldBe` (2, [], True)
                 theirsGained world before' `shouldReturn` ["reopened", "stop"]
 
+            it "titles one of no logged launch by the run's recorded title" $ \world -> do
+                run <- briefedDead world
+                atOther world $ do
+                    exported world "STATE_SESSION" "s7"
+                    succeeds world ["record", "title", "Name the successor"]
+                    exported world "STATE_SESSION" "s1"
+
+                ran <- state world (reviveOf run)
+
+                (ran.code, printed "title" ran)
+                    `shouldBe` (0, Just ("Name the successor · restart 0" :: Text))
+
             it "titles one by its run where tmux would refuse its launch's title" $ \world -> do
                 _ <- briefed world
                 launchedBy world "s7"

@@ -109,6 +109,7 @@ import Run.Commands (reopenInit, reviveForm)
 import Run.Event (Envelope (..), Event (..))
 import Run.Place qualified as Place
 import Run.State (RunState (..))
+import Run.Title (titleOf)
 import Shared.Console (Failure (..))
 import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
@@ -410,6 +411,7 @@ revivedTitle state logged placedRepo launched at =
     fromMaybe
         ( Relay.sessionTitle
             (runFlowName state.start.flow)
+            (titleOf (toList logged))
             state.start.notes
             ((.name) <$> placedRepo)
             state.run
