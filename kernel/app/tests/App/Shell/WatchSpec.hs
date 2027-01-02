@@ -406,16 +406,15 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         left.out `shouldBe` []
 
     for_
-        [ ("missing", Nothing, "not named")
-        , ("empty", Just " \n", "not named")
-        , ("malformed", Just "a/b\n", "not one login")
-        , ("of two logins", Just "ana\nbob\n", "not one login")
-        , ("the agents' own login", Just "Acme-Agent\n", "is the agents' own account")
+        [ ("empty", " \n", "not named")
+        , ("malformed", "a/b\n", "not one login")
+        , ("of two logins", "ana\nbob\n", "not one login")
+        , ("the agents' own login", "Acme-Agent\n", "is the agents' own account")
         ]
         $ \(name, text, why) ->
             it ("says nobody can approve with an approver file that is " <> name) $ \world -> do
                 _ <- rested world
-                maybe (removeFile world approverFile) (putFile world approverFile) text
+                putFile world approverFile text
 
                 watched <- watchedAWhile world
 

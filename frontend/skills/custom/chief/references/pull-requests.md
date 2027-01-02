@@ -4,7 +4,7 @@ Read this for an approval `with words` or with an edit first, a merge that fails
 or a blocked PR. Read it too for a refused archive, a red main, or to find whom a
 merge affects.
 
-Contents: The rows, Merge, After a merge, Archive, Main is red.
+Contents: The rows, Merge, No approver, After a merge, Archive, Main is red.
 
 ## The rows
 
@@ -15,7 +15,8 @@ This is what it does not say:
 |---|---|
 | `approved` | Merge |
 | `blocked` | approved, but GitHub refuses the merge. Behind main: owner, bring main in. A rule: show the user the link, then `chief seen <handle>` |
-| `nobody is set to approve PRs` | `/etc/kategory/approver`, the approver's GitHub login, is missing here: nothing can merge. Only the user sets it |
+| `nobody is set to approve PRs` | `/etc/kategory/approver` is there but names no usable GitHub login: nothing can merge. Only the user sets it |
+| `ready for review`, and no `/etc/kategory/approver` | show the user. Their word is the approval: No approver, below |
 
 - A PR that waits for its checks, a draft, a closed or `held` one and an epic's
   child PR give no item. A check with no result an hour after it started does.
@@ -72,6 +73,23 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
    `--judged` takes the full sha. A new push voids it: read again.
 5. Any other exit 2: do what it says, never `gh pr merge`. At `fix: chief watch`
    wait for the running one.
+
+## No approver
+
+With no file at `/etc/kategory/approver`, no PR ever reads `approved`. That is
+so where the agents use the user's own GitHub account, which cannot approve its
+own PR. `chief merge` then takes a PR that is ready for review, and GitHub's own
+rules decide.
+
+- Merge only on the user's word for that PR, such as "merge 12". The kernel
+  cannot check that word. In autonomous mode, `autonomous.md` says when.
+- The kernel does not check here that no agent is at work on the PR. Look at the
+  `agent` rows of `chief open` first. One is at work on it: wait.
+  The lead that handed it over and is idle does not count.
+- It merges the head that is there now. Hold it to the head the user saw:
+  `chief merge <url> --judged <that full sha> "<their word>"`. Exit 2 names
+  another head: show the user what changed, and ask again.
+- A file that is blank or names no single login still refuses every merge.
 
 ## After a merge
 

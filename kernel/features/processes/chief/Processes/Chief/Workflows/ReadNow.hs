@@ -16,7 +16,11 @@ import Effectful.Error.Static (runErrorNoCallStack)
 import Effectful.Exception (try)
 import Processes.Chief.Effects.Sessions (Sessions)
 import Processes.Chief.Logic.ChiefArchive qualified as ChiefArchive
-import Processes.Chief.Logic.Pull (Approver, parseApprover)
+import Processes.Chief.Logic.Pull (
+    Approver (..),
+    WhyNoApprover (..),
+    parseApprover,
+ )
 import Processes.Chief.Logic.Pull.Query (PullsQuery (..))
 import Processes.Chief.Logic.Pull.Reads qualified as Reads
 import Processes.Chief.Logic.PullNow (HandedPr (..), foundBy)
@@ -40,14 +44,27 @@ import Shared.Stored.PlanFile qualified as ChiefEvent (PlanFile (..))
 import Shared.Stored.StepArtifact (prAddress)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.StepArtifact qualified as Event (Url (..))
+import System.FilePath (takeDirectory, takeFileName)
 
 {- | The approver in the file @STATE_APPROVER_FILE@ names, which the installed
-@state@'s wrapper sets: an agent's own value never counts.
+@state@'s wrapper sets: an agent's own value never counts. 'GitHubDecides' only
+where the file's folder shows no such name: a broken link, a folder in its place
+or no file named at all leaves nobody to approve. A folder that cannot be listed
+throws.
 -}
 approverNamed :: (Environment :> es, RoFileSystem :> es) => Eff es Approver
 approverNamed =
-    lookupEnv "STATE_APPROVER_FILE"
-        >>= fmap parseApprover . maybe (pure Nothing) FileSystem.readText
+    lookupEnv "STATE_APPROVER_FILE" >>= \case
+        Nothing -> pure (NoApprover NotNamed)
+        Just file ->
+            FileSystem.readText file >>= \case
+                Just text -> pure (parseApprover (Just text))
+                Nothing -> do
+                    names <- FileSystem.listDirectory (takeDirectory file)
+                    pure $
+                        if takeFileName file `elem` names
+                            then NoApprover NotNamed
+                            else parseApprover Nothing
 
 -- | The plan file as it is now, if it reads.
 planNow ::

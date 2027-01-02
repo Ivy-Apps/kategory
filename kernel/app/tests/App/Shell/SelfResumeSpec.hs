@@ -745,6 +745,20 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                     `Text.isInfixOf`
                 )
 
+    it
+        "prints the run's recorded title as the session name, over the notes dir's slug"
+        $ \world -> do
+            withOrigin world "git@github.com:o/r.git"
+            succeeds world ["init", "--notes", "/tmp/engineer-o-r-relay-title"]
+            succeeds world goal
+            succeeds world ["record", "title", "Name the successor"]
+            succeeds world userHandover
+
+            relayed <- called world relaySuccessor
+
+            take 1 (drop 1 relayed)
+                `shouldBe` ["session name: Name the successor · restart 1"]
+
     it "titles a fleet run's relay as chief's, by the day it relays" $ \world -> do
         succeeds
             world
