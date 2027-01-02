@@ -109,15 +109,20 @@ spec = describe "the notes after an event" $ do
             let after = evolve before logged (Instructed mode replaces)
                 older = olderMode mode before
             cover 10 "an older mode ended" (not (null older))
-            [n | n <- older, Map.member n after.instructions || Map.member n after.memory.places]
+            [ n
+              | n <- older
+              , Map.member n after.instructions || Map.member n after.memory.places
+              ]
                 === []
-    it "original: a fix or a merge leaves each line's own words as logged" . hedgehog $ do
-        before <- forAll genNotes
-        n <- forAll genSeq
-        retier <- forAll (genRetier genSeq)
-        let after = evolve before logged (Retiered n retier)
-        (after.memory.items, after.instructions)
-            === (before.memory.items, before.instructions)
+    it "original: a fix or a merge leaves each line's own words as logged"
+        . hedgehog
+        $ do
+            before <- forAll genNotes
+            n <- forAll genSeq
+            retier <- forAll (genRetier genSeq)
+            let after = evolve before logged (Retiered n retier)
+            (after.memory.items, after.instructions)
+                === (before.memory.items, before.instructions)
   where
     without seqs notes =
         notes

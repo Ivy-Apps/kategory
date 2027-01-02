@@ -583,12 +583,11 @@ tierVariants :: [CommandRefusal]
 tierVariants =
     map
         (StepRefused . Steps.ByFold)
-        (
-            [ TierRefused 9 (pure CurrentFleetGoal) Useful
-            , TierRefused 9 (pure Rule) Archive
-            ]
-                <> [TierRefused 9 (pure bound) Archive | bound <- [Decided ..]]
-                <> [MergeRefused 9 4 why | why <- [succ minBound ..]]
+        ( [ TierRefused 9 (pure CurrentFleetGoal) Useful
+          , TierRefused 9 (pure Rule) Archive
+          ]
+            <> [TierRefused 9 (pure bound) Archive | bound <- [Decided ..]]
+            <> [MergeRefused 9 4 why | why <- [succ minBound ..]]
         )
 
 {- | One refusal per constructor, in declaration order, but a fan-out's in

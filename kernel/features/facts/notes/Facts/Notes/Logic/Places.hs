@@ -48,7 +48,12 @@ standingUnder memory target =
 unsorted :: Memory -> Map Natural Captured
 unsorted memory =
     Map.mapMaybe
-        (\case Captured captured -> Just captured; Plain -> Nothing; File _ -> Nothing; Decision -> Nothing)
+        ( \case
+            Captured captured -> Just captured
+            Plain -> Nothing
+            File _ -> Nothing
+            Decision -> Nothing
+        )
         (Map.withoutKeys memory.items (Map.keysSet memory.places))
 
 {- | The memory with each of these messages under its answer. The links come

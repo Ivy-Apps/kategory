@@ -9,7 +9,10 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 spec :: Spec
 spec = describe "the tiers a line may take" $ do
     it "lets each kind of line take these" $
-        [(movable, tiersFor movable) | movable <- Free : map (Bound . pure) [minBound ..] <> [Bound (Rule :| [CurrentFleetGoal])]]
+        [ (movable, tiersFor movable)
+        | movable <-
+            Free : map (Bound . pure) [minBound ..] <> [Bound (Rule :| [CurrentFleetGoal])]
+        ]
             `shouldBe` [ (Free, Core :| [Useful, Archive])
                        , (Bound (pure Rule), Core :| [Useful])
                        , (Bound (pure CurrentFleetGoal), Core :| [Archive])

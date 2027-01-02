@@ -56,7 +56,6 @@ import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import GHC.Records (HasField (..))
 import Engine.Graph.Flow (Name (..), ScopePath)
 import Engine.Graph.Graph (
     Cap (..),
@@ -119,6 +118,7 @@ import Facts.Roadmap.Api qualified as Roadmap (Refusal)
 import Facts.Workgraph.Api (Epic, SliceWork, TaskWork, fanOf)
 import Facts.Workgraph.Api qualified as Epic
 import Facts.Workgraph.Api qualified as Task
+import GHC.Records (HasField (..))
 import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role

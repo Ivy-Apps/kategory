@@ -92,11 +92,14 @@ tierRefused n bounds tier = case refusing of
     Decided ->
         retiers "an answer or a ruling is never archived: the run still follows it"
     NewestPlan ->
-        retiers "it is, or holds, the run's newest plan: it stays core until a newer one"
+        retiers
+            "it is, or holds, the run's newest plan: it stays core until a newer one"
     NewestBrief ->
-        retiers "it is, or holds, the run's newest brief: it stays core until a newer one"
+        retiers
+            "it is, or holds, the run's newest brief: it stays core until a newer one"
     FirstMessage ->
-        retiers "it is the user's first message, which a fresh agent reads whole: it stays core"
+        retiers
+            "it is the user's first message, which a fresh agent reads whole: it stays core"
     MessageInCore ->
         retiers
             "it is, or holds, a message of the user's in core: that leaves only when merged under newer words"

@@ -116,6 +116,9 @@ spec = describe "a note's event" $ do
         Retiered n (MergedUnder _) -> Map.member n movables
         _ -> False
     telling instructions =
-        Notes (Memory Map.empty Map.empty Map.empty) (Map.fromList instructions) Map.empty
+        Notes
+            (Memory Map.empty Map.empty Map.empty)
+            (Map.fromList instructions)
+            Map.empty
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
