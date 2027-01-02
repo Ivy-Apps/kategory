@@ -36,6 +36,13 @@ pkgs.runCommand "kategory-factory-check"
     grep -q "The home of chief" "$factory/chief/CLAUDE.md" || fail "chief's home has not its text"
     grep -q "The home of admin" "$factory/admin/CLAUDE.md" || fail "an old file of admin's home stays"
     [ "$(cat "$factory/admin/CLAUDE.local.md")" = mine ] || fail "the user's own file changed"
+    for home in chief admin; do
+      head -1 "$factory/$home/CLAUDE.md" | grep -q "CLAUDE.local.md" || fail "$home's home says not where the user's text goes"
+    done
+    # The Skill tool refuses chief: it reads the file, whose folder nothing expands.
+    grep -qF '~/.claude-kategory/skills/chief/SKILL.md' "$factory/chief/CLAUDE.md" &&
+      grep -qF "\''${CLAUDE_SKILL_DIR}" "$factory/chief/CLAUDE.md" ||
+      fail "chief's home says not where its skill is"
     jq -e '.permissions.allow == ["Bash(kategory-factory *)"]' "$factory/admin/.claude/settings.json" ||
       fail "admin may not run kategory-factory"
     find "$factory" -type f -exec cksum {} + | sort >once
@@ -50,5 +57,12 @@ pkgs.runCommand "kategory-factory-check"
     [ ! -e "$HOME/.claude-kategory/.claude.json" ] ||
       jq -e '.projects == null or .projects == {}' "$HOME/.claude-kategory/.claude.json" ||
       fail "it trusted a folder while logged out"
+
+    # Logged in, by a stand-in for Claude Code, the folder is trusted.
+    printf '%s\n' '#!${pkgs.runtimeShell}' "echo '{\"authMethod\": \"claude.ai\"}'" >claude
+    chmod +x claude
+    sed "s|^claude_bin=.*|claude_bin=$PWD/claude|" ${pkgs.lib.getExe kategoryFactory.prepare} >prepare
+    ${pkgs.runtimeShell} prepare "$factory/chief" || fail "logged in it cannot trust a folder"
+    jq -e --arg dir "$factory/chief" '.projects[$dir].hasTrustDialogAccepted' "$HOME/.claude-kategory/.claude.json"
     touch "$out"
   ''

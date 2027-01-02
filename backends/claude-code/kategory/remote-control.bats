@@ -11,16 +11,22 @@ load wrapper-test-helper
 # takes one of them away.
 setup() {
   wrapper_world
-  before_load=(../relay/trust.sh may-serve.sh remote-control.sh)
+  before_load=(../relay/trust.sh ../relay/session.sh may-serve.sh remote-control.sh)
   keep_awake=(keep-awake)
+  no_prompt=(--no-prompt)
   serve_loop=(bash -euo pipefail "$BATS_TEST_DIRNAME/serve-loop.sh" 0)
   export GIT_CEILING_DIRECTORIES="$WORK"
   unset CLAUDE_RELAY_REMOTE_CONTROL CLAUDE_CODE_RETRY_WATCHDOG
 
   stub claude-kategory-relay '[ "$*" = inside ] && exit "$INSIDE"'
-  # Holds the machine awake while the program it gets runs, if it can.
+  # Holds the machine awake while the program it gets runs, if it can. An old
+  # one does not know --no-prompt.
   stub keep-awake '
-    [ "$AWAKE" = yes ] || exit 1
+    case $AWAKE in
+      yes) [ "$1" = --no-prompt ] || exit 1; shift ;;
+      old) [ "$1" != --no-prompt ] || exit 1 ;;
+      *) exit 1 ;;
+    esac
     export HELD_AWAKE=yes
     exec "$@"'
   # `auth status` answers as Claude Code does. Anything else is the start.
@@ -164,6 +170,7 @@ assert_refused() {
 
 @test "a first start that fails ends with the server's own exit code" {
   export SERVER_EXITS=1
+  serve_loop[-1]=1000
 
   run --separate-stderr launch
 
@@ -171,6 +178,16 @@ assert_refused() {
 }
 
 @test "the machine stays awake while the server runs" {
+  run --separate-stderr launch
+
+  [ "$status" -eq 0 ]
+  [ "${lines[3]}" = "awake: yes" ]
+  [[ $stderr != *"may go to sleep"* ]]
+}
+
+@test "a keep-awake that does not know how to never prompt holds the machine awake too" {
+  export AWAKE=old
+
   run --separate-stderr launch
 
   [ "$status" -eq 0 ]

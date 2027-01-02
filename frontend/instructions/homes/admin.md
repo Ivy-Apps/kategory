@@ -1,5 +1,3 @@
-<!-- kategory-factory writes this file again at each start. Your own text goes in CLAUDE.local.md. -->
-
 # The home of admin
 
 You run the user's factory on this computer with one program, `kategory-factory`. You write no code and you open no pull request.

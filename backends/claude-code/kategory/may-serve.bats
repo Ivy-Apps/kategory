@@ -16,7 +16,9 @@ setup() {
 may_serve() {
   bash -euo pipefail -c '
     refuse() { printf "%s\n" "$@" >&2; exit 1; }
+    claude=(claude) end_seconds=0
     source "$1/../relay/trust.sh"
+    source "$1/../relay/session.sh"
     source "$1/may-serve.sh"
     shift
     "$@"' _ "$BATS_TEST_DIRNAME" "$@"
@@ -40,6 +42,33 @@ may_serve() {
   may_serve trust_folder /a
 
   chmod 700 "$CLAUDE_CONFIG_DIR"
+}
+
+# Claude Code writes an older copy of its file over the first $1 writes to it.
+written_over() {
+  REAL_MV=$(command -v mv)
+  export REAL_MV WRITTEN_OVER=$1
+  stub mv '
+    "$REAL_MV" "$@"
+    echo write >>"$WORK/writes"
+    [ "$(wc -l <"$WORK/writes")" -gt "$WRITTEN_OVER" ] || echo "{\"numStartups\": 7}" >"$2"'
+}
+
+@test "a trust that Claude Code writes over is recorded again" {
+  written_over 1
+
+  may_serve trust_folder /a
+
+  jq -e '.projects["/a"].hasTrustDialogAccepted and .numStartups == 7' "$CLAUDE_CONFIG_DIR/.claude.json"
+}
+
+@test "a trust that never holds is refused" {
+  written_over 2
+
+  run --separate-stderr may_serve trust_folder /a
+
+  [ "$status" -eq 1 ]
+  [[ $stderr == *"could not record"* ]]
 }
 
 @test "a trust it cannot record is refused, and the file stays as it was" {
