@@ -17,6 +17,9 @@
     # never moves OpenCode: an OpenCode bump can break its plugin and
     # pr-review. No follows, for the reason above.
     llm-agents-opencode.url = "github:numtide/llm-agents.nix";
+    # The same flake once more, for Google's Antigravity CLI alone, so neither
+    # bump above moves it, nor it them. No follows, for the reason above.
+    llm-agents-antigravity.url = "github:numtide/llm-agents.nix";
     # Deslop, the architecture linter `just check` runs. Its own flake packages
     # the prebuilt release binaries. See
     # docs/adr/0008-deslop-enforces-the-architecture.md.
@@ -89,6 +92,7 @@
           agents = args: import ./adapters/agents.nix (ours args);
           claude-code = args: import ./adapters/claude-code.nix (ours args);
           opencode = args: import ./adapters/opencode.nix (ours args);
+          antigravity = args: import ./adapters/antigravity.nix (ours args);
           harness-dry-run = args: import ./adapters/harness-dry-run.nix (ours args);
         };
 
@@ -167,6 +171,14 @@
           # That every olog in docs/ologs draws, and that its saved olog.svg is
           # that drawing.
           ologs = (ologOf pkgs).saved;
+
+          # The config folders for Google's Antigravity CLI. On every system: it
+          # needs no agy.
+          antigravity-config =
+            (import ./adapters/antigravity.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).checkConfig;
 
           # Spell check. Pinned to the locked nixpkgs deliberately: typos' dictionary
           # is its product and grows with every release, so a floating version could
@@ -303,7 +315,7 @@
             }).check;
           # Each `lib` function evaluates with this flake's pkgs and builds
           # the same derivation as the package it overlaps. Each `profiles`
-          # slot reaches exactly its Claude and OpenCode flavors.
+          # slot reaches exactly its flavors of each client.
           flake-lib =
             let
               inherit (pkgs) lib;
@@ -323,12 +335,13 @@
                   ];
                 };
               };
-              # Every Claude and OpenCode flavor, by binary name.
+              # Every flavor of each client, by binary name.
               flavors =
                 profiles:
                 let
                   claude = self.lib.claude-code { inherit pkgs profiles; };
                   opencode = self.lib.opencode { inherit pkgs profiles; };
+                  antigravity = self.lib.antigravity { inherit pkgs profiles; };
                 in
                 lib.listToAttrs (map (flavor: lib.nameValuePair flavor.name flavor) claude.packages)
                 // {
@@ -337,6 +350,9 @@
                   opencode-kategory = opencode.kategory;
                   opencode-kategory-headless = opencode.kategoryHeadless;
                   opencode-kategory-review = opencode.kategoryReview;
+                  antigravity-kategory = antigravity.kategory;
+                  antigravity-kategory-headless = antigravity.kategoryHeadless;
+                  antigravity-kategory-review = antigravity.kategoryReview;
                 };
               default = flavors { };
               changed =
@@ -345,6 +361,8 @@
               # The flavors each slot reaches.
               slotFlavors = {
                 local = [
+                  "antigravity-kategory"
+                  "antigravity-kategory-headless"
                   "claude"
                   "claude-all"
                   "claude-ts"
@@ -363,6 +381,7 @@
             assert same default.claude-kategory packages.claude-kategory;
             assert same default.claude-kategory.remoteControl packages.claude-kategory-rc;
             assert same default.opencode-kategory packages.opencode-kategory;
+            assert same default.antigravity-kategory packages.antigravity-kategory;
             assert same (self.lib.harness-dry-run { inherit pkgs; }).cli packages.harness-dry-run;
             assert lib.assertMsg (
               explicit == [ ]
@@ -431,6 +450,35 @@
                 opencode-delivery
                 ;
             }
+        # The pinned agy on those folders, offline: see
+        # backends/antigravity/check-agy.sh. CI has no Mac: there they run by hand.
+        //
+          pkgs.lib.optionalAttrs
+            (inputs.llm-agents-antigravity.packages.${pkgs.stdenv.hostPlatform.system} or { } ? antigravity-cli)
+            (
+              let
+                antigravity = import ./adapters/antigravity.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                };
+              in
+              {
+                antigravity-validate = antigravity.checkValidate;
+                antigravity-launch = antigravity.checkLaunch;
+                # Its hooks against a scripted model: see check-hooks.sh and
+                # check-dead-hooks.sh there.
+                antigravity-hooks = antigravity.checkHooks;
+                antigravity-dead-hooks = antigravity.checkDeadHooks;
+              }
+              // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+                # The packages, started as a user does: see check-e2e.sh there.
+                antigravity-e2e = antigravity.checkE2e;
+                # The same in a hostile place: see check-launcher.sh there.
+                antigravity-launcher = antigravity.checkLauncher;
+                # Its hook contract: see probe-hooks.py there.
+                probe-antigravity-hooks = antigravity.checkProbeHooks;
+              }
+            )
         # The /qa runtime: the wallet helper against a synthetic dApp with a
         # generated key (EIP-6963 discovery, connect, signatures that verify,
         # the key absent from the page, a receipt wait), a recording transcoded
@@ -495,14 +543,21 @@
             # Its suite runs the real binary, in checks.agent-context.
             ./apps/agent-context
           ]
-          # eval-wall runs them. Strings, as extraFiles.
+          # eval-wall runs the first two, checks.antigravity-launch the last.
+          # Strings, as extraFiles.
           ++ map (pkgs.lib.path.append ./.) [
             "apps/harness-dry-run/eval-wall.bats"
             "apps/harness-dry-run/wall.bats"
+            "backends/antigravity/launch/launch.bats"
           ];
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
           opencode = import ./adapters/opencode.nix {
+            inherit inputs pkgs;
+            root = self;
+          };
+          # The same: its hook adapter needs no agy.
+          antigravity = import ./adapters/antigravity.nix {
             inherit inputs pkgs;
             root = self;
           };
@@ -665,6 +720,21 @@
           # reviews --help`.
           harness-eval = state.evalPackage;
         }
+        # The same harness in Google's Antigravity CLI, experimental, in
+        # ~/.antigravity-kategory: see backends/antigravity/launch/launch.sh. Not
+        # on x86_64-darwin: `llm-agents` has no agy there.
+        //
+          pkgs.lib.optionalAttrs (inputs.llm-agents-antigravity.packages.${system} or { } ? antigravity-cli)
+            (
+              let
+                antigravity = self.lib.antigravity { inherit pkgs; };
+              in
+              {
+                antigravity-kategory = antigravity.kategory;
+                antigravity-kategory-headless = antigravity.kategoryHeadless;
+                antigravity-kategory-review = antigravity.kategoryReview;
+              }
+            )
         # One trial of the reviewer eval: see apps/harness-dry-run/eval-trial.sh.
         # Linux only, as it stops its agents through /proc.
         // pkgs.lib.optionalAttrs (pkgs.stdenv.isLinux && inputs.llm-agents-opencode.packages ? ${system}) {

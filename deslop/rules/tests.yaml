@@ -34,6 +34,7 @@ rules:
       - "frontend/hooks/json_strategies.py"
       - "frontend/hooks/hook_programs.py"
       - "backends/opencode/hooks/plugin_envelopes.py"
+      - "backends/antigravity/hooks/agy_payloads.py"
     exists:
       - module: "{{TARGET_DIR}}/test_{{first-part}}_{{last-part}}.py"
     fix: Add {{TARGET_DIR}}/test_{{first-part}}_{{last-part}}.py.
@@ -73,6 +74,14 @@ rules:
 
       # A flake check's own script: it is the test.
       - "apps/harness-dry-run/evals/check.sh"
+      - "backends/antigravity/check-config.sh"
+      - "backends/antigravity/check-agy.sh"
+      - "backends/antigravity/check-hooks.sh"
+      - "backends/antigravity/check-dead-hooks.sh"
+      - "backends/antigravity/check-e2e.sh"
+      - "backends/antigravity/check-launcher.sh"
+      - "backends/antigravity/check-probe-hooks.sh"
+      - "backends/antigravity/check-probe-summary.sh"
       - "backends/opencode/check.sh"
       - "backends/claude-code/hooks/contract/check.sh"
       - "backends/claude-code/chief/e2e.sh"
@@ -85,6 +94,8 @@ rules:
       - "backends/opencode/check-probe-hooks.sh"
       # The setup the five above source: their checks run it.
       - "backends/opencode/headless-prelude.sh"
+      # The setup Antigravity's checks of the real agy source.
+      - "backends/antigravity/scripted-prelude.sh"
     exists:
       - module: "{{TARGET_DIR}}/{{script-name}}.bats"
     fix: Add {{TARGET_DIR}}/{{script-name}}.bats.

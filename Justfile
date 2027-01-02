@@ -234,9 +234,10 @@ mutation-diff $base="origin/main":
 mutation:
     nix run .#mutation -- full
 
-# Builds four flake checks (Linux only): each client's hook contract,
-# `probe-agents-hooks` (probe.py) and `probe-opencode-hooks` (probe-hooks.py), and
-# what it sends for every agent, `claude-delivery` and `opencode-delivery`
+# Builds five flake checks (Linux only): each client's hook contract,
+# `probe-agents-hooks` (probe.py), `probe-opencode-hooks` and
+# `probe-antigravity-hooks` (probe-hooks.py of each), and what Claude Code and
+# OpenCode send for every agent, `claude-delivery` and `opencode-delivery`
 # (apps/agent-context/delivery.nix). Run it after a Claude Code or any agent update.
 # `--update` writes snapshot.json and both clients' records from the checks' runs,
 # or nothing while a text of ours does not arrive as built. `--live` runs the live
@@ -251,7 +252,7 @@ probe-agents-hooks *ARGS:
     contract=backends/claude-code/hooks/contract
     case "$*" in
       "")
-        just _build "$checks".{probe-agents-hooks,probe-opencode-hooks,claude-delivery,opencode-delivery} | xargs cat ;;
+        just _build "$checks".{probe-agents-hooks,probe-opencode-hooks,probe-antigravity-hooks,claude-delivery,opencode-delivery} | xargs cat ;;
       --update)
         # All built before the first write.
         built=$(just _build "$checks".{probe-agents-hooks.observed,claude-delivery.record,opencode-delivery.record})

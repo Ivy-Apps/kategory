@@ -4,7 +4,7 @@
 |---|---|
 | [The logic ladder](#the-logic-ladder) | a rule that belongs in code lives on the most testable rung that can hold it |
 | [Kernel layers](#kernel-layers) | `state` in layers; only the shell does IO |
-| [The agent compiler](#the-agent-compiler) | one vendor-free config compiles to Claude Code's and OpenCode's files |
+| [The agent compiler](#the-agent-compiler) | one vendor-free config compiles to each client's files |
 | [Roles derived from the step table](#roles-derived-from-the-step-table) | no role's tools are written by hand |
 | [ADR 0](../adr/0000-index.md) | the decisions behind it, one line each; this page does not repeat them |
 
@@ -141,7 +141,8 @@ installs.
   vendor backend, even through another folder; Deslop enforces it
   ([`the-frontend-knows-no-backend`][novendor]). The kernel knows nothing of Claude
   Code either.
-- **Claude Code and OpenCode backends.** Codex is planned
+- **Claude Code, OpenCode and Antigravity backends.** Antigravity is
+  experimental. Codex is planned
   ([COMPARISON](COMPARISON.md#planned-not-built)).
 - **Conflicts throw.** Two profiles that set one key to different values are
   an evaluation error, never last-writer-wins (ADR 0011).

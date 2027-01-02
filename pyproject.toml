@@ -1,6 +1,8 @@
 # Tool config only: ruff, basedpyright and pytest for every .py in this repository.
 # No Python package lives here, and every script stays stdlib-only: pytest,
-# hypothesis and jsonschema exist only inside the checks. Enforced by `just tech python`; see
+# hypothesis and jsonschema exist only inside the checks. One exception:
+# backends/antigravity/launch/agent_names.py reads YAML with PyYAML, as a reader
+# of our own would miss a name agy accepts. Enforced by `just tech python`; see
 # docs/adr/0009-tech-checks.md.
 [tool.ruff]
 target-version = "py313"
@@ -38,6 +40,9 @@ ignore = [
 "backends/claude-code/analyze/analyze.py" = ["S603", "S607"]
 # Test support, not a test: its `answer` asserts as one, on the built adapter.
 "backends/opencode/hooks/plugin_envelopes.py" = ["S101", "S603"]
+"backends/antigravity/hooks/agy_payloads.py" = ["S101", "S603"]
+# It runs the agy its launcher names, with the user's arguments.
+"backends/antigravity/launch/supervise.py" = ["S603"]
 "**/test_*.py" = ["S101", "S603", "S607", "PLR2004"]
 
 [tool.ruff.lint.flake8-tidy-imports]
@@ -59,11 +64,13 @@ pythonpath = [
   "frontend/skills/custom/presenting/scripts",
   "tools/mutation",
   "frontend/ctx",
-  # The hook contract, and Claude's and OpenCode's adapters, which import it as
-  # they do at run time.
+  # The hook contract, and each backend's adapter, which imports it as it does
+  # at run time.
   "frontend/hooks",
   "backends/claude-code/hooks/adapter",
   "backends/opencode/hooks",
+  "backends/antigravity/hooks",
+  "backends/antigravity/launch",
   # The hook contract probe: probe.py imports the mock beside it.
   "backends/claude-code/hooks/contract",
   # test_post.py imports post.py.
@@ -84,6 +91,14 @@ extraPaths = ["frontend/hooks"]
 [[tool.basedpyright.executionEnvironments]]
 root = "backends/opencode/hooks"
 extraPaths = ["frontend/hooks", "frontend/ctx"]
+
+[[tool.basedpyright.executionEnvironments]]
+root = "backends/antigravity/hooks"
+extraPaths = ["frontend/hooks", "frontend/ctx"]
+
+[[tool.basedpyright.executionEnvironments]]
+root = "backends/antigravity/launch"
+extraPaths = ["backends/antigravity/hooks", "frontend/hooks"]
 
 # The probe imports the mock beside it.
 [[tool.basedpyright.executionEnvironments]]
