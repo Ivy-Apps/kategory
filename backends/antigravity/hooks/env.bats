@@ -174,9 +174,15 @@ assert_refused() {
 }
 
 @test "a save that fails is silent, leaves no file and the command runs" {
-  stub mv 'echo "mv: no" >&2; exit 1'
+  export seen="$BATS_TEST_TMPDIR/seen"
+  stub mv 'echo "${BASH_ENV-none}" >>"$seen"; echo "mv: no" >&2; exit 1'
+  # -p reads no BASH_ENV. Without it, an env.sh that passes BASH_ENV on would run
+  # this mv from within mv, without end.
+  sed -i.bak '1s/$/ -p/' "$BATS_TEST_TMPDIR/bin/mv"
+
   run --separate-stderr agent_runs 'echo ran'
   [ "$status $output$stderr" = "0 ran" ]
+  [ "$(cat "$seen")" = none ]
   [ "$(find "$addresses" -type f)" = "" ]
 
   rmdir "$addresses"

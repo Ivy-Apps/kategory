@@ -469,6 +469,8 @@
                 # check-dead-hooks.sh there.
                 antigravity-hooks = antigravity.checkHooks;
                 antigravity-dead-hooks = antigravity.checkDeadHooks;
+                # Its relay and its wake: see check-relay.sh there.
+                antigravity-relay = antigravity.checkRelay;
               }
               // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
                 # The packages, started as a user does: see check-e2e.sh there.
@@ -571,6 +573,11 @@
               qa-sepolia-key = "/run/secrets/qa-sepolia-key";
             };
           };
+          extraEmbedded =
+            (import ./adapters/antigravity.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).embedded;
           # Off Linux only its fake gh is read, which needs no Claude Code.
           harnessDryRun = self.lib.harness-dry-run { inherit pkgs; };
           inherit (import ./apps/playwright { inherit pkgs; }) typescript;

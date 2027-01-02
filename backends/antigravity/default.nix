@@ -26,8 +26,10 @@ let
   agy = import ./hooks/zsh.nix { inherit pkgs lib; } antigravity-cli;
   agents = agentsFor { };
   budget = import ./budget { inherit lib; };
-  flavorFor =
-    secrets:
+  flavorFor = flavorWith wake;
+  # The program that wakes a lead -> flavorFor.
+  flavorWith =
+    wake: secrets:
     import ./flavor.nix {
       inherit
         pkgs
@@ -159,6 +161,11 @@ import ./check.nix {
   kategoryReview = flavors.antigravity-kategory-review.launcher;
   # Flavor name -> its entry in `agents.manifest`.
   flavors = lib.mapAttrs (_: flavor: flavor.manifest) flavors;
+  # The scripts no check lints whole, for `shell-embedded`.
+  embedded = [
+    wake
+    flavors.antigravity-kategory.launcher.relay
+  ];
   # For `python-tests`.
   inherit (flavors.antigravity-kategory) hookAdapter;
 
@@ -218,6 +225,46 @@ import ./check.nix {
         dead_review = lib.getExe dead.antigravity-kategory-review;
       }
     ) ./check-launcher.sh;
+  # checks.antigravity-relay: a full lead hands over, a stopped one is woken, see
+  # check-relay.sh.
+  checkRelay =
+    let
+      quickWake = import ./relay/wake.nix {
+        inherit pkgs lib;
+        state = quickState;
+        sleepSeconds = 1;
+      };
+      # The real `state`, but for the kernel's half hour: a lead is woken once the
+      # check has put a `wake-once` in the store, and not again. A `wake-hold`
+      # there keeps the answer back.
+      quickState = (import ../../tools/shell-check { inherit pkgs; }).writeShellApplication {
+        name = "state";
+        runtimeInputs = [ pkgs.coreutils ];
+        text = ''
+          [[ "''${1-} ''${2-}" == "wake check" ]] || exec ${lib.getExe agents.state} "$@"
+          echo checked >>"$XDG_STATE_HOME/wake-checks"
+          while [[ -e $XDG_STATE_HOME/wake-hold ]]; do sleep 0.1; done
+          rm "$XDG_STATE_HOME/wake-once" 2>/dev/null || exit 0
+          echo WAKE-REMINDER >&2 && exit 2
+        '';
+      };
+      quick = (flavorWith quickWake { }).mkFlavor (
+        definitions.antigravity-kategory // { name = "antigravity-kategory"; }
+      );
+      dead = quick.launcherFor (deadConfig quick.configDir);
+    in
+    scriptedCheck "antigravity-relay" (
+      launcherEnv [
+        quick.configDir
+        dead.configDir
+      ]
+      // {
+        config = "${quick.configDir}";
+        kategory = lib.getExe quick.launcher;
+        dead_kategory = lib.getExe dead;
+        tmux = lib.getExe pkgs.tmux;
+      }
+    ) ./check-relay.sh;
   # checks.probe-antigravity-hooks: the pinned agy's hook contract, as
   # checks.probe-agents-hooks is Claude Code's: see probe-hooks.py. Its output is
   # its summary line, by check-probe-summary.sh.
