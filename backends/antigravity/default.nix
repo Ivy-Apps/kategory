@@ -245,8 +245,7 @@ import ./check.nix {
           echo checked >>"$XDG_STATE_HOME/wake-checks"
           while [[ -e $XDG_STATE_HOME/wake-hold ]]; do sleep 0.1; done
           rm "$XDG_STATE_HOME/wake-once" 2>/dev/null || exit 0
-          echo WAKE-REMINDER >&2
-          exit 2
+          echo WAKE-REMINDER >&2 && exit 2
         '';
       };
       quick = (flavorWith quickWake { }).mkFlavor (

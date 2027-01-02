@@ -1,6 +1,7 @@
-# shellcheck shell=bash disable=SC2154,SC2016,SC2312
+# shellcheck shell=bash disable=SC2154,SC2016,SC2310,SC2312
 # (default.nix sets the inputs, the agents' commands have variables of their own,
-# and a turn that could not be built is missing from its agent's results.)
+# the functions in conditions are predicates, and a turn that could not be built is
+# missing from its agent's results.)
 # checks.antigravity-relay: a full lead hands over by itself, and a lead that
 # stopped too early is woken. The launcher, agy, tmux and `state` are the real
 # ones, the model is scripted. Each branch of the two scripts: relay/*.bats.
