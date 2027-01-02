@@ -396,44 +396,59 @@ exit 0'
   ! grep -qE 'the lock was free|tmux holds the lock' "$CALLS" || fail_showing "$CALLS" "the lock"
 }
 
-@test "on macOS it records the launch, starts nothing and prints one command that starts the session" {
-  export OS_NAME=Darwin CLAUDE_CONFIG_DIR="$HOME/its config"
-  mkdir "$CLAUDE_CONFIG_DIR"
-  mv "$config" "$CLAUDE_CONFIG_DIR/.claude.json"
-  stub claude 'pwd -P; echo "$CLAUDE_CONFIG_DIR"; printf "<%s>\n" "$@"'
+@test "on macOS a launch is recorded and started by the same calls as on Linux" {
+  local os
+  for os in Linux Darwin; do
+    : >"$CALLS"
+    rm -f "$ALIVE"/* "$TMUX_SESSIONS"/*
+    OS_NAME=$os run --separate-stderr chief start new
+    [ "$status" -eq 0 ] || fail "$os: exit $status: $stderr"
+    {
+      echo "$output"
+      cat "$CALLS"
+    } >"$WORK/on-$os"
+  done
 
-  run --separate-stderr chief start new
-
-  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
-  [ "$(wc -l <<<"$output")" -eq 1 ] || fail "not one line: $output"
-  grep -q '^state chief launched' "$CALLS" || fail_showing "$CALLS" "no launch was recorded"
-  ! grep -q '^tmux' "$CALLS" || fail_showing "$CALLS" "a session started"
-  # Pasted in a terminal that knows nothing of this one but the system's tools.
-  env -i PATH="$(dirname "$(type -P env)")" "$BASH" -c "$output" | diff - <(
-    cat <<END
-$WORK/worktree
-$HOME/its config
-<--flavor-flag>
-<--session-id>
-<$new_id>
-<--name>
-<fix the parser>
-<--remote-control>
-<fix the parser>
-<$prompt>
-END
-  ) || fail "the command starts another session: $output"
-  [[ "$stderr" != *"newest command"* ]] || fail "a launch warned as a revive: $stderr"
+  grep -q '^tmux .* new-session ' "$WORK/on-Darwin" || fail_showing "$WORK/on-Darwin" "no session started"
+  diff "$WORK/on-Linux" "$WORK/on-Darwin" || fail "macOS starts it otherwise"
 }
 
-@test "on macOS a revive warns to paste only the newest command" {
+@test "on macOS a revive starts, and is logged as on Linux" {
   plan "$revive"
 
   OS_NAME=Darwin run --separate-stderr chief start revive abc123
 
   [ "$status" -eq 0 ] || fail "exit $status: $stderr"
-  [ "$(wc -l <<<"$output")" -eq 1 ] || fail "not one line: $output"
-  [[ "$stderr" == *"paste only the newest command"* ]] || fail "no warning: $stderr"
+  [ -e "$TMUX_SESSIONS/chief-abc123" ] || fail_showing "$CALLS" "no session started"
+  grep -qxF "state chief revived abc123 --session $new_id" "$CALLS" || fail_showing "$CALLS" "no revive was logged"
+}
+
+# variables: the environment of its caller, less what bash itself changes.
+variables() {
+  env | grep -vE '^(_|SHLVL|PWD|OLDPWD)=' | LC_ALL=C sort
+}
+
+@test "a session gets chief's environment, less what names chief's session, and the relay that works in tmux" {
+  local name
+  for name in "${!CLAUDE_CODE_@}" CLAUDECODE CLAUDE_PID CLAUDE_EFFORT SESSION_INGRESS_URL STATE_SESSION; do
+    unset "$name"
+  done
+  export GH_TOKEN=token CLAUDE_CONFIG_DIR="$HOME" CLAUDE_CODE_RETRY_WATCHDOG=1
+  export -f variables
+  stub tmux '[ "$3" = new-session ] || exit 1
+variables >"$WORK/environment"
+echo 0 >"$ALIVE/11111111-aaaa-4aaa-8aaa-111111111111"'
+  {
+    variables | grep -v '^AGENT_RELAY='
+    echo AGENT_RELAY=claude-relay
+    echo CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1
+  } | LC_ALL=C sort >"$WORK/expected"
+
+  AGENT_RELAY=claude-kategory-relay CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=chief STATE_SESSION=chief \
+    run --separate-stderr chief start new
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  diff "$WORK/expected" "$WORK/environment" || fail "another environment"
 }
 
 @test "chief start --help prints the kernel's list of flags, and starts nothing" {

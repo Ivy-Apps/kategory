@@ -20,12 +20,22 @@ exec 2>"$out/stderr"
 state dump "$CHIEF_RUN" >"$out/chief-log"
 pwd -P >"$out/cwd"
 printf '%s\n' "$@" >"$out/args"
+printf '%s\n' "${AGENT_RELAY-}" >"$out/relay"
 
-# sessions/<pid>.json, which claude-sessions reads. The start time is field 22
-# of proc_pid_stat(5), the 20th after the process's name; `exec` keeps both.
-stat=$(<"/proc/$$/stat")
-read -ra fields <<<"${stat##*) }"
-jq -n --arg session "$session" --arg cwd "$PWD" --arg start "${fields[19]}" --argjson pid "$$" \
+# sessions/<pid>.json, which claude-sessions reads, its start time in the form
+# Claude Code records on each system; `exec` keeps it and the pid.
+os=$(uname -s)
+if [ "$os" = Darwin ]; then
+  lstart=$(LC_ALL=C TZ=UTC /bin/ps -o lstart= -p "$$")
+  # Less the blanks ps pads it with.
+  read -r start <<<"$lstart"
+else
+  # Field 22 of proc_pid_stat(5), the 20th after the process's name.
+  stat=$(<"/proc/$$/stat")
+  read -ra fields <<<"${stat##*) }"
+  start=${fields[19]}
+fi
+jq -n --arg session "$session" --arg cwd "$PWD" --arg start "$start" --argjson pid "$$" \
   '{pid: $pid, sessionId: $session, cwd: $cwd, procStart: $start, status: "busy", messagingSocketPath: "/run/\($pid).sock"}' >"$out/registered"
 mv "$out/registered" "$CLAUDE_CONFIG_DIR/sessions/$$.json"
 

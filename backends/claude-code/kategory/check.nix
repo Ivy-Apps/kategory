@@ -7,8 +7,8 @@
 # silently approves nothing. The rest of ~/.claude-kategory holds secrets and
 # transcripts, so no rule opens the whole dir. The wrapper names a
 # relay only by relay-host.sh's rule for a tab of either HERDR app, and has that
-# relay on its PATH. claude-relay stays there for the opt-in
-# `AGENT_RELAY=claude-relay claude-kategory`, and so does chief.
+# relay on its PATH. chief is there too, and claude-relay, for the agents chief
+# starts and the opt-in `AGENT_RELAY=claude-relay claude-kategory`.
 #
 # It runs the built claude-kategory-relay too: the kernel's program accepts the
 # data file Nix wrote and gets claude-kategory's config dir with the caller's

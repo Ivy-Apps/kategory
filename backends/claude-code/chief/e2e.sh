@@ -1,10 +1,11 @@
 # shellcheck shell=bash
 # chief end to end, with the real kernel, git, tmux and claude-sessions: a
 # launch, a revive, a round, the start of a roadmap item and four refusals, then
-# the admin session opened and closed, with a fake Claude Code as the agent and a
-# fake gh that knows two pull requests. Called with the chief to test,
-# ../test-support/bind.sh and the folder that chief opens its admin session in;
-# `state`, `state-hook`, claude-sessions, run-id, git, tmux and jq on PATH.
+# the admin session opened and closed, or refused on macOS, with a fake Claude
+# Code as the agent and a fake gh that knows two pull requests. Called with the
+# chief to test, ../test-support/bind.sh and the folder that chief opens its
+# admin session in; `state`, `state-hook`, claude-sessions, run-id, git, tmux and
+# jq on PATH.
 set -euo pipefail
 chief=$1
 # shellcheck disable=SC1090 # an argument
@@ -15,6 +16,8 @@ root=$PWD
 export HOME=$root/home XDG_STATE_HOME=$root/state XDG_CONFIG_HOME=$root/xdg-config XDG_CACHE_HOME=$root/xdg-cache
 export CLAUDE_CONFIG_DIR=$root/config TMUX_TMPDIR=$root/tmux
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+# A chief in a tab of HERDR: its own relay, which finds no tab in tmux.
+export AGENT_RELAY=claude-kategory-relay
 # What the fake Claude Code records, by session id.
 export STARTED=$root/started
 mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$CLAUDE_CONFIG_DIR/sessions" "$TMUX_TMPDIR" "$STARTED"
@@ -178,6 +181,7 @@ launched=$(launches)
 [ "$launched" = 1 ] || fail "$launched launches after a refused start and its rerun"
 [ "$(<"$STARTED/$first/cwd")" = "$worktree" ] || fail "the agent started in $(<"$STARTED/$first/cwd")"
 [[ $(<"$STARTED/$first/args") == *$'--remote-control\nFix the parser\n/engineer Base: main\n'* ]] || fail "the agent got: $(<"$STARTED/$first/args")"
+[ "$(<"$STARTED/$first/relay")" = claude-relay ] || fail "the agent relays with $(<"$STARTED/$first/relay")"
 jq -e '.remoteDialogSeen and .hasSeenAutoModeOutsideReadPrompt' "$CLAUDE_CONFIG_DIR/.claude.json" >/dev/null ||
   fail "a dialog holds the agent"
 
@@ -350,6 +354,18 @@ notes=$(admin_notes)
 
 # When: on the one that holds.
 admin --order "$order" "/deploy all"
+
+# Then, on macOS: it is refused, nothing is logged or started, and there is none
+# to close.
+os=$(uname -s)
+if [ "$os" = Darwin ]; then
+  [ "$code" = 2 ] || fail "an admin session on macOS exited $code"
+  grep -qF "does not open on macOS" "$root/stderr" || fail "an admin session on macOS gave another reason"
+  after=$(everything_made)
+  notes=$(admin_notes)
+  [ "$out$after$notes" = "${before}0" ] || fail "an admin session on macOS made something: $out $after, $notes notes"
+  exit 0
+fi
 
 # Then: the session runs in the admin folder, chief's prompt first and the
 # user's words in it, and chief's log named it before it started.
