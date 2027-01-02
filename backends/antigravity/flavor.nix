@@ -237,7 +237,8 @@ let
 
       # This flavor's entry in `agents.manifest`.
       manifest = {
-        inherit configDir;
+        # What `relocate` puts for ~/.claude in the texts.
+        configDir = "${configDir}/kit";
         # A role's file holds the skills it preloads: see codegen/role.nix.
         preloads = "file";
         everyAgent = [ glossaryText ];
