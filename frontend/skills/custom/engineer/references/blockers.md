@@ -64,11 +64,15 @@ one your plan settles.
 it. Check your confirmed plan and your brief before you ask. When one of them
 settles a `Design` or `Scope` question, yours or a worker's, you rule it:
 
-- Your own: ask it with `--to self`, which keeps it in this run. A worker's is
-  here already.
-- Then `state rule` with `--basis <event-id>`: the plan or brief event that
-  settles it. The id is `<run>:<n>`, `<n>` the number of its line in that run's
-  log. No basis, `obvious:<why>` or the question's own id is refused.
+- Your own: ask it with `--to self`, which keeps it in this run. A worker's
+  stays here too, once it has a qid: tag one without as Triage says.
+- Then `state rule` with `--basis <event-id>`: the line that settles it. For the
+  plan that is the `confirm.confirmed` line. For the brief it is the run's first
+  line, `started`.
+- `state dump <run>` prints each line with its `seq`. The id is `<run>:<seq>`.
+  A line a hook wrote has a `hook_digest`, and so has a parent's answer: its id
+  is `h:<hook_digest>`.
+- No basis, `obvious:<why>` or the question's own id is refused.
 - Your hand-back prints the ruling and its basis, so the parent sees both.
 
 When neither settles it, it goes up: plain `state ask` for your own, `state
@@ -79,7 +83,8 @@ forward` for a worker's.
 | You have | Run |
 |---|---|
 | Your own `Design` or `Scope` question that your plan or brief settles, in a child run | `state ask --kind <K> --to self "<q>"`: it stays here for your `state rule --basis <event-id>`; refused for any other kind |
-| A question your row forwards, or a `Design` or `Scope` one that your plan and brief do not settle | `state ask --kind <K> --to user "<q>"`: asks and forwards in one; refused where your row answers the kind |
+| Your own question that your row forwards, or a `Design` or `Scope` one that your plan and brief do not settle | `state ask --kind <K> "<q>"`: asks and forwards in one. With only the user above you and your plan confirmed, it prints `ANSWER yourself` |
+| Your own `Pick` that whoever is above you should make | `state ask --kind Pick --to user "<q>"`: asks and forwards in one, with the same exception; `--to user` is refused for a `Fact` |
 | The user's pick | `state answer <qid> <answer>`; on a question still in triage it forwards and answers in one |
 | A reply no option covers, or a new request | `state answer <qid> --other <text>` |
 | No answer yet, on purpose | `state answer <qid> --park <why>`: the question stays open, the asker's `state next` prints `PARKED`, a later `state answer` closes it |
