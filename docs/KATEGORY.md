@@ -16,85 +16,123 @@ Runs on macOS (Apple silicon) and Linux (x86_64, aarch64).
 
 Rather OpenCode on DeepSeek? See [opencode-kategory](#opencode-opencode-kategory).
 
-## Prerequisites
+## Install
 
-- **Nix.** Already installed? Skip this. Otherwise install it with the
-  [Determinate Nix installer](https://docs.determinate.systems/), then open a
-  new terminal:
+You need Nix 2.30 or newer. No Nix yet? Install it with the
+[Determinate Nix installer](https://docs.determinate.systems/), then open a
+new terminal:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
+```
+
+You installed `claude-kategory` or `claude-kategory-rc` before? Remove both first,
+as Nix refuses two packages with the same program. A name you do not have does no
+harm. Servers that run stay up, on the old version until you restart them:
+
+```sh
+nix profile remove claude-kategory claude-kategory-rc
+```
+
+Now install everything and log in:
+
+```sh
+nix profile add "github:Ivy-Apps/kategory" \
+  --extra-experimental-features "nix-command flakes"
+claude-kategory auth login   # Claude
+gh auth login                # GitHub, so the agents can open pull requests
+```
+
+On a Mac the first install compiles for some minutes. You get:
+
+| Program | What it is |
+|---|---|
+| `claude-kategory` | Claude Code with the harness |
+| `kategory-factory` | Serves your repositories, a chief and an admin to your phone |
+| `claude-kategory-rc` | Serves one repository to your phone |
+| `herdr` | HERDR, the terminal app the agents open their tabs in |
+| `gh` | GitHub's command line. A login you already have is kept |
+
+- **Older Nix:** write `nix profile install` for `nix profile add`. Before 2.20
+  `kategory-factory update` does not work.
+- **Nix stops at a `gh` or `herdr` you installed with it before:** remove that
+  one, such as `nix profile remove gh`. Then install again. The command Nix
+  itself suggests may name the wrong package.
+
+## Update
+
+In a HERDR tab:
+
+```sh
+kategory-factory update
+```
+
+It gets the new version and restarts your servers. Which ones it leaves:
+[Update the factory](#update-the-factory). You serve nothing to your phone? This
+is enough, in any terminal:
+
+```sh
+nix profile upgrade --refresh kategory
+```
+
+`--refresh` makes Nix check GitHub again. Without it an older Nix may stay on a
+cached copy for up to an hour.
+
+## Use it
+
+- **One task, at the computer.** Start it in your project, a git repository:
 
   ```sh
-  curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install
+  claude-kategory
   ```
 
-- **GitHub login**, so the agents can open pull requests. Already logged in
-  with any `gh` (from Nix, Homebrew or elsewhere)? Skip this: every `gh` shares
-  the same stored login. Otherwise log in, no `gh` install needed:
+  Then give `/engineer` the task:
 
-  ```sh
-  nix run "nixpkgs#gh" -- auth login
+  ```text
+  /engineer <task: what you want changed>
   ```
 
-## Quickstart: try it
+  It researches, asks you each decision as a question, builds the change
+  through subagents, reviews it and hands back a pull request with green CI.
 
-1. Start it from your own project, the git repository you want the agents to
-   work on. One line, nothing to clone: Nix fetches and builds it from GitHub.
-   The first launch asks you to log in to Claude:
+- **Many repositories, from your phone.** See
+  [The factory](#the-factory-work-from-your-phone).
 
-   ```sh
-   nix run "github:Ivy-Apps/kategory#claude-kategory"
-   ```
+<details>
+<summary>Try it without an install, or install single parts</summary>
 
-   Keep the quotes: zsh, the macOS shell, treats `#` as a special character.
-
-2. Give `/engineer` one task:
-
-   ```text
-   /engineer <task: what you want changed>
-   ```
-
-   It researches, asks you each decision as a question, builds the change
-   through subagents, reviews it and hands back a pull request with green
-   CI.
-
-## Install and update
-
-Liked it? Install `claude-kategory` on your `PATH` once:
+Try it from your project:
 
 ```sh
-nix profile add "github:Ivy-Apps/kategory#claude-kategory"
+nix run "github:Ivy-Apps/kategory#claude-kategory"
 ```
 
-Keep the quotes: zsh, the macOS shell, can read `#` as a special character.
-Unquoted, it may fail with `no matches found` before Nix runs.
+Keep the quotes: zsh, the macOS shell, can read `#` as a special character. The
+parts are `claude-kategory`, `claude-kategory-rc` and `kategory-factory`.
 
-Then start it from any project:
+| You want | Run |
+|---|---|
+| Try a part | `nix run "github:Ivy-Apps/kategory#<part>"` |
+| Try its latest version | `nix run --refresh "github:Ivy-Apps/kategory#<part>"` |
+| Install a part | `nix profile add "github:Ivy-Apps/kategory#<part>"` |
+| Update a part | `nix profile upgrade --refresh <part>` |
+| Remove a part | `nix profile remove <part>` |
+| Remove the whole install | `nix profile remove kategory` |
 
-```sh
-claude-kategory
-```
+- Install all or single parts, never both.
+- A single part brings no HERDR and no `gh`. Install those yourself.
+- Nix says a feature is disabled? Add
+  `--extra-experimental-features "nix-command flakes"`.
 
-Update to the latest `main` any time:
-
-```sh
-nix profile upgrade --refresh claude-kategory
-```
-
-`--refresh` makes Nix check GitHub again. Without it Nix may reuse a cached
-copy for up to an hour and stay on an old version.
-
-To uninstall: `nix profile remove claude-kategory`.
-
-To work from your phone, install `claude-kategory-rc` too:
-[Remote Control](#remote-control-work-from-your-phone).
+</details>
 
 ## What you get
 
 The skills to run, `/engineer` first:
 [Where to start](harness/README.md#where-to-start).
 
-It is built for the author's headless "software factory" server. On a laptop
-the factory-only parts do not apply: push notifications and PR-activity
-wake-ups.
+Push notifications come through [the factory](#the-factory-work-from-your-phone).
+PR-activity wake-ups work only on the author's own server.
 
 ### Headless `claude -p`
 
@@ -109,11 +147,153 @@ KATEGORY_WAKE=off claude-kategory -p "<prompt>"
 
 Only the exact value `off` turns it off.
 
+## The factory: work from your phone
+
+`kategory-factory` turns your Mac or Linux computer into a factory. You drive it
+from the Claude app on your phone. It opens one HERDR tab per repository, one for
+chief and one for admin. Each tab runs a server your phone can reach.
+
+> [!WARNING]
+> - **Agents run as you.** They can use your files, your keys and your logins.
+> - **Start only repositories you trust.** `start` answers Claude Code's trust
+>   question for you.
+
+### Set it up
+
+Do the [install](#install) and both logins first. A claude.ai login is a must: an
+API key or a provider such as Bedrock does not work. Then open HERDR:
+
+```sh
+herdr
+```
+
+In one of its tabs, name the repositories to serve:
+
+```sh
+kategory-factory start ~/code/my-app ~/code/my-site
+```
+
+Each server is named after its folder in the Claude app:
+
+| On your phone | What to ask |
+|---|---|
+| A repository, such as `my-app` | Open a new chat and give it work. It gets its own git worktree. The chat that is there already works in the folder itself |
+| `chief` | "start an agent for issue 12", "merge 12". It runs many agents for you |
+| `admin` | "status", "start my-site", "restart my-app", "update" |
+
+Chief's agents show on your phone too, not as HERDR tabs. Chief merges a pull
+request when you say so, or by itself in its autonomous mode. GitHub decides what
+can be merged, so protect your main branch there.
+
+### The commands
+
+Run them in a tab of the terminal HERDR app. Only `add` works anywhere. A folder
+is a path, as for `cd`.
+
+| You run | It does |
+|---|---|
+| `kategory-factory start <folder>...` | Serves these, chief and admin. What runs already stays. It remembers the list |
+| `kategory-factory start` | Serves the remembered list again. The first time only chief and admin |
+| `kategory-factory stop <folder>...` | Ends their servers and agents, and takes them off the list. Chief's agents run on |
+| `kategory-factory stop` | Ends everything, chief's agents too. The list stays |
+| `kategory-factory restart [<folder>...]` | Ends the servers and starts them again. With no folder: all of them |
+| `kategory-factory status` | Prints each server, its path, whether it runs, and the free disk space. On a Mac it warns about battery power and automatic updates |
+| `kategory-factory add <url>` | Clones a repository into the folder you are in. `start` it next |
+| `kategory-factory update` | Gets the new version, then restarts the servers |
+
+- **When no repository is served,** the folders you name replace the list.
+- **`stop` never asks,** even when agents are at work.
+- **Your own way in stays.** No command ends the server of the folder you run it
+  in. To reach all of them, run it in a folder you do not serve.
+- **An agent you started by hand** without remote control is left alone.
+
+### Before you leave
+
+- **Lid open, charger in.** A closed laptop may sleep, and then your phone cannot
+  reach it.
+- **Lock the screen.** Let the display sleep. The agents work on.
+- **Turn off automatic macOS updates.** One may restart the Mac, which ends all
+  servers. System Settings, General, Software Update, Automatic Updates: turn
+  off "Install macOS updates". Check it yourself: `status` says nothing
+  if this was never set.
+- **Run `kategory-factory status`.** All you need says `runs`. Open one chat from
+  your phone.
+- **Optional, on a Mac:** `sudo pmset -c sleep 0` keeps it awake on the charger
+  even while no server runs.
+
+The servers keep the computer awake. A Linux computer may not allow it: the
+server's tab then says so.
+
+### When something stops
+
+- **The network drops:** each server starts again by itself, 30 seconds after it
+  stopped, until it works. After a long outage old chats may not come back. Open a
+  new one.
+- **The computer or HERDR restarts:** open HERDR and run `kategory-factory start`.
+- **A server does not come up:** `start` names it. Its tab may say why.
+
+### Update the factory
+
+`kategory-factory update` restarts all servers but admin's and the one of the
+folder you run it in. They stay on the old version, so you keep a way in.
+
+- **Admin's turn:** at the computer, run
+  `kategory-factory restart ~/.kategory-factory/admin`.
+- **Agents in a tab of their own, and chief's,** stay on the old version until
+  they end. The command names them. Update when few are at work.
+- **You upgraded by hand before:** `update` finds nothing newer and restarts
+  nothing. Run `kategory-factory restart --spare-admin`.
+- **You installed it in your NixOS or Home Manager configuration:** `update`
+  cannot change that. Update the kategory input there, apply it, then run
+  `kategory-factory restart --spare-admin`.
+
+## Serve one repository: claude-kategory-rc
+
+The factory runs this program in each tab. Run it yourself to serve one
+repository without chief and admin. In a HERDR tab, from your project:
+
+```sh
+claude-kategory-rc
+```
+
+The server opens the first agent itself, in the folder you start it in. Each
+agent you start later from your phone gets its own git worktree.
+
+It needs HERDR, a git repository and a claude.ai login. If one is missing, it
+stops and says which.
+
+> [!WARNING]
+> - An agent you use from your phone acts as you, as in the factory. Starting
+>   the server trusts the repository.
+> - Agents start in `auto` permission mode. Pass another one with
+>   `--permission-mode`.
+> - The first agent works in your folder itself. It can change uncommitted work
+>   there. Pass `--no-create-session-in-dir` to start without it.
+
+Good to know, in the factory too:
+
+- **In HERDR:** a phone agent shows there only after its first relay. The next
+  agent then opens in a new tab, and you can reach it from your phone too.
+- **Old chats:** the old chat may stay open on your phone after a relay. Go on in
+  the new one.
+- **More options:** other arguments go to the server, such as `--name` and
+  `--capacity`. `--spawn` is `worktree` unless you pass another. Do not pass
+  `--continue` or `--session-id`: they clash with it.
+- **After a stop:** the server starts again by itself after 30 seconds. You ended
+  it? Start it again in the same folder within about 4 hours, and your
+  [sessions come back](https://code.claude.com/docs/en/remote-control#resume-sessions-after-stopping-the-server).
+  They do not if you started it with `--no-create-session-in-dir`, or ran a
+  second server in that folder.
+- **Stop:** Ctrl-C ends the server. Agents that a relay opened in HERDR tabs run
+  on.
+- **Sleep:** only a server keeps the computer awake. A relayed agent alone does
+  not.
+
 ## Relay: the next agent opens in a new tab of terminal or desktop HERDR
 
 An agent that runs out of context hands its task over to a fresh one. In
-HERDR, the terminal app or the desktop app, the next agent opens by itself. You
-install HERDR yourself: `claude-kategory` does not bring it.
+HERDR, the terminal app or the desktop app, the next agent opens by itself. The
+[install](#install) brings the terminal app.
 
 | Where you run `claude-kategory` | What happens |
 |---|---|
@@ -160,62 +340,6 @@ Revoke a token that may have leaked.
 - An agent that moves to a new worktree keeps the old folder's dev shell. There
   too, `nix develop -c <command>` gives the right one.
 
-## Remote Control: work from your phone
-
-`claude-kategory-rc` runs a Claude Code Remote Control server on your computer.
-You work with its agents from the Claude app on your phone. The server opens the
-first agent itself, in the folder you start it in. Each agent you start later
-from your phone gets its own git worktree.
-
-Run it in a HERDR tab, from your project:
-
-```sh
-nix run "github:Ivy-Apps/kategory#claude-kategory-rc"
-```
-
-Or install it once, then run `claude-kategory-rc`:
-
-```sh
-nix profile add "github:Ivy-Apps/kategory#claude-kategory-rc"
-```
-
-It needs three things. If one is missing, it stops and says which:
-
-- **HERDR.** Start it first. The next agent of a relay opens there.
-- **A git repository.** Start it from inside one.
-- **A claude.ai login.** Run `claude-kategory auth login`. An API key or a
-  provider such as Bedrock does not work: unset it first.
-
-> [!WARNING]
-> - An agent you use from your phone acts as you. It can use your files and your
->   keys.
-> - Agents start in `auto` permission mode. Pass another one with
->   `--permission-mode`.
-> - The first agent works in your folder itself. It can change uncommitted work
->   there. Pass `--no-create-session-in-dir` to start without it.
-
-Good to know:
-
-- **In HERDR:** a phone agent shows there only after its first relay. The next
-  agent then opens in a new tab, and you can reach it from your phone too.
-- **Old chats:** the old chat may stay open on your phone after a relay. Go on in
-  the new one.
-- **More options:** other arguments go to the server, such as `--name` and
-  `--capacity`. Do not pass `--spawn`, `--continue` or `--session-id`: this
-  program always sets `--spawn worktree` itself, and they clash with it.
-- **After a stop:** start the server again in the same folder within about 4
-  hours. Your
-  [sessions come back](https://code.claude.com/docs/en/remote-control#resume-sessions-after-stopping-the-server).
-  They do not if you started it with `--no-create-session-in-dir`, or ran a
-  second server in that folder.
-- **After an upgrade:** restart the server. Until then it runs the old version.
-- **Stop:** Ctrl-C ends the server. Agents that a relay opened in HERDR tabs run
-  on.
-- **Sleep on a Mac:** `caffeinate -i -s` keeps an idle Mac awake, only while the
-  server runs. Its `-s` part works on power only, not on battery. A relayed
-  agent alone does not keep the Mac awake.
-- **Closed lid:** the computer sleeps, so your phone cannot reach it.
-
 ## What you can change
 
 - **Yours, kept across launches:** login, `settings.json` (`/model`,
@@ -227,17 +351,6 @@ Good to know:
   Agents read the skills, roles and `CLAUDE.md` without a prompt but never
   edit them without asking. The rest of the dir (MCP secrets, history,
   transcripts) still asks before an agent reads it.
-
-## Update
-
-New commits land on `main` often. One command takes the latest:
-
-| You use | Update with |
-|---|---|
-| Installed | `nix profile upgrade --refresh claude-kategory` |
-| Quickstart | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory"` |
-| Remote Control, installed | `nix profile upgrade --refresh claude-kategory-rc`, then restart the server |
-| Remote Control, not installed | `nix run --refresh "github:Ivy-Apps/kategory#claude-kategory-rc"` |
 
 ## Run the usage listener (Home Manager)
 
