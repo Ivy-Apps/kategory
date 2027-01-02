@@ -328,7 +328,7 @@ spec = describe "state over the doubles" $ do
                                    , Record ["slice.done"]
                                    , Slicing ["spawned", "s1"]
                                    ]
-                succeeds world ["requirement", "add", "--from", "user", "It writes."]
+                succeeds world ["requirement", "add", "--source", "decision", "It writes."]
                 succeeds world ["replan", "make it read-only"]
                 refused <- state world ["slice", "spawned", "s2"]
                 advice <- called world ["next"]
@@ -366,8 +366,8 @@ spec = describe "state over the doubles" $ do
                 succeeds world ["replan", "make it read-only"]
                 refused <- state world ["slice", "spawned", "s1"]
                 advice <- called world ["next"]
-                map (Text.takeWhile (/= '#')) (drop 1 (take 2 refused.err))
-                    `shouldBe` ["fix: state next "]
+                map (Text.stripEnd . Text.takeWhile (/= '#')) (drop 1 (take 2 refused.err))
+                    `shouldBe` ["fix: state next"]
                 filter ("Re-plan for:" `Text.isInfixOf`) advice
                     `shouldBe` ["  Re-plan for: make it read-only"]
 
