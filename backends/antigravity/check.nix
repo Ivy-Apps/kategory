@@ -15,6 +15,8 @@
   # secrets -> { mkFlavor; ... } of a host that has them.
   flavorFor,
   refusals,
+  # What a check that runs agy needs in the macOS sandbox.
+  loopback,
 }:
 
 let
@@ -393,12 +395,15 @@ in
 
   checkValidate =
     pkgs.runCommand "antigravity-validate"
-      {
-        nativeBuildInputs = [
-          agy
-          pkgs.jq
-        ];
-      }
+      (
+        loopback
+        // {
+          nativeBuildInputs = [
+            agy
+            pkgs.jq
+          ];
+        }
+      )
       ''
         ${onEachFlavor ./check-agy.sh (flavor: [
           flavor.configDir

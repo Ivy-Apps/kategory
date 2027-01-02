@@ -451,14 +451,10 @@
                 ;
             }
         # The pinned agy on those folders, offline: see
-        # backends/antigravity/check-agy.sh. Linux only, as CI is.
+        # backends/antigravity/check-agy.sh. CI has no Mac: there they run by hand.
         //
           pkgs.lib.optionalAttrs
-            (
-              pkgs.stdenv.isLinux
-              && inputs.llm-agents-antigravity.packages.${pkgs.stdenv.hostPlatform.system} or { }
-              ? antigravity-cli
-            )
+            (inputs.llm-agents-antigravity.packages.${pkgs.stdenv.hostPlatform.system} or { } ? antigravity-cli)
             (
               let
                 antigravity = import ./adapters/antigravity.nix {
@@ -473,6 +469,8 @@
                 # check-dead-hooks.sh there.
                 antigravity-hooks = antigravity.checkHooks;
                 antigravity-dead-hooks = antigravity.checkDeadHooks;
+              }
+              // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
                 # The packages, started as a user does: see check-e2e.sh there.
                 antigravity-e2e = antigravity.checkE2e;
                 # The same in a hostile place: see check-launcher.sh there.

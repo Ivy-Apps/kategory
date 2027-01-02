@@ -17,6 +17,22 @@ injected() {
     | map(split("\n</SYSTEM_MESSAGE>")[0]) | add // ""'
 }
 
+# ---- What env.sh sets, whatever the dotfiles say -----------------------------
+
+# Every run below has the dotfiles too.
+plant_dotfiles
+own_session='[ "$STATE_SESSION" = "$ANTIGRAVITY_CONVERSATION_ID" ] && echo the-session-is-its-own; echo "got: $STATE_SESSION"'
+find_state='command -v state >/dev/null && echo state-is-found'
+dotfile_turns=("$(shell_turn "$own_session")" "$(shell_turn "$find_state")" '{"text": "DONE"}')
+write_script "$(agent HOME-LEAD "${dotfile_turns[@]}")" "$(agent ZDOTDIR-LEAD "${dotfile_turns[@]}")"
+start_model "$work/script.json"
+scripted_run HOME-LEAD
+ZDOTDIR=$zdotdir scripted_run ZDOTDIR-LEAD
+for lead_brief in HOME-LEAD ZDOTDIR-LEAD; do
+  gives "$lead_brief" "$own_session" the-session-is-its-own
+  gives "$lead_brief" "$find_state" state-is-found
+done
+
 # ---- Guards ------------------------------------------------------------------
 
 plant_secrets

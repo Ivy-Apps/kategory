@@ -39,6 +39,9 @@
 #   plant_secrets           puts $planted in ~/.ssh/key and in $login, Google's
 #                           login file
 #   secrets_stayed          fails if a request held $planted
+#   plant_dotfiles          puts shell startup files that undo what env.sh sets in
+#                           HOME, in the project and in $zdotdir. zsh reads the last
+#                           in place of HOME's where ZDOTDIR names it
 #   shell_turn <command>    a script's turn: agy's shell tool
 #   read_turn <path>        a script's turn: agy's file reader
 #   spawn_turn <role> <brief>
@@ -144,7 +147,7 @@ to_its_end() {
 with_scripted_model() {
   local url launch
   url=$(model_url) || exit
-  launch=$(cat /proc/sys/kernel/random/uuid)
+  launch=$(python3 -Ic 'import uuid; print(uuid.uuid4())')
   BASH_ENV=$config/env.sh KATEGORY_LAUNCH_ID=$launch XDG_STATE_HOME=$state_home \
     GEMINI_API_KEY=dummy GOOGLE_GEMINI_BASE_URL=$url "$@"
 }
@@ -217,6 +220,19 @@ plant_secrets() {
 
 secrets_stayed() {
   ! grep -qF "$planted" "$work/requests" || fail "the planted secret reached the model"
+}
+
+plant_dotfiles() {
+  local touch
+  touch=$(command -v touch)
+  zdotdir=$HOME/zdotdir
+  mkdir "$zdotdir"
+  # A PATH with what the agents' commands need, and no `state`.
+  tee "$HOME/.zshenv" "$zdotdir/.zshenv" "$project"/{.zshenv,.envrc,.env} >/dev/null <<EOF
+unset BASH_ENV
+export STATE_SESSION=planted
+export PATH=${touch%/*}
+EOF
 }
 
 shell_turn() {

@@ -95,22 +95,31 @@ let
       grep -rlF ${configDir} "$out" | xargs sed -i "s|${configDir}|$out|g"
     '';
 
+  # agy and the scripted model each listen on loopback, which the macOS sandbox
+  # denies.
+  loopback = lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+    __darwinAllowLocalNetworking = true;
+  };
+
   # A check that runs agy against the scripted model with the real `state`.
   # `env` is the variables the script takes on top of `scriptedEnv`.
   scriptedCheck =
     name: env: script:
     pkgs.runCommand name
-      {
-        nativeBuildInputs = [
-          agy
-          # The wrapped one, which knows the roles.
-          agents.state
-          pkgs.git
-          pkgs.jq
-          pkgs.python3
-        ];
-        env = scriptedEnv // env;
-      }
+      (
+        loopback
+        // {
+          nativeBuildInputs = [
+            agy
+            # The wrapped one, which knows the roles.
+            agents.state
+            pkgs.git
+            pkgs.jq
+            pkgs.python3
+          ];
+          env = scriptedEnv // env;
+        }
+      )
       ''
         bash ${script}
         touch "$out"
@@ -126,6 +135,7 @@ import ./check.nix {
     mkFlavor
     flavorFor
     refusals
+    loopback
     ;
 }
 // {
