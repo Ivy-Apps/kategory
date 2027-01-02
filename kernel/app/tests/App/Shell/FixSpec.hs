@@ -50,7 +50,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             fixedAfter world "no_task_added" ["record", "breakdown.done"]
 
         for_
-            [ ("an engineer", \world -> startedIn world [])
+            [ ("an engineer", (`startedIn` []))
             , ("a review", \world -> startedIn world ["--flow", "review", "--pr", prUrl])
             , ("a chief", startedFleet)
             ]
