@@ -169,15 +169,14 @@ type ReadBackwards = Callable[[Path], Iterable[bytes]]
 class Reads:
     """The ways the adapter reads a transcript: its tail, enough for the
     recent facts; the whole file, for the tokens of every request; back
-    from its end, as far as the last turn goes; or its first line alone, the
-    prompt."""
+    from its end, as far as the last turn goes; its first line alone, the
+    prompt; or the lines that may hold a person's words."""
 
     tail: ReadLines
     whole: ReadLines
     backwards: ReadBackwards
     head: ReadLines
-    # The lines that may hold a person's words.
-    human: ReadLines = lambda path: human_lines(path)  # noqa: PLW0108 - defined below
+    human: ReadLines
 
 
 # Enough for two model calls unless a single result is larger, which only
@@ -198,7 +197,7 @@ def main() -> None:
         event = parse_hook(
             payload,
             tools,
-            Reads(tail_lines, whole_lines, lines_backwards, head_lines),
+            Reads(tail_lines, whole_lines, lines_backwards, head_lines, human_lines),
             os.environ.get("CLAUDE_PROJECT_DIR"),
         )
         ended = tool_call_ended(payload, tools, end)
@@ -1395,8 +1394,7 @@ def text_of(block: Json) -> Iterator[str]:
 # JSON escapes a quote inside a string, so no text holds these bytes.
 HUMAN_MARK = b'"human"'
 TYPED_SKILL = re.compile(
-    r"<command-name>/?([^<]+)</command-name>"
-    r"(?:.*?<command-args>(.*)</command-args>)?",
+    r"<command-name>/?([^<]+)</command-name>(?:.*?<command-args>(.*)</command-args>)?",
     re.DOTALL,
 )
 

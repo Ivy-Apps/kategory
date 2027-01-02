@@ -42,8 +42,10 @@ from agent_hook import (
     Harness,
     Hook,
     HookName,
+    HumanMessage,
     Interrupted,
     Json,
+    MessageId,
     Model,
     ModelId,
     Note,
@@ -184,6 +186,7 @@ waits = st.builds(
     st.integers(min_value=1),
     st.integers(min_value=100, max_value=599),
 ).map(lambda wait: replace(wait, end=max(wait.start, wait.end)))
+messages = st.builds(HumanMessage, texts.map(MessageId), st.text(), times)
 models = st.builds(Model, texts.map(ModelId), st.none() | texts.map(ProviderName))
 response_models = st.none() | st.text(min_size=1).map(ModelId)
 requests = st.builds(
@@ -243,6 +246,7 @@ events: st.SearchStrategy[Event] = st.one_of(
             response_model=response_models,
             origin=st.sampled_from(Origin),
             denied=st.booleans(),
+            messages=st.lists(messages).map(tuple),
         ),
         st.none() | models,
     ),
@@ -293,6 +297,7 @@ events: st.SearchStrategy[Event] = st.one_of(
         final_message=st.none() | st.text(),
         waits=st.lists(waits).map(tuple),
         requests=st.lists(requests).map(tuple),
+        messages=st.lists(messages).map(tuple),
     ),
     st.builds(
         AgentError,
@@ -314,6 +319,7 @@ events: st.SearchStrategy[Event] = st.one_of(
         transcript=st.none() | abs_paths,
         launch_dir=st.none() | abs_paths,
         context_peak=st.none() | counts,
+        messages=st.lists(messages).map(tuple),
     ),
     st.builds(
         ToolDenied,
@@ -416,6 +422,11 @@ WAIT: dict[str, Json] = {
     "end_time": "2026-12-04T03:50:04.135Z",
     "attempts": 425,
     "http_response_status_code": 429,
+}
+MESSAGE: dict[str, Json] = {
+    "id": "3f0c",
+    "text": "Skip the cache.",
+    "sent": "2027-01-02T09:15:00.250Z",
 }
 REQUEST: dict[str, Json] = {
     "request_id": "req_01",
@@ -580,6 +591,18 @@ def without(wire: dict[str, Json], key: str) -> Json:
             id="a time with an offset",
         ),
         pytest.param(AGENT_STOP | {"requests": {}}, id="requests not a list"),
+        pytest.param(AGENT_STOP | {"messages": {}}, id="messages not a list"),
+        pytest.param(
+            AGENT_STOP | {"messages": [MESSAGE | {"id": ""}]}, id="a message with no id"
+        ),
+        pytest.param(
+            BEFORE_SHELL | {"messages": [without(MESSAGE, "text")]},
+            id="a message with no text",
+        ),
+        pytest.param(
+            SESSION_ENDED | {"messages": [MESSAGE | {"sent": "2027-01-02T09:15:00Z"}]},
+            id="a message sent at no millisecond",
+        ),
         pytest.param(
             SESSION_START | {"provider_name": "anthropic"},
             id="a provider with no model",
@@ -969,6 +992,32 @@ def test_an_agent_stop_reads_its_watchdog_waits_as_the_wire_names_them() -> None
 
     assert isinstance(event, AgentStop)
     assert event.waits == (watchdog_wait(start, end, 425, 429),) * 2
+
+
+@pytest.mark.parametrize("wire", [BEFORE_SHELL, AGENT_STOP, SESSION_ENDED])
+def test_what_the_person_said_reads_as_the_wire_names_it(
+    wire: dict[str, Json],
+) -> None:
+    event = parse_event(json.dumps(wire | {"messages": [MESSAGE]}))
+
+    assert isinstance(event, BeforeTool | AgentStop | SessionEnded)
+    assert event.messages == (
+        HumanMessage(
+            MessageId("3f0c"),
+            "Skip the cache.",
+            datetime(2027, 1, 2, 9, 15, 0, 250_000, tzinfo=UTC),
+        ),
+    )
+
+
+@pytest.mark.parametrize("wire", [BEFORE_SHELL, AGENT_STOP, SESSION_ENDED])
+def test_an_event_from_an_adapter_older_than_messages_reads_none(
+    wire: dict[str, Json],
+) -> None:
+    event = parse_event(json.dumps(wire))
+
+    assert isinstance(event, BeforeTool | AgentStop | SessionEnded)
+    assert event.messages == ()
 
 
 def test_an_agent_error_reads_as_the_wire_names_it() -> None:
