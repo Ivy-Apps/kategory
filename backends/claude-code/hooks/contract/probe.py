@@ -61,6 +61,7 @@ from model import (
     RESUMED_MARKER,
     RESUMED_TYPE,
     REWRITE_TAG,
+    SCRIPTS,
     SPAWN_TAG,
     SUBAGENT_MARKER,
     SUBAGENT_TYPE,
@@ -69,6 +70,7 @@ from model import (
     Json,
     Payload,
     Speaker,
+    ToolUse,
     reply,
     seen,
     serve,
@@ -534,16 +536,39 @@ def resume(logs: Logs) -> Json:
                 }
             ),
             "offered": offered(logs.requests, speaker),
-            "witnesses": [
-                request.get("witnesses")
-                for request in logs.requests
-                if request.get("speaker") == speaker
-            ],
+            "witnesses": witnesses(logs.requests, speaker),
             "events": [
                 without_ids(event(payload, logs.repo), ids) for payload in payloads
             ],
         }
     return shown
+
+
+def witnesses(requests: list[Payload], speaker: str) -> list[Json]:
+    """What each of the speaker's requests witnessed, in order but for the
+    race `settled` takes out."""
+    by_request = [
+        request.get("witnesses")
+        for request in requests
+        if request.get("speaker") == speaker
+    ]
+    return settled(by_request) if speaker == Speaker.SUBLEAD.value else by_request
+
+
+def settled(by_request: list[Json]) -> list[Json]:
+    """The subagent lead's witnesses, those after its SendMessage turn by
+    count, fewest first. The resumed agent runs beside its lead, so the notice
+    of its second hand-back reaches the lead in the request after SendMessage
+    or in the one after its wait: a race, not the contract. The requests up to
+    the send keep their order: the first hand-back is in the spawn's result."""
+    sent = 1 + next(
+        index
+        for index, turn in enumerate(SCRIPTS[Speaker.SUBLEAD])
+        if isinstance(turn, ToolUse) and turn.name == "SendMessage"
+    )
+    return by_request[:sent] + sorted(
+        by_request[sent:], key=lambda tags: len(as_list(tags))
+    )
 
 
 def without_ids(shown: Json, ids: set[str]) -> Json:
