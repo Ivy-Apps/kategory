@@ -133,6 +133,17 @@ spec = describe "Run.Place" $ do
                 (lead, standing) <- forAll ((,) <$> Gen.enumBounded <*> SessionGen.genStanding)
                 when (ownWorktreeGoes lead standing) $ assert (relayWorktreeGoes standing)
     describe "successorDir" $ do
+        it "moves a run out of a bridge only, to another worktree of its repo"
+            . hedgehog
+            $ do
+                (run, to) <- forAll ((,) <$> genRunWorktree <*> genRunWorktree)
+                let sameRepo = maybe True ((== to.common) . Just) run.common
+                leavesBridge (RunWorktree bridge run.common) to
+                    === (to.at /= bridge && sameRepo)
+                leavesBridge (RunWorktree repoTop run.common) to === False
+        it "tells a repo's main checkout from its other worktrees" $
+            map (isMainCheckout . (`RunWorktree` Just repoCommon)) [repoTop, bridge]
+                `shouldBe` [True, False]
         it "starts a 10x run's successor in the relay worktree of the bridge's repo" $
             successorDir r1 tenX (Moved bridge) (Just (Repo repoTop repoCommon))
                 `shouldBe` AtRelay repoTop (absolutePath "/r/.claude/worktrees/relay-00000001")

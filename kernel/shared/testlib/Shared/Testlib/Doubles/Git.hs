@@ -50,6 +50,7 @@ import Numeric (readHex, showHex)
 import Numeric.Natural (Natural)
 import Shared.Effects.Git (
     BranchAt (..),
+    BranchUse (..),
     Cut (..),
     DiffShape,
     Fetch (..),
@@ -205,7 +206,7 @@ runGitFetching worktree = reinterpret (runState (Fetched [])) $ \_ -> \case
             here $> do
                 guard $ top `elem` tops || isMainTop worktree top
                 placedOn <|> sharedHead worktree
-    SwitchTo target -> switchHere worktree target
+    SwitchTo use target -> switchHere worktree use target
     FindBranch branch -> findBranchIn worktree branch
     DefaultBranch ->
         pure $ case (worktree.origin, worktree.originBranches) of
@@ -272,8 +273,8 @@ numstat worktree since head' =
 
 switchHere ::
     (State Disk :> es, State OtherTops :> es, State Checkouts :> es) =>
-    Worktree -> HeadAt -> Eff es (Either Text ())
-switchHere worktree target =
+    Worktree -> BranchUse -> HeadAt -> Eff es (Either Text ())
+switchHere worktree use target =
     gitDirHere worktree >>= \case
         Left why -> pure (Left why)
         Right at -> do
@@ -283,7 +284,7 @@ switchHere worktree target =
                 Detached _ -> pure (Just NotCheckedOut)
             case holder of
                 Just (InWorktree other)
-                    | other /= top ->
+                    | other /= top && use == Alone ->
                         pure (Left ("git switch: fatal: already used by worktree at '" <> Text.pack other <> "'"))
                 Nothing -> pure (Left "git switch: fatal: invalid reference")
                 _ -> Right () <$ modify (\c -> c {heads = Map.insert top target c.heads})

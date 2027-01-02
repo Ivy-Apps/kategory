@@ -49,7 +49,7 @@ takeoverOf logged = case break handsOver (reverse logged) of
         | not (any takesOver since) ->
             NotTaken {leader = lastTaker logged}
     (since, _) -> case break (handsOut TakenOver) since of
-        (after, taking : _) -> pagesOf taking after
+        (after, takenOver : _) -> pagesOf takenOver after
         (_, []) -> NothingDue
 
 {- | The session that took the run over last ('takesOver'), whether or not a
@@ -60,14 +60,14 @@ lastTaker = (.session) <=< find takesOver . reverse
 
 -- | What this takeover has left to hand out, from the lines after it, newest first.
 pagesOf :: Envelope -> [Envelope] -> Takeover
-pagesOf taking after
+pagesOf takenOver after
     | LastPageOut `elem` own = NothingDue
     | otherwise =
         PagesDue
-            { taker = taking.session
+            { taker = takenOver.session
             , page =
                 PageDue
-                    { takenAt = taking.seq
+                    { takenAt = takenOver.seq
                     , number = 1 + genericLength (filter (== PageOut) own)
                     , refused = PageRefused `elem` takeWhile (/= PageOut) own
                     }
@@ -76,7 +76,7 @@ pagesOf taking after
     own =
         [ handout
         | envelope <- after
-        , envelope.session == taking.session
+        , envelope.session == takenOver.session
         , HandedOut handout <- [envelope.event]
         ]
 

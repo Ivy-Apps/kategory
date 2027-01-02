@@ -216,7 +216,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
             led <- loggedEvents world
             succeeds world ["init", "--resume", run]
             loggedEvents world `gainedSince` led
-                `shouldReturn` ["taken_over", "last_page_out"]
+                `shouldReturn` []
 
     it
         "restarts the agents of a successor no bind names as the bound lead takes the run back"

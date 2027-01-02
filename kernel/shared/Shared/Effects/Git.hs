@@ -26,6 +26,7 @@ module Shared.Effects.Git (
     worktreeLock,
     worktreeRecord,
     switchTo,
+    BranchUse (..),
     BranchAt (..),
     findBranch,
     defaultBranch,
@@ -90,7 +91,7 @@ data Git :: Effect where
     WorktreePlace :: LockReason -> FilePath -> StartPoint -> Git m (Either Text ())
     WorktreeLock :: LockReason -> FilePath -> Git m (Either Text ())
     WorktreeRecord :: FilePath -> Git m (Either Text (Maybe HeadAt))
-    SwitchTo :: HeadAt -> Git m (Either Text ())
+    SwitchTo :: BranchUse -> HeadAt -> Git m (Either Text ())
     FindBranch :: Branch -> Git m (Either Text BranchAt)
     DefaultBranch :: Git m (Either Text Branch)
     OriginTip :: Branch -> Git m (Either Text Sha)
@@ -253,12 +254,19 @@ worktreeRecord :: (Git :> es) => FilePath -> Eff es (Either Text (Maybe HeadAt))
 worktreeRecord = send . WorktreeRecord
 
 {- | The worktree here switched to the branch or the commit, its local changes
-kept; or why git refused, as for a branch another worktree holds, a file in
-the way, or a rebase under way. Then nothing changed. A branch only origin has
-is refused too: none is made here.
+kept; or why git refused, as for a file in the way, or a rebase under way.
+Then nothing changed. A branch only origin has is refused too: none is made here.
 -}
-switchTo :: (Git :> es) => HeadAt -> Eff es (Either Text ())
-switchTo = send . SwitchTo
+switchTo :: (Git :> es) => BranchUse -> HeadAt -> Eff es (Either Text ())
+switchTo use = send . SwitchTo use
+
+-- | Whether a branch another worktree is on may be switched to.
+data BranchUse
+    = -- | Refused, git's rule.
+      Alone
+    | -- | Both are then on it, for a caller that takes the other one off it next.
+      Shared
+    deriving stock (Eq, Show)
 
 -- | Where a branch is.
 data BranchAt

@@ -314,8 +314,8 @@ library app
     App.Search
     App.Shell
     App.Shell.Artifacts
-    App.Shell.Bridge
     App.Shell.Autonomous
+    App.Shell.Bridge
     App.Shell.ChiefArchive
     App.Shell.ChiefGitHub
     App.Shell.ChiefInbox
@@ -3332,6 +3332,7 @@ test-suite state-e2e
     App.E2E.ShowRunSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
+    App.E2E.TakeoverPlaceSpec
     App.E2E.TakeoverSpec
     App.E2E.TenXSpec
     App.E2E.Testlib.HarnessEval

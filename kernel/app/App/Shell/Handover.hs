@@ -41,7 +41,7 @@ import App.Shell.Commit (
     recordedLines,
  )
 import App.Shell.Here (
-    gitAt,
+    commonDirAt,
     isWorktree,
     launchFolder,
     relayLauncher,

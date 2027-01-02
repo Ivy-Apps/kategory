@@ -15,6 +15,7 @@ module App.Shell.Here (
     ownWorktree,
     noStateHome,
     cdLine,
+    commonDirAt,
     nextAt,
     ownWorktreeAdded,
     whyNotAdded,

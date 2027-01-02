@@ -57,6 +57,8 @@ import Shared.Effects.Git (
     worktreePlace,
     worktreePrune,
     worktreeRecord,
+    BranchUse (..),
+    switchTo,
     worktreeRemove,
     worktreeUnlock,
  )
@@ -870,6 +872,12 @@ placements = describe "worktreePlace" $ do
                            , ("forced, now unlocked", Done)
                            ]
 
+    it "switches as the double does: a commit, a branch free, held, shared and missing" $ \cloned -> do
+        real <- inRepo cloned.repo (switching (worktreesOf cloned.repo) cloned.onBase)
+
+        real `shouldBe` inDoubleOn (atOrigin cloned) (switching "/state/worktrees" cloned.onBase)
+        map fst real `shouldBe` [Done, Done, Refused, Done, Refused, Done]
+
     it "keeps the lock another holder set" $ \cloned -> do
         let at = placeIn cloned "theirs"
         _ <-
@@ -881,6 +889,24 @@ placements = describe "worktreePlace" $ do
 
         locked `shouldBe` Right ()
         lockOf at `shouldReturn` "theirs"
+
+-- | The worktree here switched in turn, each with what it is on after.
+switching :: (Git :> es) => FilePath -> Sha -> Eff es [(Outcome, Either Text.Text (Maybe HeadAt))]
+switching dir tip = do
+    _ <- worktreePlace chief (dir </> "s") (NewBranch (cut "s" "main"))
+    traverse
+        ( \(use, target) -> do
+            switched <- switchTo use target
+            at <- toplevel >>= either (pure . Left) worktreeRecord
+            pure (outcome switched, at)
+        )
+        [ (Alone, Detached tip)
+        , (Alone, OnBranch (Branch "main"))
+        , (Alone, OnBranch (Branch "s"))
+        , (Shared, OnBranch (Branch "s"))
+        , (Alone, OnBranch (Branch "none"))
+        , (Shared, Detached tip)
+        ]
 
 -- | Each kind of placement, removal and lock once, on origin's branches @main@ and @topic@.
 placing :: (Git :> es) => FilePath -> Sha -> Eff es [(String, Outcome)]

@@ -40,6 +40,7 @@ module Run.Place (
     Repo (..),
     RunWorktree (..),
     leavesBridge,
+    isMainCheckout,
     SuccessorDir (..),
     successorDir,
     relayWorktree,
@@ -296,6 +297,11 @@ leavesBridge from to =
     isBridge from.at
         && from.at /= to.at
         && maybe True ((== to.common) . Just) from.common
+
+-- | Whether a worktree is its repo's main checkout: that one holds the common dir.
+isMainCheckout :: RunWorktree -> Bool
+isMainCheckout worktree =
+    worktree.common == Just (CommonDir (absPathText worktree.at </> ".git"))
 
 {- | Where a relayed successor starts: where the run's lead was launched, or
 the worktree top above that; the run's worktree; or a worktree the relay

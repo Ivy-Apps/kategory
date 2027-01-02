@@ -117,7 +117,7 @@ laterPage run command owed =
         (NotFifo, _) -> printing
   where
     printing = runExceptT $ do
-        (_, cut) <- ExceptT (takeoverAt run owed)
+        cut <- ExceptT (takeoverAt run owed)
         let page = Handover.pageNumbered owed.number cut
         lift (Console.out (Handover.nextText command page))
         "" <$ ExceptT (handedOut run owed (Handover.handoutOf page))
@@ -195,9 +195,9 @@ pageOut ::
 pageOut (loaded, page) = runExceptT $ do
     files <- lift (restored loaded)
     case page of
-        Nothing -> pure (Handover.readText (Handover.Around run (nextAt at)) files)
+        Nothing -> pure (Handover.readText around files)
         Just owed -> do
-            (around, cut) <- ExceptT (takeoverAt run owed)
+            cut <- ExceptT (takeoverAt run owed)
             let printed = Handover.pageNumbered owed.number cut
             lift (Console.out (Handover.initText around files printed))
             lift Console.stdoutKind >>= \case
@@ -205,22 +205,24 @@ pageOut (loaded, page) = runExceptT $ do
                 NotFifo -> "" <$ ExceptT (handedOut run owed (Handover.handoutOf printed))
   where
     run = loaded.state.run
-    at = worktreeOf loaded.state.start loaded.logged
+    -- Where the run is now: a retry may have moved it since the pages were cut.
+    around = Handover.Around run (nextAt (worktreeOf loaded.state.start loaded.logged))
 
-{- | The lines around a takeover's pages and the pages, all from the log up to
-its @taken_over@ line, so each call cuts the same pages.
+{- | A takeover's pages, from the log up to its @taken_over@ line, so each call
+cuts the same ones. After a retry that moved the run, those still due name the
+worktree it left: cut from the new one, they could end elsewhere and lose a line.
 -}
 takeoverAt ::
     (Shell es) =>
     RunId ->
     Handover.PageDue ->
-    Eff es (Either Failure (Handover.Around, NonEmpty Handover.Page))
+    Eff es (Either Failure (NonEmpty Handover.Page))
 takeoverAt run owed = fmap (cutFrom . snd) <$> resumeInput run (Just (LogPoint owed.takenAt))
   where
     cutFrom input =
         let at = worktreeOf input.state.start input.logged
             around = Handover.Around run (nextAt at)
-         in (around, Handover.takeoverPages around (Resume.takeoverSections input))
+         in Handover.takeoverPages around (Resume.takeoverSections input)
 
 {- | What became of a due page, logged after it was printed, so a call cut off
 repeats a page and never loses one. Nothing is logged once another call moved

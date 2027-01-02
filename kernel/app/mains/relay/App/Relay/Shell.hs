@@ -405,7 +405,7 @@ runTab limits files = do
         StartAgent command sent waiting -> do
             setEnvironment . forAgent sent =<< getEnvironment
             code <-
-                runAgent limits files ticket.runFolder command waiting
+                runAgent limits files ticket.run command waiting
                     `onException` note files "the tab crashed"
             exitWith code
         Stop why -> stop (notTakenText why)
@@ -416,14 +416,14 @@ runTab limits files = do
 reaches both. The terminal's keys reach both too: ours are caught, not ignored,
 as a child inherits an ignored signal.
 -}
-runAgent :: Limits -> Files -> AbsPath -> Command -> Wait -> IO ExitCode
-runAgent limits files runFolder command waiting = do
+runAgent :: Limits -> Files -> RunId -> Command -> Wait -> IO ExitCode
+runAgent limits files run command waiting = do
     traverse_
         (\signal -> installHandler signal (Catch (pure ())) Nothing)
         [keyboardSignal, keyboardStop]
     withCreateProcess (commandProcess command) $ \_ _ _ agent ->
         withAsync (waitForProcess agent) $ \ending -> do
-            withAsync (runWait limits files runFolder waiting) (waitEitherCatch ending) >>= \case
+            withAsync (runWait limits files run waiting) (waitEitherCatch ending) >>= \case
                 Left _ -> pure ()
                 Right (Left _) -> failed
                 Right (Right end) ->
@@ -433,8 +433,8 @@ runAgent limits files runFolder command waiting = do
   where
     failed = note files "the wait for the old agent's end failed: it may still run"
 
-runWait :: Limits -> Files -> AbsPath -> Wait -> IO EndOld
-runWait limits files runFolder = go
+runWait :: Limits -> Files -> RunId -> Wait -> IO EndOld
+runWait limits files run = go
   where
     go = \case
         AwaitBound next -> go . next =<< await "bound" (secondsOf limits).poll
@@ -443,8 +443,9 @@ runWait limits files runFolder = go
             noteFailure files "await idle" =<< await "idle" (secondsOf limits).idle
             go next
         Waited end -> pure end
+    -- By its id, as the run may leave its folder, and the folder go, while this waits.
     await what seconds =
-        stateExit (absPathText runFolder) ["await", what, "--seconds", tshow seconds]
+        stateExit "/" ["await", what, "--seconds", tshow seconds, "--run", runIdText run]
 
 runEnd :: Limits -> Files -> EndOld -> IO Outcome
 runEnd limits files = go
