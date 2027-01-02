@@ -2084,6 +2084,7 @@ library app-tests
     App.Shell.CloseIssueSpec
     App.Shell.ContextSpec
     App.Shell.DeniedSpec
+    App.Shell.FactsSpec
     App.Shell.FeedbackSpec
     App.Shell.FixSpec
     App.Shell.GapSameSpec
