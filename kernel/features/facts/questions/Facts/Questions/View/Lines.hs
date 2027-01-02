@@ -10,6 +10,7 @@ module Facts.Questions.View.Lines (
     answerCommand,
     forwardCommand,
     ruleCommand,
+    basisSlots,
 ) where
 
 import Data.Text (Text)
@@ -23,7 +24,7 @@ import Facts.Questions.Data.Stored.Question (
     Question (..),
     kindName,
  )
-import Shared.FixLine (Slot (..), slot)
+import Shared.FixLine (Slot (..), slot, slotName)
 import Shared.Stored.Id (RunId, eventIdText, runIdText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.Reply (Reply (..))
@@ -121,3 +122,7 @@ ruleCommand qid =
         , "--cost"
         , slot CostSlot
         ]
+
+-- | What @--basis@ takes, as its help and the line advising it spell it.
+basisSlots :: Text
+basisSlots = slotName EventIdSlot <> "|obvious:" <> slotName WhySlot

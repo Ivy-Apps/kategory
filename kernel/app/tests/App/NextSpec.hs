@@ -78,7 +78,7 @@ import Facts.Questions.Api (
     Above (..),
     Asker (..),
     Asking (..),
-    Basis (Obvious),
+    Basis (..),
     Kind (..),
     Proposal (..),
     Question (..),
@@ -171,7 +171,12 @@ import Shared.Stored.FlowName (
     ledFlow,
  )
 import Shared.Stored.Fuel (Fuel (..))
-import Shared.Stored.Id (AgentId (..), SpanId (..), TaskRef (..))
+import Shared.Stored.Id (
+    AgentId (..),
+    EventId (Numbered),
+    SpanId (..),
+    TaskRef (..),
+ )
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (
@@ -1628,16 +1633,30 @@ spec = describe "App.Next" $ do
                                , "SPAWN researcher background: yes"
                                ]
 
-        it "names a basis in the triage line of a Security question only" $
-            map
-                ( \kind ->
-                    deliver
-                        Map.empty
-                        start
-                        (Triage (Question which.qid kind which.text) RulesOrForwards)
+        it
+            "triages a question before an older one that is parked or sent up"
+            $ do
+                let design n = Question (QId run n) Design (oneLine "which?")
+                    asked n = OfQuestion (Asked (Asking (design n) (StateName "implement") Itself) mempty)
+                    sentUp = OfQuestion (Forwarded (QId run 1) TheUser)
+                    parked = OfQuestion (QuestionParked (QId run 1) (oneLine "later"))
+                map
+                    (\since -> next nothingRead (runAt ([asked 1, sentUp] <> since <> [asked 2])))
+                    [[], [parked]]
+                    `shouldBe` replicate 2 (Triage (design 2) ForwardsOnly)
+
+        it
+            "names a basis in the triage line of a Security question, and an event only where the plan settles it"
+            $ map
+                ( \(kind, how) ->
+                    deliver Map.empty start (Triage (Question which.qid kind which.text) how)
                 )
-                [Design, Security]
+                [ (Design, RulesOrForwards)
+                , (Design, RulesSettledOrForwards)
+                , (Security, RulesOrForwards)
+                ]
                 `shouldBe` [ "RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> | state forward r7f2:1 - Design r7f2:1: which store?"
+                           , "RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> --basis <event-id> | state forward r7f2:1 - Design r7f2:1: which store?"
                            , "RUN state rule r7f2:1 --answer <answer> --why <why> --cost <cost> --basis <event-id>|obvious:<why> | state forward r7f2:1 - Security r7f2:1: which store?"
                            ]
 
@@ -1647,8 +1666,19 @@ spec = describe "App.Next" $ do
                 flow <- forAll Gen.enumBounded
                 kind <- forAll Gen.enumBounded
                 from <- forAll (Gen.element [Itself, Subagent (AgentRole "skeptic")])
+                -- Under a parent run twice as often: only there does a plan settle a question.
+                principal <-
+                    forAll . Gen.element $
+                        [start.principal, ByCaller OwnPr, child.principal, child.principal]
+                basis <-
+                    forAll . Gen.element $
+                        [ Nothing
+                        , Just (Obvious (oneLine "read"))
+                        , Just (AnsweredBy (Numbered run 1))
+                        , Just (AnsweredBy (Numbered run 0))
+                        ]
                 let asked = Question (QId run 1) kind (oneLine "which?")
-                    began = start {Event.flow = Leads flow}
+                    began = start {Event.flow = Leads flow, principal}
                     logged events =
                         replay
                             (flowGraph (ledFlow flow))
@@ -1658,17 +1688,23 @@ spec = describe "App.Next" $ do
                                     : events
                                 )
                             )
-                    based = ruling {basis = Just (Obvious (oneLine "read"))}
                 line <- deliver Map.empty began . next nothingRead <$> evalEither (logged [])
                 let offered command = command `Text.isInfixOf` line
                     taken = isRight . logged . pure
+                    settledOnly = offered "--basis <event-id>" && not (offered "obvious:")
+                    -- Line 1 asks the question, so it settles nothing. Line 0 is any other.
+                    asOffered = case basis of
+                        Nothing -> not (offered "--basis")
+                        Just (Obvious _) -> not settledOnly
+                        Just (AnsweredBy event) -> event /= Numbered run 1 || not settledOnly
                 cover 10 "ruled only" (offered "state rule" && not (offered "state forward"))
                 cover
                     10
                     "forwarded only"
                     (offered "state forward" && not (offered "state rule"))
-                (offered "state rule", offered "state forward")
-                    === ( taken (OfQuestion (RuledOn asked.qid based))
+                cover 5 "ruled on a settling event" settledOnly
+                (offered "state rule" && asOffered, offered "state forward")
+                    === ( taken (OfQuestion (RuledOn asked.qid ruling {basis}))
                         , taken (OfQuestion (Forwarded asked.qid (Ask.deliver began.principal)))
                         )
 

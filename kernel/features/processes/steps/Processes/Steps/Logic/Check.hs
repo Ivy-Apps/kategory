@@ -7,6 +7,7 @@ module Processes.Steps.Logic.Check (
     checked,
     reviewRequirements,
     jobChanged,
+    endsInTriage,
     triageRefused,
     outsidePlanStep,
 ) where
@@ -34,7 +35,7 @@ import Facts.Questions.Api (
     Kind (Confirm),
     Pending (..),
     Question (..),
-    Waits,
+    Waits (ForTriage),
  )
 import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Requirements.Api (Requirements)
@@ -58,6 +59,7 @@ import Run.Event (Envelope, Event (..))
 import Run.Event qualified as Event
 import Run.Fold (RequirementsAt (..))
 import Run.Fold qualified as Fold
+import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..))
 import Run.State qualified as State
 import Run.Strictness (Strictness (..))
@@ -134,6 +136,11 @@ data Refusal
       a log that holds one still replays.
       -}
       ConfirmUnanswered QId Waits
+    | {- | The outcome that ends the run while this question waits for its
+      triage ('endsInTriage'). The fold takes it, so a log that holds one
+      still replays.
+      -}
+      EndsInTriage EventName QId
     deriving stock (Eq, Show)
 
 {- | What the event at seq @n@ plants, once the run takes it by the checks a
@@ -158,6 +165,7 @@ checked g strict kept reviewing state n event = do
     byFold (Fold.skipRefused g state n event)
     byFold (Fold.reviewerRefused state event)
     traverse_ Left (confirmOpen state.pending event)
+    traverse_ Left (endsInTriage g state n event)
     -- The fold checks a run's own requirements as it appends; a parent's, this check.
     case reviewing of
         OwnLog -> Right ()
@@ -202,6 +210,23 @@ confirmOpen pending event =
         , open <- pending
         , open.asking.question.kind == Confirm
         , open.asking.from == Itself
+        ]
+
+{- | Why an outcome that ends the run is refused: a question, whoever asked it,
+waits for this run's triage, and no command settles one once the run is over.
+The run as the fold leaves it, past each await with no child left. None for an
+event the fold refuses, as any of a stopped run. A child's hand-back that
+closes the last await is not judged: no outcome of this run's ends it.
+-}
+endsInTriage :: OpenGraph -> RunState -> Natural -> Event -> Maybe Refusal
+endsInTriage g state n event =
+    listToMaybe
+        [ EndsInTriage (Event.tookEvent scope outcome) open.asking.question.qid
+        | Took scope outcome <- [Fold.inScope g state event]
+        , Right after <- [Fold.applyEvent g state n event]
+        , State.standingOf after == RunFinished
+        , open <- state.pending
+        , open.waits == ForTriage
         ]
 
 {- | The slice as a change would leave it, when that gives it another

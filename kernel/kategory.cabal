@@ -2943,6 +2943,7 @@ library processes-steps-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:facts-delivery
     , kategory:facts-planning
     , kategory:facts-questions
     , kategory:facts-requirements

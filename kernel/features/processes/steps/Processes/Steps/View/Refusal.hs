@@ -114,6 +114,15 @@ explain fixes byFold = \case
                     `commented` "once the answer is yes, record confirm.confirmed again"
                 )
             )
+    EndsInTriage name qid ->
+        Failure
+            BadInput
+            (eventText name)
+            ( "it ends the run, and question "
+                <> qidText qid
+                <> " still waits for this run's triage"
+            )
+            (pure goOn)
     NoRequirement ->
         Failure
             BadInput

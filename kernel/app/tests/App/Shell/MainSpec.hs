@@ -1353,7 +1353,7 @@ spec = describe "state over the doubles" $ do
                     `shouldRefuseWith` [ "state rule: unknown_basis - the basis h:00000000deadbeef names no line this run logged"
                                        , "fix: state rule "
                                             <> qid
-                                            <> " --answer \"<answer>\" --why \"<why>\" --cost \"<cost>\" --basis \"obvious:<why>\"  # or --basis with the id of the line that answered it"
+                                            <> " --answer \"<answer>\" --why \"<why>\" --cost \"<cost>\" --basis \"<event-id>\"  # the id of the line that answered or settles it"
                                        ]
                 filter (== "ruled") <$> loggedEvents world `shouldReturn` []
 

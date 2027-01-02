@@ -182,8 +182,8 @@ progress. It is kernel code, not a hook
 |---|---|---|---|---|---|
 | Fact | forwards | answers | answers | answers | never asked |
 | Pick | forwards | answers | answers | answers | answers |
-| Design | forwards | forwards | answers | answers if it passes the rule test | answers |
-| Scope | forwards | forwards | answers | answers if it passes the rule test | answers |
+| Design | forwards | answers if its plan or brief settles it, in a child run | answers | answers if it passes the rule test | answers |
+| Scope | forwards | answers if its plan or brief settles it, in a child run | answers | answers if it passes the rule test | answers |
 | Confirm | forwards | forwards | answers | answers if the task plan fits the confirmed breakdown | answers |
 | Security | forwards | forwards | answers | answers if the user already answered it, or it is obvious | answers |
 | Stuck | forwards | forwards | answers | answers if no retry was spent on it yet | answers |
@@ -196,6 +196,12 @@ The table is
 [`authority`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Ask.hs#L131).
 The rule test: the answer is lower-impact, mostly obvious and reversible
 ([`Cond`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Ask.hs#L109)).
+
+A lead's plan or brief settles a question when the answer already stands in it.
+The plan must be confirmed. This counts only in a child run: one with a parent
+run above it. The parent reads the ruling and its basis in the hand-back
+([`Cond`](../../kernel/features/facts/questions/Facts/Questions/Data/Derived/Routing.hs)).
+
 The review lead answers every kind because a review runs headless in CI
 ([ADR 0025](../adr/0025-review-shards-on-the-work-graph.md)).
 
@@ -208,14 +214,19 @@ sequenceDiagram
   participant X as 10x run
   participant U as User
   W->>E: hand-back NEEDS_DECISION Design
-  E->>E: state ask --kind Design (row: forwards)
-  E->>X: state forward <qid>
-  X->>X: rule test passes? then state rule
-  alt it does not pass
-    X->>U: ASK Design ...
-    U-->>X: answer
+  E->>E: state ask --kind Design --from <worker>
+  alt its plan or brief settles it
+    E->>E: state rule <qid> ... --basis <event-id>
+    E-->>X: the hand-back shows the ruling and its basis
+  else it does not
+    E->>X: state forward <qid>
+    X->>X: rule test passes? then state rule
+    opt it does not pass
+      X->>U: ASK Design ...
+      U-->>X: answer
+    end
+    X-->>E: the answer comes down, the engineer resumes
   end
-  X-->>E: the answer comes down, the engineer resumes
 ```
 
 The model judges the conditions ("is this obvious?"); no code can. The
@@ -227,6 +238,12 @@ kernel checks the structure ([`Triage.hs`](../../kernel/features/facts/questions
   ([`forwardAnswered`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Ask.hs#L290)).
   So a lead may forward a `Pick` that needs the user.
 - A `Security` ruling needs a basis: an earlier event or `obvious:<why>`.
+- A lead's `Design` or `Scope` ruling in a child run needs one too: the event that
+  settles it. `obvious:<why>` and the question's own id are refused. Whether that
+  event settles the question is the model's judgment.
+- An outcome that would finish the run is refused while a question waits for the
+  run's triage. A forwarded or parked question does not block it. `state stop`
+  still ends the run.
 - A question is never re-tagged away from `Security`
   ([`raise`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Ask.hs#L161)).
 

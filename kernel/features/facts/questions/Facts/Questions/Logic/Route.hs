@@ -45,13 +45,15 @@ route how up role question = case how of
 {- | Where a role's own question goes: its own row first, then where one it
 sends up goes ('sendUp').
 'FitsBreakdown' never holds for a run's own question: the 10x's own Confirm is of the breakdown
-itself, before any is confirmed. The LLM judges every other condition, and may
-still forward.
+itself, before any is confirmed. Asked as its row says, a question under
+'PlanSettles' is one the plan does not settle, so it goes up at once. The LLM
+judges every other condition, and may still forward.
 -}
 ask :: Delivery -> Rung -> Kind -> Delivery
 ask up role kind = case authority role kind of
     Answers -> AnswerSelf
     AnswersIf RuleTest -> AnswerSelf
+    AnswersIf PlanSettles -> up
     AnswersIf FitsBreakdown -> up
     AnswersIf ObviousOrAnswered -> AnswerSelf
     AnswersIf OneRetry -> AnswerSelf

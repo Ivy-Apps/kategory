@@ -163,7 +163,7 @@ spec = do
         it "gives a wrapped refusal its inner code" $
             map
                 (refusalCode . StepRefused . Steps.ByFold)
-                [NotAllowed (Ask.NoBasis ids.qid), childRefused (Work.AtWork ids.task)]
+                [NotAllowed (Ask.NoBasis ids.qid Security), childRefused (Work.AtWork ids.task)]
                 `shouldBe` [RefusalCode "no_basis", RefusalCode "at_work"]
 
         it "names a void that breaks the log void_breaks, whatever it breaks" $
@@ -288,6 +288,7 @@ reachableWhenStrict = \case
     StepRefused (Steps.ReviewersPastCap {}) -> True
     StepRefused Steps.NoRequirement -> True
     StepRefused (Steps.ConfirmUnanswered {}) -> False
+    StepRefused (Steps.EndsInTriage {}) -> True
     StepRefused (Steps.UnownedCauses {}) -> True
     StepRefused Steps.ShardOutsidePlan -> True
     StepRefused Steps.OwnerOutsidePlan -> True
@@ -506,6 +507,7 @@ samplesWith given =
         <> noneOpen given
         <> hatchVariants
         <> ownersVariants
+        <> basisVariants given
         <> confirmVariants given
         <> roadmapVariants given
 
@@ -515,6 +517,13 @@ ownersVariants =
     [ StepRefused $
         Steps.UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| []) []
     ]
+
+-- | The refusals that share a code with a constructor sample: a ruling on what the plan settles, with no event named.
+basisVariants :: Ids -> [CommandRefusal]
+basisVariants given =
+    map
+        (StepRefused . Steps.ByFold . NotAllowed . Ask.NoBasis given.qid)
+        [Design, Ask.Scope]
 
 -- | The refusals that share a code with a constructor sample: a confirm whose question went up, or is parked.
 confirmVariants :: Ids -> [CommandRefusal]
@@ -597,6 +606,7 @@ constructorSamples given =
            , StepRefused . Steps.ReReviewLeft $ requirementId 2 :| []
            , StepRefused Steps.NoRequirement
            , StepRefused (Steps.ConfirmUnanswered given.qid Ask.ForTriage)
+           , StepRefused (Steps.EndsInTriage ownersDone given.qid)
            , StepRefused $ Steps.ReviewersPastCap (Reviewer.PastCap 9 8) 1
            , StepRefused $
                 Steps.UnownedCauses
@@ -707,7 +717,7 @@ constructorSamples given =
         , NotAllowed (Ask.MayNotRule qid Lead Design)
         , NotAllowed (Ask.MustAnswer qid Worker Fact)
         , NotAllowed (Ask.NeverAskedOf User Stuck)
-        , NotAllowed (Ask.NoBasis qid)
+        , NotAllowed (Ask.NoBasis qid Security)
         , NotAllowed (Ask.ConfirmedRules qid Ask.Design)
         , NotAbove qid TheUser
         , UnknownBasis qid (Hashed (Digest "00000000deadbeef"))
