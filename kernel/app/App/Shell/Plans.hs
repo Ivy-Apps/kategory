@@ -212,7 +212,7 @@ askOwnPlan run kind how text labels = do
                 )
             )
 
--- | A question a worker or a child run put to the run, for its triage, unless it is open already.
+-- | A question a worker, a child run or the run itself put to the run, for its triage, unless it is open already.
 askFromPlan :: RunState -> Asking -> Set RunLabel -> Either Unplanned Plan
 askFromPlan state asking labels =
     Plan [OfQuestion (Asked asking labels)] say

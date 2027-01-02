@@ -525,6 +525,40 @@ spec = stateSpec $ \bin hookBin -> do
                 `shouldBe` ["stopped", "HANDBACK FAILED no access", "Run: " <> child, ruling]
 
         it
+            "keeps a question asked --to self for a ruling of a child run, taken only on the event that settles it"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                w1 <- worktree repo "w1"
+                _ <- childRun bin w1 parent "child" "t1"
+                settling <- askedQid bin w1 "Pick" ["which", "lib?"]
+                _ <- called bin w1 (ruleOn settling [] "zod" "already used" "none")
+
+                qid <- askedQid bin w1 "Design" ["--to", "self", "which", "store?"]
+                advice <- called bin w1 ["next"]
+                refused <- state bin w1 (ruleOn qid [] "sqlite" "as planned" "none")
+                logged <- dumped bin w1
+                _ <-
+                    called
+                        bin
+                        w1
+                        (ruleOn qid ["--basis", Text.unpack settling] "sqlite" "as planned" "none")
+                stopped <- called bin w1 ["stop", "failed", "no", "access"]
+
+                take 1 advice
+                    `shouldBe` [ "RUN state rule "
+                                    <> qid
+                                    <> " --answer <answer> --why <why> --cost <cost> --basis <event-id> | state forward "
+                                    <> qid
+                                    <> " - Design "
+                                    <> qid
+                                    <> ": which store?"
+                               ]
+                (refused.code, mentions "no_basis" logged) `shouldBe` (2, True)
+                stopped
+                    `shouldContain` [ "Ruling " <> qid <> " Design: sqlite - as planned - none - basis: " <> settling
+                                    ]
+
+        it
             "lists a child's IMPORTANT ruling first, and merges its task like any other"
             $ \repo -> do
                 parent <- tenXAtFanOut bin repo
