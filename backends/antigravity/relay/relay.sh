@@ -5,6 +5,7 @@
 # says, in the run's worktree. From backends/claude-code/relay/{relay,session}.sh.
 # That one ends the old session also when the new one never bound the run.
 #
+#   repeat  a call whose session already runs starts none and asks nothing
 #   ask     `state relay successor`: the kernel's go, and the folder to start in
 #   start   the same launcher there, in a tmux server of its own, under a
 #           systemd user scope where there is one. That server also runs the end
@@ -14,8 +15,9 @@
 #           it ends one of the two. It logs to
 #           $XDG_STATE_HOME/antigravity-relay/<tmux name>.log
 #
-# Its tmux socket and session are both antigravity-relay-<run>-<restart>: a second
-# start of the same restart fails on the duplicate session, and starts no end step.
+# Its tmux socket and session are both antigravity-relay-<run>-<restart>: of two
+# starts of one restart at once, the second fails on the duplicate session, and
+# starts no end step.
 #
 # ../launch/launch.sh sets KATEGORY_LAUNCHER and KATEGORY_LAUNCHER_PID, the
 # supervisor that ends with its agy. `state` and `agy` are on the PATH it set.
@@ -46,6 +48,14 @@ relay() {
   fi
   : "${KATEGORY_LAUNCHER:?}" "${KATEGORY_LAUNCHER_PID:?}" "${KATEGORY_LAUNCH_ID:?}"
   local run_dir tmux_name="antigravity-relay-$run-$restart" platform log asked successor_dir end
+  # Before the kernel: it would advise another handover, which can end in two
+  # leads. Only this restart's session counts: an earlier one's can be the very
+  # session that calls.
+  # shellcheck disable=SC2310 # a predicate
+  if tmux_runs "$tmux_name"; then
+    tell_to_end_turn "the new session already starts" "$tmux_name"
+    exit 0
+  fi
   run_dir=$(pwd -P)
   platform=$(platform_of)
   log=$(log_file "$tmux_name")
@@ -61,9 +71,13 @@ relay() {
   # All of it is ids, a store path and the kernel's prompt, so nothing tmux expands.
   end=$(printf '%q ' exec "$0" end "$tmux_name" "$run" "$KATEGORY_LAUNCHER_PID" "$KATEGORY_LAUNCH_ID" "$lead" "$prompt")
   start_session "$successor_dir" "$tmux_name" "$platform" "$prompt" "$run_dir" "$end"
+  tell_to_end_turn "a new session starts" "$tmux_name"
+}
 
+# tell_to_end_turn <what happened> <tmux name>: what the lead does next.
+tell_to_end_turn() {
   cat <<EOF
-antigravity-relay: a new session starts. To see it: tmux -L $tmux_name attach
+antigravity-relay: $1. To see it: tmux -L $2 attach
 End your turn now. This session ends once the new one took the run over, which
 can take $(((bind_seconds + 59) / 60)) minutes. Else the new one is closed and you get a message.
 If neither happens, the user can $by_hand
@@ -112,21 +126,24 @@ start_session() (
 # run once by the new session's tmux server. Exactly one session is left.
 # shellcheck disable=SC2310 # predicates, and a message that may fail
 end_step() {
-  local tmux_name=$1 run=$2 pid=$3 launch=$4 conversation=$5 prompt=$6 log by_hand
+  local tmux_name=$1 run=$2 pid=$3 launch=$4 conversation=$5 prompt=$6 log by_hand bound=no address
   # tmux sends it when its server ends, which is when the new session does.
   trap '' TERM
   by_hand=$(resume_by_hand "$prompt")
   log=$(log_file "$tmux_name")
   exec >>"$log" 2>&1
 
-  await_bound "$tmux_name" "$pid"
+  if await_bound "$tmux_name" "$pid"; then
+    bound=yes
+  fi
   # A SIGINT in a turn would cut off what the lead says last.
   if running "$pid"; then
     state relay await idle --seconds "$idle_seconds" || say "so the end goes on"
   fi
 
-  # Asked again: it may have bound the run since.
-  if state relay await bound --seconds 0 && tmux_runs "$tmux_name"; then
+  # A yes holds: a later check can fail while the new session is well. Without one
+  # it is asked again, as the new session may have bound the run since.
+  if { [[ $bound == yes ]] || state relay await bound --seconds 0; } && tmux_runs "$tmux_name"; then
     say "the new session took the run over"
     # Under errexit: with one that still runs, its end is not logged.
     end_process "$pid"
@@ -134,8 +151,15 @@ end_step() {
   elif running "$pid"; then
     say "the new session did not take the run over: it is closed"
     tmux -L "$tmux_name" kill-session -t "$tmux_name" || say "it was gone already"
-    tell_lead "$launch" "$conversation" "The relay failed: the new session did not take run $run over, and it was closed. Only tell the user this, and that they can $by_hand
-Do not run \`state next\`, and start no relay." || say "the lead could not be told"
+    if tell_lead "$launch" "$conversation" "The relay failed: the new session did not take run $run over, and it was closed. Only tell the user this, and that they can $by_hand
+Do not run \`state next\`, and start no relay."; then
+      # Else the wake tells it to run `state next` after all. Without the address
+      # its sleeper ends. The lead's next shell command saves it again (env.sh).
+      address=$(address_file "$launch")
+      rm -f "$address"
+    else
+      say "the lead could not be told"
+    fi
   else
     say "the old session is gone, so the new one stays"
     state relay ended "$run"
@@ -143,18 +167,29 @@ Do not run \`state next\`, and start no relay." || say "the lead could not be to
 }
 
 # await_bound <tmux name> <old pid>: until the new session bound the run, one of
-# the two is gone, or bind_seconds are over. Counted in polls, so a machine that
-# slept does not cut the wait short.
+# the two is gone, or bind_seconds are over. 1 when it did not see it bound.
+# Counted in polls, so a machine that slept does not cut the wait short.
 # shellcheck disable=SC2310 # predicates
 await_bound() {
-  local waited answer=
+  local waited status answer=
   for ((waited = 0; waited < bind_seconds; waited += 5)); do
-    answer=$(state relay await bound --seconds 5 2>&1) && break
+    status=0
+    answer=$(state relay await bound --seconds 5 2>&1) || status=$?
+    if [[ $status -eq 0 ]]; then
+      say "$answer"
+      return 0
+    fi
     if ! tmux_runs "$1" || ! running "$2"; then
       break
     fi
+    # 1 is a check that waited its 5 seconds. The others fail at once. So can an
+    # outage, a 1 too, which then still cuts the wait short.
+    if [[ $status -ne 1 ]]; then
+      sleep 5
+    fi
   done
   say "$answer"
+  return 1
 }
 
 tmux_runs() {

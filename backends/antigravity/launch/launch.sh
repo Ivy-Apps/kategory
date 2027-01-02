@@ -16,9 +16,10 @@
 #   Untouched: the rest of state/, agy's own files with the login, and xdg-state/,
 #     the run store and the hooks' files. Among those is the addresses folder,
 #     kategory-antigravity/addresses/: hooks/env.sh saves agy's local address and
-#     token there, and the supervisor removes them when agy ends. It also names
-#     the log of each run in state/log/, agy writes it. And antigravity-relay/,
-#     a log for each handover, which ../relay/relay.sh writes.
+#     token there, and the supervisor removes them when agy ends, or
+#     ../relay/relay.sh when a relay failed. The supervisor also names the log of
+#     each run in state/log/, agy writes it. And antigravity-relay/, a log for
+#     each handover, which ../relay/relay.sh writes.
 # Two starts at once can lose a key agy wrote in onboarding.json at that moment.
 #
 # KATEGORY_LEAD_MODEL is the model of the lead, and so of its agents. The user's
