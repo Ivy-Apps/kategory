@@ -107,20 +107,15 @@ stopped() {
   local runs=$1 launcher=$2 log=$HOME/.${2##*/}/state/log status=0 before after said
   shift 2
   use_key "$launcher"
-  before=$(logs "$log")
+  before=$(agy_runs "$log")
   as_user TERM=xterm-256color "${terminal[@]}" "$launcher" "$@" </dev/null >"$work/dead.out" 2>&1 || status=$?
   # Without the terminal's control characters.
   said=$(tr -cd '[:print:]\n' <"$work/dead.out")
   [ "$status" = 97 ] || fail "with dead hooks $launcher exited $status: $(tail -c 1500 <<<"$said")"
-  after=$(logs "$log")
+  after=$(agy_runs "$log")
   [ "$((after - before))" = "$runs" ] || fail "with dead hooks $launcher ran agy $((after - before)) times, not $runs"
   [[ $said == *"Stopped agy, run $runs of $runs: it answered and none of our hooks had run."* ]] ||
     fail "$launcher did not say why it stopped agy: $(tail -c 1500 <<<"$said")"
-}
-# logs <folder>: how many runs of agy have a log there.
-logs() {
-  mkdir -p "$1"
-  find "$1" -name 'kategory-*.log' | wc -l
 }
 
 # With a person at the terminal it is started again, three times. The other two

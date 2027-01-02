@@ -128,8 +128,7 @@ quits "$new"
 
 # ---- The new session has dead hooks: it is closed, the old one stays ----------
 
-runs_of_agy() { find "$home/state/log" -name 'kategory-*.log' | wc -l; }
-before=$(runs_of_agy)
+before=$(agy_runs "$home/state/log")
 starts dead DEAD-LEAD
 # The new session's tmux server ends with it, and the end step ran there.
 within "the old lead is told" shows dead STILL-HERE
@@ -137,7 +136,8 @@ run=$(<"$work/dead-run")
 told=$(agent_requests DEAD-LEAD | tail -n 1 | jq -r '.contents[].parts[].text // empty')
 [[ $told == *"The relay failed"*"/engineer resume $run"* ]] || fail "the old lead was not given the resume line: $told"
 # The old one, and the launcher's four tries.
-[ "$(($(runs_of_agy) - before))" = 5 ] || fail "agy ran $(($(runs_of_agy) - before)) times, not 5"
+after=$(agy_runs "$home/state/log")
+[ "$((after - before))" = 5 ] || fail "agy ran $((after - before)) times, not 5"
 ! open "antigravity-relay-$run-1" || fail "the new session is still open"
 alive "$pid" || fail "the old supervisor has ended"
 ! logged "$run" predecessor_ended || fail "the run's log says the old session ended"
