@@ -69,21 +69,19 @@ end_group() {
 }
 
 @test "a first start that served as long as the wait starts again after a 1" {
-  stub long-server '
-    [ -e "$WORK/starts" ] || sleep 1.1
-    exec server'
   export EXITS=1
 
-  run serve 1 long-server
+  run serve 0 server
 
   [ "$status" -eq 0 ]
   [ "$(starts)" = 2 ]
 }
 
 @test "a later 1 starts again" {
+  stub sleep 'exit 0'
   export EXITS="4 1 1"
 
-  run serve 0 server
+  run serve 1000 server
 
   [ "$status" -eq 0 ]
   [ "$(starts)" = 4 ]

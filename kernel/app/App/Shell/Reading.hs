@@ -74,6 +74,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Effectful (Eff, (:>))
+import Effectful.Exception (IOException, try)
 import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
@@ -91,6 +92,7 @@ import Processes.Handover.Api (
  )
 import Processes.Hooks.Workflows.Slot (slotBinding, slotFor)
 import Processes.RoadmapCommands.Api qualified as Roadmap (
+    MergeGo (ByApprover),
     hubLines,
  )
 import Run.Commands (resumeInit)
@@ -189,7 +191,10 @@ chiefsHub = runHere >>= maybe (pure noHub) hubOf
             True -> do
                 starts <-
                     either (const (pure mempty)) (startSessions . (.roadmap)) =<< replayedRun run
-                go <- mergeGoOf <$> approverNamed
+                -- An approver file that cannot be read stops no next: nobody is the strict case.
+                go <-
+                    either (\(_ :: IOException) -> Roadmap.ByApprover) mergeGoOf
+                        <$> try approverNamed
                 pure (linesOf go starts)
     linesOf go starts state
         | Fold.leadsFleet state =

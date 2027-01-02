@@ -31,7 +31,6 @@ import Facts.Roadmap.Api qualified as Roadmap
 import Numeric.Natural (Natural)
 import Processes.Chief.Api (
     Change (..),
-    Commits (..),
     Found,
     HandedBy (..),
     HandedPr (..),
@@ -116,11 +115,15 @@ chiefMerge pr judged = runErrorNoCallStack $ do
                     orStop (replayed (NonEmpty.head runs.chiefLog).run runs.chiefLog)
                 let item = Roadmap.itemOfPr pr chief.roadmap
                 for_ item $
-                    notHeldByRoadmap pr (membersOf runs) mergeable.commits.head chief.roadmap
+                    notHeldByRoadmap pr (membersOf runs) mergeable.head chief.roadmap
                 change <-
                     orStop
                         . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
-                        =<< changeSince pr.repo (membersOf runs) now'.mainHeads mergeable.commits
+                        =<< changeSince
+                            pr.repo
+                            (membersOf runs)
+                            now'.mainHeads
+                            (ChiefMerge.commitsOf mergeable)
                 changeJudged pr judged mergeable change
                 -- The keys as the watch showed them: once merged, GitHub tells another state.
                 mergeNow
@@ -193,7 +196,7 @@ mergeNow url runs handed mergeable why approved = do
                     <> ")"
         ChiefMerge.Unexplained -> throwError (mergeUnexplained url gh)
   where
-    head' = mergeable.commits.head
+    head' = mergeable.head
 
 -- | Where the PR handed over stands on GitHub now, or the failure that it did not tell.
 handedPullNow ::
@@ -215,7 +218,7 @@ askJudged pr mergeable change =
   where
     url = Artifact.urlText (Artifact.prUrl pr)
     written notes = do
-        let file = notes </> ChiefMerge.changeFile pr mergeable.commits
+        let file = notes </> ChiefMerge.changeFile pr (ChiefMerge.commitsOf mergeable)
         FileSystem.createDirectory notes
         -- Atomic: its temp file, which only the owner can read, becomes this one.
         FileSystem.writeTextAtomic file change.patch
@@ -238,7 +241,7 @@ askJudged pr mergeable change =
                         [ "chief merge"
                         , url
                         , "--judged"
-                        , Artifact.shaText mergeable.commits.head
+                        , Artifact.shaText mergeable.head
                         , FixLine.slot FixLine.WhySlot
                         ]
                         `commented` "once you read the whole change"
@@ -259,7 +262,7 @@ noteJudged pr mergeable why = onChiefLog $ \stamp run _ ->
   where
     note =
         ( "chief-merge"
-        , ChiefMerge.judgedNote pr mergeable.authority mergeable.commits.head why
+        , ChiefMerge.judgedNote pr mergeable.authority mergeable.head why
         )
 
 {- | @state chief close-issue@: the issue closed on GitHub, then its one public

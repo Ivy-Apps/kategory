@@ -333,6 +333,18 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
                                     ]
                 without `shouldSatisfy` notElem "    leave it open"
 
+        it "leaves a ready pull request open while the approver file cannot be read" $ \world -> do
+            chiefsItem world []
+            prOfItem world
+            logsHere world (PrSeen lower onePr sha (blockedBy NotApproved))
+            approverSet world
+            putBytes world approverFile "\xff"
+
+            printed <- called world ["next"]
+
+            printed `shouldContain` ["    it is not approved"]
+            printed `shouldContain` ["    leave it open"]
+
         it "is not in state show" $ \world -> do
             chiefsItem world []
 

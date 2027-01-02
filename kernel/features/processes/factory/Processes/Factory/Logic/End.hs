@@ -1,10 +1,10 @@
 -- | What a command ends, in which order, and with which signal.
-module Processes.Factory.Logic.End (ends, isSpared, Asked, Step (..), step) where
+module Processes.Factory.Logic.End (ends, isSpared, isLost, leavesLost, Asked, Step (..), step) where
 
 import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, mapMaybe)
+import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Numeric.Natural (Natural)
@@ -47,6 +47,16 @@ isSpared :: Set Repository -> Found (Maybe Served) -> Bool
 isSpared repositories program =
     isJust (paneOf program.kind)
         && any ((`Set.member` repositories) . (.repository)) program.place
+
+-- | A server whose folder is gone: 'ends' always leaves it.
+isLost :: Found (Maybe Served) -> Bool
+isLost program = isServing program.kind && isNothing program.place
+
+{- | Whether a command for this scope fails for a lost server. One for named
+folders does not: nothing tells that the server is of theirs.
+-}
+leavesLost :: Scope -> [Found (Maybe Served)] -> Bool
+leavesLost scope = any (\program -> isLost program && inScope scope program.place)
 
 -- | The last signal each program got, and the second it got it.
 type Asked = Map Target (Signal, Natural)
