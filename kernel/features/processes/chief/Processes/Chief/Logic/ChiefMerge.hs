@@ -32,6 +32,7 @@ import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (AgentLaunch (..))
+import Processes.Chief.Data.Stored.Event (MergeAuthority (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..), everyRun)
 import Processes.Chief.Logic.Pull (
     Approval (..),
@@ -69,7 +70,8 @@ data Verdict
     deriving stock (Eq, Show)
 
 data Mergeable = ReadyToMerge
-    { commits :: Commits
+    { authority :: MergeAuthority
+    , commits :: Commits
     , words :: [Said]
     -- ^ The approver's, at the approval or later.
     }
@@ -91,12 +93,17 @@ data Refused
 verdict :: Maybe Judged -> Approver -> Found -> Verdict
 verdict judged named = \case
     NotFound -> Refuse NotShown
-    Found head' state -> case standing named head' state of
+    Found head' state -> case standing named state of
         Done -> AlreadyMerged head'
         Lacking -> Refuse (NotApproved state)
-        Passing approved words'
+        Passing authority words'
             | any ((/= head') . (.head)) judged -> Refuse (JudgedOther head')
-            | otherwise -> MayMerge (ReadyToMerge (Commits approved head') words')
+            | otherwise ->
+                MayMerge (ReadyToMerge authority (Commits (passedAt authority) head') words')
+          where
+            passedAt = \case
+                ApprovedAt approved -> approved
+                GitHubDecided -> head'
 
 {- | The verdict on a PR a run logged as merged: only GitHub's word makes it so,
 and nobody merges what a run says is done.
@@ -104,18 +111,18 @@ and nobody merges what a run says is done.
 verdictOnceLogged :: Approver -> Found -> Verdict
 verdictOnceLogged named = \case
     NotFound -> Refuse NotShown
-    Found head' state -> case standing named head' state of
+    Found head' state -> case standing named state of
         Done -> AlreadyMerged head'
         Lacking -> Refuse (OnlyLogged state)
         Passing _ _ -> Refuse (OnlyLogged state)
 
--- | What a state is to a merge: one that may go on has the commit that passed.
-data Standing = Done | Passing Sha [Said] | Lacking
+-- | What a state is to a merge: one that may go on has what allows it.
+data Standing = Done | Passing MergeAuthority [Said] | Lacking
 
-standing :: Approver -> Sha -> PullState -> Standing
-standing named head' = \case
+standing :: Approver -> PullState -> Standing
+standing named = \case
     Merged _ -> Done
-    Approved approval words' -> Passing approval.commit words'
+    Approved approval words' -> Passing (ApprovedAt approval.commit) words'
     Closed -> Lacking
     OtherBase _ -> Lacking
     Draft -> Lacking
@@ -126,7 +133,7 @@ standing named head' = \case
     ChecksRunning -> Lacking
     CheckMissing _ -> Lacking
     Ready -> case named of
-        GitHubDecides -> Passing head' []
+        GitHubDecides -> Passing GitHubDecided []
         NoApprover _ -> Lacking
         Approver _ -> Lacking
     Blocked _ -> Lacking
@@ -135,16 +142,18 @@ standing named head' = \case
 -- | How to go on with a PR that may be merged, by what changed since its approval.
 data Going change
     = MergeNow
-    | -- | Chief judged the change, for this reason: note it, then merge.
+    | -- | Chief judged the change, or a head nobody approved, for this reason: note it, then merge.
       NoteThenMerge NonBlank
     | -- | Nothing is merged until chief judged this change.
       AskJudged change
     deriving stock (Eq, Show)
 
-going :: Maybe Judged -> Maybe change -> Going change
-going judged = \case
-    Nothing -> MergeNow
+going :: MergeAuthority -> Maybe Judged -> Maybe change -> Going change
+going authority judged = \case
     Just change -> maybe (AskJudged change) (NoteThenMerge . (.why)) judged
+    Nothing -> case authority of
+        ApprovedAt _ -> MergeNow
+        GitHubDecided -> maybe MergeNow (NoteThenMerge . (.why)) judged
 
 {- | The tree to read the change to the head's tree from. Nothing: the head is
 what was approved, with main taken in at most.
@@ -194,15 +203,17 @@ changeFile pr commits =
             ]
             <> ".patch"
 
--- | The note that chief judged the change, logged before the merge.
-judgedNote :: PrAddress -> Commits -> NonBlank -> Text
-judgedNote pr commits why =
-    Text.unwords
-        [ urlText (prUrl pr)
-        , "approved at " <> shaText commits.approved
-        , "judged at " <> shaText commits.head <> ":"
-        , nonBlankText why
-        ]
+-- | The note of what chief said of the head with @--judged@, logged before the merge.
+judgedNote :: PrAddress -> MergeAuthority -> Sha -> NonBlank -> Text
+judgedNote pr authority head' why =
+    Text.unwords $
+        [urlText (prUrl pr)]
+            <> approval
+            <> ["judged at " <> shaText head' <> ":", nonBlankText why]
+  where
+    approval = case authority of
+        ApprovedAt approved -> ["approved at " <> shaText approved]
+        GitHubDecided -> []
 
 data Landed
     = Landed
@@ -217,7 +228,7 @@ data Landed
 landed :: Approver -> Sha -> Found -> Landed
 landed named head' = \case
     NotFound -> Unexplained
-    Found now state -> case standing named now state of
+    Found now state -> case standing named state of
         Done
             | now == head' -> Landed
             | otherwise -> LandedOther now

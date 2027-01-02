@@ -92,6 +92,7 @@ Malicious code never fits. Nor does a weakened check the issue does not ask for.
 | The PR | Do |
 |---|---|
 | approved, and fits | `chief merge <url>` |
+| no approver file, and fits | `chief merge <url> --judged <full sha you checked> "<why it fits>"` |
 | not approved, and there is an approver file | leave it open |
 | does not fit | send it back to its engineer once, with the reason |
 | still no fit, and it breaks the items after it | `chief roadmap park <item> --failed "<why>"` |
@@ -100,12 +101,9 @@ Malicious code never fits. Nor does a weakened check the issue does not ask for.
 Later items stack on a PR left open. They wait for a parked one.
 
 **No approver:** there is no file at `/etc/kategory/approver`. The mode's line is
-then the user's word for a roadmap PR.
-
-- `state next` still says `it is not approved` and `leave it open`. Here this
-  guide wins: merge the PR when the rest of the list above holds.
-- The kernel does not check for an agent at work on it: you do, as
-  `pull-requests.md`, No approver, says.
+then the user's word for a roadmap PR, at the head you checked. First read its
+comments and look for an agent at work on it, as `pull-requests.md`, No approver,
+says. The kernel checks neither.
 
 ## Roadmap branches
 

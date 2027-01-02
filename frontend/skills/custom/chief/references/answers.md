@@ -155,8 +155,8 @@ must hold. When you are unsure, the user confirms:
   in `/etc/kategory/approver`. With no such file, the user's own word to merge
   that PR stands for it.
 - The PR's base did not change since that approval. This prints the time of each
-  change. None may be later than the review's `submittedAt`. No line means the
-  base never changed:
+  change. None may be later than the review's `submittedAt`, or than their word
+  where that stands for it. No line means the base never changed:
 
   ```bash
   gh api --paginate repos/<owner>/<name>/issues/<n>/timeline --jq '.[] | select(.event == "base_ref_changed" or .event == "automatic_base_change_succeeded") | "\(.created_at) \(.event)"'

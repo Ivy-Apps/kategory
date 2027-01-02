@@ -36,6 +36,7 @@ import Processes.Chief.Api (
     Block (..),
     Deed,
     Elsewhere (..),
+    MergeAuthority (..),
     MergeFacts (Recorded),
     MergeMode (..),
     MergeRecord (..),
@@ -241,7 +242,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             mergeOutcome world [] `shouldReturn` (1, False)
 
     describe "a PR nobody approved, with no approver file" $ do
-        it "merges at the head GitHub shows, and records that one" $ \world -> do
+        it "merges at the head GitHub shows, recorded as approved by nobody" $ \world -> do
             unapproved world
 
             ran <- merge world []
@@ -252,7 +253,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 `shouldReturn` [ mergedAt
                                     newHead
                                     MergeRecord
-                                        { approved = newHead
+                                        { authority = GitHubDecided
                                         , mergedAs = OutsideRoadmap
                                         , mode = WithUser
                                         }
@@ -262,6 +263,17 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             unapproved world
             mergeOutcome world ["--judged", shaText approvedSha, "fine"]
                 `shouldReturn` (2, False)
+
+        it "notes the word given for that head, though nothing changed since" $ \world -> do
+            unapproved world
+
+            ran <- merge world ["--judged", shaText newHead, "merge 12"]
+
+            ran.code `shouldBe` 0
+            notesOf world
+                `shouldReturn` [ Text.unwords
+                                    [prUrl, "judged at " <> shaText newHead <> ":", "merge 12"]
+                               ]
 
         it "tells what GitHub said when that refuses the merge" $ \world -> do
             unapproved world
@@ -343,6 +355,12 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 asked <- merge world []
                 asked `complainsOf` "gone.txt"
 
+        it "notes no judgement of the very head that was approved" $ \world -> do
+            approvedAsIs world
+            mergeOutcome world ["--judged", shaText approvedSha, "fine"]
+                `shouldReturn` (0, True)
+            notesOf world `shouldReturn` []
+
         it "is refused when another head was judged" $ \world -> do
             pushedAs world (Clean changedTree)
             mergeOutcome world ["--judged", shaText (Sha (Text.replicate 40 "e")), "fine"]
@@ -411,7 +429,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 `shouldReturn` [ mergedAt
                                     approvedSha
                                     MergeRecord
-                                        { approved = approvedSha
+                                        { authority = ApprovedAt approvedSha
                                         , mergedAs = AsItem lower
                                         , mode = WithUser
                                         }
@@ -677,7 +695,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                     deeds world
                         `shouldReturn` [ mergedAt
                                             newHead
-                                            MergeRecord {approved = approvedSha, mergedAs = AsItem upper, mode}
+                                            MergeRecord {authority = ApprovedAt approvedSha, mergedAs = AsItem upper, mode}
                                        ]
 
                 it ("one's outside the roadmap, " <> name) $ \world -> do
@@ -691,7 +709,11 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                     deeds world
                         `shouldReturn` [ mergedAt
                                             approvedSha
-                                            MergeRecord {approved = approvedSha, mergedAs = OutsideRoadmap, mode}
+                                            MergeRecord
+                                                { authority = ApprovedAt approvedSha
+                                                , mergedAs = OutsideRoadmap
+                                                , mode
+                                                }
                                        ]
 
     describe "refuses one outside the roadmap in the autonomous mode too" $ do
