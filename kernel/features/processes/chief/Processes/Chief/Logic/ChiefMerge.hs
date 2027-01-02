@@ -9,6 +9,7 @@ module Processes.Chief.Logic.ChiefMerge (
     Verdict (..),
     Mergeable (..),
     Commits (..),
+    commitsOf,
     Refused (..),
     verdict,
     verdictOnceLogged,
@@ -71,7 +72,8 @@ data Verdict
 
 data Mergeable = ReadyToMerge
     { authority :: MergeAuthority
-    , commits :: Commits
+    , head :: Sha
+    -- ^ The head there is now.
     , words :: [Said]
     -- ^ The approver's, at the approval or later.
     }
@@ -80,6 +82,11 @@ data Mergeable = ReadyToMerge
 -- | The commit approved, and the head there is now: one and the same where 'GitHubDecides'.
 data Commits = Commits {approved :: Sha, head :: Sha}
     deriving stock (Eq, Show)
+
+commitsOf :: Mergeable -> Commits
+commitsOf mergeable = case mergeable.authority of
+    ApprovedAt approved -> Commits {approved, head = mergeable.head}
+    GitHubDecided -> Commits {approved = mergeable.head, head = mergeable.head}
 
 data Refused
     = NotShown
@@ -98,12 +105,7 @@ verdict judged named = \case
         Lacking -> Refuse (NotApproved state)
         Passing authority words'
             | any ((/= head') . (.head)) judged -> Refuse (JudgedOther head')
-            | otherwise ->
-                MayMerge (ReadyToMerge authority (Commits (passedAt authority) head') words')
-          where
-            passedAt = \case
-                ApprovedAt approved -> approved
-                GitHubDecided -> head'
+            | otherwise -> MayMerge (ReadyToMerge authority head' words')
 
 {- | The verdict on a PR a run logged as merged: only GitHub's word makes it so,
 and nobody merges what a run says is done.
