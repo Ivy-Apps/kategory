@@ -16,6 +16,7 @@ let
   clients = {
     claude = bind "claude-code";
     opencode = bind "opencode";
+    antigravity = bind "antigravity";
   };
   # The flake's own package, as adapters/agents.nix takes olog.
   inherit (inputs.self.packages.${pkgs.stdenv.hostPlatform.system}) agent-context;

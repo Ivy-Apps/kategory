@@ -1,0 +1,708 @@
+{
+  "contexts": {
+    "lead/headless": [
+      "lead/headless",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "role/align-plan": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/blockers-reviewer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/category-theorist": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool search_web",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/checker": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/ci-fixer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/data-model-reviewer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/engineer": [
+      "role/engineer",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/fixer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/generalizer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool search_web",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/house-rules-reviewer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/implementer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/pr-describer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/pr-simplifier": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/pr-visualizer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/qa-evidence": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/qa-planner": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool search_web",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/qa-runner": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool search_web",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/refactorer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/regressions-reviewer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/requirement-reviewer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/researcher": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool search_web",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/review-lead": [
+      "role/review-lead",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/reviewer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/second-opinion": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/simplify-plan": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool search_web",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/skeptic": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool search_web",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/skill-dry-run": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/spike": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool run_command",
+      "lead/headless tool search_web",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/standards-plan": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool search_web",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/tenx-audit": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/tests-reviewer": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "role/verifier": [
+      "role/align-plan",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool send_message",
+      "lead/headless tool manage_task"
+    ],
+    "skill/architect": [
+      "skill/architect",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/category-theory-doc": [
+      "skill/category-theory-doc",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/deep-security": [
+      "skill/deep-security",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/domain-modeling": [
+      "skill/domain-modeling",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/engineer": [
+      "skill/engineer",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/grilling": [
+      "skill/grilling",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/pr-description": [
+      "skill/pr-description",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/presenting": [
+      "skill/presenting",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/qa": [
+      "skill/qa",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/ui-coding": [
+      "skill/ui-coding",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ],
+    "skill/upgrader": [
+      "skill/upgrader",
+      "lead/headless tool send_message",
+      "lead/headless tool invoke_subagent",
+      "lead/headless tool edit_file",
+      "lead/headless tool write_file",
+      "lead/headless tool read_file",
+      "lead/headless tool run_command",
+      "lead/headless tool manage_subagents",
+      "lead/headless tool search_web",
+      "lead/headless tool manage_task"
+    ]
+  },
+  "flavors": {
+    "antigravity-kategory-review": {
+      "contexts": [
+        "lead/headless",
+        "role/align-plan",
+        "role/blockers-reviewer",
+        "role/category-theorist",
+        "role/checker",
+        "role/ci-fixer",
+        "role/data-model-reviewer",
+        "role/engineer",
+        "role/fixer",
+        "role/generalizer",
+        "role/house-rules-reviewer",
+        "role/implementer",
+        "role/pr-describer",
+        "role/pr-simplifier",
+        "role/pr-visualizer",
+        "role/qa-evidence",
+        "role/qa-planner",
+        "role/qa-runner",
+        "role/refactorer",
+        "role/regressions-reviewer",
+        "role/requirement-reviewer",
+        "role/researcher",
+        "role/review-lead",
+        "role/reviewer",
+        "role/second-opinion",
+        "role/simplify-plan",
+        "role/skeptic",
+        "role/skill-dry-run",
+        "role/spike",
+        "role/standards-plan",
+        "role/tenx-audit",
+        "role/tests-reviewer",
+        "role/verifier",
+        "skill/architect",
+        "skill/category-theory-doc",
+        "skill/deep-security",
+        "skill/domain-modeling",
+        "skill/engineer",
+        "skill/grilling",
+        "skill/pr-description",
+        "skill/presenting",
+        "skill/qa",
+        "skill/ui-coding",
+        "skill/upgrader"
+      ],
+      "everyAgent": [],
+      "files": []
+    }
+  },
+  "texts": {
+    "lead/headless": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 406, "75d5eca77bb4"]
+    ],
+    "lead/headless tool edit_file": [
+      ["tool description: (start)", 823, "01a37fab73c8"],
+      ["tool schema: (start)", 2012, "c36be185f57d"]
+    ],
+    "lead/headless tool invoke_subagent": [
+      ["tool description: (start)", 365, "dc869c3ba480"],
+      ["tool schema: (start)", 1196, "1c8da4e43ff6"]
+    ],
+    "lead/headless tool manage_subagents": [
+      ["tool description: (start)", 232, "569c3cf3eef3"],
+      ["tool schema: (start)", 457, "93e7ea001ecf"]
+    ],
+    "lead/headless tool manage_task": [
+      ["tool description: (start)", 281, "f063bd077bb1"],
+      ["tool schema: (start)", 546, "afff00808439"]
+    ],
+    "lead/headless tool read_file": [
+      ["tool description: (start)", 503, "472fb2ab5d9a"],
+      ["tool schema: (start)", 7885, "aa4e83e34a1f"]
+    ],
+    "lead/headless tool run_command": [
+      ["tool description: (start)", 504, "4a496978997d"],
+      ["tool schema: (start)", 1559, "32934ed28707"]
+    ],
+    "lead/headless tool search_web": [
+      ["tool description: (start)", 108, "e49a882cd58f"],
+      ["tool schema: (start)", 259, "b6e012c25536"]
+    ],
+    "lead/headless tool send_message": [
+      ["tool description: (start)", 87, "5e4628111cd7"],
+      ["tool schema: (start)", 336, "c26720c4df24"]
+    ],
+    "lead/headless tool write_file": [
+      ["tool description: (start)", 321, "01a4d5ddf957"],
+      ["tool schema: (start)", 1352, "94069857895d"]
+    ],
+    "role/align-plan": [
+      ["system: (start)", 705, "151124507f2f"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2846, "a81e63f5b75e"],
+      ["user message: (start)", 263, "9c8ed86d0c6a"]
+    ],
+    "role/engineer": [
+      ["system: (start)", 705, "151124507f2f"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 1086, "a70da5c5e994"],
+      ["user message: (start)", 254, "4b2d95bda99f"],
+      ["user message: (start)", 263, "9c8ed86d0c6a"]
+    ],
+    "role/review-lead": [
+      ["system: (start)", 705, "151124507f2f"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 1086, "a70da5c5e994"],
+      ["user message: (start)", 263, "9c8ed86d0c6a"]
+    ],
+    "skill/architect": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 537, "bd8598746be7"],
+      ["user message: architect", 674, "013940413db0"],
+      ["user message: (start)", 254, "4b2d95bda99f"],
+      ["model message: (start)", 8, "046f0deec4f6"]
+    ],
+    "skill/category-theory-doc": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 902, "2d8d1952124c"]
+    ],
+    "skill/deep-security": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 878, "b7697882c863"]
+    ],
+    "skill/domain-modeling": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 886, "2b37855db7f0"]
+    ],
+    "skill/engineer": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 858, "926467050077"],
+      ["user message: (start)", 254, "4b2d95bda99f"]
+    ],
+    "skill/grilling": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 858, "db674cec6975"]
+    ],
+    "skill/pr-description": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 882, "8da40508cf86"]
+    ],
+    "skill/presenting": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 866, "4105865c998d"]
+    ],
+    "skill/qa": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 834, "da28b8a63143"]
+    ],
+    "skill/ui-coding": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 862, "2883cb8d5c90"]
+    ],
+    "skill/upgrader": [
+      ["system: (start)", 1106, "1b7018957070"],
+      ["system: Receiving Messages", 189, "dfc8d3c87627"],
+      ["system: Reactive Wakeup (No Polling Needed)", 889, "f6a4557f37ac"],
+      ["system: When to Use Artifacts", 578, "5d00f81d31af"],
+      ["system: Artifact Formatting Tips", 125, "2dcfcab7f2e6"],
+      ["system: Alerts", 520, "c242e9fe174f"],
+      ["system: Mermaid Diagrams", 865, "51fba761527a"],
+      ["system: File Links", 530, "e7f2e6ec0d50"],
+      ["system: Carousels", 2140, "b083553d1768"],
+      ["system: Invoking Subagents", 595, "473d190f9cf7"],
+      ["system: Communicating with Another Agent", 367, "c04b9d352825"],
+      ["user message: (start)", 858, "2c36f9125115"],
+      ["user message: (start)", 254, "4b2d95bda99f"]
+    ]
+  }
+}

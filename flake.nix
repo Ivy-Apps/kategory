@@ -143,8 +143,8 @@
 
           # What each agent is given, against the committed
           # apps/agent-context/contexts.lock. On every system: it needs no
-          # Claude Code or OpenCode package. Whether it arrives is for
-          # claude-delivery and opencode-delivery, below.
+          # client's package. Whether it arrives is for the
+          # `<client>-delivery` checks, below.
           agent-context =
             (import ./adapters/agent-context.nix {
               inherit inputs pkgs;
@@ -469,6 +469,15 @@
                 # check-dead-hooks.sh there.
                 antigravity-hooks = antigravity.checkHooks;
                 antigravity-dead-hooks = antigravity.checkDeadHooks;
+                # What it sends for every agent: see
+                # apps/agent-context/delivery.nix.
+                inherit
+                  (import ./adapters/agent-context.nix {
+                    inherit inputs pkgs;
+                    root = self;
+                  })
+                  antigravity-delivery
+                  ;
               }
               // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
                 # The packages, started as a user does: see check-e2e.sh there.

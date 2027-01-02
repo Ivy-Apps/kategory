@@ -234,12 +234,13 @@ mutation-diff $base="origin/main":
 mutation:
     nix run .#mutation -- full
 
-# Builds five flake checks (Linux only): each client's hook contract,
-# `probe-agents-hooks` (probe.py), `probe-opencode-hooks` and
-# `probe-antigravity-hooks` (probe-hooks.py of each), and what Claude Code and
-# OpenCode send for every agent, `claude-delivery` and `opencode-delivery`
-# (apps/agent-context/delivery.nix). Run it after a Claude Code or any agent update.
-# `--update` writes snapshot.json and both clients' records from the checks' runs,
+# Builds six flake checks (Linux only, but for `antigravity-delivery`): each
+# client's hook contract, `probe-agents-hooks` (probe.py), `probe-opencode-hooks`
+# and `probe-antigravity-hooks` (probe-hooks.py of each), and what each client
+# sends for every agent, `claude-delivery`, `opencode-delivery` and
+# `antigravity-delivery` (apps/agent-context/delivery.nix). Run it after a Claude
+# Code or any agent update.
+# `--update` writes snapshot.json and each client's records from the checks' runs,
 # or nothing while a text of ours does not arrive as built. `--live` runs the live
 # probe on haiku with your login (live.py).
 #
@@ -252,20 +253,21 @@ probe-agents-hooks *ARGS:
     contract=backends/claude-code/hooks/contract
     case "$*" in
       "")
-        just _build "$checks".{probe-agents-hooks,probe-opencode-hooks,probe-antigravity-hooks,claude-delivery,opencode-delivery} | xargs cat ;;
+        just _build "$checks".{probe-agents-hooks,probe-opencode-hooks,probe-antigravity-hooks,claude-delivery,opencode-delivery,antigravity-delivery} | xargs cat ;;
       --update)
         # All built before the first write.
-        built=$(just _build "$checks".{probe-agents-hooks.observed,claude-delivery.record,opencode-delivery.record})
+        built=$(just _build "$checks".{probe-agents-hooks.observed,claude-delivery.record,opencode-delivery.record,antigravity-delivery.record})
         for path in $built; do
           case "$path" in
             *-claude-delivery-record) records=$contract/records ;;
             *-opencode-delivery-record) records=backends/opencode/records ;;
+            *-antigravity-delivery-record) records=backends/antigravity/records ;;
             *) install -m 644 "$path" "$contract/snapshot.json"; continue ;;
           esac
           rm -f "$records"/*.lock
           install -m 644 -t "$records" "$path"/*.lock
         done
-        echo "probe-agents-hooks: wrote $contract/{snapshot.json,records} and backends/opencode/records" ;;
+        echo "probe-agents-hooks: wrote $contract/{snapshot.json,records} and backends/{opencode,antigravity}/records" ;;
       *) nix run .#probe-agents-hooks -- "$@" ;;
     esac
 
@@ -294,7 +296,7 @@ agent-context *ARGS:
         exit 2 ;;
     esac
     names=
-    for client in claude opencode; do
+    for client in claude opencode antigravity; do
       prints=$(just _build "$checks.$client-delivery.prints")
       for print in "$prints"/*/"$1.txt"; do
         if [ -e "$print" ]; then exec cat "$print"; fi

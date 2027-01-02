@@ -61,8 +61,9 @@ A backend is `backends/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 
 ### Delivery
 
-`checks.claude-delivery` and `checks.opencode-delivery` (Linux only) prove
-that each client sends exactly the text we built. Each reads one captured
+`checks.claude-delivery`, `checks.opencode-delivery` (both Linux only) and
+`checks.antigravity-delivery` (also on an Apple silicon Mac) prove that each
+client sends exactly the text we built. Each reads one captured
 request per name, taken from the real client against a scripted model.
 
 - **Our text.** One lost, doubled, foreign or meant for another role fails, as
@@ -70,17 +71,20 @@ request per name, taken from the real client against a scripted model.
   accepts it. Names with no capture (`notCaptured`) and known `deviations` are
   data in the backend, each with its reason. A stale one fails too. OpenCode
   cannot start its manual-only skills. Claude Code's four other flavors could be
-  captured, but are left out by choice.
+  captured, but are left out by choice. Antigravity's leading roles started with
+  `--agent` are not captured: they get the text they get when spawned.
 - **The client's own text**, tools included, is pinned as fingerprints, one
-  file per flavor: `backends/claude-code/hooks/contract/records/<flavor>.lock`
-  and `backends/opencode/records/<flavor>.lock`. A record moves when the client
-  changed, or when your branch changed a role, a skill or a tool grant. Two
-  texts of ours also count as the client's: the denied tools and auto mode
-  rules in Claude Code's settings, and the description and schema of OpenCode's
-  `spawn_agents`. The report does not say which moved. A branch with no such
-  change should not see it: find out why. Else read what the check names, then
-  run `just probe-agents-hooks --update`. It writes the records of both clients,
-  and refuses while our text is wrong.
+  file per flavor: `backends/claude-code/hooks/contract/records/<flavor>.lock`,
+  `backends/opencode/records/<flavor>.lock` and
+  `backends/antigravity/records/<flavor>.lock`. A record moves when the client
+  changed, or when your branch changed a role, a skill or a tool grant. On
+  Antigravity it also moves when a long skill gains a part. Two texts of ours
+  also count as the client's: the denied tools and auto mode rules in Claude
+  Code's settings, and the description and schema of OpenCode's `spawn_agents`.
+  The report does not say which moved. A branch with no such change should not
+  see it: find out why. Else read what the check names, then run
+  `just probe-agents-hooks --update`. It writes the records of all three
+  clients, and refuses while our text is wrong.
 - **A value that varies** by day or machine gets a mask tied to its line, in
   `clientMasks` (`apps/agent-context/src/AgentContext/Client.hs`).
 - **Print.** `just agent-context <name>` prints the whole request, each part

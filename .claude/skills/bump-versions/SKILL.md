@@ -103,8 +103,8 @@ A change with an effect on us gets a probe in step 4.
   the Macs, the factories and `lenovo-old`. The `macos-work` eval only proves
   it evaluates. The `macos-main` guard covers the closure the two share
   (that repo's `just/cache-check/cache-check.just`).
-- Run `just probe-agents-hooks` on Linux, the only system that has its
-  checks. It builds the offline hook probe and the delivery check of each
+- Run `just probe-agents-hooks` on Linux, the only system that has all
+  its checks. It builds the offline hook probe and the delivery check of each
   client. If one fails:
   1. A delivery check says OUR text is at fault: fix that first. `--update`
      refuses it.
@@ -115,7 +115,8 @@ A change with an effect on us gets a probe in step 4.
      a checkout of the base, and diff the two.
      - Claude Code: `just agent-context <name>`.
      - OpenCode: `nix build .#checks.x86_64-linux.opencode-delivery.prints`, then
-       read `result/<flavor>/<name>.txt`. The recipe prints Claude Code first.
+       read `result/<flavor>/<name>.txt`. Antigravity: the same with
+       `antigravity-delivery`. The recipe prints Claude Code first.
   4. Our instructions no longer fit the client: go to "On a regression" below.
   5. They fit: run `just probe-agents-hooks --update`. Rerun
      `just probe-agents-hooks` for its summary lines, then commit the records.
@@ -139,13 +140,15 @@ A change with an effect on us gets a probe in step 4.
   .#checks.x86_64-linux.antigravity-dead-hooks
   .#checks.x86_64-linux.antigravity-e2e
   .#checks.x86_64-linux.antigravity-launcher
+  .#checks.x86_64-linux.antigravity-delivery
   .#checks.x86_64-linux.probe-antigravity-hooks`.
   CI has no Mac, and a bump can change how `agy` finds its shell there. So also
   run on an Apple silicon Mac:
   `nix build --no-link .#checks.aarch64-darwin.antigravity-launch
   .#checks.aarch64-darwin.antigravity-validate
   .#checks.aarch64-darwin.antigravity-hooks
-  .#checks.aarch64-darwin.antigravity-dead-hooks`.
+  .#checks.aarch64-darwin.antigravity-dead-hooks
+  .#checks.aarch64-darwin.antigravity-delivery`.
   With no Mac at hand, say in the PR body that they did not run.
 - Run `nix develop -c just check` once, on the final state. Past about 60k
   tokens of context, hand it to a fresh `checker` agent instead.
