@@ -63,7 +63,11 @@ on its screen.
 -}
 runIn :: PaneId -> Command -> [Text]
 runIn (PaneId pane) command =
-    ["pane", "run", nonBlankText pane, Text.unwords (map quoted (commandWords command)) <> " && exit"]
+    [ "pane"
+    , "run"
+    , nonBlankText pane
+    , Text.unwords (map quoted (commandWords command)) <> " && exit"
+    ]
   where
     quoted word = "'" <> Text.replace "'" "'\\''" word <> "'"
 
@@ -76,7 +80,8 @@ readPane = readResult $ \result -> do
     info <- result .: "process_info"
     pane <- idOf info
     group <- info .:? "foreground_process_group_id"
-    programs <- catMaybes <$> (info .:? "foreground_processes" .!= [] >>= traverse programOf)
+    programs <-
+        catMaybes <$> (info .:? "foreground_processes" .!= [] >>= traverse programOf)
     pure ((\group' -> Pane {pane, group = group', programs}) <$> (pidOf =<< group))
   where
     programOf = withObject "process" $ \obj -> do

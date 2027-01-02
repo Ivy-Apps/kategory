@@ -36,7 +36,8 @@ leftText program = what <> " still runs" <> placeText ((.folder) <$> program.pla
 
 usersText :: Maybe Served -> Text
 usersText place =
-    "left alone, as you started it by hand: an agent" <> placeText ((.folder) <$> place)
+    "left alone, as you started it by hand: an agent"
+        <> placeText ((.folder) <$> place)
 
 placeText :: Maybe AbsPath -> Text
 placeText = maybe ", in a folder git does not know" ((" in " <>) . pathText)

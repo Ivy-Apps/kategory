@@ -95,7 +95,8 @@ enter setup = do
         _ -> refuse "HERDR gave no clear answer, so nothing was done. Try again."
     herdr <- variable "HERDR_BIN_PATH"
     here <- variable "HERDR_PANE_ID"
-    (pane, workspace) <- answerOf readHere =<< called herdr (getPane (Text.pack here))
+    (pane, workspace) <-
+        answerOf readHere =<< called herdr (getPane (Text.pack here))
     folder <- (</> ".kategory-factory") <$> (canonicalizePath =<< getHomeDirectory)
     chief <- home (folder </> "chief")
     admin <- home (folder </> "admin")
@@ -118,7 +119,8 @@ alone world act = do
     createPrivateDirectory world.folder
     withLock (world.folder </> "lock") $ \case
         True -> act
-        False -> refuse "another kategory-factory command runs now. Try again once it is done."
+        False ->
+            refuse "another kategory-factory command runs now. Try again once it is done."
 
 change :: World -> Asks -> IO Bool
 change world asks = case asks of
@@ -140,7 +142,12 @@ start world named = do
     let wanted = afterStart now named placed
         opening = toOpen now (homesOf world <> wanted)
     for_ missing $ \gone ->
-        say (gone <> " is no git repository now. Delete its line in " <> Text.pack (savedFile world) <> " if it is gone for good.")
+        say
+            ( gone
+                <> " is no git repository now. Delete its line in "
+                <> Text.pack (savedFile world)
+                <> " if it is gone for good."
+            )
     opened <- open world opening
     when opened (writeSaved world wanted missing)
     ready <- if opened then allUp world opening else pure False
@@ -154,7 +161,9 @@ stop world scope = do
     ended <- end world now.caller (Stop scope)
     (seen', _) <- look world
     tellCaller now scope
-    for_ [place' | Users place' <- map snd seen', inScope scope place'] (say . usersText)
+    for_
+        [place' | Users place' <- map snd seen', inScope scope place']
+        (say . usersText)
     pure ended
 
 {- | One after the other, so a command that is cut leaves most of them running.
@@ -178,8 +187,13 @@ restart world spare scope = do
         ended <- end world spared (Restart (Only (Set.singleton server.repository)))
         opened <- if ended then open world [server] else pure False
         if opened then allUp world [server] else pure False
-    for_ [program | program <- ours, program.kind `elem` [Relayed, Detached], inScope scope program.place] $
-        say . (<> ", on the old version") . leftText
+    for_
+        [ program
+        | program <- ours
+        , program.kind `elem` [Relayed, Detached]
+        , inScope scope program.place
+        ]
+        $ say . (<> ", on the old version") . leftText
     pure (and done)
   where
     findTarget target = find ((== target) . (.target))
@@ -188,7 +202,11 @@ status :: World -> IO ()
 status world = do
     (seen', _) <- look world
     saved <- partitionEithers <$> (traverse place =<< readSaved world)
-    let running = [(served, program.kind) | (_, Ours program) <- seen', Just served <- [program.place]]
+    let running =
+            [ (served, program.kind)
+            | (_, Ours program) <- seen'
+            , Just served <- [program.place]
+            ]
         kindsIn served = [kind | (other, kind) <- running, other.repository == served.repository]
         serving = [served | (served, kind) <- running, kind `elem` [Server, Waiting]]
     for_ (nubOrdOn (.repository) (homesOf world <> serving <> snd saved)) $ \served ->
@@ -243,7 +261,8 @@ look world = do
         answer@(code, _, errors) <- called world.herdr (processesOf pane)
         if code /= 0 && isPaneGone errors
             then pure Nothing
-            else fmap (Just pane,) . (seen world.setup.names =<<) <$> answerOf readPane answer
+            else
+                fmap (Just pane,) . (seen world.setup.names =<<) <$> answerOf readPane answer
     placeOfSeen = \case
         Ours program -> program.place
         Users place' -> place'
@@ -258,17 +277,34 @@ inTmux tmux = do
     concat <$> traverse (agentsAt . (folder </>)) sockets
   where
     ours file =
-        any (`Text.isPrefixOf` Text.pack file) tmux.prefixes && Text.pack file `notElem` tmux.except
+        any (`Text.isPrefixOf` Text.pack file) tmux.prefixes
+            && Text.pack file `notElem` tmux.except
     agentsAt socket = do
         (code, out, _) <-
             called
                 (absPathText tmux.program)
-                ["-S", Text.pack socket, "list-panes", "-a", "-F", "#{pane_pid} #{pane_current_path}"]
-        pure $ if code == 0 then mapMaybe agent (Text.lines (decodeUtf8Lenient out)) else []
+                [ "-S"
+                , Text.pack socket
+                , "list-panes"
+                , "-a"
+                , "-F"
+                , "#{pane_pid} #{pane_current_path}"
+                ]
+        pure $
+            if code == 0 then mapMaybe agent (Text.lines (decodeUtf8Lenient out)) else []
     agent line = do
         let (number, rest) = Text.breakOn " " line
         pid <- parsePid number
-        pure (Nothing, Ours Found {kind = Detached, pane = Nothing, target = Single pid, place = Just (Text.drop 1 rest)})
+        pure
+            ( Nothing
+            , Ours
+                Found
+                    { kind = Detached
+                    , pane = Nothing
+                    , target = Single pid
+                    , place = Just (Text.drop 1 rest)
+                    }
+            )
 
 placeNamed :: Text -> IO Served
 placeNamed folder = either (refuse . (<> " is no git repository")) pure =<< place folder
@@ -278,7 +314,15 @@ place :: Text -> IO (Either Text Served)
 place folder = do
     whole <- makeAbsolute (Text.unpack folder)
     (code, out, _) <-
-        called "git" ["-C", Text.pack whole, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]
+        called
+            "git"
+            [ "-C"
+            , Text.pack whole
+            , "rev-parse"
+            , "--path-format=absolute"
+            , "--show-toplevel"
+            , "--git-common-dir"
+            ]
     pure $ case (code, map (absPath . Text.unpack) (Text.lines (decodeUtf8Lenient out))) of
         (0, [Just top, Just common])
             | not (Text.any isControl (pathText top)) ->
@@ -296,7 +340,9 @@ open _ [] = pure True
 open world servers = do
     for_ (filter (`elem` homesOf world) servers) $ \home -> do
         createPrivateDirectory (absPathText home.folder)
-        code <- numberOf <$> (runs =<< apart (proc "git" ["init", "-q", absPathText home.folder]))
+        code <-
+            numberOf
+                <$> (runs =<< apart (proc "git" ["init", "-q", absPathText home.folder]))
         unless (code == 0) . refuse $ "git could not set up " <> pathText home.folder
     allowed <- exitOf world.setup.prepare (map (pathText . (.folder)) servers)
     when (allowed == 0) (traverse_ openOne servers)
@@ -306,8 +352,16 @@ open world servers = do
         let name = nameOfFolder server.folder
             launcher = world.setup.launcher
             flags = if server `elem` homesOf world then world.setup.homeFlags else []
-        root <- answerOf readRoot =<< called world.herdr (createTab world.workspace server.folder name)
-        void . answerOf (const (Just ())) =<< called world.herdr (runIn root launcher {arguments = launcher.arguments <> ["--name", name] <> flags})
+        root <-
+            answerOf readRoot
+                =<< called world.herdr (createTab world.workspace server.folder name)
+        void . answerOf (const (Just ()))
+            =<< called
+                world.herdr
+                ( runIn
+                    root
+                    launcher {arguments = launcher.arguments <> ["--name", name] <> flags}
+                )
 
 -- | Seen, and still there some seconds later. Tells which are not.
 allUp :: World -> [Served] -> IO Bool
@@ -317,7 +371,11 @@ allUp world servers = do
     sleepIO (fromIntegral world.setup.seconds.steady)
     left <- down
     for_ left $ \(server, kinds) ->
-        say ("did not come up: " <> statusText kinds server <> ". Its tab may say why, or run claude-kategory-rc there.")
+        say
+            ( "did not come up: "
+                <> statusText kinds server
+                <> ". Its tab may say why, or run claude-kategory-rc there."
+            )
     pure (null left)
   where
     down = do
@@ -325,13 +383,25 @@ allUp world servers = do
         pure
             [ (server, kinds)
             | server <- servers
-            , let kinds = [program.kind | (_, Ours program) <- sights, fmap (.repository) program.place == Just server.repository]
+            , let kinds =
+                    [ program.kind
+                    | (_, Ours program) <- sights
+                    , fmap (.repository) program.place == Just server.repository
+                    ]
             , Server `notElem` kinds
             ]
 
-plan :: World -> Set.Set Repository -> Request -> [Found (Maybe Served)] -> [[Found (Maybe Repository)]]
+plan ::
+    World ->
+    Set.Set Repository ->
+    Request ->
+    [Found (Maybe Served)] ->
+    [[Found (Maybe Repository)]]
 plan world protected request =
-    ends world.chief.repository Caller {pane = world.pane, repositories = protected} request
+    ends
+        world.chief.repository
+        Caller {pane = world.pane, repositories = protected}
+        request
         . map (fmap (fmap (.repository)))
 
 -- | Looks again after each signal: a handover can open a tab meanwhile.
@@ -373,13 +443,16 @@ readSaved :: World -> IO [Text]
 readSaved world = do
     there <- doesFileExist (savedFile world)
     if there
-        then filter (not . Text.null) . Text.lines . decodeUtf8Lenient <$> ByteString.readFile (savedFile world)
+        then
+            filter (not . Text.null) . Text.lines . decodeUtf8Lenient
+                <$> ByteString.readFile (savedFile world)
         else pure []
 
 -- | Whole or not at all. The ones git does not know now stay: their disk may be away.
 writeSaved :: World -> [Served] -> [Text] -> IO ()
 writeSaved world saved missing = do
-    ByteString.writeFile new . encodeUtf8 . Text.unlines $ map (pathText . (.folder)) saved <> missing
+    ByteString.writeFile new . encodeUtf8 . Text.unlines $
+        map (pathText . (.folder)) saved <> missing
     renameFile new (savedFile world)
   where
     new = savedFile world <> ".new"
@@ -394,7 +467,13 @@ called program arguments =
 answerOf :: (ByteString -> Maybe a) -> (Int, ByteString, ByteString) -> IO a
 answerOf parse (code, out, errors)
     | code == 0, Just answer <- parse out = pure answer
-    | otherwise = refuse ("HERDR gave no clear answer (exit code " <> tshow code <> "): " <> decodeUtf8Lenient errors)
+    | otherwise =
+        refuse
+            ( "HERDR gave no clear answer (exit code "
+                <> tshow code
+                <> "): "
+                <> decodeUtf8Lenient errors
+            )
 
 -- | Its errors reach the user.
 exitOf :: AbsPath -> [Text] -> IO Int

@@ -59,7 +59,14 @@ import Network.Socket (
 import Network.Socket.ByteString (recv, sendAll)
 import Numeric.Natural (Natural)
 import Processes.Relay.Api
-import Shared.Effects.Impl.Child (apart, captured, numberOf, pollUntil, runs, within)
+import Shared.Effects.Impl.Child (
+    apart,
+    captured,
+    numberOf,
+    pollUntil,
+    runs,
+    within,
+ )
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Effects.Impl.Console (useUtf8)
 import Shared.Effects.Impl.Lock (ownFile, withLock)
