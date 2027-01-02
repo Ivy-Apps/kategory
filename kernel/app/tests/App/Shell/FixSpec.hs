@@ -724,6 +724,14 @@ goingOn =
             fixedAfter world code ["record", "confirm.questions"]
         )
     ,
+        ( "ends_in_triage"
+        , \code world -> do
+            _ <- startedRun world
+            succeeds world ["override", "gaps", "the", "test", "ends", "here"]
+            _ <- askedQId world ["--kind", "Design", "--from", "researcher", "which?"]
+            fixedAfter world code ["record", "gaps.done"]
+        )
+    ,
         ( "asked_twice"
         , \code world -> do
             child <- spawnedChildOf world =<< tenXAtFanOut world
