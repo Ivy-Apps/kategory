@@ -67,6 +67,7 @@ branch changed one of these. The rows do not say which:
 - a role, a skill or a tool grant
 - the denied tools or auto mode rules in Claude Code's settings
 - the description or schema of OpenCode's `spawn_agents` tool
+- on Antigravity, a skill that gains a part
 Equal requests are recorded once, under the first name that has them: a row
 "moved to" that name is no change of text.
 So before you update:

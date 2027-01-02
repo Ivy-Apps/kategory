@@ -15,7 +15,7 @@ setup() {
     texts: {"role.md": {file: "\($dir)/role.md", kind: "markdown"}},
     contexts: {"role/r": ["role.md"]},
     installed: {local: {
-      configDir: "~/.claude", everyAgent: [], preloads: "message",
+      configDir: "~/.claude", everyAgent: [], client: "claude",
       files: {"\($dir)/installed.md": {context: "role/r"}}
     }}
   }' >"$manifest"

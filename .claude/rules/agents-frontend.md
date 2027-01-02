@@ -52,7 +52,7 @@ change its kernel source behind `state render <name>`, never the pasted text.
 `apps/agent-context/contexts.lock`; `just agent-context --update` shows a
 change and writes the lock. `just agent-context <name>`, such as
 `role/researcher`, prints all that agent reads, the client's own text included.
-`checks.claude-delivery` and `checks.opencode-delivery` prove the texts arrive
+`checks.<client>-delivery` proves the texts arrive, for each of the three clients
 (`agents-backend.md`, Delivery).
 
 `homePathPattern` is the one grep pattern a path into the user's `~/.claude`

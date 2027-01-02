@@ -102,29 +102,45 @@ let
     __darwinAllowLocalNetworking = true;
   };
 
-  # A check that runs agy against the scripted model with the real `state`.
-  # `env` is the variables the script takes on top of `scriptedEnv`.
+  # A build that runs agy against the scripted model with the real `state`.
+  # `env` is the variables the command takes on top of `scriptedEnv`.
+  scriptedBuild =
+    name: env: command:
+    pkgs.runCommand name (
+      loopback
+      // {
+        nativeBuildInputs = [
+          agy
+          # The wrapped one, which knows the roles.
+          agents.state
+          pkgs.git
+          pkgs.jq
+          pkgs.python3
+        ];
+        env = scriptedEnv // env;
+      }
+    ) command;
+
+  # The same for a check, a script with no output.
   scriptedCheck =
     name: env: script:
-    pkgs.runCommand name
-      (
-        loopback
-        // {
-          nativeBuildInputs = [
-            agy
-            # The wrapped one, which knows the roles.
-            agents.state
-            pkgs.git
-            pkgs.jq
-            pkgs.python3
-          ];
-          env = scriptedEnv // env;
-        }
-      )
-      ''
-        bash ${script}
-        touch "$out"
-      '';
+    scriptedBuild name env ''
+      bash ${script}
+      touch "$out"
+    '';
+
+  manifests = lib.mapAttrs (_: flavor: flavor.manifest) flavors;
+
+  captures = import ./captures.nix {
+    inherit
+      pkgs
+      lib
+      scriptedBuild
+      flavors
+      ;
+    inherit (agents.manifest [ manifests ]) installed;
+    inherit (agents) leads;
+  };
 in
 import ./check.nix {
   inherit
@@ -145,7 +161,7 @@ import ./check.nix {
   kategoryHeadless = flavors.antigravity-kategory-headless.launcher;
   kategoryReview = flavors.antigravity-kategory-review.launcher;
   # Flavor name -> its entry in `agents.manifest`.
-  flavors = lib.mapAttrs (_: flavor: flavor.manifest) flavors;
+  flavors = manifests;
   # For `python-tests`.
   inherit (flavors.antigravity-kategory) hookAdapter;
 
@@ -214,4 +230,23 @@ import ./check.nix {
     probe = "${./probe-hooks.py}";
     probe_run = "${./check-probe-hooks.sh}";
   } ./check-probe-summary.sh;
+
+  # For apps/agent-context's delivery check, which compares what each agent
+  # receives with what we built:
+  # - `captures`: what the lead and every role and skill of each flavor receive,
+  #   one JSON file each, captured from the real agy offline: see captures.nix;
+  # - `records`: the committed record of agy's own text in them, one
+  #   <flavor>.lock per flavor;
+  # - `expected`: where a flavor may differ from the manifest.
+  delivery = {
+    inherit captures;
+    records = ./records;
+    expected = {
+      # The roles started as the session's own agent: they receive what they do
+      # when spawned.
+      inherit (captures) notCaptured;
+      # Every captured name receives exactly what is installed for it.
+      deviations = { };
+    };
+  };
 }

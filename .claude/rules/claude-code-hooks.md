@@ -29,7 +29,7 @@ telemetry env (`telemetry.nix`) goes to a `state listener` of the run's own on
 a free port, and the record counts how each transcript `requestId` meets its
 usage rows: one row each, same session and agent. The mock sends a
 `request-id` header for that. `--update` copies
-the check's `observed` run into `snapshot.json`, and writes both clients'
+the check's `observed` run into `snapshot.json`, and writes each client's
 delivery records (`agents-backend.md`, Delivery). A Claude Code update must run
 it (`dependency-updates.md`). A new request kind the mock does not know fails
 with a 400 naming it: extend `model.py`, not the snapshot.

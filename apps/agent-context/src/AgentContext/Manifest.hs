@@ -15,6 +15,7 @@ module AgentContext.Manifest (
     parse,
     held,
     installs,
+    agentFile,
     entries,
     Stored (..),
     storePathsNamed,
@@ -42,7 +43,8 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
-import Data.Foldable (traverse_)
+import Data.Foldable (asum, traverse_)
+import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -120,7 +122,7 @@ parse bytes = do
         Install
             <$> (dirIn =<< o .: "configDir")
             <*> o .: "everyAgent"
-            <*> (clientIn =<< o .: "preloads")
+            <*> (clientIn =<< o .: "client")
             <*> (traverse installedAt . Map.toList =<< o .: "files")
     installedAt (path, value) = do
         holds <- holdsIn value
@@ -147,12 +149,13 @@ kindIn key = \case
 folderOf :: Key -> Text
 folderOf (Key key) = fst (Text.breakOnEnd "/" key)
 
--- | Claude Code sends a role's skills as messages, OpenCode in the role's file.
+-- | By its name in @adapters/agent-context.nix@.
 clientIn :: Text -> Parser Client
 clientIn = \case
-    "message" -> pure ClaudeCode
-    "file" -> pure OpenCode
-    other -> fail ("no such preloads: " <> show other)
+    "claude" -> pure ClaudeCode
+    "opencode" -> pure OpenCode
+    "antigravity" -> pure Antigravity
+    other -> fail ("no such client: " <> show other)
 
 -- | A file belongs to the skill whose @SKILL.md@ is in a folder above it.
 withSkills :: Map Key (SourceText file) -> Map Key (SourceText file)
@@ -177,6 +180,7 @@ refusals manifest =
     either (pure . LockRefused) (const []) lock
         <> [ EveryAgentNotInstalled flavor key
            | (flavor, install) <- flavors
+           , not (isInEachFile install.client)
            , key <- install.everyAgent
            , OneText key `notElem` map (.holds) install.files
            ]
@@ -202,6 +206,13 @@ refusals manifest =
             manifest.contexts
             (provides <$> manifest.installed)
     flavors = Map.toList manifest.installed
+
+-- | Whether each agent's file starts with the texts every agent gets.
+isInEachFile :: Client -> Bool
+isInEachFile = \case
+    ClaudeCode -> False
+    OpenCode -> False
+    Antigravity -> True
 
 -- | The leads whose sessions a flavor starts, each once.
 leadsIn :: Install file -> [Name]
@@ -235,6 +246,19 @@ installs install name =
         Skill _ -> False
   where
     has = (`elem` map (.holds) install.files) . InContext
+
+{- | The file an agent of this name runs from, in a flavor that 'installs' it. A
+skill runs in the lead's session.
+-}
+agentFile :: Install file -> Name -> Maybe (Installed file)
+agentFile install name = asum (map fileOf candidates)
+  where
+    fileOf agent = find ((== InContext agent) . (.holds)) install.files
+    candidates = case name of
+        Skill _ -> leadsIn install
+        RoleAsRoot _ role -> [name, Role role]
+        Role _ -> [name]
+        Lead _ -> [name]
 
 -- | Where a store path is named.
 data Place = InSource Key | InInstalled Flavor FilePath
@@ -334,6 +358,7 @@ context. Only Claude Code reads that list: it sends those skills itself.
 notItsSkills :: Manifest Text -> Flavor -> Install Text -> [Finding]
 notItsSkills manifest flavor install = case install.client of
     OpenCode -> []
+    Antigravity -> []
     ClaudeCode ->
         [ NotItsSkills flavor installed.path role skills
         | installed <- install.files
@@ -344,32 +369,49 @@ notItsSkills manifest flavor install = case install.client of
 
 {- | A skill's file and a text installed alone are compared whole, frontmatter
 included. A lead's or a role's file is our texts with one blank line between,
-under a frontmatter the backend writes: see 'notItsSkills' for its skills.
+under a frontmatter the backend writes: see 'notItsSkills' for its skills. A skill
+too long for Antigravity is in parts, which join to its body.
 -}
 isItsTexts :: Manifest Text -> Install Text -> Installed Text -> Bool
 isItsTexts manifest install installed = case installed.holds of
     OneText key -> any isWhole (Map.lookup key manifest.texts)
     InContext name -> case name of
-        Skill skill -> wholeTexts name == canonicalFile (Just skill)
+        Skill skill
+            | isPart installed ->
+                withoutFrontmatter (wholeTexts name)
+                    == foldMap (canonicalIn (Just skill)) (partsOf name)
+            | otherwise -> wholeTexts name == canonicalFile (Just skill)
         Lead _ -> isJoined name
         RoleAsRoot _ _ -> isJoined name
         Role _ -> isJoined name
   where
     isWhole source = canonicalFile (skillOf source.kind) == canonicalSource source
-    canonicalFile skill = canonical install.configDir skill installed.file
+    canonicalFile skill = canonicalIn skill installed
+    canonicalIn skill file = canonical install.configDir skill file.file
+    -- In the order of their paths, as 'parse' reads them from a map.
+    partsOf name = filter (\file -> file.holds == InContext name && isPart file) install.files
+    isPart file = case install.client of
+        ClaudeCode -> False
+        OpenCode -> False
+        Antigravity -> "/references/FULL-" `Text.isInfixOf` Text.pack file.path
     -- Each text ends its last line, so one more newline is a blank line.
     wholeTexts = Text.intercalate "\n" . map canonicalSource . sourcesOf manifest
     isJoined name =
         Text.intercalate
             "\n\n"
-            (mapMaybe (fmap trimmed . inFile) (sourcesOf manifest name))
+            (mapMaybe (fmap trimmed . inFile) (everywhere <> sourcesOf manifest name))
             == trimmed (withoutFrontmatter (canonicalFile Nothing))
+    everywhere
+        | isInEachFile install.client =
+            mapMaybe (`Map.lookup` manifest.texts) install.everyAgent
+        | otherwise = []
     inFile source = case source.kind of
         Markdown _ -> Just (canonicalSource source)
         Table -> Just (canonicalSource source)
         SkillFile _ -> case install.client of
             ClaudeCode -> Nothing
             OpenCode -> Just (withoutFrontmatter (canonicalSource source))
+            Antigravity -> Just (withoutFrontmatter (canonicalSource source))
     trimmed = Text.dropAround (== '\n')
 
 -- | 'parse' has seen that each is there.
