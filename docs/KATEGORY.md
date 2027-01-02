@@ -882,7 +882,7 @@ review flavors never wake a lead.
 
 To reach the lead, the harness saves `agy`'s local address and its token in
 `xdg-state/kategory-antigravity/addresses/`. Only your user can read the file,
-and agents are denied it. It is removed when `agy` ends.
+and agents are denied it. It is removed when `agy` ends or a relay fails.
 
 ### Antigravity: its folder
 
@@ -942,8 +942,8 @@ Limits of [relay and wake](#antigravity-relay-and-wake):
   lead the run. Claude Code has the same gap.
 - **After `/clear`, the old conversation can still be woken** until you send the
   next message. You do not see it on screen.
-- **After a failed relay the wake still works.** The old lead may then try the
-  handover again.
+- **After a failed relay the old lead is not woken** until it runs a shell
+  command again. Else the reminder would send it into the next handover.
 - **A supervisor that is killed hard leaves the address file behind.** Its token
   no longer works once `agy` has ended.
 

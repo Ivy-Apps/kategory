@@ -13,14 +13,15 @@
 # prints: a wake that fails is a lead that sleeps on.
 
 main() {
-  local launch=$1 conversation=$2 reminder status=0
+  local launch=$1 conversation=$2 address reminder status=0
   [[ ${KATEGORY_WAKE-} != off ]] || return 0
   export STATE_SESSION=$conversation
 
   "$state" wake arm >/dev/null 2>&1 || return 0
   sleep "$sleep_seconds"
-  # The supervisor removed it: agy has ended. A check now would spend the wake.
-  [[ -e ${XDG_STATE_HOME:?}/kategory-antigravity/addresses/$launch ]] || return 0
+  # Removed: agy has ended, or its relay failed. A check now would spend the wake.
+  address=$(address_file "$launch")
+  [[ -e $address ]] || return 0
   reminder=$("$state" wake check 2>&1 >/dev/null) || status=$?
   [[ $status -eq 2 ]] || return 0
   tell_lead "$launch" "$conversation" "$reminder"

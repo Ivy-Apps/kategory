@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016,SC2030,SC2031,SC2154,SC2312 # a fake's body expands when it runs, each test is its own subshell, lead-test-helper names the lead, and a masked failure fails the assertion around it
 # antigravity-wake, assembled as wake.nix splices it. Fakes are `state`, which
-# knows one run, of the lead in its folder, `agy` and `sleep`. The kernel's own
-# clock is tested in Run.WakeSpec.
+# knows one run, of the lead in its folder, `agy` and `sleep`. That two sleepers of
+# one lead wake it once is the kernel's doing: kernel/run/tests/Run/WakeSpec.hs
+# pins that a check that woke the lead restarts the clock.
 
 load ../../../tools/shell-check/test_helper
 load lead-test-helper
@@ -18,14 +19,12 @@ setup() {
   : >"$WORK/calls"
   cd "$WORK/repo" || return
 
-  # A check that wakes is the only one that does, as it restarts the clock.
   stub state '[ "$STATE_SESSION $PWD" = "$lead $WORK/repo" ] || exit 1
 echo "$*" >>"$WORK/calls"
 case "$*" in
   "wake arm") echo "wake armed"; exit "$ARM_EXIT" ;;
   "wake check")
     echo "wake checked"
-    [ "$CHECK_EXIT" != 2 ] || mkdir "$WORK/woken" 2>/dev/null || exit 0
     echo "$reminder" >&2
     exit "$CHECK_EXIT" ;;
   *) exit 1 ;;
@@ -75,15 +74,6 @@ assert_sleeps_on() {
   touch "$WORK/agy-ends"
   assert_sleeps_on
   [ "$(calls)" = "wake arm,sleep 1860" ]
-}
-
-@test "two sleepers of one lead wake it once" {
-  antigravity-wake "$launch" "$lead" 3>&- &
-  antigravity-wake "$launch" "$lead"
-  wait "$!"
-
-  [ "$(grep -c "^$lead: " "$WORK/inbox")" -eq 1 ]
-  [ "$(grep -c "wake check" "$WORK/calls")" -eq 2 ]
 }
 
 @test "KATEGORY_WAKE=off ends it before it asks the kernel" {

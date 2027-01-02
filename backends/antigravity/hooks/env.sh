@@ -19,6 +19,7 @@ if [ -z "${ANTIGRAVITY_CONVERSATION_ID-}" ]; then return 0; fi
 
   # The address and token hold for as long as agy runs, and only an agent's shell
   # has them. So once per launch is enough, and the supervisor removes the file.
+  # ../relay/relay.sh does too once a relay failed, and the next command saves it.
   # Not in $XDG_RUNTIME_DIR: macOS has none, and secret-paths.nix needs one fixed
   # path. Without the file a stopped lead is not woken, which is no reason to
   # refuse a command.

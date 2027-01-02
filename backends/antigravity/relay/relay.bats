@@ -36,6 +36,7 @@ case "$*" in
       echo poll >>"$WORK/polls"
       [ "$(grep -c . "$WORK/polls")" != "$at" ] || eval "$do"
     fi
+    [ ! -e "$WORK/broken" ] || { echo "not a state store" >&2; exit 2; }
     [ -e "$WORK/bound" ] ;;
   "relay await idle --seconds 8")
     [ "$at" != idle ] || eval "$do"
@@ -69,7 +70,8 @@ printf "%s\n" "$@" >"$WORK/started-with"
 env -0 >"$WORK/started-env"'
   stub systemctl 'exit 1'
   real_sleep=$(type -P sleep)
-  stub sleep "exec '$real_sleep' 0.05"
+  stub sleep "echo \"\$1\" >>\"\$WORK/slept\"
+exec '$real_sleep' 0.05"
 }
 
 teardown() {
@@ -220,17 +222,23 @@ exec "$@"'
   [ ! -e "$WORK/open" ]
 }
 
+@test "a repeated call says the new session already starts, and asks the kernel for no other" {
+  touch "$WORK/open"
+
+  run relay
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output"
+  [[ $output == *"already starts"*"tmux -L $name attach"*"End your turn now"* ]] || fail "$output"
+  [ ! -e "$WORK/platform" ] || fail "the kernel was asked"
+  [ ! -e "$WORK/started-in" ] || fail "a session started"
+}
+
 # After the kernel's yes, which it gives once per handover, only the user can.
 assert_resumes_by_hand() {
   run relay
   [ "$status" -ne 0 ] || fail "exit 0: $output"
   [[ $output == *"fix: end this session and resume in a fresh one with: $prompt" ]] || fail "$output"
   [ ! -e "$WORK/started-in" ] || fail "a session started"
-}
-
-@test "a second start of the same restart fails with the line to resume by hand" {
-  touch "$WORK/open"
-  assert_resumes_by_hand
 }
 
 @test "with no folder named it fails with the line to resume by hand" {
@@ -277,6 +285,7 @@ assert_resumes_by_hand() {
   old_session
   end_step
   assert_old_one_left
+  [ ! -e "$WORK/slept" ] || fail "it slept on top of the checks' own wait"
 }
 
 @test "not bound, the new one closed, the old one runs: the old one is left" {
@@ -319,6 +328,25 @@ assert_resumes_by_hand() {
 
   assert_old_one_left
   [ "$(grep -c . "$WORK/polls")" -eq 2 ]
+}
+
+@test "a check that fails at once does not cut the wait short" {
+  old_session
+  touch "$WORK/open" "$WORK/broken"
+
+  end_step
+
+  assert_old_one_left
+  [ "$(paste -sd , "$WORK/slept")" = 5,5,5,5 ]
+}
+
+@test "a new session that bound the run stays, though a later check fails" {
+  old_session
+  touch "$WORK/open" "$WORK/bound"
+
+  at=idle do='touch "$WORK/broken"' end_step
+
+  assert_new_one_left
 }
 
 @test "a new session that bound the run just before it would be closed stays" {
@@ -382,7 +410,16 @@ assert_resumes_by_hand() {
   grep -qF "$old still runs" "$log"
 }
 
-@test "a lead that cannot be told is in the log" {
+@test "a lead told of the failed relay has no saved address, so no wake" {
+  old_session
+
+  end_step
+
+  assert_old_one_left
+  [ ! -e "$address" ] || fail "the address is still there"
+}
+
+@test "a lead that cannot be told is in the log, and can still be woken" {
   old_session
   printf %s another >"$store/launches/$lead"
 
@@ -391,4 +428,5 @@ assert_resumes_by_hand() {
   [ "$status" -eq 0 ]
   runs
   grep -qF "the lead could not be told" "$log"
+  [ -e "$address" ]
 }
